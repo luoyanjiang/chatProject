@@ -2019,6 +2019,92 @@ meter {
   margin-top: 12px;
 }
 
+.handoff-operation {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.handoff-operation.compact {
+  margin-bottom: 12px;
+}
+
+.handoff-operation-summary,
+.handoff-operation-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.handoff-operation-summary span,
+.handoff-operation-step span,
+.handoff-operation-step small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.handoff-operation-summary strong,
+.handoff-operation-step strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.handoff-operation-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.handoff-operation-step {
+  position: relative;
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.handoff-operation-step > div:not(.handoff-operation-marker) {
+  min-width: 0;
+}
+
+.handoff-operation-step small {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.handoff-operation-marker {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.handoff-operation-step.done .handoff-operation-marker {
+  background: #16a34a;
+}
+
+.handoff-operation-step.active .handoff-operation-marker {
+  background: #2563eb;
+}
+
+.handoff-operation-step.blocked .handoff-operation-marker {
+  background: #f59e0b;
+}
+
 .handoff-row {
   display: flex;
   align-items: center;
@@ -2404,6 +2490,7 @@ button:focus-visible {
   .work-order-meta,
   .adapter-fields,
   .connector-grid,
+  .handoff-operation-steps,
   .connector-job-meta {
     grid-template-columns: 1fr;
   }
@@ -2448,6 +2535,7 @@ button:focus-visible {
 	  .task-card-header,
 	  .stage-gate-row,
 	  .handoff-row,
+	  .handoff-operation-step,
 	  .worker-command-bar {
 	    align-items: stretch;
 	    flex-direction: column;

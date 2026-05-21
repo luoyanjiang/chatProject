@@ -85,6 +85,12 @@ import {
   type IdeaWorkspaceTabKey,
 } from './domain/ideaWorkspace';
 import {
+  buildProjectHandoffOperationTimeline,
+  formatProjectHandoffOperationStepStatus,
+  type ProjectHandoffOperationTimeline,
+  type ProjectHandoffOperationStepStatus,
+} from './domain/handoffOperations';
+import {
   buildAiEventPanelContext,
   buildChannelIdeaCandidate,
   buildChannelWorkspace,
@@ -615,6 +621,13 @@ function App() {
   const connectorReadiness = connectorReadinessByTarget[handoffTargetSystem];
   const connectorJob = connectorJobs[handoffStatusKey];
   const connectorReceipt = connectorJob?.receipt;
+  const handoffOperationTimeline = buildProjectHandoffOperationTimeline({
+    connectorJob,
+    handoffPayload: projectHandoff,
+    projectPackage,
+    targetSystem: handoffTargetSystem,
+    workflowOutboxItems,
+  });
   const productionStatusRecord = buildProductionSystemStatusRecord(
     projectPackage,
     productionPipeline,
@@ -1574,6 +1587,7 @@ function App() {
             organizationScope={selectedChannelScope}
             organizationScopeLabel={selectedChannel.name}
             connectorReceipt={connectorReceipt}
+            handoffOperationTimeline={handoffOperationTimeline}
             handoffPayload={projectHandoff}
             handoffTargetSystem={handoffTargetSystem}
             postLaunchAnalysis={postLaunchAnalysis}
@@ -1673,6 +1687,7 @@ function App() {
               connectorReceipt={connectorReceipt}
               connectorRequest={connectorRequest}
               connectorReadiness={connectorReadiness}
+              handoffOperationTimeline={handoffOperationTimeline}
               handoffPayload={projectHandoff}
               handoffTargetSystem={handoffTargetSystem}
               onFailConnectorJob={() => handleFailConnectorJob(handoffStatusKey)}
@@ -2875,6 +2890,7 @@ function IdeaCenterView({
   organizationScope,
   organizationScopeLabel,
   connectorReceipt,
+  handoffOperationTimeline,
   handoffPayload,
   handoffTargetSystem,
   postLaunchAnalysis,
@@ -2900,6 +2916,7 @@ function IdeaCenterView({
   organizationScope: OrganizationScope;
   organizationScopeLabel: string;
   connectorReceipt?: ProjectManagementConnectorReceipt;
+  handoffOperationTimeline: ProjectHandoffOperationTimeline;
   handoffPayload: ProjectHandoffPayload;
   handoffTargetSystem: ProjectManagementTargetSystem;
   postLaunchAnalysis: PostLaunchAnalysisModel;
@@ -2987,6 +3004,7 @@ function IdeaCenterView({
         channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
         idea={selectedIdea}
         connectorReceipt={connectorReceipt}
+        handoffOperationTimeline={handoffOperationTimeline}
         handoffPayload={handoffPayload}
         handoffTargetSystem={handoffTargetSystem}
         postLaunchAnalysis={postLaunchAnalysis}
@@ -3008,6 +3026,7 @@ function IdeaWorkspacePanel({
   channelName,
   idea,
   connectorReceipt,
+  handoffOperationTimeline,
   handoffPayload,
   handoffTargetSystem,
   postLaunchAnalysis,
@@ -3024,6 +3043,7 @@ function IdeaWorkspacePanel({
   channelName: string;
   idea: IdeaRecord;
   connectorReceipt?: ProjectManagementConnectorReceipt;
+  handoffOperationTimeline: ProjectHandoffOperationTimeline;
   handoffPayload: ProjectHandoffPayload;
   handoffTargetSystem: ProjectManagementTargetSystem;
   postLaunchAnalysis: PostLaunchAnalysisModel;
@@ -3189,6 +3209,7 @@ function IdeaWorkspacePanel({
 
       {activeTab === 'handoff' && (
         <div className="idea-workspace-body">
+          <HandoffOperationTimeline timeline={handoffOperationTimeline} compact />
           <StructuredList
             items={[
               ['目标系统', handoffTargetLabel],
@@ -3705,6 +3726,51 @@ function PackageView({
   );
 }
 
+const handoffStepTone: Record<ProjectHandoffOperationStepStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
+  active: 'accent',
+  blocked: 'warn',
+  done: 'positive',
+  pending: 'neutral',
+};
+
+function HandoffOperationTimeline({
+  compact = false,
+  timeline,
+}: {
+  compact?: boolean;
+  timeline: ProjectHandoffOperationTimeline;
+}) {
+  return (
+    <div className={compact ? 'handoff-operation compact' : 'handoff-operation'}>
+      <div className="handoff-operation-summary">
+        <div>
+          <span>自动交接链路</span>
+          <strong>{timeline.currentStepLabel}</strong>
+        </div>
+        <Badge tone={timeline.health === 'healthy' ? 'positive' : timeline.health === 'blocked' ? 'warn' : 'accent'}>
+          {timeline.completedCount}/{timeline.totalCount}
+        </Badge>
+      </div>
+      {timeline.blocker && <p className="notice-text">{timeline.blocker}</p>}
+      <div className="handoff-operation-steps">
+        {timeline.steps.map((step) => (
+          <article className={`handoff-operation-step ${step.status}`} key={step.key}>
+            <div className="handoff-operation-marker" aria-hidden="true" />
+            <div>
+              <strong>{step.label}</strong>
+              <span>{step.detail}</span>
+              {!compact && <small>{step.evidence}</small>}
+            </div>
+            <Badge tone={handoffStepTone[step.status]}>
+              {formatProjectHandoffOperationStepStatus(step.status)}
+            </Badge>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PipelineView({
   activationPlan,
   adapterPayload,
@@ -3712,6 +3778,7 @@ function PipelineView({
   connectorReceipt,
   connectorRequest,
   connectorReadiness,
+  handoffOperationTimeline,
   handoffPayload,
   handoffTargetSystem,
   onFailConnectorJob,
@@ -3728,6 +3795,7 @@ function PipelineView({
   connectorReceipt?: ProjectManagementConnectorReceipt;
   connectorRequest: ProjectManagementConnectorRequest;
   connectorReadiness: ProjectManagementConnectorReadiness;
+  handoffOperationTimeline: ProjectHandoffOperationTimeline;
   handoffPayload: ProjectHandoffPayload;
   handoffTargetSystem: ProjectManagementTargetSystem;
   onFailConnectorJob: () => void;
@@ -3839,6 +3907,7 @@ function PipelineView({
 
       <div className="panel wide">
         <PanelHeader icon={FileText} title="项目系统交接包" detail={`${adapterPayload.displayName} · ${handoffPayload.status}`} />
+        <HandoffOperationTimeline timeline={handoffOperationTimeline} />
         <div className="adapter-selector" role="group" aria-label="目标项目系统">
           {handoffTargetOptions.map((option) => (
             <button
