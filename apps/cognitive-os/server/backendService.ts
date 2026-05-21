@@ -1,4 +1,9 @@
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
+import {
+  buildWorkspaceUsersFromChannelMembers,
+  createAdminApprovalToken,
+  resolveChannelAccessContext,
+} from '../src/domain/identityAccess';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
   AuditEvent,
@@ -45,6 +50,7 @@ import {
 } from './connectors/genericProjectManagementAdapter';
 import {
   runPlaneProjectManagementAdapter,
+  validatePlaneProjectManagementAdapterConfig,
   type PlaneProjectManagementAdapterConfig,
 } from './connectors/planeProjectManagementAdapter';
 import {
@@ -52,6 +58,8 @@ import {
   findConnectorJobEntry,
 } from './backendConnectorJobs';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
+import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } from './agentRuntime';
+import { SnapshotResourceRepository, resourceTableNames, type ResourceTableName } from './resourceRepository';
 import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
 export interface CognitiveOsBackendServiceOptions {
@@ -112,6 +120,12 @@ const decisionValues = new Set(['approve', 'reject']);
 const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
 const targetSystemValues = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
 const workOrderTransitionValues = new Set<ProductionWorkOrderTransition>(['approve', 'start', 'complete']);
+const agentRuntimeTaskKindValues = new Set<CognitiveOsAgentRuntimeTaskKind>([
+  'daily_summary',
+  'discussion_intervention',
+  'idea_research',
+]);
+const resourceTableNameValues = new Set<ResourceTableName>(resourceTableNames);
 
 const isActionDecision = (value: unknown): value is 'approve' | 'reject' =>
   typeof value === 'string' && decisionValues.has(value);
@@ -124,6 +138,12 @@ const isProjectManagementTargetSystem = (value: unknown): value is ProjectManage
 
 const isProductionWorkOrderTransition = (value: unknown): value is ProductionWorkOrderTransition =>
   typeof value === 'string' && workOrderTransitionValues.has(value as ProductionWorkOrderTransition);
+
+const isAgentRuntimeTaskKind = (value: unknown): value is CognitiveOsAgentRuntimeTaskKind =>
+  typeof value === 'string' && agentRuntimeTaskKindValues.has(value as CognitiveOsAgentRuntimeTaskKind);
+
+const isResourceTableName = (value: string): value is ResourceTableName =>
+  resourceTableNameValues.has(value as ResourceTableName);
 
 const isOptionalWorkspaceIdList = (value: unknown): value is string[] | undefined =>
   value === undefined || (Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0));
@@ -275,6 +295,7 @@ export function createCognitiveOsBackendService(
 ): CognitiveOsBackendService {
   const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
   const now = options.now ?? (() => new Date().toISOString());
+  const resourceRepository = new SnapshotResourceRepository(store, { now });
 
   return {
     handle: async (request) => {
@@ -313,6 +334,167 @@ export function createCognitiveOsBackendService(
         const snapshot = await store.getSnapshot(resourcesMatch[1]);
 
         return jsonResponse(buildBackendResourceCatalog(snapshot));
+      }
+
+      const genericResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/resources\/([^/]+)(?:\/([^/]+))?$/);
+      if (genericResourceMatch && request.method === 'GET') {
+        const [, workspaceId, tableName, resourceId] = genericResourceMatch;
+
+        if (!isResourceTableName(tableName)) {
+          return jsonResponse({ error: `Resource table ${tableName} is not defined.` }, 404);
+        }
+
+        if (resourceId) {
+          const resource = await resourceRepository.get(workspaceId, tableName, decodeURIComponent(resourceId));
+
+          return resource ? jsonResponse(resource) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
+        }
+
+        return jsonResponse(await resourceRepository.list(workspaceId, tableName));
+      }
+
+      const channelListMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels$/);
+      if (channelListMatch && request.method === 'GET') {
+        return jsonResponse(await resourceRepository.list(channelListMatch[1], 'channels'));
+      }
+
+      const channelDetailMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/);
+      if (channelDetailMatch && request.method === 'GET') {
+        const channel = await resourceRepository.get(channelDetailMatch[1], 'channels', channelDetailMatch[2]);
+
+        return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
+      }
+
+      const channelChildResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/([^/]+)$/);
+      if (channelChildResourceMatch && request.method === 'GET') {
+        const [, workspaceId, channelId, resourceName] = channelChildResourceMatch;
+
+        if (resourceName === 'members') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'channel_members')).filter((item) => item.channelId === channelId),
+          );
+        }
+
+        if (resourceName === 'messages') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'channel_messages')).filter((item) => item.channelId === channelId),
+          );
+        }
+
+        if (resourceName === 'ideas') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'ideas')).filter((item) => item.sourceChannelId === channelId),
+          );
+        }
+
+        if (resourceName === 'project-packages') {
+          const channelIdeaIds = new Set(
+            (await resourceRepository.list(workspaceId, 'ideas'))
+              .filter((item) => item.sourceChannelId === channelId)
+              .map((item) => item.id),
+          );
+
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'project_initiation_packages')).filter((item) =>
+              channelIdeaIds.has(item.ideaId),
+            ),
+          );
+        }
+
+        if (resourceName === 'review-sessions') {
+          return jsonResponse(await resourceRepository.list(workspaceId, 'post_launch_review_sessions'));
+        }
+
+        if (resourceName === 'external-sources') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'external_information_sources')).filter(
+              (item) => item.channelId === channelId,
+            ),
+          );
+        }
+
+        if (resourceName === 'external-scan-runs') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'external_information_scan_runs')).filter(
+              (item) => item.channelId === channelId,
+            ),
+          );
+        }
+      }
+
+      const projectHandoffMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/project-handoffs$/);
+      if (projectHandoffMatch && request.method === 'GET') {
+        return jsonResponse(await resourceRepository.list(projectHandoffMatch[1], 'project_handoff_payloads'));
+      }
+
+      const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
+      if (workerOperationsMatch && request.method === 'GET') {
+        const snapshot = await store.getSnapshot(workerOperationsMatch[1]);
+
+        return jsonResponse({
+          backendWorkerCycles: snapshot.backendWorkerCycles,
+          connectorJobs: Object.values(snapshot.connectorJobs),
+          workflowOutboxItems: snapshot.workflowOutboxItems,
+          workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+        });
+      }
+
+      const identityContextMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/identity\/context$/);
+      if (identityContextMatch && request.method === 'GET') {
+        const userId = url.searchParams.get('userId');
+        const channelId = url.searchParams.get('channelId');
+
+        if (!userId || !channelId) {
+          return jsonResponse({ error: 'userId and channelId are required.' }, 400);
+        }
+
+        const snapshot = await store.getSnapshot(identityContextMatch[1]);
+        return jsonResponse(
+          resolveChannelAccessContext({
+            channelId,
+            channelMembers: snapshot.channelMembers,
+            userId,
+            users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
+          }),
+        );
+      }
+
+      const adminApprovalTokenMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/approvals\/admin-token$/);
+      if (adminApprovalTokenMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          channelId?: string;
+          operation?: string;
+          ttlMinutes?: number;
+          userId?: string;
+        }>(request);
+
+        if (!body?.channelId || !body.userId || !body.operation) {
+          return jsonResponse({ error: 'channelId, userId, and operation are required.' }, 400);
+        }
+
+        const workspaceId = adminApprovalTokenMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const context = resolveChannelAccessContext({
+          channelId: body.channelId,
+          channelMembers: snapshot.channelMembers,
+          userId: body.userId,
+          users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
+        });
+
+        if (!context.canApproveKnowledge && !context.canApproveHighRiskActions) {
+          return jsonResponse({ error: 'Only channel admins can mint approval tokens.', context }, 403);
+        }
+
+        return jsonResponse(
+          createAdminApprovalToken({
+            actorId: body.userId,
+            channelId: body.channelId,
+            issuedAt: now(),
+            operation: body.operation,
+            ttlMinutes: body.ttlMinutes,
+            workspaceId,
+          }),
+        );
       }
 
       if (pathname === '/api/external-scanner/webhooks/results' && request.method === 'POST') {
@@ -765,6 +947,55 @@ export function createCognitiveOsBackendService(
             now,
             triggeredBy: body?.triggeredBy ?? 'backend-worker',
             workspaceIds: body?.workspaceIds,
+          }),
+        );
+      }
+
+      const agentRuntimeRunMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/agent-runtime\/run$/);
+      if (agentRuntimeRunMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          channelId?: string;
+          ideaId?: string;
+          kind?: unknown;
+        }>(request);
+
+        if (!isAgentRuntimeTaskKind(body?.kind)) {
+          return jsonResponse({ error: 'A valid agent runtime kind is required.' }, 400);
+        }
+
+        const workspaceId = agentRuntimeRunMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        try {
+          const result = runCognitiveOsAgentRuntimeTask({
+            actor: body?.actor,
+            channelId: body?.channelId,
+            ideaId: body?.ideaId,
+            kind: body.kind,
+            now: now(),
+            snapshot,
+          });
+          const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            createdMessages: result.createdMessages,
+          });
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Agent runtime task failed.' }, 400);
+        }
+      }
+
+      if (pathname === '/api/connectors/plane/validate' && request.method === 'POST') {
+        const body = await readJsonBody<Partial<PlaneProjectManagementAdapterConfig>>(request);
+
+        return jsonResponse(
+          await validatePlaneProjectManagementAdapterConfig({
+            ...options.planeConnector,
+            ...body,
+            now,
           }),
         );
       }

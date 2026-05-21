@@ -585,6 +585,8 @@ export interface AuditEvent {
     | 'connector.job_succeeded'
     | 'connector.job_failed'
     | 'connector.job_retried'
+    | 'agent_runtime.daily_summary'
+    | 'agent_runtime.discussion_intervention'
     | 'channel.ai_intervened'
     | 'channel_knowledge.approved'
     | 'channel_knowledge.rejected'

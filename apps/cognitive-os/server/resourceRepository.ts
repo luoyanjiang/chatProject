@@ -1,0 +1,321 @@
+import { buildChannelObjectIndexes } from '../src/domain/channelObjects';
+import { projectBackendResources } from '../src/domain/backendResources';
+import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
+import type {
+  ActionItem,
+  AuditEvent,
+  BackendWorkerCycleRun,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+  ExternalInformationScanRun,
+  ExternalInformationSource,
+  ExternalScannerJob,
+  IdeaRecord,
+  KnowledgeCandidate,
+  PostLaunchReviewSession,
+  ProductionWorkOrder,
+  ProjectHandoffPayload,
+  ProjectInitiationPackage,
+  ProjectManagementConnectorConfig,
+  ProjectManagementConnectorJob,
+  ProjectManagementConnectorRequest,
+} from '../src/domain/types';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
+import type { WorkspaceStore } from './workspaceStore';
+
+export const resourceTableNames = [
+  'channels',
+  'channel_members',
+  'channel_messages',
+  'ideas',
+  'project_initiation_packages',
+  'project_handoff_payloads',
+  'post_launch_review_sessions',
+  'actions',
+  'knowledge_candidates',
+  'external_information_sources',
+  'external_scanner_jobs',
+  'external_information_scan_runs',
+  'production_work_orders',
+  'workflow_outbox_items',
+  'workflow_outbox_worker_runs',
+  'backend_worker_cycles',
+  'connector_configs',
+  'connector_requests',
+  'connector_jobs',
+  'audit_events',
+] as const;
+
+export type ResourceTableName = (typeof resourceTableNames)[number];
+
+export type ResourceRowByTable = {
+  channels: Channel;
+  channel_members: ChannelMember;
+  channel_messages: ChannelMessage;
+  ideas: IdeaRecord;
+  project_initiation_packages: ProjectInitiationPackage;
+  project_handoff_payloads: ProjectHandoffPayload;
+  post_launch_review_sessions: PostLaunchReviewSession;
+  actions: ActionItem;
+  knowledge_candidates: KnowledgeCandidate;
+  external_information_sources: ExternalInformationSource;
+  external_scanner_jobs: ExternalScannerJob;
+  external_information_scan_runs: ExternalInformationScanRun;
+  production_work_orders: ProductionWorkOrder;
+  workflow_outbox_items: WorkflowOutboxItem;
+  workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
+  backend_worker_cycles: BackendWorkerCycleRun;
+  connector_configs: ProjectManagementConnectorConfig;
+  connector_requests: ProjectManagementConnectorRequest;
+  connector_jobs: ProjectManagementConnectorJob;
+  audit_events: AuditEvent;
+};
+
+export interface ResourceTable<Row = unknown> {
+  name: ResourceTableName;
+  primaryKey: string;
+  order: string[];
+  rows: Record<string, Row>;
+}
+
+export type ResourceTableSet = {
+  [TableName in ResourceTableName]: ResourceTable<ResourceRowByTable[TableName]>;
+};
+
+export interface CognitiveOsResourceDatabase {
+  schemaVersion: 'cognitive-os.resource-db.v1';
+  workspaceId: string;
+  updatedAt: string;
+  tables: ResourceTableSet;
+}
+
+export interface SnapshotResourceRepositoryOptions {
+  now?: () => string;
+}
+
+const compactDate = (value: string) => value.slice(0, 10);
+
+const getResourceId = (row: unknown) => {
+  const candidate = row as {
+    id?: string;
+    packageId?: string;
+    targetSystem?: string;
+  };
+
+  return candidate.id ?? candidate.packageId ?? candidate.targetSystem;
+};
+
+const toTable = <TableName extends ResourceTableName>(
+  name: TableName,
+  rows: ResourceRowByTable[TableName][],
+  primaryKey = 'id',
+): ResourceTable<ResourceRowByTable[TableName]> => {
+  const pairs = rows
+    .map((row) => [getResourceId(row), row] as const)
+    .filter((pair): pair is readonly [string, ResourceRowByTable[TableName]] => typeof pair[0] === 'string');
+
+  return {
+    name,
+    primaryKey,
+    order: pairs.map(([id]) => id),
+    rows: Object.fromEntries(pairs),
+  };
+};
+
+export function buildResourceDatabaseFromSnapshot({
+  now,
+  snapshot,
+  workspaceId,
+}: {
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+  now: string;
+}): CognitiveOsResourceDatabase {
+  const channelObjectIndexes = buildChannelObjectIndexes(snapshot, snapshot.uiState.handoffTargetSystem);
+  const resources = projectBackendResources(snapshot, {
+    channelObjectIndexes,
+  });
+
+  return {
+    schemaVersion: 'cognitive-os.resource-db.v1',
+    workspaceId,
+    updatedAt: now,
+    tables: {
+      actions: toTable('actions', resources.actions),
+      audit_events: toTable('audit_events', resources.auditEvents),
+      backend_worker_cycles: toTable('backend_worker_cycles', resources.backendWorkerCycles),
+      channel_members: toTable('channel_members', resources.channelMembers),
+      channel_messages: toTable('channel_messages', resources.channelMessages),
+      channels: toTable('channels', resources.channels),
+      connector_configs: toTable('connector_configs', Object.values(snapshot.connectorConfigs), 'targetSystem'),
+      connector_jobs: toTable('connector_jobs', Object.values(snapshot.connectorJobs)),
+      connector_requests: toTable('connector_requests', Object.values(snapshot.connectorRequests)),
+      external_information_scan_runs: toTable(
+        'external_information_scan_runs',
+        resources.externalInformationScanRuns,
+      ),
+      external_information_sources: toTable('external_information_sources', resources.externalInformationSources),
+      external_scanner_jobs: toTable('external_scanner_jobs', resources.externalScannerJobs),
+      ideas: toTable('ideas', resources.ideas),
+      knowledge_candidates: toTable('knowledge_candidates', resources.knowledgeCandidates),
+      post_launch_review_sessions: toTable('post_launch_review_sessions', resources.postLaunchReviewSessions),
+      production_work_orders: toTable('production_work_orders', resources.productionWorkOrders),
+      project_handoff_payloads: toTable('project_handoff_payloads', resources.projectHandoffPayloads),
+      project_initiation_packages: toTable(
+        'project_initiation_packages',
+        resources.projectInitiationPackages,
+        'packageId',
+      ),
+      workflow_outbox_items: toTable('workflow_outbox_items', resources.workflowOutboxItems),
+      workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
+    },
+  };
+}
+
+const nativeCollectionAccessors = {
+  actions: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.actions,
+    set: (snapshot: CognitiveOsSnapshot, rows: ActionItem[]) => ({ ...snapshot, actions: rows }),
+  },
+  audit_events: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.auditEvents,
+    set: (snapshot: CognitiveOsSnapshot, rows: AuditEvent[]) => ({ ...snapshot, auditEvents: rows }),
+  },
+  backend_worker_cycles: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.backendWorkerCycles,
+    set: (snapshot: CognitiveOsSnapshot, rows: BackendWorkerCycleRun[]) => ({
+      ...snapshot,
+      backendWorkerCycles: rows,
+    }),
+  },
+  channel_members: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMembers,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelMember[]) => ({ ...snapshot, channelMembers: rows }),
+  },
+  channel_messages: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMessages,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelMessage[]) => ({ ...snapshot, channelMessages: rows }),
+  },
+  channels: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channels,
+    set: (snapshot: CognitiveOsSnapshot, rows: Channel[]) => ({ ...snapshot, channels: rows }),
+  },
+  external_information_scan_runs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.externalInformationScanRuns,
+    set: (snapshot: CognitiveOsSnapshot, rows: ExternalInformationScanRun[]) => ({
+      ...snapshot,
+      externalInformationScanRuns: rows,
+    }),
+  },
+  external_information_sources: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.externalInformationSources,
+    set: (snapshot: CognitiveOsSnapshot, rows: ExternalInformationSource[]) => ({
+      ...snapshot,
+      externalInformationSources: rows,
+    }),
+  },
+  external_scanner_jobs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.externalScannerJobs,
+    set: (snapshot: CognitiveOsSnapshot, rows: ExternalScannerJob[]) => ({ ...snapshot, externalScannerJobs: rows }),
+  },
+  ideas: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.ideas,
+    set: (snapshot: CognitiveOsSnapshot, rows: IdeaRecord[]) => ({ ...snapshot, ideas: rows }),
+  },
+  knowledge_candidates: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.knowledgeCandidates,
+    set: (snapshot: CognitiveOsSnapshot, rows: KnowledgeCandidate[]) => ({ ...snapshot, knowledgeCandidates: rows }),
+  },
+  workflow_outbox_items: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.workflowOutboxItems,
+    set: (snapshot: CognitiveOsSnapshot, rows: WorkflowOutboxItem[]) => ({
+      ...snapshot,
+      workflowOutboxItems: rows,
+    }),
+  },
+  workflow_outbox_worker_runs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.workflowOutboxWorkerRuns,
+    set: (snapshot: CognitiveOsSnapshot, rows: WorkflowOutboxWorkerRun[]) => ({
+      ...snapshot,
+      workflowOutboxWorkerRuns: rows,
+    }),
+  },
+} as const;
+
+type NativeCollectionName = keyof typeof nativeCollectionAccessors;
+
+const isNativeCollectionName = (value: ResourceTableName): value is NativeCollectionName =>
+  value in nativeCollectionAccessors;
+
+export class SnapshotResourceRepository {
+  private readonly store: WorkspaceStore;
+  private readonly now: () => string;
+
+  constructor(store: WorkspaceStore, options: SnapshotResourceRepositoryOptions = {}) {
+    this.store = store;
+    this.now = options.now ?? (() => new Date().toISOString());
+  }
+
+  async loadDatabase(workspaceId: string): Promise<CognitiveOsResourceDatabase> {
+    return buildResourceDatabaseFromSnapshot({
+      snapshot: await this.store.getSnapshot(workspaceId),
+      workspaceId,
+      now: this.now(),
+    });
+  }
+
+  async list<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+  ): Promise<ResourceRowByTable[TableName][]> {
+    const database = await this.loadDatabase(workspaceId);
+    const table = database.tables[tableName] as ResourceTable<ResourceRowByTable[TableName]>;
+
+    return table.order.map((id) => table.rows[id]).filter((row): row is ResourceRowByTable[TableName] => !!row);
+  }
+
+  async get<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ): Promise<ResourceRowByTable[TableName] | undefined> {
+    const database = await this.loadDatabase(workspaceId);
+    const table = database.tables[tableName] as ResourceTable<ResourceRowByTable[TableName]>;
+
+    return table.rows[id];
+  }
+
+  async upsert<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    row: ResourceRowByTable[TableName],
+  ): Promise<ResourceRowByTable[TableName]> {
+    if (!isNativeCollectionName(tableName)) {
+      throw new Error(`Resource table ${tableName} is read-only because it is generated by domain read models.`);
+    }
+
+    const id = getResourceId(row);
+    if (!id) {
+      throw new Error(`Resource table ${tableName} rows must expose an id-like primary key.`);
+    }
+
+    const snapshot = await this.store.getSnapshot(workspaceId);
+    const accessor = nativeCollectionAccessors[tableName];
+    const currentRows = accessor.get(snapshot) as Array<ResourceRowByTable[TableName]>;
+    const nextRows = currentRows.some((item) => getResourceId(item) === id)
+      ? currentRows.map((item) => (getResourceId(item) === id ? row : item))
+      : [row, ...currentRows];
+    const nextSnapshot = accessor.set(snapshot, nextRows as never);
+    await this.store.putSnapshot(workspaceId, {
+      ...nextSnapshot,
+      persistedAt: this.now(),
+    });
+
+    return row;
+  }
+
+  buildDailyPartitionKey() {
+    return compactDate(this.now());
+  }
+}

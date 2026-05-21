@@ -8,7 +8,10 @@ import {
   buildProductionPipeline,
 } from '../../src/domain/selectors';
 import type { IdeaRecord, ProjectManagementConnectorRequest } from '../../src/domain/types';
-import { runPlaneProjectManagementAdapter } from './planeProjectManagementAdapter';
+import {
+  runPlaneProjectManagementAdapter,
+  validatePlaneProjectManagementAdapterConfig,
+} from './planeProjectManagementAdapter';
 
 const idea: IdeaRecord = {
   id: 'idea-roi',
@@ -123,6 +126,61 @@ afterEach(async () => {
 });
 
 describe('Plane project management adapter', () => {
+  it('validates live Plane configuration with a lightweight project-list request', async () => {
+    const requests: Array<{ url: string; method: string; headers: HeadersInit | undefined }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: init?.headers,
+      });
+
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const validation = await validatePlaneProjectManagementAdapterConfig({
+      apiKey: 'plane-secret',
+      baseUrl: 'https://api.plane.so',
+      fetchFn,
+      now: () => '2026-05-21T11:25:00.000Z',
+      workspaceSlug: 'acme',
+    });
+
+    expect(validation).toEqual({
+      checkedAt: '2026-05-21T11:25:00.000Z',
+      errorCode: undefined,
+      errorMessage: undefined,
+      missingFields: [],
+      status: 'ready',
+      targetSystem: 'plane',
+      validationUrl: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+    });
+    expect(requests).toEqual([
+      expect.objectContaining({
+        method: 'GET',
+        url: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+      }),
+    ]);
+  });
+
+  it('returns actionable Plane validation errors for missing configuration', async () => {
+    const validation = await validatePlaneProjectManagementAdapterConfig({
+      baseUrl: 'https://api.plane.so',
+      workspaceSlug: '',
+      apiKey: '',
+      now: () => '2026-05-21T11:25:00.000Z',
+    });
+
+    expect(validation).toMatchObject({
+      status: 'not_configured',
+      missingFields: ['workspaceSlug', 'apiKey'],
+      errorCode: 'MISSING_PLANE_CONFIG',
+    });
+  });
+
   it('creates a Plane project, work items, and project pages with traceable external ids', async () => {
     const request = buildPlaneRequest();
     const server = await startPlaneServer();

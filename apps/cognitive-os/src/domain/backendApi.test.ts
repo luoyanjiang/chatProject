@@ -7,6 +7,7 @@ import {
 import {
   createCognitiveOsBackendCommandApi,
   createCognitiveOsBackendApi,
+  createCognitiveOsBackendResourceApi,
   createCognitiveOsClientApi,
   resolveCognitiveOsApiMode,
 } from './backendApi';
@@ -392,6 +393,74 @@ describe('cognitive os backend api client', () => {
           triggeredBy: 'worker-console',
           workspaceIds: ['ws-workers'],
         },
+      },
+    ]);
+  });
+
+  it('loads channel-scoped resources through resource-specific backend endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-resources',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+        });
+
+        if (String(input).endsWith('/channels')) {
+          return jsonResponse(snapshot.channels);
+        }
+        if (String(input).endsWith('/channels/channel-sales/ideas')) {
+          return jsonResponse(snapshot.ideas.filter((idea) => idea.sourceChannelId === 'channel-sales'));
+        }
+        if (String(input).endsWith('/channels/channel-sales/project-packages')) {
+          return jsonResponse([{ packageId: 'pip-idea-roi', ideaId: 'idea-roi' }]);
+        }
+        if (String(input).endsWith('/worker-operations')) {
+          return jsonResponse({
+            backendWorkerCycles: [],
+            connectorJobs: [],
+            workflowOutboxItems: [],
+            workflowOutboxWorkerRuns: [],
+          });
+        }
+
+        return jsonResponse([]);
+      },
+    });
+
+    const channels = await resourceApi.listChannels();
+    const ideas = await resourceApi.listIdeas('channel-sales');
+    const projectPackages = await resourceApi.listProjectPackages('channel-sales');
+    const workerOperations = await resourceApi.listWorkerOperations();
+
+    expect(channels.map((channel) => channel.id)).toContain('channel-sales');
+    expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
+    expect(projectPackages).toEqual([expect.objectContaining({ packageId: 'pip-idea-roi' })]);
+    expect(workerOperations).toEqual({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/ideas',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/project-packages',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',
+        method: 'GET',
       },
     ]);
   });

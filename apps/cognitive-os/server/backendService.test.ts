@@ -226,6 +226,42 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resources': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const channels = await service.handle(jsonRequest('/api/workspaces/ws-resources/channels'));
+    const channelMessages = await service.handle(
+      jsonRequest('/api/workspaces/ws-resources/channels/channel-sales/messages'),
+    );
+    const ideas = await service.handle(jsonRequest('/api/workspaces/ws-resources/channels/channel-sales/ideas'));
+    const projectPackages = await service.handle(
+      jsonRequest('/api/workspaces/ws-resources/channels/channel-sales/project-packages'),
+    );
+    const workerOperations = await service.handle(jsonRequest('/api/workspaces/ws-resources/worker-operations'));
+
+    expect((await readJson<Array<{ id: string }>>(channels)).map((channel) => channel.id)).toContain('channel-sales');
+    expect((await readJson<Array<{ channelId: string }>>(channelMessages)).every(
+      (message) => message.channelId === 'channel-sales',
+    )).toBe(true);
+    expect((await readJson<Array<{ sourceChannelId: string }>>(ideas)).every(
+      (idea) => idea.sourceChannelId === 'channel-sales',
+    )).toBe(true);
+    expect((await readJson<Array<{ packageId: string }>>(projectPackages)).map((item) => item.packageId)).toContain(
+      'pip-idea-roi',
+    );
+    expect(await readJson<{ workflowOutboxItems: unknown[]; connectorJobs: unknown[] }>(workerOperations)).toMatchObject(
+      {
+        workflowOutboxItems: [],
+        connectorJobs: [],
+      },
+    );
+  });
+
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
@@ -504,6 +540,45 @@ describe('cognitive os backend service', () => {
     expect(reloaded.connectorJobs['idea-roi:plane']).toMatchObject({
       status: 'succeeded',
     });
+  });
+
+  it('validates Plane connector configuration through the backend boundary', async () => {
+    const requests: Array<{ url?: string; method?: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+      });
+
+      return new Response(JSON.stringify({ results: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      planeConnector: {
+        apiKey: 'plane-token',
+        baseUrl: 'https://api.plane.so',
+        fetchFn,
+        workspaceSlug: 'acme',
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(jsonRequest('/api/connectors/plane/validate', {}));
+    const payload = await readJson<{ status: string; validationUrl: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      status: 'ready',
+      validationUrl: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+    });
+    expect(requests).toEqual([
+      {
+        method: 'GET',
+        url: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+      },
+    ]);
   });
 
   it('accepts external scanner webhook results idempotently and updates source health metadata', async () => {
@@ -791,6 +866,73 @@ describe('cognitive os backend service', () => {
       status: 'Researching',
     });
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
+  });
+
+  it('runs agent runtime tasks through the backend and persists generated messages', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T15:00:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T15:00:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent/agent-runtime/run', {
+        actor: 'AI 讨论主持',
+        channelId: 'channel-sales',
+        kind: 'daily_summary',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.action).toBe('agent_runtime.daily_summary');
+    expect(payload.snapshot.channelMessages[0]).toMatchObject({
+      authorKind: 'ai',
+      kind: 'summary_card',
+    });
+  });
+
+  it('serves identity access context and mints channel admin approval tokens', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-identity': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T15:05:00.000Z' });
+
+    const contextResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-identity/identity/context?userId=member-sales-owner&channelId=channel-sales'),
+    );
+    const tokenResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-identity/approvals/admin-token', {
+        channelId: 'channel-sales',
+        operation: 'channel_idea_candidate_review',
+        ttlMinutes: 10,
+        userId: 'member-sales-owner',
+      }),
+    );
+    const deniedResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-identity/approvals/admin-token', {
+        channelId: 'channel-sales',
+        operation: 'channel_idea_candidate_review',
+        userId: 'member-product',
+      }),
+    );
+
+    expect(await readJson<{ role: string; canApproveKnowledge: boolean }>(contextResponse)).toMatchObject({
+      role: 'channel_admin',
+      canApproveKnowledge: true,
+    });
+    expect(await readJson<{ token: string; expiresAt: string }>(tokenResponse)).toMatchObject({
+      token: expect.stringContaining('approval:'),
+      expiresAt: '2026-05-21T15:15:00.000Z',
+    });
+    expect(deniedResponse.status).toBe(403);
   });
 
   it('completes idea research through a backend command endpoint', async () => {

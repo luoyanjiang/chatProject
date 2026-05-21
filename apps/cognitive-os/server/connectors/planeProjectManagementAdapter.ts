@@ -13,6 +13,16 @@ export interface PlaneProjectManagementAdapterConfig {
   now?: () => string;
 }
 
+export interface PlaneProjectManagementAdapterValidation {
+  targetSystem: 'plane';
+  status: 'ready' | 'not_configured' | 'failed';
+  checkedAt: string;
+  validationUrl?: string;
+  missingFields: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 const defaultRetryAfterSeconds = 300;
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
@@ -86,6 +96,78 @@ const toPlanePageBody = (document: ProjectManagementAdapterDocument) => ({
   external_source: 'cognitive-os',
   external_id: document.externalKey,
 });
+
+const missingPlaneConfigFields = (config: PlaneProjectManagementAdapterConfig) =>
+  ([
+    ['baseUrl', config.baseUrl],
+    ['workspaceSlug', config.workspaceSlug],
+    ['apiKey', config.apiKey],
+  ] as const)
+    .filter(([, value]) => !value)
+    .map(([field]) => field);
+
+export async function validatePlaneProjectManagementAdapterConfig(
+  config: PlaneProjectManagementAdapterConfig,
+): Promise<PlaneProjectManagementAdapterValidation> {
+  const checkedAt = config.now?.() ?? new Date().toISOString();
+  const missingFields = missingPlaneConfigFields(config);
+
+  if (missingFields.length > 0) {
+    return {
+      targetSystem: 'plane',
+      status: 'not_configured',
+      checkedAt,
+      missingFields,
+      errorCode: 'MISSING_PLANE_CONFIG',
+      errorMessage: 'Plane connector requires baseUrl, workspaceSlug, and apiKey.',
+    };
+  }
+
+  const fetchFn = config.fetchFn ?? fetch;
+  const validationUrl = `${trimTrailingSlash(config.baseUrl!)}/api/v1/workspaces/${config.workspaceSlug}/projects/`;
+
+  try {
+    const response = await fetchFn(validationUrl, {
+      method: 'GET',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': config.apiKey!,
+      },
+    });
+
+    if (!response.ok) {
+      return {
+        targetSystem: 'plane',
+        status: 'failed',
+        checkedAt,
+        validationUrl,
+        missingFields: [],
+        errorCode: `PLANE_HTTP_${response.status}`,
+        errorMessage: await extractErrorMessage(response),
+      };
+    }
+
+    return {
+      targetSystem: 'plane',
+      status: 'ready',
+      checkedAt,
+      validationUrl,
+      missingFields: [],
+      errorCode: undefined,
+      errorMessage: undefined,
+    };
+  } catch (error) {
+    return {
+      targetSystem: 'plane',
+      status: 'failed',
+      checkedAt,
+      validationUrl,
+      missingFields: [],
+      errorCode: 'PLANE_NETWORK_ERROR',
+      errorMessage: error instanceof Error ? error.message : 'Plane endpoint is unreachable.',
+    };
+  }
+}
 
 export async function runPlaneProjectManagementAdapter(
   request: ProjectManagementConnectorRequest,

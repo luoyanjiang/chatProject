@@ -7,10 +7,15 @@ import {
   type SnapshotStorage,
 } from './mockApi';
 import type { WorkflowEffect } from './workflowCommands';
-import type { WorkflowOutboxItem } from './workflowOutbox';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   AuditEvent,
   BackendWorkerCycleRun,
+  Channel,
+  ChannelMessage,
+  IdeaRecord,
+  ProjectHandoffPayload,
+  ProjectInitiationPackage,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementTargetSystem,
@@ -106,6 +111,22 @@ export interface CognitiveOsBackendCommandApi {
   ) => Promise<CognitiveOsBackendConnectorJobRunResponse>;
 }
 
+export interface CognitiveOsBackendWorkerOperations {
+  backendWorkerCycles: BackendWorkerCycleRun[];
+  connectorJobs: ProjectManagementConnectorJob[];
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+}
+
+export interface CognitiveOsBackendResourceApi {
+  listChannels: () => Promise<Channel[]>;
+  listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
+  listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
+  listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
+  listProjectHandoffs: () => Promise<ProjectHandoffPayload[]>;
+  listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
+}
+
 export type CognitiveOsApiMode =
   | {
       mode: 'backend';
@@ -145,6 +166,9 @@ const connectorJobRunPath = (baseUrl: string, jobId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/connector-jobs/${encodeURIComponent(jobId)}/run`;
 
 const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/backend-worker/run-cycle`;
+
+const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
 
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'action_decision') {
@@ -332,6 +356,26 @@ export function createCognitiveOsBackendCommandApi(
           }),
         }),
       ),
+  };
+}
+
+export function createCognitiveOsBackendResourceApi(
+  options: CognitiveOsBackendApiOptions,
+): CognitiveOsBackendResourceApi {
+  const fetchFn = options.fetchFn ?? fetch;
+  const workspaceId = options.workspaceId ?? defaultWorkspaceId;
+  const load = async <T>(resourcePath: string) =>
+    readJson<T>(await fetchFn(workspaceResourcePath(options.baseUrl, workspaceId, resourcePath)));
+
+  return {
+    listChannels: () => load<Channel[]>('/channels'),
+    listChannelMessages: (channelId) =>
+      load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
+    listIdeas: (channelId) => load<IdeaRecord[]>(`/channels/${encodeURIComponent(channelId)}/ideas`),
+    listProjectPackages: (channelId) =>
+      load<ProjectInitiationPackage[]>(`/channels/${encodeURIComponent(channelId)}/project-packages`),
+    listProjectHandoffs: () => load<ProjectHandoffPayload[]>('/project-handoffs'),
+    listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
   };
 }
 
