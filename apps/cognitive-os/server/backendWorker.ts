@@ -17,6 +17,7 @@ import {
   buildProjectManagementAdapterPayload,
   buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
+  transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { runGenericProjectManagementAdapter, type GenericProjectManagementAdapterConfig } from './connectors/genericProjectManagementAdapter';
 import { runPlaneProjectManagementAdapter, type PlaneProjectManagementAdapterConfig } from './connectors/planeProjectManagementAdapter';
@@ -130,6 +131,61 @@ const materializeProjectHandoffConnectorJobs = (snapshot: CognitiveOsSnapshot) =
   };
 };
 
+const applyAgentRunOutboxSideEffects = ({
+  now,
+  outboxResult,
+  snapshot,
+  triggeredBy,
+}: {
+  now: string;
+  outboxResult: ReturnType<typeof runWorkflowOutboxWorkerBatch>;
+  snapshot: CognitiveOsSnapshot;
+  triggeredBy: string;
+}): CognitiveOsSnapshot => {
+  let workOrderOverrides = snapshot.workOrderOverrides;
+  let auditEvents = snapshot.auditEvents;
+
+  for (const itemResult of outboxResult.run.itemResults) {
+    if (itemResult.kind !== 'agent_run' || itemResult.status !== 'succeeded') {
+      continue;
+    }
+
+    const outboxItem = outboxResult.items.find((item) => item.id === itemResult.outboxItemId);
+    const workOrderId = typeof outboxItem?.payload.workOrderId === 'string' ? outboxItem.payload.workOrderId : undefined;
+    const workOrder = workOrderId ? workOrderOverrides[workOrderId] : undefined;
+
+    if (!workOrder || workOrder.status !== 'running') {
+      continue;
+    }
+
+    const transition = transitionProductionWorkOrder(workOrder, 'complete', triggeredBy);
+    const completedWorkOrder = {
+      ...transition.item,
+      completedAt: now,
+      updatedAt: now,
+    };
+    const auditEvent = {
+      ...transition.auditEvent,
+      actor: triggeredBy,
+      createdAt: now,
+    };
+
+    workOrderOverrides = {
+      ...workOrderOverrides,
+      [completedWorkOrder.id]: completedWorkOrder,
+    };
+    auditEvents = [auditEvent, ...auditEvents.filter((event) => event.id !== auditEvent.id)].slice(0, 50);
+  }
+
+  return workOrderOverrides === snapshot.workOrderOverrides
+    ? snapshot
+    : {
+        ...snapshot,
+        auditEvents,
+        workOrderOverrides,
+      };
+};
+
 const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
   options: CognitiveOsBackendWorkerCycleOptions,
@@ -174,11 +230,16 @@ export async function runCognitiveOsBackendWorkerCycle(
         triggeredBy,
       });
       outboxProcessedCount = outboxResult.processedCount;
-      snapshot = {
-        ...snapshot,
-        workflowOutboxItems: outboxResult.items,
-        workflowOutboxWorkerRuns: [outboxResult.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
-      };
+      snapshot = applyAgentRunOutboxSideEffects({
+        now,
+        outboxResult,
+        snapshot: {
+          ...snapshot,
+          workflowOutboxItems: outboxResult.items,
+          workflowOutboxWorkerRuns: [outboxResult.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
+        },
+        triggeredBy,
+      });
     }
 
     const materialized = materializeProjectHandoffConnectorJobs(snapshot);

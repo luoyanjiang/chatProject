@@ -46,4 +46,40 @@ describe('external scanner service', () => {
     expect(reloaded.externalInformationScanRuns).toHaveLength(1);
     expect(reloaded.externalInformationScanRuns[0].createdBy).toBe('external_scanner_service');
   });
+
+  it('polls enabled information sources from the main system resource API and posts each result back', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-cycle': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-21T15:01:00.000Z',
+    });
+    const backend = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-05-21T15:01:00.000Z',
+    });
+
+    const { runExternalScannerServiceCycle } = await import('./externalScannerService');
+    const result = await runExternalScannerServiceCycle({
+      backendBaseUrl: 'http://localhost',
+      fetchFn: (input, init) => backend.handle(new Request(input, init)),
+      now: () => '2026-05-21T15:00:00.000Z',
+      workspaceId: 'ws-scanner-cycle',
+    });
+    const reloaded = await store.getSnapshot('ws-scanner-cycle');
+
+    expect(result).toMatchObject({
+      sourceCount: snapshot.externalInformationSources.length,
+      enabledSourceCount: snapshot.externalInformationSources.filter((source) => source.enabled).length,
+      succeededCount: snapshot.externalInformationSources.filter((source) => source.enabled).length,
+      failedCount: 0,
+    });
+    expect(reloaded.externalInformationScanRuns).toHaveLength(
+      snapshot.externalInformationSources.filter((source) => source.enabled).length,
+    );
+  });
 });

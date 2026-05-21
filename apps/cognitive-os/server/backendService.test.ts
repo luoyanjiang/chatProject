@@ -774,6 +774,52 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('requires project admin or channel admin approval token for project approval', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-token': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:40:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:40:00.000Z' });
+
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-project-token/commands/project-submit', {
+        ideaId: 'idea-roi',
+        actor: 'project-owner',
+      }),
+    );
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-token/commands/project-approve', {
+        ideaId: 'idea-roi',
+        actor: 'member-product',
+        targetSystem: 'generic',
+      }),
+    );
+    const tokenResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-token/approvals/admin-token', {
+        channelId: 'channel-sales',
+        operation: 'project_approve',
+        userId: 'member-sales-owner',
+      }),
+    );
+    const tokenPayload = await readJson<{ token: string }>(tokenResponse);
+    const approved = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-token/commands/project-approve', {
+        approvalToken: tokenPayload.token,
+        ideaId: 'idea-roi',
+        actor: 'member-sales-owner',
+        targetSystem: 'generic',
+      }),
+    );
+    const approvedPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(approved);
+
+    expect(denied.status).toBe(403);
+    expect(tokenResponse.status).toBe(200);
+    expect(approved.status).toBe(200);
+    expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
+  });
+
   it('starts production work orders through a backend command endpoint and queues agent execution', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
@@ -933,6 +979,50 @@ describe('cognitive os backend service', () => {
       expiresAt: '2026-05-21T15:15:00.000Z',
     });
     expect(deniedResponse.status).toBe(403);
+  });
+
+  it('serves generated API contracts and post-launch review bundles', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-contracts': {
+          ...snapshot,
+          projectStatuses: {
+            'idea-roi': 'approved',
+          },
+        },
+      },
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T16:00:00.000Z' });
+
+    const contractResponse = await service.handle(jsonRequest('/api/contracts/cognitive-os'));
+    const reviewResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-contracts/post-launch-reviews/idea-roi?targetSystem=generic'),
+    );
+    const contract = await readJson<{
+      schemaVersion: string;
+      endpointGroups: Array<{ group: string; endpoints: Array<{ method: string; path: string }> }>;
+    }>(contractResponse);
+    const review = await readJson<{
+      analysis: { metricModels: Array<{ sql: string }> };
+      knowledgeIntakePackage: { targetKnowledgeBase: string; artifacts: unknown[] };
+      reviewSession: { title: string };
+    }>(reviewResponse);
+
+    expect(contractResponse.status).toBe(200);
+    expect(contract.endpointGroups.map((group) => group.group)).toEqual(
+      expect.arrayContaining(['resources', 'commands', 'external-scanner', 'agent-runtime', 'identity']),
+    );
+    expect(
+      contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`)),
+    ).toContain('GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId');
+    expect(reviewResponse.status).toBe(200);
+    expect(review.analysis.metricModels[0].sql).toContain('fact_project_metric_daily');
+    expect(review.reviewSession.title).toContain('复盘');
+    expect(review.knowledgeIntakePackage).toMatchObject({
+      targetKnowledgeBase: 'Knowledge OS',
+    });
+    expect(review.knowledgeIntakePackage.artifacts.length).toBeGreaterThan(0);
   });
 
   it('completes idea research through a backend command endpoint', async () => {

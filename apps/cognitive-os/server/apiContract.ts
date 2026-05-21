@@ -1,0 +1,82 @@
+import { buildBackendApiContract } from '../src/domain/backendResources';
+
+export interface CognitiveOsApiContractEndpoint {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  path: string;
+  summary: string;
+}
+
+export interface CognitiveOsApiContractGroup {
+  group: string;
+  endpoints: CognitiveOsApiContractEndpoint[];
+}
+
+export interface CognitiveOsApiContract {
+  schemaVersion: 'cognitive-os.api-contract.v1';
+  generatedAt: string;
+  capabilityContracts: ReturnType<typeof buildBackendApiContract>;
+  endpointGroups: CognitiveOsApiContractGroup[];
+}
+
+export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString()): CognitiveOsApiContract {
+  return {
+    schemaVersion: 'cognitive-os.api-contract.v1',
+    generatedAt,
+    capabilityContracts: buildBackendApiContract(),
+    endpointGroups: [
+      {
+        group: 'resources',
+        endpoints: [
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels', summary: 'List channels.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'List channel messages.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/ideas', summary: 'List channel ideas.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'List normalized resource table rows.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation read model.' },
+        ],
+      },
+      {
+        group: 'commands',
+        endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/channel-idea-candidate-review', summary: 'Review an AI-generated channel idea.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/idea-research-complete', summary: 'Complete idea research.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-submit', summary: 'Submit a project package.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-approve', summary: 'Approve a project package with approval governance.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
+        ],
+      },
+      {
+        group: 'external-scanner',
+        endpoints: [
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/external-sources', summary: 'List channel information sources.' },
+          { method: 'POST', path: '/api/external-scanner/webhooks/results', summary: 'Receive scanner result packets.' },
+        ],
+      },
+      {
+        group: 'agent-runtime',
+        endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agent-runtime/run', summary: 'Run a deterministic agent runtime task.' },
+        ],
+      },
+      {
+        group: 'identity',
+        endpoints: [
+          { method: 'GET', path: '/api/workspaces/:workspaceId/identity/context', summary: 'Resolve channel access context.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/approvals/admin-token', summary: 'Mint scoped admin approval tokens.' },
+        ],
+      },
+      {
+        group: 'connectors',
+        endpoints: [
+          { method: 'POST', path: '/api/connectors/plane/validate', summary: 'Validate Plane live connector configuration.' },
+          { method: 'POST', path: '/api/connector-jobs/:jobId/run', summary: 'Run a queued connector job.' },
+        ],
+      },
+      {
+        group: 'post-launch-review',
+        endpoints: [
+          { method: 'GET', path: '/api/workspaces/:workspaceId/post-launch-reviews/:ideaId', summary: 'Generate analysis, review session, and knowledge intake package.' },
+        ],
+      },
+    ],
+  };
+}

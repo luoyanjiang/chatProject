@@ -8,9 +8,11 @@ import {
   buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
+  buildProductionWorkOrders,
 } from '../src/domain/selectors';
 import {
   createActionApprovalOutboxItem,
+  createAgentRunOutboxItem,
   createProjectHandoffOutboxItem,
   transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
@@ -403,5 +405,64 @@ describe('backend automation worker', () => {
       },
     });
     expect(reloaded.handoffStatuses['idea-roi:plane']).toBe('sent');
+  });
+
+  it('applies agent runtime side effects for successful agent_run outbox items', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-21T16:30:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const runningWorkOrder = {
+      ...buildProductionPipeline(projectPackage).workstreams[0].tasks[0],
+    };
+    const workOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage))[0];
+    const startedWorkOrder = {
+      ...workOrder,
+      status: 'running' as const,
+      startedAt: '2026-05-21T16:00:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-run': {
+          ...snapshot,
+          projectStatuses: {
+            [idea.id]: 'approved',
+          },
+          workOrderOverrides: {
+            [startedWorkOrder.id]: startedWorkOrder,
+          },
+          workflowOutboxItems: [createAgentRunOutboxItem(startedWorkOrder, '2026-05-21T16:00:00.000Z')],
+        },
+      },
+      now: () => now,
+    });
+
+    expect(runningWorkOrder.id).toBeDefined();
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      now: () => now,
+      triggeredBy: 'agent-runtime-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-agent-run');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(reloaded.workflowOutboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      status: 'succeeded',
+    });
+    expect(reloaded.workOrderOverrides[startedWorkOrder.id]).toMatchObject({
+      status: 'completed',
+      completedAt: now,
+    });
+    expect(reloaded.auditEvents[0]).toMatchObject({
+      action: 'work_order.completed',
+      actor: 'agent-runtime-worker',
+      targetId: startedWorkOrder.id,
+    });
   });
 });

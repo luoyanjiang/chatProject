@@ -37,10 +37,13 @@ import {
 import {
   createCognitiveOsBackendCommandApi,
   createCognitiveOsClientApi,
+  createCognitiveOsBackendResourceApi,
   resolveCognitiveOsApiMode,
   type CognitiveOsApiMode,
   type CognitiveOsBackendWorkflowCommand,
+  type PlaneConnectorValidationResult,
 } from './domain/backendApi';
+import { hydrateSnapshotWithBackendResources } from './domain/backendResourceHydration';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
   buildChannelDailyInsight,
@@ -84,6 +87,7 @@ import {
   resolveIdeaLifecycleStage,
   type IdeaWorkspaceTabKey,
 } from './domain/ideaWorkspace';
+import { buildIdeaDetailViewModel, type IdeaDetailViewModel } from './domain/ideaDetailView';
 import {
   buildProjectHandoffOperationTimeline,
   formatProjectHandoffOperationStepStatus,
@@ -295,6 +299,13 @@ const cognitiveOsCommandApi =
         workspaceId: cognitiveOsApiMode.workspaceId,
       })
     : undefined;
+const cognitiveOsResourceApi =
+  cognitiveOsApiMode.mode === 'backend'
+    ? createCognitiveOsBackendResourceApi({
+        baseUrl: cognitiveOsApiMode.backendBaseUrl,
+        workspaceId: cognitiveOsApiMode.workspaceId,
+      })
+    : undefined;
 
 function App() {
   const [activeView, setActiveView] = useState<ViewKey>(initialSnapshot.uiState.activeView);
@@ -375,6 +386,7 @@ function App() {
   const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
   const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
+  const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
 
   const applySnapshotToState = useCallback(
     (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
@@ -438,9 +450,29 @@ function App() {
   useEffect(() => {
     let isMounted = true;
 
-    void cognitiveOsApi.loadSnapshot().then((snapshot) => {
+    void cognitiveOsApi.loadSnapshot().then(async (loadedSnapshot) => {
       if (!isMounted) {
         return;
+      }
+
+      let snapshot = loadedSnapshot;
+      if (cognitiveOsResourceApi) {
+        try {
+          const [channels, channelMessages, ideas, workerOperations] = await Promise.all([
+            cognitiveOsResourceApi.listChannels(),
+            cognitiveOsResourceApi.listAllChannelMessages(),
+            cognitiveOsResourceApi.listAllIdeas(),
+            cognitiveOsResourceApi.listWorkerOperations(),
+          ]);
+          snapshot = hydrateSnapshotWithBackendResources(snapshot, {
+            channelMessages,
+            channels,
+            ideas,
+            workerOperations,
+          });
+        } catch {
+          snapshot = loadedSnapshot;
+        }
       }
 
       applySnapshotToState(snapshot, { initialLoad: true });
@@ -641,6 +673,16 @@ function App() {
     postLaunchAnalysis,
     workOrderLearningEntries,
   );
+  const ideaDetailView = buildIdeaDetailViewModel({
+    analysis: postLaunchAnalysis,
+    channel: selectedChannel,
+    handoff: projectHandoff,
+    idea: activeWorkflowIdea,
+    messages: channelMessageRows,
+    researchDossier: ideaResearchDossier,
+    reviewKnowledgeIntakePackage,
+    reviewSession: postLaunchReviewSession,
+  });
   const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
   const channelWorkspace = buildChannelWorkspace(
     selectedChannel,
@@ -832,6 +874,8 @@ function App() {
     } = {},
   ) => {
     if (view === 'jobs' || view === 'settings') {
+      setIsAiEventPanelOpen(false);
+      setIsAiEventPanelDismissed(true);
       setActiveView(view);
       return;
     }
@@ -1133,6 +1177,34 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleRunIdeaAgentResearch = () => {
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runAgentRuntimeTask({
+          actor: 'AI 调研员',
+          ideaId: activeWorkflowIdea.id,
+          kind: 'idea_research',
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          setIsAiEventPanelOpen(true);
+          setIsAiEventPanelDismissed(false);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    handleCompleteIdeaResearch();
+  };
+
+  const handleAssignIdeaOwner = () => {
+    const ownerName = channelWorkspace.admins[0]?.name ?? selectedChannel.name;
+
+    setIdeaRows((current) =>
+      current.map((idea) => (idea.id === activeWorkflowIdea.id ? { ...idea, ownerName } : idea)),
+    );
+  };
+
   const handleLearningSync = (entryId: string) => {
     if (
       runBackendWorkflowCommand({
@@ -1248,6 +1320,42 @@ function App() {
         lastValidatedAt: new Date(0).toISOString(),
       },
     }));
+  };
+
+  const handleValidatePlaneConnector = () => {
+    if (!cognitiveOsResourceApi) {
+      handleMarkConnectorConfigured('plane');
+      return;
+    }
+
+    void cognitiveOsResourceApi
+      .validatePlaneConnector({})
+      .then((validation) => {
+        setPlaneValidationResult(validation);
+        if (validation.status === 'ready') {
+          setConnectorConfigs((current) => ({
+            ...current,
+            plane: {
+              ...current.plane,
+              configuredSecrets: ['PLANE_BASE_URL', 'PLANE_WORKSPACE_SLUG', 'PLANE_API_KEY'],
+              enabled: true,
+              lastValidatedAt: validation.checkedAt,
+              mode: 'live',
+              targetSystem: 'plane',
+            },
+          }));
+        }
+      })
+      .catch((error: unknown) => {
+        setPlaneValidationResult({
+          targetSystem: 'plane',
+          status: 'failed',
+          checkedAt: new Date().toISOString(),
+          missingFields: [],
+          errorCode: 'FRONTEND_VALIDATE_ERROR',
+          errorMessage: error instanceof Error ? error.message : 'Plane validation failed.',
+        });
+      });
   };
 
   const handleSetConnectorMode = (
@@ -1590,6 +1698,7 @@ function App() {
             handoffOperationTimeline={handoffOperationTimeline}
             handoffPayload={projectHandoff}
             handoffTargetSystem={handoffTargetSystem}
+            ideaDetail={ideaDetailView}
             postLaunchAnalysis={postLaunchAnalysis}
             productionStatusRecord={productionStatusRecord}
             researchDossier={ideaResearchDossier}
@@ -1599,10 +1708,12 @@ function App() {
             selectedIdea={activeWorkflowIdea}
             selectedIdeaId={activeWorkflowIdea.id}
             userChannelPreferences={userChannelPreferences}
+            onAssignOwner={handleAssignIdeaOwner}
             onCompleteResearch={handleCompleteIdeaResearch}
             onJoinChannel={handleJoinChannel}
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
+            onRunAiResearch={handleRunIdeaAgentResearch}
             onToggleFollowChannel={handleToggleFollowChannel}
             onTogglePinChannel={handleTogglePinChannel}
             setSelectedIdeaId={setSelectedIdeaId}
@@ -1755,7 +1866,9 @@ function App() {
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
             channels={channelRows}
+            planeValidationResult={planeValidationResult}
             userChannelPreferences={userChannelPreferences}
+            onValidatePlaneConnector={handleValidatePlaneConnector}
           />
         )}
       </main>
@@ -2893,6 +3006,7 @@ function IdeaCenterView({
   handoffOperationTimeline,
   handoffPayload,
   handoffTargetSystem,
+  ideaDetail,
   postLaunchAnalysis,
   productionStatusRecord,
   researchDossier,
@@ -2902,10 +3016,12 @@ function IdeaCenterView({
   selectedIdea,
   selectedIdeaId,
   userChannelPreferences,
+  onAssignOwner,
   onCompleteResearch,
   onJoinChannel,
   onOpenPackage,
   onOrganizationScopeChange,
+  onRunAiResearch,
   onToggleFollowChannel,
   onTogglePinChannel,
   setSelectedIdeaId,
@@ -2919,6 +3035,7 @@ function IdeaCenterView({
   handoffOperationTimeline: ProjectHandoffOperationTimeline;
   handoffPayload: ProjectHandoffPayload;
   handoffTargetSystem: ProjectManagementTargetSystem;
+  ideaDetail: IdeaDetailViewModel;
   postLaunchAnalysis: PostLaunchAnalysisModel;
   productionStatusRecord: ProductionSystemStatusRecord;
   researchDossier: IdeaResearchDossier;
@@ -2928,10 +3045,12 @@ function IdeaCenterView({
   selectedIdea: IdeaRecord;
   selectedIdeaId: string;
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onAssignOwner: () => void;
   onCompleteResearch: () => void;
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onRunAiResearch: () => void;
   onToggleFollowChannel: (channelId: string) => void;
   onTogglePinChannel: (channelId: string) => void;
   setSelectedIdeaId: (ideaId: string) => void;
@@ -3003,15 +3122,18 @@ function IdeaCenterView({
         canCompleteResearch={canCompleteResearch}
         channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
         idea={selectedIdea}
-        connectorReceipt={connectorReceipt}
-        handoffOperationTimeline={handoffOperationTimeline}
-        handoffPayload={handoffPayload}
-        handoffTargetSystem={handoffTargetSystem}
-        postLaunchAnalysis={postLaunchAnalysis}
-        productionStatusRecord={productionStatusRecord}
-        onCompleteResearch={onCompleteResearch}
-        onOpenPackage={onOpenPackage}
-        onSelectTab={setActiveIdeaTab}
+        ideaDetail={ideaDetail}
+          connectorReceipt={connectorReceipt}
+          handoffOperationTimeline={handoffOperationTimeline}
+          handoffPayload={handoffPayload}
+          handoffTargetSystem={handoffTargetSystem}
+          postLaunchAnalysis={postLaunchAnalysis}
+          productionStatusRecord={productionStatusRecord}
+          onAssignOwner={onAssignOwner}
+          onCompleteResearch={onCompleteResearch}
+          onOpenPackage={onOpenPackage}
+          onRunAiResearch={onRunAiResearch}
+          onSelectTab={setActiveIdeaTab}
         researchDossier={researchDossier}
         reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
         reviewSession={reviewSession}
@@ -3025,14 +3147,17 @@ function IdeaWorkspacePanel({
   canCompleteResearch,
   channelName,
   idea,
+  ideaDetail,
   connectorReceipt,
   handoffOperationTimeline,
   handoffPayload,
   handoffTargetSystem,
   postLaunchAnalysis,
   productionStatusRecord,
+  onAssignOwner,
   onCompleteResearch,
   onOpenPackage,
+  onRunAiResearch,
   onSelectTab,
   researchDossier,
   reviewKnowledgeIntakePackage,
@@ -3042,21 +3167,24 @@ function IdeaWorkspacePanel({
   canCompleteResearch: boolean;
   channelName: string;
   idea: IdeaRecord;
+  ideaDetail: IdeaDetailViewModel;
   connectorReceipt?: ProjectManagementConnectorReceipt;
   handoffOperationTimeline: ProjectHandoffOperationTimeline;
   handoffPayload: ProjectHandoffPayload;
   handoffTargetSystem: ProjectManagementTargetSystem;
   postLaunchAnalysis: PostLaunchAnalysisModel;
   productionStatusRecord: ProductionSystemStatusRecord;
+  onAssignOwner: () => void;
   onCompleteResearch: () => void;
   onOpenPackage: () => void;
+  onRunAiResearch: () => void;
   onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
   researchDossier: IdeaResearchDossier;
   reviewKnowledgeIntakePackage: ReviewKnowledgeIntakePackage;
   reviewSession: PostLaunchReviewSession;
 }) {
   const lifecycleStage = resolveIdeaLifecycleStage(idea.status);
-  const ownerName = idea.ownerName ?? '待频道管理员指定';
+  const ownerName = ideaDetail.header.ownerName;
   const externalDocumentIdsByKey = new Map(
     connectorReceipt?.externalDocumentIds?.map((document) => [document.externalKey, document.externalId]) ?? [],
   );
@@ -3091,8 +3219,18 @@ function IdeaWorkspacePanel({
               ['产品类型', idea.productType],
               ['成功指标', idea.successMetrics.join('、')],
               ['下一步', researchDossier.feasibility.rationale],
+              ['讨论消息', `${ideaDetail.discussion.messages.length} 条`],
+              ['知识素材', `${ideaDetail.review.knowledgeArtifactCount} 条待沉淀`],
             ]}
           />
+          <div className="package-actions">
+            <button className="secondary-action" onClick={onAssignOwner} type="button">
+              指定频道管理员为 Owner
+            </button>
+            <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
+              AI 辅助调研
+            </button>
+          </div>
         </div>
       )}
 
@@ -3179,6 +3317,9 @@ function IdeaWorkspacePanel({
           <div className="package-actions">
             <button className="secondary-action" disabled={!canCompleteResearch} onClick={onCompleteResearch} type="button">
               {canCompleteResearch ? '确认调研论证' : '论证已确认'}
+            </button>
+            <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
+              运行 Agent Runtime
             </button>
           </div>
         </>
@@ -4221,13 +4362,17 @@ function SettingsView({
   channels,
   connectorConfigs,
   connectorDefinitions,
+  planeValidationResult,
   userChannelPreferences,
+  onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
+  planeValidationResult?: PlaneConnectorValidationResult;
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onValidatePlaneConnector: () => void;
 }) {
   const enabledConnectors = connectorDefinitions.filter(
     (definition) => connectorConfigs[definition.targetSystem]?.enabled,
@@ -4262,8 +4407,18 @@ function SettingsView({
                 <div>
                   <strong>{definition.displayName}</strong>
                   <span>{config?.mode ?? 'mock'} · {config?.ownerRole ?? 'platform-admin'}</span>
+                  {definition.targetSystem === 'plane' && planeValidationResult && (
+                    <small>
+                      {planeValidationResult.status} · {planeValidationResult.errorMessage ?? planeValidationResult.validationUrl ?? planeValidationResult.checkedAt}
+                    </small>
+                  )}
                 </div>
                 <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
+                {definition.targetSystem === 'plane' && (
+                  <button className="secondary-action" onClick={onValidatePlaneConnector} type="button">
+                    测试连接
+                  </button>
+                )}
               </article>
             );
           })}

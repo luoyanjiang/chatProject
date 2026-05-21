@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { buildCognitiveOsApiContract } from './apiContract';
+
+describe('api contract generation', () => {
+  it('generates a grouped contract for resources, commands, scanner, agent runtime, identity, and review APIs', () => {
+    const contract = buildCognitiveOsApiContract('2026-05-21T16:00:00.000Z');
+
+    expect(contract).toMatchObject({
+      schemaVersion: 'cognitive-os.api-contract.v1',
+      generatedAt: '2026-05-21T16:00:00.000Z',
+    });
+    expect(contract.endpointGroups.map((group) => group.group)).toEqual(
+      expect.arrayContaining(['resources', 'commands', 'external-scanner', 'agent-runtime', 'identity', 'post-launch-review']),
+    );
+    expect(contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => endpoint.path))).toEqual(
+      expect.arrayContaining([
+        '/api/workspaces/:workspaceId/channels/:channelId/ideas',
+        '/api/workspaces/:workspaceId/commands/project-approve',
+        '/api/external-scanner/webhooks/results',
+        '/api/workspaces/:workspaceId/agent-runtime/run',
+        '/api/workspaces/:workspaceId/approvals/admin-token',
+        '/api/workspaces/:workspaceId/post-launch-reviews/:ideaId',
+      ]),
+    );
+  });
+});

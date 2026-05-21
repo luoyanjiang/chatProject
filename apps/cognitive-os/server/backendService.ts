@@ -3,6 +3,7 @@ import {
   buildWorkspaceUsersFromChannelMembers,
   createAdminApprovalToken,
   resolveChannelAccessContext,
+  verifyAdminApprovalToken,
 } from '../src/domain/identityAccess';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
@@ -59,6 +60,8 @@ import {
 } from './backendConnectorJobs';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } from './agentRuntime';
+import { buildCognitiveOsApiContract } from './apiContract';
+import { buildPostLaunchReviewBundle } from './learningLoopService';
 import { SnapshotResourceRepository, resourceTableNames, type ResourceTableName } from './resourceRepository';
 import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
@@ -290,6 +293,8 @@ const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDe
     403,
   );
 
+const isPrivilegedProjectApprover = (actor: string) => actor === 'project-admin' || actor === 'platform-admin';
+
 export function createCognitiveOsBackendService(
   options: CognitiveOsBackendServiceOptions = {},
 ): CognitiveOsBackendService {
@@ -304,6 +309,10 @@ export function createCognitiveOsBackendService(
 
       if (request.method === 'GET' && pathname === '/api/health') {
         return jsonResponse({ status: 'ok' });
+      }
+
+      if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
+        return jsonResponse(buildCognitiveOsApiContract(now()));
       }
 
       const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);
@@ -425,6 +434,29 @@ export function createCognitiveOsBackendService(
       const projectHandoffMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/project-handoffs$/);
       if (projectHandoffMatch && request.method === 'GET') {
         return jsonResponse(await resourceRepository.list(projectHandoffMatch[1], 'project_handoff_payloads'));
+      }
+
+      const postLaunchReviewMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/post-launch-reviews\/([^/]+)$/);
+      if (postLaunchReviewMatch && request.method === 'GET') {
+        const workspaceId = postLaunchReviewMatch[1];
+        const ideaId = decodeURIComponent(postLaunchReviewMatch[2]);
+        const targetSystem = url.searchParams.get('targetSystem') ?? 'generic';
+
+        if (!isProjectManagementTargetSystem(targetSystem)) {
+          return jsonResponse({ error: 'targetSystem is invalid.' }, 400);
+        }
+
+        try {
+          return jsonResponse(
+            buildPostLaunchReviewBundle({
+              ideaId,
+              snapshot: await store.getSnapshot(workspaceId),
+              targetSystem,
+            }),
+          );
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Post-launch review failed.' }, 404);
+        }
       }
 
       const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
@@ -775,6 +807,7 @@ export function createCognitiveOsBackendService(
       if (projectApproveMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           ideaId?: string;
+          approvalToken?: string;
           actor?: string;
           targetSystem?: unknown;
         }>(request);
@@ -785,10 +818,33 @@ export function createCognitiveOsBackendService(
 
         const workspaceId = projectApproveMatch[1];
         const snapshot = await store.getSnapshot(workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
         const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
 
-        if (!projectPackage) {
+        if (!projectPackage || !idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? 'project-admin';
+        const tokenVerification =
+          body.approvalToken && !isPrivilegedProjectApprover(actor)
+            ? verifyAdminApprovalToken(body.approvalToken, {
+                actorId: actor,
+                channelId: idea.sourceChannelId,
+                now: now(),
+                operation: 'project_approve',
+                workspaceId,
+              })
+            : undefined;
+
+        if (!isPrivilegedProjectApprover(actor) && !tokenVerification?.valid) {
+          return jsonResponse(
+            {
+              error: 'Project approval requires project-admin or a valid channel admin approval token.',
+              approvalTokenVerification: tokenVerification,
+            },
+            403,
+          );
         }
 
         return jsonResponse(
@@ -797,7 +853,7 @@ export function createCognitiveOsBackendService(
             workspaceId,
             snapshot,
             applyProjectPackageApproval({
-              actor: body.actor ?? 'project-admin',
+              actor,
               projectPackage,
               projectStatuses: snapshot.projectStatuses,
               targetSystem: isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic',

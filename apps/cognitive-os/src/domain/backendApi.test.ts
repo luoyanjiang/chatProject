@@ -464,4 +464,64 @@ describe('cognitive os backend api client', () => {
       },
     ]);
   });
+
+  it('loads all ideas and validates Plane connector configuration through backend admin endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-admin',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        if (String(input).endsWith('/resources/ideas')) {
+          return jsonResponse(snapshot.ideas);
+        }
+        if (String(input).endsWith('/connectors/plane/validate')) {
+          return jsonResponse({
+            targetSystem: 'plane',
+            status: 'ready',
+            checkedAt: '2026-05-21T12:10:00.000Z',
+            validationUrl: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+            missingFields: [],
+          });
+        }
+
+        return jsonResponse([]);
+      },
+    });
+
+    const ideas = await resourceApi.listAllIdeas();
+    const validation = await resourceApi.validatePlaneConnector({
+      apiKey: 'plane-token',
+      baseUrl: 'https://api.plane.so',
+      workspaceSlug: 'acme',
+    });
+
+    expect(ideas.map((idea) => idea.id)).toContain('idea-roi');
+    expect(validation).toMatchObject({
+      targetSystem: 'plane',
+      status: 'ready',
+      checkedAt: '2026-05-21T12:10:00.000Z',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-admin/resources/ideas',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/connectors/plane/validate',
+        method: 'POST',
+        body: {
+          apiKey: 'plane-token',
+          baseUrl: 'https://api.plane.so',
+          workspaceSlug: 'acme',
+        },
+      },
+    ]);
+  });
 });

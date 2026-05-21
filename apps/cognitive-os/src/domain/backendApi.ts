@@ -68,6 +68,7 @@ export type CognitiveOsBackendWorkflowCommand =
   | {
       type: 'project_approve';
       ideaId: string;
+      approvalToken?: string;
       actor?: string;
       targetSystem?: ProjectManagementTargetSystem;
     }
@@ -99,6 +100,28 @@ export interface CognitiveOsBackendConnectorJobRunResponse {
   auditEvent: AuditEvent;
 }
 
+export interface CognitiveOsBackendAgentRuntimeRunResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  createdMessages: ChannelMessage[];
+}
+
+export interface PlaneConnectorValidationRequest {
+  apiKey?: string;
+  baseUrl?: string;
+  workspaceSlug?: string;
+}
+
+export interface PlaneConnectorValidationResult {
+  targetSystem: 'plane';
+  status: 'ready' | 'not_configured' | 'failed';
+  checkedAt: string;
+  validationUrl?: string;
+  missingFields: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface CognitiveOsBackendCommandApi {
   runCommand: (command: CognitiveOsBackendWorkflowCommand) => Promise<CognitiveOsBackendWorkflowCommandResponse>;
   runBackendWorkerCycle: (options?: {
@@ -109,6 +132,12 @@ export interface CognitiveOsBackendCommandApi {
     jobId: string,
     options?: { actor?: string },
   ) => Promise<CognitiveOsBackendConnectorJobRunResponse>;
+  runAgentRuntimeTask: (task: {
+    actor?: string;
+    channelId?: string;
+    ideaId?: string;
+    kind: 'discussion_intervention' | 'daily_summary' | 'idea_research';
+  }) => Promise<CognitiveOsBackendAgentRuntimeRunResponse>;
 }
 
 export interface CognitiveOsBackendWorkerOperations {
@@ -120,11 +149,14 @@ export interface CognitiveOsBackendWorkerOperations {
 
 export interface CognitiveOsBackendResourceApi {
   listChannels: () => Promise<Channel[]>;
+  listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
+  listAllIdeas: () => Promise<IdeaRecord[]>;
   listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
   listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
   listProjectHandoffs: () => Promise<ProjectHandoffPayload[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
+  validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
 }
 
 export type CognitiveOsApiMode =
@@ -170,6 +202,11 @@ const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(base
 const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
 
+const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
+
+const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'action_decision') {
     return {
@@ -213,6 +250,7 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       ideaId: command.ideaId,
       actor: command.actor,
+      approvalToken: command.approvalToken,
       targetSystem: command.targetSystem,
     };
   }
@@ -356,6 +394,19 @@ export function createCognitiveOsBackendCommandApi(
           }),
         }),
       ),
+    runAgentRuntimeTask: async (task) => {
+      const payload = await readJson<Omit<CognitiveOsBackendAgentRuntimeRunResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(agentRuntimeRunPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(task),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
   };
 }
 
@@ -369,13 +420,22 @@ export function createCognitiveOsBackendResourceApi(
 
   return {
     listChannels: () => load<Channel[]>('/channels'),
+    listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
       load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
+    listAllIdeas: () => load<IdeaRecord[]>('/resources/ideas'),
     listIdeas: (channelId) => load<IdeaRecord[]>(`/channels/${encodeURIComponent(channelId)}/ideas`),
     listProjectPackages: (channelId) =>
       load<ProjectInitiationPackage[]>(`/channels/${encodeURIComponent(channelId)}/project-packages`),
     listProjectHandoffs: () => load<ProjectHandoffPayload[]>('/project-handoffs'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
+    validatePlaneConnector: async (config) =>
+      readJson<PlaneConnectorValidationResult>(
+        await fetchFn(planeConnectorValidatePath(options.baseUrl), {
+          method: 'POST',
+          ...writeJson(config),
+        }),
+      ),
   };
 }
 
