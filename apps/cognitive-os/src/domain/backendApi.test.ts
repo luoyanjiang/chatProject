@@ -524,4 +524,87 @@ describe('cognitive os backend api client', () => {
       },
     ]);
   });
+
+  it('loads runtime health, API contract, external scanner resources, and post-launch review bundles', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-runtime',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+        });
+
+        const url = String(input);
+
+        if (url.endsWith('/api/health')) {
+          return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+        }
+        if (url.endsWith('/api/contracts/cognitive-os')) {
+          return jsonResponse({
+            schemaVersion: 'cognitive-os.api-contract.v1',
+            generatedAt: '2026-05-21T12:10:00.000Z',
+            capabilityContracts: [],
+            endpointGroups: [{ group: 'external-scanner', endpoints: [] }],
+          });
+        }
+        if (url.endsWith('/resources/external_information_sources')) {
+          return jsonResponse(snapshot.externalInformationSources);
+        }
+        if (url.endsWith('/resources/external_scanner_jobs')) {
+          return jsonResponse(snapshot.externalScannerJobs);
+        }
+        if (url.endsWith('/resources/external_information_scan_runs')) {
+          return jsonResponse(snapshot.externalInformationScanRuns);
+        }
+        if (url.endsWith('/post-launch-reviews/idea-roi?targetSystem=plane')) {
+          return jsonResponse({
+            projectPackage: { packageId: 'pip-idea-roi', ideaId: 'idea-roi' },
+            analysis: { modelId: 'analysis-pip-idea-roi' },
+            reviewSession: { id: 'review-pip-idea-roi' },
+            knowledgeIntakePackage: { packageId: 'knowledge-review-pip-idea-roi' },
+            learningEntries: [],
+          });
+        }
+
+        return jsonResponse([]);
+      },
+    });
+
+    const health = await resourceApi.getHealth();
+    const contract = await resourceApi.getApiContract();
+    const sources = await resourceApi.listExternalInformationSources();
+    const jobs = await resourceApi.listExternalScannerJobs();
+    const runs = await resourceApi.listExternalInformationScanRuns();
+    const reviewBundle = await resourceApi.loadPostLaunchReview('idea-roi', 'plane');
+
+    expect(health).toEqual({ ok: true, service: 'cognitive-os-backend' });
+    expect(contract.endpointGroups.map((group) => group.group)).toContain('external-scanner');
+    expect(sources).toHaveLength(snapshot.externalInformationSources.length);
+    expect(jobs).toHaveLength(snapshot.externalScannerJobs.length);
+    expect(runs).toHaveLength(snapshot.externalInformationScanRuns.length);
+    expect(reviewBundle.projectPackage).toMatchObject({ packageId: 'pip-idea-roi' });
+    expect(requests).toEqual([
+      { url: 'http://127.0.0.1:4180/api/health', method: 'GET' },
+      { url: 'http://127.0.0.1:4180/api/contracts/cognitive-os', method: 'GET' },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_information_sources',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_scanner_jobs',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_information_scan_runs',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/post-launch-reviews/idea-roi?targetSystem=plane',
+        method: 'GET',
+      },
+    ]);
+  });
 });

@@ -13,12 +13,21 @@ import type {
   BackendWorkerCycleRun,
   Channel,
   ChannelMessage,
+  ExternalInformationScanRun,
+  ExternalInformationSource,
+  ExternalScannerJob,
   IdeaRecord,
+  PostLaunchAnalysisModel,
+  PostLaunchReviewSession,
+  ProductionPipeline,
+  ProductionSystemStatusRecord,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementTargetSystem,
+  ReviewKnowledgeIntakePackage,
+  WorkOrderLearningEntry,
   ProductionWorkOrderTransition,
 } from './types';
 
@@ -122,6 +131,41 @@ export interface PlaneConnectorValidationResult {
   errorMessage?: string;
 }
 
+export interface CognitiveOsBackendHealth {
+  ok: boolean;
+  service?: string;
+  [key: string]: unknown;
+}
+
+export interface CognitiveOsApiContractEndpoint {
+  method: string;
+  path: string;
+  summary: string;
+}
+
+export interface CognitiveOsApiContractGroup {
+  group: string;
+  endpoints: CognitiveOsApiContractEndpoint[];
+}
+
+export interface CognitiveOsApiContract {
+  schemaVersion: string;
+  generatedAt: string;
+  capabilityContracts: unknown[];
+  endpointGroups: CognitiveOsApiContractGroup[];
+}
+
+export interface CognitiveOsBackendPostLaunchReviewBundle {
+  projectPackage: ProjectInitiationPackage;
+  pipeline?: ProductionPipeline;
+  handoff?: ProjectHandoffPayload;
+  productionStatus?: ProductionSystemStatusRecord;
+  analysis: PostLaunchAnalysisModel;
+  reviewSession: PostLaunchReviewSession;
+  knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  learningEntries: WorkOrderLearningEntry[];
+}
+
 export interface CognitiveOsBackendCommandApi {
   runCommand: (command: CognitiveOsBackendWorkflowCommand) => Promise<CognitiveOsBackendWorkflowCommandResponse>;
   runBackendWorkerCycle: (options?: {
@@ -148,6 +192,8 @@ export interface CognitiveOsBackendWorkerOperations {
 }
 
 export interface CognitiveOsBackendResourceApi {
+  getHealth: () => Promise<CognitiveOsBackendHealth>;
+  getApiContract: () => Promise<CognitiveOsApiContract>;
   listChannels: () => Promise<Channel[]>;
   listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
@@ -155,7 +201,14 @@ export interface CognitiveOsBackendResourceApi {
   listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
   listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
   listProjectHandoffs: () => Promise<ProjectHandoffPayload[]>;
+  listExternalInformationSources: () => Promise<ExternalInformationSource[]>;
+  listExternalScannerJobs: () => Promise<ExternalScannerJob[]>;
+  listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
+  loadPostLaunchReview: (
+    ideaId: string,
+    targetSystem: ProjectManagementTargetSystem,
+  ) => Promise<CognitiveOsBackendPostLaunchReviewBundle>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
 }
 
@@ -202,10 +255,24 @@ const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(base
 const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
 
+const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
+
+const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
+
 const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
 
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+const postLaunchReviewPath = (
+  baseUrl: string,
+  workspaceId: string,
+  ideaId: string,
+  targetSystem: ProjectManagementTargetSystem,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/post-launch-reviews/${encodeURIComponent(
+    ideaId,
+  )}?targetSystem=${encodeURIComponent(targetSystem)}`;
 
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'action_decision') {
@@ -419,6 +486,8 @@ export function createCognitiveOsBackendResourceApi(
     readJson<T>(await fetchFn(workspaceResourcePath(options.baseUrl, workspaceId, resourcePath)));
 
   return {
+    getHealth: async () => readJson<CognitiveOsBackendHealth>(await fetchFn(backendHealthPath(options.baseUrl))),
+    getApiContract: async () => readJson<CognitiveOsApiContract>(await fetchFn(apiContractPath(options.baseUrl))),
     listChannels: () => load<Channel[]>('/channels'),
     listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
@@ -428,7 +497,15 @@ export function createCognitiveOsBackendResourceApi(
     listProjectPackages: (channelId) =>
       load<ProjectInitiationPackage[]>(`/channels/${encodeURIComponent(channelId)}/project-packages`),
     listProjectHandoffs: () => load<ProjectHandoffPayload[]>('/project-handoffs'),
+    listExternalInformationSources: () => load<ExternalInformationSource[]>('/resources/external_information_sources'),
+    listExternalScannerJobs: () => load<ExternalScannerJob[]>('/resources/external_scanner_jobs'),
+    listExternalInformationScanRuns: () =>
+      load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
+    loadPostLaunchReview: async (ideaId, targetSystem) =>
+      readJson<CognitiveOsBackendPostLaunchReviewBundle>(
+        await fetchFn(postLaunchReviewPath(options.baseUrl, workspaceId, ideaId, targetSystem)),
+      ),
     validatePlaneConnector: async (config) =>
       readJson<PlaneConnectorValidationResult>(
         await fetchFn(planeConnectorValidatePath(options.baseUrl), {

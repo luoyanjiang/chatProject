@@ -71,4 +71,42 @@ describe('backend resource hydration', () => {
       status: 'queued',
     });
   });
+
+  it('hydrates external scanner resources returned by the backend resource API', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const nextSources = snapshot.externalInformationSources.map((source) =>
+      source.id === 'source-budget-report'
+        ? {
+            ...source,
+            lastScannedAt: '2026-05-21T13:00:00.000Z',
+          }
+        : source,
+    );
+    const nextJobs = [
+      {
+        ...snapshot.externalScannerJobs[0],
+        id: 'external-scan-job-from-backend',
+        status: 'accepted' as const,
+      },
+    ];
+    const nextRuns = [
+      {
+        ...snapshot.externalInformationScanRuns[0],
+        id: 'scan-run-from-webhook',
+        receivedAt: '2026-05-21T13:05:00.000Z',
+      },
+    ];
+
+    const hydrated = hydrateSnapshotWithBackendResources(snapshot, {
+      externalInformationScanRuns: nextRuns,
+      externalInformationSources: nextSources,
+      externalScannerJobs: nextJobs,
+    });
+
+    expect(hydrated.externalInformationSources.find((source) => source.id === 'source-budget-report')?.lastScannedAt).toBe(
+      '2026-05-21T13:00:00.000Z',
+    );
+    expect(hydrated.externalScannerJobs).toEqual(nextJobs);
+    expect(hydrated.externalInformationScanRuns).toEqual(nextRuns);
+  });
 });

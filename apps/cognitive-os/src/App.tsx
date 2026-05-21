@@ -39,12 +39,18 @@ import {
   createCognitiveOsClientApi,
   createCognitiveOsBackendResourceApi,
   resolveCognitiveOsApiMode,
+  type CognitiveOsApiContract,
   type CognitiveOsApiMode,
+  type CognitiveOsBackendHealth,
   type CognitiveOsBackendWorkflowCommand,
   type PlaneConnectorValidationResult,
 } from './domain/backendApi';
 import { hydrateSnapshotWithBackendResources } from './domain/backendResourceHydration';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
+import {
+  buildExternalScannerOperationsOverview,
+  type ExternalScannerOperationsOverview,
+} from './domain/externalScannerOperations';
 import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
@@ -270,6 +276,11 @@ const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 
   failed: 'warn',
   blocked: 'warn',
 };
+const externalScannerHealthTone: Record<ExternalScannerOperationsOverview['health'], 'positive' | 'accent' | 'warn'> = {
+  attention: 'accent',
+  critical: 'warn',
+  healthy: 'positive',
+};
 const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
   blocked: 'warn',
   awaiting_human: 'warn',
@@ -387,6 +398,8 @@ function App() {
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
   const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
+  const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
+  const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
 
   const applySnapshotToState = useCallback(
     (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
@@ -458,20 +471,46 @@ function App() {
       let snapshot = loadedSnapshot;
       if (cognitiveOsResourceApi) {
         try {
-          const [channels, channelMessages, ideas, workerOperations] = await Promise.all([
+          const [
+            channels,
+            channelMessages,
+            ideas,
+            workerOperations,
+            externalInformationSources,
+            externalScannerJobs,
+            externalInformationScanRuns,
+          ] = await Promise.all([
             cognitiveOsResourceApi.listChannels(),
             cognitiveOsResourceApi.listAllChannelMessages(),
             cognitiveOsResourceApi.listAllIdeas(),
             cognitiveOsResourceApi.listWorkerOperations(),
+            cognitiveOsResourceApi.listExternalInformationSources(),
+            cognitiveOsResourceApi.listExternalScannerJobs(),
+            cognitiveOsResourceApi.listExternalInformationScanRuns(),
           ]);
           snapshot = hydrateSnapshotWithBackendResources(snapshot, {
             channelMessages,
             channels,
+            externalInformationScanRuns,
+            externalInformationSources,
+            externalScannerJobs,
             ideas,
             workerOperations,
           });
         } catch {
           snapshot = loadedSnapshot;
+        }
+
+        const [healthResult, contractResult] = await Promise.allSettled([
+          cognitiveOsResourceApi.getHealth(),
+          cognitiveOsResourceApi.getApiContract(),
+        ]);
+
+        if (isMounted && healthResult.status === 'fulfilled') {
+          setBackendHealth(healthResult.value);
+        }
+        if (isMounted && contractResult.status === 'fulfilled') {
+          setBackendApiContract(contractResult.value);
         }
       }
 
@@ -744,6 +783,12 @@ function App() {
     now: new Date().toISOString(),
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
+  });
+  const externalScannerOperationsOverview = buildExternalScannerOperationsOverview({
+    jobs: externalScannerJobRows,
+    now: new Date().toISOString(),
+    runs: externalInformationScanRunRows,
+    sources: externalInformationSourceRows,
   });
   const backendResourceCatalog = buildBackendResourceCatalog(
     {
@@ -1839,6 +1884,7 @@ function App() {
             configs={connectorConfigs}
             definitions={connectorDefinitions}
             operationsOverview={workerOperationsOverview}
+            externalScannerOperations={externalScannerOperationsOverview}
             readinessByTarget={connectorReadinessByTarget}
             records={visibleConnectorJobRecords}
             statusFilter={connectorJobStatusFilter}
@@ -1863,6 +1909,8 @@ function App() {
         {activeView === 'settings' && (
           <SettingsView
             apiMode={cognitiveOsApiMode}
+            backendApiContract={backendApiContract}
+            backendHealth={backendHealth}
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
             channels={channelRows}
@@ -4359,6 +4407,8 @@ function ProductionWorkOrdersView({
 
 function SettingsView({
   apiMode,
+  backendApiContract,
+  backendHealth,
   channels,
   connectorConfigs,
   connectorDefinitions,
@@ -4367,6 +4417,8 @@ function SettingsView({
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
+  backendApiContract?: CognitiveOsApiContract;
+  backendHealth?: CognitiveOsBackendHealth;
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
@@ -4425,6 +4477,25 @@ function SettingsView({
         </div>
       </div>
 
+      <div className="panel">
+        <PanelHeader icon={Activity} title="后端运行边界" detail={apiMode.mode === 'backend' ? 'Backend connected' : 'Local prototype'} />
+        <StructuredList
+          items={[
+            ['健康状态', apiMode.mode === 'backend' ? (backendHealth?.ok ? 'healthy' : '未确认') : 'localStorage mock'],
+            ['服务', backendHealth?.service ?? (apiMode.mode === 'backend' ? '等待 /api/health' : '未启用后端')],
+            ['API Contract', backendApiContract?.schemaVersion ?? '未加载'],
+            ['Endpoint Groups', backendApiContract ? `${backendApiContract.endpointGroups.length} 组` : '0 组'],
+          ]}
+        />
+        <div className="connector-config-meta">
+          {(backendApiContract?.endpointGroups ?? []).map((group) => (
+            <span key={group.group}>
+              {group.group} · {group.endpoints.length}
+            </span>
+          ))}
+        </div>
+      </div>
+
       <div className="panel wide">
         <PanelHeader icon={ShieldCheck} title="治理边界" detail="频道内授权优先，全局只管理默认规则" />
         <div className="settings-grid">
@@ -4452,6 +4523,7 @@ function ConnectorJobsView({
   backendWorkerCycles,
   configs,
   definitions,
+  externalScannerOperations,
   operationsOverview,
   readinessByTarget,
   records,
@@ -4477,6 +4549,7 @@ function ConnectorJobsView({
   backendWorkerCycles: BackendWorkerCycleRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   definitions: ProjectManagementConnectorDefinition[];
+  externalScannerOperations: ExternalScannerOperationsOverview;
   operationsOverview: WorkerOperationsOverview;
   readinessByTarget: Record<ProjectManagementTargetSystem, ProjectManagementConnectorReadiness>;
   records: ConnectorJobRecord[];
@@ -4545,6 +4618,70 @@ function ConnectorJobsView({
             <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
           </div>
         </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Search} title="External Scanner Service" detail="独立扫描服务运行面" />
+        <div className="worker-command-bar">
+          <div className={`worker-health ${externalScannerOperations.health}`}>
+            <strong>
+              {externalScannerOperations.health === 'healthy'
+                ? 'Healthy'
+                : externalScannerOperations.health === 'attention'
+                  ? 'Attention'
+                  : 'Critical'}
+            </strong>
+            <span>
+              信息源 {externalScannerOperations.enabledSourceCount}/{externalScannerOperations.sourceCount} · 健康 {externalScannerOperations.healthySourceCount} · 信号 {externalScannerOperations.signalCount}
+            </span>
+          </div>
+          <Badge tone={externalScannerHealthTone[externalScannerOperations.health]}>
+            {externalScannerOperations.latestRunAt ?? '暂无扫描'}
+          </Badge>
+        </div>
+        <div className="connector-job-summary worker-summary">
+          <div>
+            <span>启用源</span>
+            <strong>{externalScannerOperations.enabledSourceCount}</strong>
+          </div>
+          <div>
+            <span>健康源</span>
+            <strong>{externalScannerOperations.healthySourceCount}</strong>
+          </div>
+          <div>
+            <span>过期源</span>
+            <strong>{externalScannerOperations.staleSources.length}</strong>
+          </div>
+          <div>
+            <span>失败运行</span>
+            <strong>{externalScannerOperations.failedRunCount}</strong>
+          </div>
+          <div>
+            <span>失败 Job</span>
+            <strong>{externalScannerOperations.failedJobCount}</strong>
+          </div>
+          <div>
+            <span>待派发</span>
+            <strong>{externalScannerOperations.pendingJobCount}</strong>
+          </div>
+        </div>
+        <div className="failure-signal-list">
+          {externalScannerOperations.recommendedActions.map((action) => (
+            <article className="artifact-row" key={action}>
+              <span>{action}</span>
+              <Badge tone={externalScannerHealthTone[externalScannerOperations.health]}>scanner</Badge>
+            </article>
+          ))}
+        </div>
+        {externalScannerOperations.staleSources.length > 0 && (
+          <div className="connector-config-meta">
+            {externalScannerOperations.staleSources.slice(0, 4).map((source) => (
+              <span key={source.id}>
+                {source.name} · {source.cadence} · {source.lastScannedAt ?? '未扫描'}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="panel wide">

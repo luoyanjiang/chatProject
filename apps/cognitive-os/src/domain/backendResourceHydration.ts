@@ -1,10 +1,20 @@
 import type { CognitiveOsBackendWorkerOperations } from './backendApi';
 import type { CognitiveOsSnapshot } from './mockApi';
-import type { Channel, ChannelMessage, IdeaRecord } from './types';
+import type {
+  Channel,
+  ChannelMessage,
+  ExternalInformationScanRun,
+  ExternalInformationSource,
+  ExternalScannerJob,
+  IdeaRecord,
+} from './types';
 
 export interface BackendResourceHydrationInput {
   channels?: Channel[];
   channelMessages?: ChannelMessage[];
+  externalInformationScanRuns?: ExternalInformationScanRun[];
+  externalInformationSources?: ExternalInformationSource[];
+  externalScannerJobs?: ExternalScannerJob[];
   ideas?: IdeaRecord[];
   workerOperations?: CognitiveOsBackendWorkerOperations;
 }
@@ -17,6 +27,9 @@ export function hydrateSnapshotWithBackendResources(
     ...snapshot,
     channels: resources.channels ?? snapshot.channels,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
+    externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
+    externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,
+    externalScannerJobs: resources.externalScannerJobs ?? snapshot.externalScannerJobs,
     ideas: resources.ideas ?? snapshot.ideas,
     backendWorkerCycles: resources.workerOperations?.backendWorkerCycles ?? snapshot.backendWorkerCycles,
     connectorJobs: resources.workerOperations?.connectorJobs
