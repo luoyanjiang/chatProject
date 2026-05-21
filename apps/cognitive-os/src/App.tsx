@@ -1,0 +1,4979 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  Bot,
+  BrainCircuit,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  Cog,
+  DatabaseZap,
+  FileText,
+  Gauge,
+  GitBranch,
+  Lightbulb,
+  ListChecks,
+  MessageSquareText,
+  Network,
+  PackageCheck,
+  Pin,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
+  Star,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import './App.css';
+import {
+  createInitialCognitiveOsSnapshot,
+  type CognitiveOsSnapshot,
+} from './domain/mockApi';
+import {
+  createCognitiveOsBackendCommandApi,
+  createCognitiveOsClientApi,
+  resolveCognitiveOsApiMode,
+  type CognitiveOsApiMode,
+  type CognitiveOsBackendWorkflowCommand,
+} from './domain/backendApi';
+import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
+import {
+  buildChannelDailyInsight,
+  buildExternalScanDigest,
+  emptyIdeaCandidateFeedbackCounts,
+  ideaCandidateFeedbackOptions,
+  summarizeIdeaCandidateFeedback,
+  type IdeaCandidateFeedbackCounts,
+  type IdeaCandidateFeedbackKind,
+} from './domain/channelInsights';
+import {
+  buildWorkerOperationsOverview,
+  type WorkerOperationsOverview,
+} from './domain/workerOperations';
+import {
+  buildChannelScopeOptions,
+  channelWorkspaceTabs,
+  createAllOrganizationScope,
+  createDefaultChannelPreference,
+  createFollowedOrganizationScope,
+  createJoinedOrganizationScope,
+  createSourceChannelOrganizationScope,
+  describeOrganizationScope,
+  filterRowsByOrganizationScope,
+  isChannelModuleView,
+  isChannelWorkspaceView,
+  primaryWorkspaceItems,
+  resolvePrimaryWorkspaceFromView,
+  resolveChannelTabFromSmartLink,
+  resolveChannelTabFromView,
+  resolveSmartLinkForChannelTab,
+  resolveWorkspaceViewForChannelTab,
+  type ChannelWorkspaceTabKey,
+  type OrganizationScope,
+  type PrimaryWorkspaceKey,
+  type UserChannelPreference,
+  type WorkspaceViewKey,
+} from './domain/workspaceNavigation';
+import {
+  ideaWorkspaceTabs,
+  resolveIdeaLifecycleStage,
+  type IdeaWorkspaceTabKey,
+} from './domain/ideaWorkspace';
+import {
+  buildAiEventPanelContext,
+  buildChannelIdeaCandidate,
+  buildChannelWorkspace,
+  buildChannelKnowledgePacket,
+  buildChannelGovernancePolicy,
+  buildChannelSummarySnapshot,
+  buildIdeaResearchDossier,
+  buildProjectManagementConnectorReadiness,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+  buildPostLaunchAnalysisModel,
+  buildPostLaunchReviewSession,
+  buildProductionActivationPlan,
+  buildProductionPipeline,
+  buildProductionWorkOrders,
+  buildProductionSystemStatusRecord,
+  buildProjectHandoffPayload,
+  buildLearningLoopReview,
+  buildWorkOrderLearningEntries,
+  buildProjectInitiationPackage,
+  calculateReadinessScore,
+  composeChannelMessage,
+  evaluateProjectQualityGate,
+  getActionItemsByRisk,
+  getProjectManagementConnectorJobsByStatus,
+  listProjectManagementConnectorDefinitions,
+  reviewKnowledgeCandidate,
+  retryProjectManagementConnectorJob,
+  resolveAiEventPanelState,
+  runProjectManagementConnectorJob,
+  summarizeProjectManagementConnectorJobs,
+  summarizeProductionWorkOrders,
+  summarizeWorkOrderLearningEntries,
+  promoteLearningReviewAction,
+  buildReviewKnowledgeIntakePackage,
+} from './domain/selectors';
+import {
+  applyActionDecision,
+  applyChannelKnowledgePacketReview,
+  applyChannelIdeaCandidateReview,
+  applyIdeaResearchCompletion,
+  applyProjectPackageApproval,
+  applyProjectPackageSubmission,
+  applyProductionWorkOrderTransition,
+  applyWorkOrderLearningSync,
+  type WorkflowEffect,
+} from './domain/workflowCommands';
+import {
+  enqueueWorkflowOutboxItems,
+  runWorkflowOutboxWorkerBatch,
+  summarizeWorkflowOutboxItems,
+  transitionWorkflowOutboxItem,
+  type WorkflowOutboxItem,
+  type WorkflowOutboxSummary,
+  type WorkflowOutboxTransition,
+  type WorkflowOutboxWorkerRun,
+} from './domain/workflowOutbox';
+import type {
+  ActionItem,
+  AiEventPanelContext,
+  AuditEvent,
+  BackendWorkerCycleRun,
+  Channel,
+  ChannelDailyInsight,
+  ChannelGovernancePolicy,
+  ChannelIdeaCandidate,
+  ChannelMember,
+  ChannelMessage,
+  ChannelSmartLinkKey,
+  ChannelKnowledgePacket,
+  ChannelWorkspace,
+  CognitiveDiff,
+  ExternalInformationScanDigest,
+  ExternalInformationScanRun,
+  ExternalScannerJob,
+  ExternalInformationSource,
+  IdeaRecord,
+  IdeaResearchDossier,
+  ChannelSummarySnapshot,
+  KnowledgeCandidate,
+  LearningLoopReview,
+  LearningReviewAction,
+  ProjectManagementAdapterPayload,
+  ProjectManagementConnectorConfig,
+  ProjectManagementConnectorDefinition,
+  ProjectManagementConnectorJob,
+  ProjectManagementConnectorJobStatus,
+  ProjectManagementConnectorJobSummary,
+  ProjectManagementConnectorReadiness,
+  ProjectManagementConnectorReceipt,
+  ProjectManagementConnectorRequest,
+  ProjectManagementTargetSystem,
+  ProjectHandoffPayload,
+  PostLaunchAnalysisModel,
+  PostLaunchReviewSession,
+  ProductionActivationPlan,
+  ProductionPipeline,
+  ProductionSystemStatusRecord,
+  ProductionWorkOrder,
+  ProductionWorkOrderStatus,
+  ProductionWorkOrderSummary,
+  ProjectInitiationPackage,
+  ProjectQualityGate,
+  ReviewKnowledgeIntakePackage,
+  RiskLevel,
+  Topic,
+  WorkOrderLearningEntry,
+  WorkOrderLearningSummary,
+} from './domain/types';
+
+type ViewKey = WorkspaceViewKey;
+
+interface ConnectorJobRecord {
+  key: string;
+  job: ProjectManagementConnectorJob;
+  request?: ProjectManagementConnectorRequest;
+}
+
+const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
+  channels: MessageSquareText,
+  jobs: Gauge,
+  settings: Cog,
+};
+
+const primaryNavItems = primaryWorkspaceItems.map((item) => ({
+  ...item,
+  icon: primaryNavIconByKey[item.key],
+}));
+
+const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
+  actions: '行动建议',
+  channels: '频道',
+  diff: 'Daily Diff',
+  knowledge: '知识素材',
+  radar: '主题雷达',
+  review: '复盘学习',
+  workOrders: '生产工单',
+  settings: '设置',
+};
+
+const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareText> = {
+  discussion: MessageSquareText,
+  summary: FileText,
+  knowledge: DatabaseZap,
+  ideas: Lightbulb,
+  package: PackageCheck,
+  handoff: GitBranch,
+  review: RefreshCw,
+  governance: ShieldCheck,
+};
+
+const riskLevels: RiskLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4'];
+const productionWorkOrderStatusOptions: Array<{ key: ProductionWorkOrderStatus | 'all'; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'awaiting_human', label: '待批准' },
+  { key: 'ready', label: '就绪' },
+  { key: 'running', label: '运行' },
+  { key: 'completed', label: '完成' },
+  { key: 'blocked', label: '阻塞' },
+];
+const connectorJobStatusOptions: Array<{ key: ProjectManagementConnectorJobStatus | 'all'; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'queued', label: '排队' },
+  { key: 'failed', label: '失败' },
+  { key: 'succeeded', label: '完成' },
+  { key: 'blocked', label: '阻塞' },
+];
+const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
+  queued: 'accent',
+  running: 'accent',
+  succeeded: 'positive',
+  failed: 'warn',
+  blocked: 'warn',
+};
+const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
+  blocked: 'warn',
+  awaiting_human: 'warn',
+  ready: 'accent',
+  running: 'accent',
+  completed: 'positive',
+};
+const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: string }> = [
+  { key: 'generic', label: '通用' },
+  { key: 'plane', label: 'Plane' },
+  { key: 'linear', label: 'Linear' },
+  { key: 'jira', label: 'Jira' },
+  { key: 'feishu', label: '飞书' },
+];
+
+const initialSnapshot = createInitialCognitiveOsSnapshot();
+const cognitiveOsApiOptions = {
+  backendBaseUrl: import.meta.env.VITE_COGNITIVE_OS_API_BASE_URL,
+  workspaceId: import.meta.env.VITE_COGNITIVE_OS_WORKSPACE_ID,
+};
+const cognitiveOsApiMode = resolveCognitiveOsApiMode(cognitiveOsApiOptions);
+const cognitiveOsApi = createCognitiveOsClientApi(cognitiveOsApiOptions);
+const cognitiveOsCommandApi =
+  cognitiveOsApiMode.mode === 'backend'
+    ? createCognitiveOsBackendCommandApi({
+        baseUrl: cognitiveOsApiMode.backendBaseUrl,
+        workspaceId: cognitiveOsApiMode.workspaceId,
+      })
+    : undefined;
+
+function App() {
+  const [activeView, setActiveView] = useState<ViewKey>(initialSnapshot.uiState.activeView);
+  const [channelRows, setChannelRows] = useState<Channel[]>(initialSnapshot.channels);
+  const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
+  const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
+  const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
+  const [externalInformationSourceRows, setExternalInformationSourceRows] = useState<ExternalInformationSource[]>(
+    initialSnapshot.externalInformationSources,
+  );
+  const [externalScannerJobRows, setExternalScannerJobRows] = useState<ExternalScannerJob[]>(
+    initialSnapshot.externalScannerJobs,
+  );
+  const [externalInformationScanRunRows, setExternalInformationScanRunRows] = useState<ExternalInformationScanRun[]>(
+    initialSnapshot.externalInformationScanRuns,
+  );
+  const [selectedChannelId, setSelectedChannelId] = useState(initialSnapshot.uiState.selectedChannelId);
+  const [activeChannelSmartLink, setActiveChannelSmartLink] = useState<ChannelSmartLinkKey>(
+    initialSnapshot.uiState.activeChannelSmartLink,
+  );
+  const [activeChannelTab, setActiveChannelTab] = useState<ChannelWorkspaceTabKey>(
+    resolveChannelTabFromView(initialSnapshot.uiState.activeView),
+  );
+  const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
+  const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
+  const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
+  const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
+  const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
+  const [knowledgeCandidates, setKnowledgeCandidates] = useState<KnowledgeCandidate[]>(
+    initialSnapshot.knowledgeCandidates,
+  );
+  const [userChannelPreferences, setUserChannelPreferences] = useState<Record<string, UserChannelPreference>>(
+    initialSnapshot.userChannelPreferences,
+  );
+  const [projectStatuses, setProjectStatuses] =
+    useState<Record<string, ProjectInitiationPackage['status']>>(initialSnapshot.projectStatuses);
+  const [handoffStatuses, setHandoffStatuses] =
+    useState<Record<string, ProjectHandoffPayload['status']>>(initialSnapshot.handoffStatuses);
+  const [handoffTargetSystem, setHandoffTargetSystem] = useState<ProjectManagementTargetSystem>(
+    initialSnapshot.uiState.handoffTargetSystem,
+  );
+  const [workOrderStatusFilter, setWorkOrderStatusFilter] = useState<ProductionWorkOrderStatus | 'all'>('all');
+  const [workOrderOverrides, setWorkOrderOverrides] =
+    useState<Record<string, ProductionWorkOrder>>(initialSnapshot.workOrderOverrides);
+  const [learningEntryOverrides, setLearningEntryOverrides] =
+    useState<Record<string, WorkOrderLearningEntry>>(initialSnapshot.learningEntryOverrides);
+  const [promotedReviewActionIds, setPromotedReviewActionIds] =
+    useState<Record<string, boolean>>(initialSnapshot.promotedReviewActionIds);
+  const [channelKnowledgePacketStatuses, setChannelKnowledgePacketStatuses] = useState<
+    Record<string, ChannelKnowledgePacket['reviewStatus']>
+  >(initialSnapshot.channelKnowledgePacketStatuses);
+  const [channelIdeaCandidateStatuses, setChannelIdeaCandidateStatuses] = useState<
+    Record<string, ChannelIdeaCandidate['reviewStatus']>
+  >(initialSnapshot.channelIdeaCandidateStatuses);
+  const [ideaResearchDossierStatuses, setIdeaResearchDossierStatuses] = useState<
+    Record<string, IdeaResearchDossier['status']>
+  >(initialSnapshot.ideaResearchDossierStatuses);
+  const [connectorJobStatusFilter, setConnectorJobStatusFilter] = useState<ProjectManagementConnectorJobStatus | 'all'>(
+    'all',
+  );
+  const [connectorConfigs, setConnectorConfigs] =
+    useState<Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>>(initialSnapshot.connectorConfigs);
+  const [connectorJobs, setConnectorJobs] =
+    useState<Record<string, ProjectManagementConnectorJob>>(initialSnapshot.connectorJobs);
+  const [connectorRequests, setConnectorRequests] =
+    useState<Record<string, ProjectManagementConnectorRequest>>(initialSnapshot.connectorRequests);
+  const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
+    initialSnapshot.backendWorkerCycles,
+  );
+  const [workflowOutboxItems, setWorkflowOutboxItems] = useState<WorkflowOutboxItem[]>(
+    initialSnapshot.workflowOutboxItems,
+  );
+  const [workflowOutboxWorkerRuns, setWorkflowOutboxWorkerRuns] = useState<WorkflowOutboxWorkerRun[]>(
+    initialSnapshot.workflowOutboxWorkerRuns,
+  );
+  const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
+  const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
+  const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
+  const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
+
+  const applySnapshotToState = useCallback(
+    (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
+      setChannelRows(snapshot.channels);
+      setChannelMemberRows(snapshot.channelMembers);
+      setTopicRows(snapshot.topics);
+      setCognitiveDiffRows(snapshot.cognitiveDiffs);
+      setExternalInformationSourceRows(snapshot.externalInformationSources);
+      setExternalScannerJobRows(snapshot.externalScannerJobs);
+      setExternalInformationScanRunRows(snapshot.externalInformationScanRuns);
+      setActions(snapshot.actions);
+      setIdeaRows(snapshot.ideas);
+      setKnowledgeCandidates(snapshot.knowledgeCandidates);
+      setUserChannelPreferences(snapshot.userChannelPreferences);
+      setProjectStatuses(snapshot.projectStatuses);
+      setHandoffStatuses(snapshot.handoffStatuses);
+      setWorkOrderOverrides(snapshot.workOrderOverrides);
+      setLearningEntryOverrides(snapshot.learningEntryOverrides);
+      setPromotedReviewActionIds(snapshot.promotedReviewActionIds);
+      setChannelKnowledgePacketStatuses(snapshot.channelKnowledgePacketStatuses);
+      setChannelIdeaCandidateStatuses(snapshot.channelIdeaCandidateStatuses);
+      setIdeaResearchDossierStatuses(snapshot.ideaResearchDossierStatuses);
+      setConnectorConfigs(snapshot.connectorConfigs);
+      setConnectorJobs(snapshot.connectorJobs);
+      setConnectorRequests(snapshot.connectorRequests);
+      setBackendWorkerCycles(snapshot.backendWorkerCycles);
+      setWorkflowOutboxItems(snapshot.workflowOutboxItems);
+      setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
+      setChannelMessageRows(snapshot.channelMessages);
+      setAuditEvents(snapshot.auditEvents);
+      setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
+      setActiveChannelTab(
+        snapshot.uiState.activeView === 'channels'
+          ? resolveChannelTabFromSmartLink(snapshot.uiState.activeChannelSmartLink)
+          : resolveChannelTabFromView(snapshot.uiState.activeView),
+      );
+      setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
+      setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
+      setSelectedChannelId((current) =>
+        snapshot.channels.some((channel) => channel.id === snapshot.uiState.selectedChannelId)
+          ? snapshot.uiState.selectedChannelId
+          : snapshot.channels.some((channel) => channel.id === current)
+            ? current
+            : snapshot.channels[0]?.id ?? current,
+      );
+      setSelectedIdeaId((current) =>
+        snapshot.ideas.some((idea) => idea.id === snapshot.uiState.selectedIdeaId)
+          ? snapshot.uiState.selectedIdeaId
+          : snapshot.ideas.some((idea) => idea.id === current)
+            ? current
+            : snapshot.ideas[0]?.id ?? current,
+      );
+
+      if (options.initialLoad) {
+        setIsAiEventPanelDismissed(snapshot.auditEvents.length > 0);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+
+    void cognitiveOsApi.loadSnapshot().then((snapshot) => {
+      if (!isMounted) {
+        return;
+      }
+
+      applySnapshotToState(snapshot, { initialLoad: true });
+      setIsSnapshotLoaded(true);
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [applySnapshotToState]);
+
+  useEffect(() => {
+    if (!isSnapshotLoaded) {
+      return;
+    }
+
+    const snapshot: CognitiveOsSnapshot = {
+      schemaVersion: initialSnapshot.schemaVersion,
+      persistedAt: new Date().toISOString(),
+      uiState: {
+        activeView,
+        selectedChannelId,
+        selectedIdeaId,
+        activeChannelSmartLink,
+        handoffTargetSystem,
+      },
+      channels: channelRows,
+      channelMembers: channelMemberRows,
+      channelMessages: channelMessageRows,
+      topics: topicRows,
+      cognitiveDiffs: cognitiveDiffRows,
+      externalInformationSources: externalInformationSourceRows,
+      externalScannerJobs: externalScannerJobRows,
+      externalInformationScanRuns: externalInformationScanRunRows,
+      actions,
+      ideas: ideaRows,
+      knowledgeCandidates,
+      userChannelPreferences,
+      projectStatuses,
+      handoffStatuses,
+      workOrderOverrides,
+      learningEntryOverrides,
+      promotedReviewActionIds,
+      channelKnowledgePacketStatuses,
+      channelIdeaCandidateStatuses,
+      ideaResearchDossierStatuses,
+      connectorConfigs,
+      connectorJobs,
+      connectorRequests,
+      backendWorkerCycles,
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns,
+      auditEvents,
+    };
+
+    void cognitiveOsApi.saveSnapshot(snapshot);
+  }, [
+    actions,
+    activeChannelSmartLink,
+    activeView,
+    auditEvents,
+    channelIdeaCandidateStatuses,
+    channelKnowledgePacketStatuses,
+    channelMemberRows,
+    channelMessageRows,
+    channelRows,
+    cognitiveDiffRows,
+    connectorConfigs,
+    connectorJobs,
+    connectorRequests,
+    backendWorkerCycles,
+    externalScannerJobRows,
+    externalInformationScanRunRows,
+    externalInformationSourceRows,
+    handoffStatuses,
+    handoffTargetSystem,
+    ideaResearchDossierStatuses,
+    ideaRows,
+    isSnapshotLoaded,
+    knowledgeCandidates,
+    learningEntryOverrides,
+    projectStatuses,
+    promotedReviewActionIds,
+    selectedChannelId,
+    selectedIdeaId,
+    topicRows,
+    userChannelPreferences,
+    workOrderOverrides,
+    workflowOutboxItems,
+    workflowOutboxWorkerRuns,
+  ]);
+
+  const selectedChannel =
+    channelRows.find((channel) => channel.id === selectedChannelId) ?? channelRows[0] ?? initialSnapshot.channels[0];
+  const selectedIdea = ideaRows.find((idea) => idea.id === selectedIdeaId) ?? ideaRows[0] ?? initialSnapshot.ideas[0];
+  const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
+  const isChannelPrimaryWorkspace = activePrimaryWorkspace === 'channels';
+  const activeChannelTabForView =
+    activeView === 'channels' ? activeChannelTab : resolveChannelTabFromView(activeView, activeChannelTab);
+  const activeChannelModuleLabel =
+    channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
+  const priorityChannelOptions = buildChannelScopeOptions(channelRows, userChannelPreferences, { limit: 5 });
+  const organizationScopedIdeas = filterRowsByOrganizationScope(ideaRows, organizationScope, userChannelPreferences);
+  const selectedChannelScope = createSourceChannelOrganizationScope(selectedChannel.id);
+  const channelScopedIdeas = filterRowsByOrganizationScope(ideaRows, selectedChannelScope, userChannelPreferences);
+  const selectedChannelIdea =
+    channelScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? channelScopedIdeas[0] ?? selectedIdea;
+  const selectedOrganizationIdea =
+    organizationScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? organizationScopedIdeas[0] ?? selectedIdea;
+  const activeWorkflowIdea = isChannelPrimaryWorkspace ? selectedChannelIdea : selectedOrganizationIdea;
+  const organizationScopedKnowledgeCandidates = filterRowsByOrganizationScope(
+    knowledgeCandidates,
+    organizationScope,
+    userChannelPreferences,
+  );
+  const channelScopedKnowledgeCandidates = filterRowsByOrganizationScope(
+    knowledgeCandidates,
+    selectedChannelScope,
+    userChannelPreferences,
+  );
+  const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
+  const activeWorkspaceLabel =
+    activePrimaryWorkspace === 'channels'
+      ? activeChannelModuleLabel
+      : primaryWorkspaceItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
+        workspaceFallbackLabelByView[activeView] ??
+        '主工作流';
+  const readiness = calculateReadinessScore(activeWorkflowIdea);
+  const draftProjectPackage = buildProjectInitiationPackage(activeWorkflowIdea);
+  const projectPackage: ProjectInitiationPackage = {
+    ...draftProjectPackage,
+    status: projectStatuses[activeWorkflowIdea.id] ?? draftProjectPackage.status,
+  };
+  const qualityGate = evaluateProjectQualityGate(activeWorkflowIdea);
+  const generatedIdeaResearchDossier = buildIdeaResearchDossier(activeWorkflowIdea, cognitiveDiffRows, knowledgeCandidates);
+  const ideaResearchDossier: IdeaResearchDossier = {
+    ...generatedIdeaResearchDossier,
+    status: ideaResearchDossierStatuses[generatedIdeaResearchDossier.id] ?? generatedIdeaResearchDossier.status,
+  };
+  const productionPipeline = buildProductionPipeline(projectPackage);
+  const baseWorkOrders = buildProductionWorkOrders(productionPipeline);
+  const productionWorkOrders = baseWorkOrders.map((workOrder) => workOrderOverrides[workOrder.id] ?? workOrder);
+  const baseLearningEntries = buildWorkOrderLearningEntries(productionWorkOrders);
+  const workOrderLearningEntries = baseLearningEntries.map((entry) => learningEntryOverrides[entry.id] ?? entry);
+  const workOrderLearningSummary = summarizeWorkOrderLearningEntries(workOrderLearningEntries);
+  const learningLoopReview = buildLearningLoopReview(projectPackage, productionPipeline, workOrderLearningEntries);
+  const workOrderSummary = summarizeProductionWorkOrders(productionWorkOrders);
+  const visibleWorkOrders = productionWorkOrders.filter((workOrder) =>
+    workOrderStatusFilter === 'all' ? true : workOrder.status === workOrderStatusFilter,
+  );
+  const generatedHandoffPayload = buildProjectHandoffPayload(projectPackage, productionPipeline);
+  const handoffStatusKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
+  const projectHandoff: ProjectHandoffPayload = {
+    ...generatedHandoffPayload,
+    status: handoffStatuses[handoffStatusKey] ?? generatedHandoffPayload.status,
+    blockedReason:
+      handoffStatuses[handoffStatusKey] === 'sent' ? undefined : generatedHandoffPayload.blockedReason,
+  };
+  const productionActivationPlan = buildProductionActivationPlan(
+    projectPackage,
+    productionPipeline,
+    productionWorkOrders,
+    projectHandoff,
+  );
+  const adapterPayload = buildProjectManagementAdapterPayload(projectHandoff, handoffTargetSystem);
+  const connectorRequest = buildProjectManagementConnectorRequest(adapterPayload);
+  const connectorDefinitions = useMemo(() => listProjectManagementConnectorDefinitions(), []);
+  const connectorReadinessByTarget = useMemo(
+    () =>
+      Object.fromEntries(
+        connectorDefinitions.map((definition) => [
+          definition.targetSystem,
+          buildProjectManagementConnectorReadiness(definition, connectorConfigs[definition.targetSystem]),
+        ]),
+      ) as Record<ProjectManagementTargetSystem, ProjectManagementConnectorReadiness>,
+    [connectorConfigs, connectorDefinitions],
+  );
+  const connectorReadiness = connectorReadinessByTarget[handoffTargetSystem];
+  const connectorJob = connectorJobs[handoffStatusKey];
+  const connectorReceipt = connectorJob?.receipt;
+  const productionStatusRecord = buildProductionSystemStatusRecord(
+    projectPackage,
+    productionPipeline,
+    connectorReceipt,
+    productionWorkOrders,
+  );
+  const postLaunchAnalysis = buildPostLaunchAnalysisModel(projectPackage, productionPipeline, productionStatusRecord);
+  const postLaunchReviewSession = buildPostLaunchReviewSession(projectPackage, postLaunchAnalysis, learningLoopReview);
+  const reviewKnowledgeIntakePackage = buildReviewKnowledgeIntakePackage(
+    postLaunchReviewSession,
+    postLaunchAnalysis,
+    workOrderLearningEntries,
+  );
+  const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
+  const channelWorkspace = buildChannelWorkspace(
+    selectedChannel,
+    channelMemberRows,
+    channelMessageRows,
+    topicRows,
+    cognitiveDiffRows,
+    actions,
+  );
+  const channelSummary = buildChannelSummarySnapshot(channelWorkspace, ideaRows, knowledgeCandidates);
+  const generatedChannelKnowledgePacket = buildChannelKnowledgePacket(
+    channelWorkspace,
+    channelSummary,
+    ideaRows,
+    knowledgeCandidates,
+  );
+  const channelKnowledgePacket: ChannelKnowledgePacket = {
+    ...generatedChannelKnowledgePacket,
+    reviewStatus:
+      channelKnowledgePacketStatuses[generatedChannelKnowledgePacket.id] ?? generatedChannelKnowledgePacket.reviewStatus,
+  };
+  const generatedChannelIdeaCandidate = buildChannelIdeaCandidate(
+    channelWorkspace,
+    channelSummary,
+    channelKnowledgePacket,
+  );
+  const channelIdeaCandidateStatus =
+    channelIdeaCandidateStatuses[generatedChannelIdeaCandidate.id] ?? generatedChannelIdeaCandidate.reviewStatus;
+  const channelIdeaCandidate: ChannelIdeaCandidate = {
+    ...generatedChannelIdeaCandidate,
+    reviewStatus: channelIdeaCandidateStatus,
+    idea: {
+      ...generatedChannelIdeaCandidate.idea,
+      status:
+        channelIdeaCandidateStatus === 'accepted_for_research'
+          ? 'Researching'
+          : channelIdeaCandidateStatus === 'rejected'
+            ? 'Rejected'
+            : generatedChannelIdeaCandidate.idea.status,
+    },
+  };
+  const channelGovernancePolicy = buildChannelGovernancePolicy(channelWorkspace, channelKnowledgePacket);
+  const channelExternalScanDigest = buildExternalScanDigest({
+    channelId: selectedChannel.id,
+    sources: externalInformationSourceRows,
+    scanRuns: externalInformationScanRunRows,
+  });
+  const connectorJobRecords: ConnectorJobRecord[] = Object.entries(connectorJobs).map(([key, job]) => ({
+    key,
+    job,
+    request: connectorRequests[key] ?? (key === handoffStatusKey ? connectorRequest : undefined),
+  }));
+  const connectorJobSummary = summarizeProjectManagementConnectorJobs(connectorJobRecords.map((record) => record.job));
+  const workflowOutboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
+  const workerOperationsOverview = buildWorkerOperationsOverview({
+    auditEvents,
+    backendWorkerCycles,
+    connectorJobs: connectorJobRecords.map((record) => record.job),
+    now: new Date().toISOString(),
+    workflowOutboxItems,
+    workflowOutboxWorkerRuns,
+  });
+  const backendResourceCatalog = buildBackendResourceCatalog(
+    {
+      ...initialSnapshot,
+      uiState: {
+        activeView,
+        selectedChannelId,
+        selectedIdeaId,
+        activeChannelSmartLink,
+        handoffTargetSystem,
+      },
+      channels: channelRows,
+      channelMembers: channelMemberRows,
+      channelMessages: channelMessageRows,
+      topics: topicRows,
+      cognitiveDiffs: cognitiveDiffRows,
+      externalInformationSources: externalInformationSourceRows,
+      externalScannerJobs: externalScannerJobRows,
+      externalInformationScanRuns: externalInformationScanRunRows,
+      actions,
+      ideas: ideaRows,
+      knowledgeCandidates,
+      projectStatuses,
+      handoffStatuses,
+      workOrderOverrides,
+      learningEntryOverrides,
+      promotedReviewActionIds,
+      channelKnowledgePacketStatuses,
+      channelIdeaCandidateStatuses,
+      ideaResearchDossierStatuses,
+      connectorConfigs,
+      connectorJobs,
+      connectorRequests,
+      backendWorkerCycles,
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns,
+      auditEvents,
+    },
+    {
+      channelKnowledgePackets: [channelKnowledgePacket],
+      productionWorkOrders,
+    },
+  );
+  const visibleConnectorJobIds = new Set(
+    getProjectManagementConnectorJobsByStatus(
+      connectorJobRecords.map((record) => record.job),
+      connectorJobStatusFilter === 'all' ? undefined : connectorJobStatusFilter,
+    ).map((job) => job.id),
+  );
+  const visibleConnectorJobRecords = connectorJobRecords.filter((record) => visibleConnectorJobIds.has(record.job.id));
+  const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
+  const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
+
+  const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
+    const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
+    const focusedIdea = focusIdeaId ? scopedIdeas.find((idea) => idea.id === focusIdeaId) : undefined;
+    const selectedIdeaInScope = scopedIdeas.find((idea) => idea.id === selectedIdeaId);
+    const nextIdea = focusedIdea ?? selectedIdeaInScope ?? scopedIdeas[0];
+
+    if (nextIdea) {
+      setSelectedIdeaId(nextIdea.id);
+    }
+  };
+
+  const handleOrganizationScopeChange = (scope: OrganizationScope, focusIdeaId?: string) => {
+    setOrganizationScope(scope);
+    selectIdeaForOrganizationScope(scope, focusIdeaId);
+  };
+
+  const focusChannelScope = (channelId: string, focusIdeaId?: string) => {
+    const scope = createSourceChannelOrganizationScope(channelId);
+    setOrganizationScope(scope);
+    selectIdeaForOrganizationScope(scope, focusIdeaId);
+  };
+
+  const updateChannelPreference = (
+    channelId: string,
+    updater: (preference: UserChannelPreference) => UserChannelPreference,
+  ) => {
+    setUserChannelPreferences((current) => {
+      const previous = current[channelId] ?? createDefaultChannelPreference(channelId);
+      return {
+        ...current,
+        [channelId]: updater(previous),
+      };
+    });
+  };
+
+  const markChannelVisited = (channelId: string) => {
+    updateChannelPreference(channelId, (preference) => ({
+      ...preference,
+      channelId,
+      lastVisitedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleJoinChannel = (channelId: string) => {
+    updateChannelPreference(channelId, (preference) => ({
+      ...preference,
+      channelId,
+      isJoined: true,
+      lastVisitedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleToggleFollowChannel = (channelId: string) => {
+    updateChannelPreference(channelId, (preference) => ({
+      ...preference,
+      channelId,
+      isFollowed: !preference.isFollowed,
+    }));
+  };
+
+  const handleTogglePinChannel = (channelId: string) => {
+    updateChannelPreference(channelId, (preference) => ({
+      ...preference,
+      channelId,
+      isPinned: !preference.isPinned,
+    }));
+  };
+
+  const openWorkspaceView = (
+    view: ViewKey,
+    options: {
+      focusIdeaId?: string;
+      organizationScope?: OrganizationScope;
+      preserveOrganizationScope?: boolean;
+    } = {},
+  ) => {
+    if (view === 'jobs' || view === 'settings') {
+      setActiveView(view);
+      return;
+    }
+
+    if (isChannelModuleView(view)) {
+      const nextScope =
+        options.organizationScope ??
+        (options.preserveOrganizationScope ? organizationScope : createSourceChannelOrganizationScope(selectedChannel.id));
+      const channelTab = resolveChannelTabFromView(view, activeChannelTab);
+      const smartLink = resolveSmartLinkForChannelTab(channelTab);
+
+      setActiveView(view);
+      setActiveChannelTab(channelTab);
+      setOrganizationScope(nextScope);
+      if (smartLink) {
+        setActiveChannelSmartLink(smartLink);
+      }
+      if (view === 'ideas' || options.focusIdeaId || nextScope.kind === 'source_channel') {
+        selectIdeaForOrganizationScope(nextScope, options.focusIdeaId);
+      }
+      return;
+    }
+
+    const channelTab = resolveChannelTabFromView(view, activeChannelTab);
+    const smartLink = resolveSmartLinkForChannelTab(channelTab);
+    setActiveView('channels');
+    setActiveChannelTab(channelTab);
+    if (smartLink) {
+      setActiveChannelSmartLink(smartLink);
+    }
+  };
+
+  const handleChannelSelect = (channelId: string) => {
+    setSelectedChannelId(channelId);
+    setActiveView('channels');
+    setActiveChannelTab('discussion');
+    setActiveChannelSmartLink('summary');
+    focusChannelScope(channelId);
+    markChannelVisited(channelId);
+  };
+
+  const handleChannelTabSelect = (tab: ChannelWorkspaceTabKey) => {
+    const nextView = resolveWorkspaceViewForChannelTab(tab);
+    const smartLink = resolveSmartLinkForChannelTab(tab);
+    setActiveChannelTab(tab);
+    if (nextView !== 'channels') {
+      openWorkspaceView(nextView, {
+        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+        preserveOrganizationScope: true,
+      });
+      return;
+    }
+
+    setActiveView('channels');
+    focusChannelScope(selectedChannel.id);
+    if (smartLink) {
+      setActiveChannelSmartLink(smartLink);
+      return;
+    }
+
+    if (tab === 'discussion') {
+      setActiveChannelSmartLink('summary');
+    }
+  };
+
+  const handlePrimaryWorkspaceSelect = (workspace: PrimaryWorkspaceKey) => {
+    if (workspace === 'jobs') {
+      openWorkspaceView('jobs');
+      return;
+    }
+
+    if (workspace === 'settings') {
+      openWorkspaceView('settings');
+      return;
+    }
+
+    setActiveView('channels');
+    setActiveChannelTab('discussion');
+    setActiveChannelSmartLink('summary');
+    focusChannelScope(selectedChannel.id);
+  };
+
+  const handleChannelSmartLinkChange = (smartLink: ChannelSmartLinkKey) => {
+    setActiveView('channels');
+    setActiveChannelTab(resolveChannelTabFromSmartLink(smartLink));
+    setActiveChannelSmartLink(smartLink);
+  };
+
+  const addAuditEvent = (event: AuditEvent) => {
+    setAuditEvents((current) => [event, ...current].slice(0, 8));
+    setIsAiEventPanelOpen(true);
+    setIsAiEventPanelDismissed(false);
+  };
+
+  const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
+    effects.forEach((effect) => {
+      if (effect.type === 'focus_idea') {
+        setSelectedIdeaId(effect.ideaId);
+      }
+
+      if (effect.type === 'open_view') {
+        openWorkspaceView(effect.view);
+      }
+    });
+  };
+
+  const runBackendWorkflowCommand = (command: CognitiveOsBackendWorkflowCommand) => {
+    if (!cognitiveOsCommandApi) {
+      return false;
+    }
+
+    void cognitiveOsCommandApi
+      .runCommand(command)
+      .then((response) => {
+        applySnapshotToState(response.snapshot);
+        applyWorkflowEffects(response.effects);
+        setIsAiEventPanelOpen(true);
+        setIsAiEventPanelDismissed(false);
+      })
+      .catch(() => undefined);
+
+    return true;
+  };
+
+  const enqueueOutboxItems = (items: WorkflowOutboxItem[]) => {
+    if (items.length === 0) {
+      return;
+    }
+
+    setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
+  };
+
+  const handleChannelMessageSend = (content: string) => {
+    const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    const aiActor = channelWorkspace.aiParticipants[0];
+    const trimmedContent = content.trim();
+    if (!trimmedContent || !humanActor) {
+      return undefined;
+    }
+
+    const result = composeChannelMessage({
+      channel: selectedChannel,
+      content: trimmedContent,
+      currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
+      humanActor,
+      aiActor,
+      now: new Date().toISOString(),
+    });
+    setChannelMessageRows((current) => [...current, ...result.messages]);
+    if (result.auditEvent) {
+      addAuditEvent(result.auditEvent);
+    }
+
+    return result.openSmartLink;
+  };
+
+  const openAiEventContext = () => {
+    openWorkspaceView(aiEventPanelContext.primaryView);
+    if (aiEventPanelContext.primarySmartLink) {
+      handleChannelSmartLinkChange(aiEventPanelContext.primarySmartLink);
+    }
+    setIsAiEventPanelOpen(false);
+    setIsAiEventPanelDismissed(true);
+  };
+
+  const handleActionDecision = (actionId: string, decision: 'approve' | 'reject') => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'action_decision',
+        actionId,
+        actor: 'channel-admin',
+        decision,
+      })
+    ) {
+      return;
+    }
+
+    const action = actions.find((item) => item.id === actionId);
+    if (!action) {
+      return;
+    }
+
+    const result = applyActionDecision({
+      action,
+      actions,
+      actor: 'channel-admin',
+      decision,
+    });
+
+    setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleKnowledgeReview = (candidateId: string, decision: 'approve' | 'reject') => {
+    const candidate = knowledgeCandidates.find((item) => item.id === candidateId);
+    if (!candidate) {
+      return;
+    }
+
+    const result = reviewKnowledgeCandidate(candidate, decision, 'knowledge-admin');
+    setKnowledgeCandidates((current) => current.map((item) => (item.id === candidateId ? result.item : item)));
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleChannelKnowledgePacketReview = (decision: 'approve' | 'reject') => {
+    const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
+    if (
+      runBackendWorkflowCommand({
+        type: 'channel_knowledge_packet_review',
+        channelId: selectedChannel.id,
+        actor,
+        decision,
+      })
+    ) {
+      return;
+    }
+
+    const result = applyChannelKnowledgePacketReview({
+      actor,
+      channelKnowledgePacketStatuses,
+      decision,
+      packet: channelKnowledgePacket,
+    });
+
+    setChannelKnowledgePacketStatuses(result.patch.channelKnowledgePacketStatuses);
+    enqueueOutboxItems(result.outboxItems);
+    if (decision === 'approve') {
+      openWorkspaceView('knowledge', {
+        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+      });
+    } else {
+      applyWorkflowEffects(result.effects);
+    }
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleChannelIdeaCandidateReview = (decision: 'accept' | 'reject') => {
+    const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
+    if (
+      runBackendWorkflowCommand({
+        type: 'channel_idea_candidate_review',
+        channelId: selectedChannel.id,
+        actor,
+        decision,
+      })
+    ) {
+      return;
+    }
+
+    const result = applyChannelIdeaCandidateReview({
+      actor,
+      candidate: channelIdeaCandidate,
+      channelIdeaCandidateStatuses,
+      decision,
+      ideaRows,
+      knowledgeCandidates,
+    });
+
+    setChannelIdeaCandidateStatuses(result.patch.channelIdeaCandidateStatuses);
+    setIdeaRows(result.patch.ideaRows);
+    setKnowledgeCandidates(result.patch.knowledgeCandidates);
+    enqueueOutboxItems(result.outboxItems);
+    if (decision === 'accept') {
+      openWorkspaceView('ideas', {
+        focusIdeaId: channelIdeaCandidate.idea.id,
+        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+      });
+    } else {
+      applyWorkflowEffects(result.effects);
+    }
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleCompleteIdeaResearch = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'idea_research_complete',
+        ideaId: activeWorkflowIdea.id,
+        actor: '产品负责人',
+      })
+    ) {
+      return;
+    }
+
+    const result = applyIdeaResearchCompletion({
+      actor: '产品负责人',
+      dossier: ideaResearchDossier,
+      idea: activeWorkflowIdea,
+      ideaResearchDossierStatuses,
+      ideaRows,
+    });
+
+    setIdeaResearchDossierStatuses(result.patch.ideaResearchDossierStatuses);
+    setIdeaRows(result.patch.ideaRows);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleLearningSync = (entryId: string) => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'learning_sync',
+        ideaId: activeWorkflowIdea.id,
+        learningEntryId: entryId,
+        actor: 'knowledge-admin',
+      })
+    ) {
+      return;
+    }
+
+    const learningEntry = workOrderLearningEntries.find((entry) => entry.id === entryId);
+    if (!learningEntry) {
+      return;
+    }
+
+    const result = applyWorkOrderLearningSync({
+      actor: 'knowledge-admin',
+      learningEntry,
+      learningEntryOverrides,
+    });
+
+    setLearningEntryOverrides(result.patch.learningEntryOverrides);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handlePromoteReviewAction = (actionId: string) => {
+    const action = learningLoopReview.suggestedActions.find((item) => item.id === actionId);
+    if (!action || promotedReviewActionIds[actionId]) {
+      return;
+    }
+
+    const result = promoteLearningReviewAction(action, 'review-admin');
+    setPromotedReviewActionIds((current) => ({ ...current, [actionId]: true }));
+    setActions((current) =>
+      current.some((item) => item.id === result.item.id) ? current : [result.item, ...current],
+    );
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleSubmitProject = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'project_submit',
+        ideaId: activeWorkflowIdea.id,
+        actor: 'project-owner',
+      })
+    ) {
+      return;
+    }
+
+    const result = applyProjectPackageSubmission({
+      actor: 'project-owner',
+      projectPackage,
+      projectStatuses,
+      qualityGate,
+    });
+
+    setProjectStatuses(result.patch.projectStatuses);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleApproveProject = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'project_approve',
+        ideaId: activeWorkflowIdea.id,
+        actor: 'project-admin',
+        targetSystem: handoffTargetSystem,
+      })
+    ) {
+      return;
+    }
+
+    const result = applyProjectPackageApproval({
+      actor: 'project-admin',
+      projectPackage,
+      projectStatuses,
+      targetSystem: handoffTargetSystem,
+    });
+
+    setProjectStatuses(result.patch.projectStatuses);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleQueueConnectorJob = () => {
+    const job = buildProjectManagementConnectorJob(connectorRequest);
+    setConnectorJobs((current) => ({ ...current, [handoffStatusKey]: job }));
+    setConnectorRequests((current) => ({ ...current, [handoffStatusKey]: connectorRequest }));
+  };
+
+  const handleMarkConnectorConfigured = (targetSystem: ProjectManagementTargetSystem) => {
+    const definition = connectorDefinitions.find((item) => item.targetSystem === targetSystem);
+    if (!definition) {
+      return;
+    }
+
+    setConnectorConfigs((current) => ({
+      ...current,
+      [targetSystem]: {
+        targetSystem,
+        enabled: true,
+        mode: 'live',
+        configuredSecrets: definition.requiredSecrets,
+        ownerRole: current[targetSystem]?.ownerRole ?? 'platform-admin',
+        lastValidatedAt: new Date(0).toISOString(),
+      },
+    }));
+  };
+
+  const handleSetConnectorMode = (
+    targetSystem: ProjectManagementTargetSystem,
+    mode: ProjectManagementConnectorConfig['mode'],
+  ) => {
+    setConnectorConfigs((current) => ({
+      ...current,
+      [targetSystem]: {
+        ...(current[targetSystem] ?? {
+          targetSystem,
+          enabled: true,
+          configuredSecrets: [],
+          ownerRole: 'platform-admin',
+        }),
+        mode,
+      },
+    }));
+  };
+
+  const handleToggleConnectorEnabled = (targetSystem: ProjectManagementTargetSystem) => {
+    setConnectorConfigs((current) => ({
+      ...current,
+      [targetSystem]: {
+        ...current[targetSystem],
+        enabled: !current[targetSystem].enabled,
+      },
+    }));
+  };
+
+  const handleWorkOrderTransition = (
+    workOrderId: string,
+    transition: 'approve' | 'start' | 'complete',
+    actor: string,
+  ) => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'work_order_transition',
+        ideaId: activeWorkflowIdea.id,
+        workOrderId,
+        transition,
+        actor,
+      })
+    ) {
+      return;
+    }
+
+    const workOrder = productionWorkOrders.find((item) => item.id === workOrderId);
+    if (!workOrder) {
+      return;
+    }
+
+    const result = applyProductionWorkOrderTransition({
+      actor,
+      transition,
+      workOrder,
+      workOrderOverrides,
+    });
+
+    setWorkOrderOverrides(result.patch.workOrderOverrides);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
+  const resolveConnectorRequest = (jobKey: string) => {
+    if (jobKey === handoffStatusKey) {
+      return connectorRequest;
+    }
+
+    return connectorRequests[jobKey];
+  };
+
+  const handleRunConnectorJob = (jobKey: string) => {
+    const job = connectorJobs[jobKey];
+    const request = resolveConnectorRequest(jobKey);
+    if (!job || !request) {
+      return;
+    }
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runConnectorJob(job.id, {
+          actor: 'connector-worker',
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          setIsAiEventPanelOpen(true);
+          setIsAiEventPanelDismissed(false);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
+      connectorReadiness: connectorReadinessByTarget[request.targetSystem],
+    });
+    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
+    if (result.item.status === 'succeeded') {
+      setHandoffStatuses((current) => ({ ...current, [jobKey]: 'sent' }));
+    }
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleFailConnectorJob = (jobKey: string) => {
+    const job = connectorJobs[jobKey];
+    const request = resolveConnectorRequest(jobKey);
+    if (!job || !request) {
+      return;
+    }
+
+    const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
+      outcome: 'transient_error',
+    });
+    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleRetryConnectorJob = (jobKey: string) => {
+    const job = connectorJobs[jobKey];
+    if (!job) {
+      return;
+    }
+
+    const result = retryProjectManagementConnectorJob(job, 'connector-worker');
+    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleOutboxTransition = (
+    itemId: string,
+    transition: WorkflowOutboxTransition,
+    errorMessage?: string,
+  ) => {
+    setWorkflowOutboxItems((current) =>
+      current.map((item) =>
+        item.id === itemId
+          ? transitionWorkflowOutboxItem(item, transition, new Date().toISOString(), errorMessage)
+          : item,
+      ),
+    );
+  };
+
+  const handleRunOutboxWorkerBatch = () => {
+    const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
+      now: new Date().toISOString(),
+    });
+
+    setWorkflowOutboxItems(result.items);
+    setWorkflowOutboxWorkerRuns((current) => [result.run, ...current].slice(0, 8));
+  };
+
+  const appendBackendWorkerCycle = (cycle: BackendWorkerCycleRun) => {
+    setBackendWorkerCycles((current) => [cycle, ...current.filter((item) => item.id !== cycle.id)].slice(0, 12));
+  };
+
+  const handleRunBackendWorkerCycle = () => {
+    const now = new Date().toISOString();
+    const triggeredBy = cognitiveOsCommandApi ? 'worker-console' : 'local-worker-console';
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsCommandApi
+        .runBackendWorkerCycle({
+          triggeredBy,
+          workspaceIds: [cognitiveOsApiMode.workspaceId],
+        })
+        .then(async (cycle) => {
+          const snapshot = await cognitiveOsApi.loadSnapshot();
+          applySnapshotToState(snapshot);
+          appendBackendWorkerCycle(cycle);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const outboxResult = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
+      now,
+      triggeredBy,
+    });
+    const cycle: BackendWorkerCycleRun = {
+      id: `local-backend-worker-cycle-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      triggeredBy,
+      startedAt: now,
+      completedAt: now,
+      workspaceCount: 1,
+      outboxProcessedCount: outboxResult.processedCount,
+      connectorProcessedCount: 0,
+      connectorSucceededCount: 0,
+      connectorFailedCount: 0,
+      workspaceResults: [
+        {
+          workspaceId: cognitiveOsApiMode.workspaceId,
+          outboxProcessedCount: outboxResult.processedCount,
+          connectorProcessedCount: 0,
+          connectorSucceededCount: 0,
+          connectorFailedCount: 0,
+        },
+      ],
+    };
+
+    setWorkflowOutboxItems(outboxResult.items);
+    setWorkflowOutboxWorkerRuns((current) => [outboxResult.run, ...current].slice(0, 8));
+    appendBackendWorkerCycle(cycle);
+  };
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar" aria-label="主导航">
+        <div className="brand">
+          <div className="brand-mark">
+            <BrainCircuit size={22} aria-hidden="true" />
+          </div>
+          <div>
+            <strong>Cognitive OS</strong>
+            <span>机会孵化与复盘闭环</span>
+          </div>
+        </div>
+
+        <section className="sidebar-section">
+          <div className="section-label">主导航</div>
+          <nav className="nav-list">
+            {primaryNavItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  className={activePrimaryWorkspace === item.key ? 'nav-item active' : 'nav-item'}
+                  key={item.key}
+                  onClick={() => handlePrimaryWorkspaceSelect(item.key)}
+                  title={item.description}
+                  type="button"
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </section>
+
+        {activePrimaryWorkspace === 'channels' && (
+          <section className="sidebar-section">
+            <div className="section-label">优先频道</div>
+            <div className="channel-stack">
+              {priorityChannelOptions.map(({ channel, preference }) => (
+                <div className="channel-menu-row" key={channel.id}>
+                  <button
+                    className={selectedChannelId === channel.id ? 'channel-chip selected' : 'channel-chip'}
+                    onClick={() => handleChannelSelect(channel.id)}
+                    type="button"
+                  >
+                    <span>{channel.name}</span>
+                    <small>{channel.type} · {formatChannelPreferenceLabel(preference)}</small>
+                  </button>
+                  <div className="channel-menu-actions" aria-label={`${channel.name} 频道操作`}>
+                    <button
+                      className={preference.isFollowed ? 'channel-mini-action active' : 'channel-mini-action'}
+                      onClick={() => handleToggleFollowChannel(channel.id)}
+                      title={preference.isFollowed ? '取消关注' : '关注频道'}
+                      type="button"
+                    >
+                      <Star size={13} aria-hidden="true" />
+                    </button>
+                    <button
+                      className={preference.isJoined ? 'channel-mini-action active' : 'channel-mini-action'}
+                      onClick={() => handleJoinChannel(channel.id)}
+                      title={preference.isJoined ? '已加入' : '加入频道'}
+                      type="button"
+                    >
+                      <UserCheck size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </aside>
+
+      <main className="workspace">
+        <Header
+          activeView={activeView}
+          activeWorkspaceLabel={activeWorkspaceLabel}
+          aiEventCount={aiEventPanelState.triggerCount}
+          selectedChannel={selectedChannel}
+          selectedIdea={activeWorkflowIdea}
+          onOpenAiEvents={() => {
+            setIsAiEventPanelOpen(true);
+            setIsAiEventPanelDismissed(false);
+          }}
+          onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
+        />
+        {activePrimaryWorkspace === 'channels' && (
+          <ChannelWorkspaceTabs
+            activeTab={activeChannelTabForView}
+            smartLinks={channelWorkspace.smartLinks}
+            onSelectTab={handleChannelTabSelect}
+          />
+        )}
+        {activeView === 'channels' && (
+          <ChannelsView
+            activeTab={activeChannelTab}
+            activeSmartLink={activeChannelSmartLink}
+            actions={actions}
+            ideaCandidate={channelIdeaCandidate}
+            knowledgeCandidates={knowledgeCandidates}
+            knowledgePacket={channelKnowledgePacket}
+            externalScanDigest={channelExternalScanDigest}
+            governancePolicy={channelGovernancePolicy}
+            learningReview={learningLoopReview}
+            setActiveSmartLink={handleChannelSmartLinkChange}
+            summary={channelSummary}
+            workspace={channelWorkspace}
+            onSelectTab={handleChannelTabSelect}
+            onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
+            onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
+            onSendMessage={handleChannelMessageSend}
+            showTabbar={false}
+          />
+        )}
+        {activeView === 'diff' && <DailyDiffView diffs={cognitiveDiffRows} />}
+        {activeView === 'radar' && <TopicRadarView topics={topicRows} />}
+        {activeView === 'actions' && (
+          <ActionQueueView
+            actions={visibleActions}
+            riskFilter={riskFilter}
+            setRiskFilter={setRiskFilter}
+            onDecision={handleActionDecision}
+          />
+        )}
+        {activeView === 'ideas' && channelScopedIdeas.length === 0 && (
+          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="Idea 池" />
+        )}
+        {activeView === 'ideas' && channelScopedIdeas.length > 0 && (
+          <IdeaCenterView
+            channels={channelRows}
+            ideas={channelScopedIdeas}
+            organizationScope={selectedChannelScope}
+            organizationScopeLabel={selectedChannel.name}
+            connectorReceipt={connectorReceipt}
+            handoffPayload={projectHandoff}
+            handoffTargetSystem={handoffTargetSystem}
+            postLaunchAnalysis={postLaunchAnalysis}
+            productionStatusRecord={productionStatusRecord}
+            researchDossier={ideaResearchDossier}
+            readiness={readiness}
+            reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
+            reviewSession={postLaunchReviewSession}
+            selectedIdea={activeWorkflowIdea}
+            selectedIdeaId={activeWorkflowIdea.id}
+            userChannelPreferences={userChannelPreferences}
+            onCompleteResearch={handleCompleteIdeaResearch}
+            onJoinChannel={handleJoinChannel}
+            onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
+            onOrganizationScopeChange={handleOrganizationScopeChange}
+            onToggleFollowChannel={handleToggleFollowChannel}
+            onTogglePinChannel={handleTogglePinChannel}
+            setSelectedIdeaId={setSelectedIdeaId}
+            showScopeBar={false}
+          />
+        )}
+        {activeView === 'knowledge' && (
+          <KnowledgeSyncView
+            candidates={isChannelPrimaryWorkspace ? channelScopedKnowledgeCandidates : organizationScopedKnowledgeCandidates}
+            channels={channelRows}
+            learningEntries={workOrderLearningEntries}
+            learningSummary={workOrderLearningSummary}
+            organizationScope={isChannelPrimaryWorkspace ? selectedChannelScope : organizationScope}
+            organizationScopeLabel={isChannelPrimaryWorkspace ? selectedChannel.name : organizationScopeLabel}
+            userChannelPreferences={userChannelPreferences}
+            onJoinChannel={handleJoinChannel}
+            onLearningSync={handleLearningSync}
+            onOrganizationScopeChange={handleOrganizationScopeChange}
+            onReview={handleKnowledgeReview}
+            onToggleFollowChannel={handleToggleFollowChannel}
+            onTogglePinChannel={handleTogglePinChannel}
+          />
+        )}
+        {activeView === 'review' && channelScopedIdeas.length === 0 && (
+          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="复盘学习" />
+        )}
+        {activeView === 'review' && channelScopedIdeas.length > 0 && (
+          <>
+            <ChannelIdeaPicker
+              ideas={channelScopedIdeas}
+              moduleLabel="复盘学习"
+              selectedIdeaId={activeWorkflowIdea.id}
+              onSelectIdea={setSelectedIdeaId}
+            />
+            <LearningLoopView
+              analysisModel={postLaunchAnalysis}
+              knowledgeIntakePackage={reviewKnowledgeIntakePackage}
+              promotedActionIds={promotedReviewActionIds}
+              productionStatusRecord={productionStatusRecord}
+              review={learningLoopReview}
+              reviewSession={postLaunchReviewSession}
+              onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
+              onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
+              onPromoteAction={handlePromoteReviewAction}
+            />
+          </>
+        )}
+        {activeView === 'package' && channelScopedIdeas.length === 0 && (
+          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="立项包" />
+        )}
+        {activeView === 'package' && channelScopedIdeas.length > 0 && (
+          <>
+            <ChannelIdeaPicker
+              ideas={channelScopedIdeas}
+              moduleLabel="立项包"
+              selectedIdeaId={activeWorkflowIdea.id}
+              onSelectIdea={setSelectedIdeaId}
+            />
+            <PackageView
+              projectPackage={projectPackage}
+              qualityGate={qualityGate}
+              onApprove={handleApproveProject}
+              onSubmit={handleSubmitProject}
+            />
+          </>
+        )}
+        {activeView === 'pipeline' && channelScopedIdeas.length === 0 && (
+          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="项目交接" />
+        )}
+        {activeView === 'pipeline' && channelScopedIdeas.length > 0 && (
+          <>
+            <ChannelIdeaPicker
+              ideas={channelScopedIdeas}
+              moduleLabel="项目交接"
+              selectedIdeaId={activeWorkflowIdea.id}
+              onSelectIdea={setSelectedIdeaId}
+            />
+            <PipelineView
+              adapterPayload={adapterPayload}
+              activationPlan={productionActivationPlan}
+              connectorJob={connectorJob}
+              connectorReceipt={connectorReceipt}
+              connectorRequest={connectorRequest}
+              connectorReadiness={connectorReadiness}
+              handoffPayload={projectHandoff}
+              handoffTargetSystem={handoffTargetSystem}
+              onFailConnectorJob={() => handleFailConnectorJob(handoffStatusKey)}
+              onQueueConnectorJob={handleQueueConnectorJob}
+              onRetryConnectorJob={() => handleRetryConnectorJob(handoffStatusKey)}
+              onRunConnectorJob={() => handleRunConnectorJob(handoffStatusKey)}
+              onTargetSystemChange={setHandoffTargetSystem}
+              pipeline={productionPipeline}
+              projectPackage={projectPackage}
+            />
+          </>
+        )}
+        {activeView === 'workOrders' && channelScopedIdeas.length === 0 && (
+          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="生产工单" />
+        )}
+        {activeView === 'workOrders' && channelScopedIdeas.length > 0 && (
+          <>
+            <ChannelIdeaPicker
+              ideas={channelScopedIdeas}
+              moduleLabel="生产工单"
+              selectedIdeaId={activeWorkflowIdea.id}
+              onSelectIdea={setSelectedIdeaId}
+            />
+            <ProductionWorkOrdersView
+              pipeline={productionPipeline}
+              statusFilter={workOrderStatusFilter}
+              summary={workOrderSummary}
+              workOrders={visibleWorkOrders}
+              onStatusFilterChange={setWorkOrderStatusFilter}
+              onTransition={handleWorkOrderTransition}
+            />
+          </>
+        )}
+        {activeView === 'jobs' && (
+          <ConnectorJobsView
+            apiMode={cognitiveOsApiMode}
+            backendWorkerCycles={backendWorkerCycles}
+            configs={connectorConfigs}
+            definitions={connectorDefinitions}
+            operationsOverview={workerOperationsOverview}
+            readinessByTarget={connectorReadinessByTarget}
+            records={visibleConnectorJobRecords}
+            statusFilter={connectorJobStatusFilter}
+            summary={connectorJobSummary}
+            workflowOutboxItems={workflowOutboxItems}
+            workflowOutboxSummary={workflowOutboxSummary}
+            workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
+            backendResourceCatalog={backendResourceCatalog}
+            onFailJob={handleFailConnectorJob}
+            onMarkConfigured={handleMarkConnectorConfigured}
+            onOpenPipeline={() => openWorkspaceView('pipeline')}
+            onOutboxTransition={handleOutboxTransition}
+            onRetryJob={handleRetryConnectorJob}
+            onRunBackendWorkerCycle={handleRunBackendWorkerCycle}
+            onRunJob={handleRunConnectorJob}
+            onRunOutboxWorkerBatch={handleRunOutboxWorkerBatch}
+            onSetMode={handleSetConnectorMode}
+            onStatusFilterChange={setConnectorJobStatusFilter}
+            onToggleEnabled={handleToggleConnectorEnabled}
+          />
+        )}
+        {activeView === 'settings' && (
+          <SettingsView
+            apiMode={cognitiveOsApiMode}
+            connectorConfigs={connectorConfigs}
+            connectorDefinitions={connectorDefinitions}
+            channels={channelRows}
+            userChannelPreferences={userChannelPreferences}
+          />
+        )}
+      </main>
+
+      {aiEventPanelState.isVisible && (
+        <aside className="ai-event-drawer" aria-label="AI 事件面板">
+          <AiRail
+            selectedChannel={selectedChannel}
+            selectedIdea={activeWorkflowIdea}
+            readiness={readiness}
+            qualityGate={qualityGate}
+            auditEvents={auditEvents}
+            eventContext={aiEventPanelContext}
+            onClose={() => {
+              setIsAiEventPanelOpen(false);
+              setIsAiEventPanelDismissed(true);
+            }}
+            onOpenContext={openAiEventContext}
+          />
+        </aside>
+      )}
+    </div>
+  );
+}
+
+function Header({
+  activeView,
+  activeWorkspaceLabel,
+  aiEventCount,
+  selectedChannel,
+  selectedIdea,
+  onOpenAiEvents,
+  onPrepareProject,
+}: {
+  activeView: ViewKey;
+  activeWorkspaceLabel: string;
+  aiEventCount: number;
+  selectedChannel: Channel;
+  selectedIdea: IdeaRecord;
+  onOpenAiEvents: () => void;
+  onPrepareProject: () => void;
+}) {
+  const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
+  const isChannelWorkspace = activePrimaryWorkspace === 'channels';
+  const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
+  const thirdContextLabel = usesIdeaContext ? '当前对象' : isChannelWorkspace ? '当前频道' : '范围规则';
+  const thirdContextValue = usesIdeaContext ? selectedIdea.title : isChannelWorkspace ? selectedChannel.name : '全局配置';
+  const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
+  const primaryContextValue = isChannelWorkspace
+    ? selectedChannel.name
+    : activeView === 'settings'
+      ? '全局配置'
+      : '后台运营';
+
+  return (
+    <header className="topbar">
+      <div>
+        <h1>{isChannelWorkspace ? 'AI 原生组织频道工作台' : 'AI 原生机会孵化台'}</h1>
+        <p>
+          {isChannelWorkspace
+            ? '先选频道，再在频道内完成讨论、洞察、Idea、立项包、项目交接和复盘学习。'
+            : activeView === 'settings'
+              ? '配置连接器、AI 角色、权限边界和数据源。'
+              : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
+        </p>
+      </div>
+      <div className="topbar-actions">
+        <button className="event-action" onClick={onOpenAiEvents} type="button" aria-label="打开 AI 事件">
+          <Bot size={17} aria-hidden="true" />
+          <span>AI 事件</span>
+          {aiEventCount > 0 && <strong>{aiEventCount}</strong>}
+        </button>
+        {isChannelWorkspace && (
+          <button className="primary-action" onClick={onPrepareProject} type="button">
+            准备立项
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <div className="context-strip">
+        <ContextStat label={primaryContextLabel} value={primaryContextValue} />
+        <ContextStat
+          label={isChannelWorkspace ? 'AI 模式' : '当前模块'}
+          value={isChannelWorkspace ? selectedChannel.aiMode : activeWorkspaceLabel}
+        />
+        <ContextStat label={thirdContextLabel} value={thirdContextValue} />
+      </div>
+    </header>
+  );
+}
+
+function ContextStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="context-stat">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function formatChannelPreferenceLabel(preference: UserChannelPreference) {
+  const labels = [];
+  if (preference.isPinned) {
+    labels.push('置顶');
+  }
+  if (preference.isJoined) {
+    labels.push('已加入');
+  }
+  if (preference.isFollowed) {
+    labels.push('已关注');
+  }
+
+  return labels.length > 0 ? labels.join(' / ') : '最近或全部';
+}
+
+function ChannelWorkspaceTabs({
+  activeTab,
+  smartLinks,
+  onSelectTab,
+}: {
+  activeTab: ChannelWorkspaceTabKey;
+  smartLinks: ChannelWorkspace['smartLinks'];
+  onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
+}) {
+  const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
+
+  return (
+    <div className="channel-tabbar" aria-label="频道内功能">
+      {channelWorkspaceTabs.map((tab) => {
+        const Icon = channelTabIconByKey[tab.key];
+        const count = tab.smartLink ? smartLinkCounts.get(tab.smartLink) : undefined;
+
+        return (
+          <button
+            className={activeTab === tab.key ? 'channel-tab active' : 'channel-tab'}
+            key={tab.key}
+            onClick={() => onSelectTab(tab.key)}
+            title={tab.description}
+            type="button"
+          >
+            <Icon size={16} aria-hidden="true" />
+            <span>{tab.label}</span>
+            {typeof count === 'number' && <small>{count}</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ChannelsView({
+  activeTab,
+  activeSmartLink,
+  actions,
+  externalScanDigest,
+  governancePolicy,
+  ideaCandidate,
+  knowledgeCandidates,
+  knowledgePacket,
+  learningReview,
+  setActiveSmartLink,
+  summary,
+  workspace,
+  onSelectTab,
+  onReviewIdeaCandidate,
+  onReviewKnowledgePacket,
+  onSendMessage,
+  showTabbar = true,
+}: {
+  activeTab: ChannelWorkspaceTabKey;
+  activeSmartLink: ChannelSmartLinkKey;
+  actions: ActionItem[];
+  externalScanDigest: ExternalInformationScanDigest;
+  governancePolicy: ChannelGovernancePolicy;
+  ideaCandidate: ChannelIdeaCandidate;
+  knowledgeCandidates: KnowledgeCandidate[];
+  knowledgePacket: ChannelKnowledgePacket;
+  learningReview: LearningLoopReview;
+  setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
+  summary: ChannelSummarySnapshot;
+  workspace: ChannelWorkspace;
+  onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
+  onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
+  onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
+  onSendMessage: (content: string) => ChannelSmartLinkKey | undefined;
+  showTabbar?: boolean;
+}) {
+  const [draftMessage, setDraftMessage] = useState('');
+  const [invitedMembers, setInvitedMembers] = useState(0);
+  const [invitedAiRoles, setInvitedAiRoles] = useState(0);
+  const relatedDiffs = workspace.relatedDiffs;
+  const relatedTopics = workspace.relatedTopics;
+  const participantCount = workspace.contextMetrics.participants + invitedMembers + invitedAiRoles;
+  const canSend = draftMessage.trim().length > 0;
+  const dailyInsight = buildChannelDailyInsight({
+    candidate: ideaCandidate,
+    externalDigest: externalScanDigest,
+    externalSignals: externalScanDigest.signals,
+    now: summary.updatedAt,
+    summary,
+    workspace,
+  });
+
+  const handleSubmit = () => {
+    if (!canSend) {
+      return;
+    }
+
+    const smartLink = onSendMessage(draftMessage);
+    setDraftMessage('');
+    if (smartLink) {
+      setActiveSmartLink(smartLink);
+    }
+  };
+
+  return (
+    <section className="channel-workspace-shell" aria-label={`${workspace.channel.name} 频道工作区`}>
+      {showTabbar && <ChannelWorkspaceTabs activeTab={activeTab} smartLinks={workspace.smartLinks} onSelectTab={onSelectTab} />}
+
+      <div className="channel-workspace">
+      <div className="channel-main">
+        <div className="channel-header">
+          <div>
+            <div className="candidate-meta">
+              <Badge tone="accent">{workspace.channel.type}</Badge>
+              <Badge>{workspace.channel.aiMode}</Badge>
+              <Badge>{workspace.channel.status}</Badge>
+            </div>
+            <h2>{workspace.channel.name}</h2>
+            <p>{workspace.channel.summary}</p>
+          </div>
+          <div className="channel-header-actions">
+            <div className="avatar-stack" aria-label="频道参与人">
+              {workspace.participants.slice(0, 5).map((member) => (
+                <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'} key={member.id}>
+                  {member.name.slice(0, 1)}
+                </span>
+              ))}
+              {invitedMembers > 0 && <span className="avatar invited-avatar">新</span>}
+              {invitedAiRoles > 0 && <span className="avatar ai-avatar">AI</span>}
+            </div>
+            <div className="channel-admin-actions">
+              <button className="secondary-action" onClick={() => setInvitedMembers((count) => count + 1)} type="button">
+                邀请成员
+                <UserPlus size={15} aria-hidden="true" />
+              </button>
+              <button className="ghost-action" onClick={() => setInvitedAiRoles((count) => count + 1)} type="button">
+                添加 AI 角色
+                <Bot size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="message-stream im-stream">
+          {workspace.messages.map((message) => (
+            <ChannelMessageBubble
+              message={message}
+              key={message.id}
+              onOpenSummary={() => setActiveSmartLink('summary')}
+            />
+          ))}
+        </div>
+
+        <form
+          className="composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmit();
+          }}
+        >
+          <textarea
+            aria-label="频道消息输入"
+            className="composer-input"
+            onChange={(event) => setDraftMessage(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                handleSubmit();
+              }
+            }}
+            placeholder="输入观点、证据、链接或 @AI 请求协助"
+            rows={2}
+            value={draftMessage}
+          />
+          <div className="composer-tools">
+            <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
+            <button className="primary-action" disabled={!canSend} type="submit">
+              发送
+              <Send size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <aside className="channel-context" aria-label="频道上下文">
+        <section className="channel-card">
+          <div className="channel-card-header">
+            <Users size={17} aria-hidden="true" />
+            <h3>参与人</h3>
+            <span>{participantCount}</span>
+          </div>
+          <div className="member-list">
+            {workspace.participants.map((member) => (
+              <div className="member-row" key={member.id}>
+                <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
+                <div>
+                  <strong>{member.name}</strong>
+                  <span>{member.isAdmin ? '管理员 · ' : ''}{member.role}</span>
+                </div>
+                <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
+              </div>
+            ))}
+            {invitedMembers > 0 && (
+              <div className="member-row">
+                <span className="avatar invited-avatar">新</span>
+                <div>
+                  <strong>新成员待确认</strong>
+                  <span>由频道管理员邀请</span>
+                </div>
+                <Badge tone="accent">pending</Badge>
+              </div>
+            )}
+            {Array.from({ length: invitedAiRoles }).map((_, index) => (
+              <div className="member-row" key={`invited-ai-${index + 1}`}>
+                <span className="avatar ai-avatar">AI</span>
+                <div>
+                  <strong>AI 研究员 {index + 1}</strong>
+                  <span>由频道管理员指定 · 默认专家同事</span>
+                </div>
+                <Badge tone="accent">draft</Badge>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="channel-card">
+          <ChannelSmartPanel
+            activeTab={activeTab}
+            activeSmartLink={activeSmartLink}
+            actions={actions}
+            dailyInsight={dailyInsight}
+            diffs={relatedDiffs}
+            governancePolicy={governancePolicy}
+            ideaCandidate={ideaCandidate}
+            knowledgeCandidates={knowledgeCandidates}
+            knowledgePacket={knowledgePacket}
+            learningReview={learningReview}
+            onReviewIdeaCandidate={onReviewIdeaCandidate}
+            onReviewKnowledgePacket={onReviewKnowledgePacket}
+            summary={summary}
+            topics={relatedTopics}
+            workspace={workspace}
+          />
+        </section>
+      </aside>
+      </div>
+    </section>
+  );
+}
+
+function ChannelSmartPanel({
+  activeTab,
+  activeSmartLink,
+  actions,
+  dailyInsight,
+  diffs,
+  governancePolicy,
+  ideaCandidate,
+  knowledgeCandidates,
+  knowledgePacket,
+  learningReview,
+  onReviewIdeaCandidate,
+  onReviewKnowledgePacket,
+  summary,
+  topics: relatedTopics,
+  workspace,
+}: {
+  activeTab: ChannelWorkspaceTabKey;
+  activeSmartLink: ChannelSmartLinkKey;
+  actions: ActionItem[];
+  dailyInsight: ChannelDailyInsight;
+  diffs: CognitiveDiff[];
+  governancePolicy: ChannelGovernancePolicy;
+  ideaCandidate: ChannelIdeaCandidate;
+  knowledgeCandidates: KnowledgeCandidate[];
+  knowledgePacket: ChannelKnowledgePacket;
+  learningReview: LearningLoopReview;
+  onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
+  onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
+  summary: ChannelSummarySnapshot;
+  topics: Topic[];
+  workspace: ChannelWorkspace;
+}) {
+  if (activeTab === 'ideas') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <Lightbulb size={17} aria-hidden="true" />
+          <h3>Idea 候选</h3>
+          <span>{ideaCandidate.reviewStatus}</span>
+        </div>
+        <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} />
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'diff') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <Activity size={17} aria-hidden="true" />
+          <h3>Daily Diff</h3>
+          <span>{diffs.length}</span>
+        </div>
+        <DiffRows diffs={diffs} compact />
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'radar') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <Network size={17} aria-hidden="true" />
+          <h3>主题雷达</h3>
+          <span>{relatedTopics.length}</span>
+        </div>
+        <TopicRows topics={relatedTopics} compact />
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'actions') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <ListChecks size={17} aria-hidden="true" />
+          <h3>行动建议</h3>
+          <span>{actions.length}</span>
+        </div>
+        <div className="smart-mini-list">
+          {actions.slice(0, 4).map((action) => (
+            <article className="smart-mini-row" key={action.id}>
+              <strong>{action.title}</strong>
+              <span>{action.status} · {action.priority} · {action.riskLevel}</span>
+            </article>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'knowledge') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <DatabaseZap size={17} aria-hidden="true" />
+          <h3>知识素材</h3>
+          <span>{knowledgeCandidates.length}</span>
+        </div>
+        <KnowledgePacketPreview packet={knowledgePacket} onReview={onReviewKnowledgePacket} />
+        <div className="smart-mini-list">
+          {knowledgeCandidates.slice(0, 4).map((candidate) => (
+            <article className="smart-mini-row" key={candidate.id}>
+              <strong>{candidate.title}</strong>
+              <span>{candidate.targetZone} · {candidate.reviewStatus}</span>
+            </article>
+          ))}
+        </div>
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'review') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <RefreshCw size={17} aria-hidden="true" />
+          <h3>复盘学习</h3>
+          <span>{learningReview.status}</span>
+        </div>
+        <StructuredList
+          items={[
+            ['健康度', String(learningReview.healthScore)],
+            ['学习同步', `${learningReview.syncedLearningEntries}/${learningReview.totalLearningEntries}`],
+            ['指标追踪', `${learningReview.metricSignals.filter((signal) => signal.status === 'tracking').length}/${learningReview.metricSignals.length}`],
+            ['建议动作', `${learningReview.suggestedActions.length} 条`],
+          ]}
+        />
+      </>
+    );
+  }
+
+  if (activeSmartLink === 'governance') {
+    return <ChannelGovernancePanel policy={governancePolicy} />;
+  }
+
+  return (
+    <>
+      <div className="channel-card-header compact">
+        <FileText size={17} aria-hidden="true" />
+        <h3>每日洞察</h3>
+        <span>{dailyInsight.generatedAt.slice(0, 10)}</span>
+      </div>
+      <ChannelDailyInsightPanel insight={dailyInsight} summary={summary} workspace={workspace} />
+      <KnowledgePacketPreview packet={knowledgePacket} onReview={onReviewKnowledgePacket} compact />
+      <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} compact />
+    </>
+  );
+}
+
+function ChannelIdeaPicker({
+  ideas,
+  moduleLabel,
+  selectedIdeaId,
+  onSelectIdea,
+}: {
+  ideas: IdeaRecord[];
+  moduleLabel: string;
+  selectedIdeaId: string;
+  onSelectIdea: (ideaId: string) => void;
+}) {
+  return (
+    <section className="channel-object-switcher" aria-label={`${moduleLabel}对象选择`}>
+      <div>
+        <span>当前模块</span>
+        <strong>{moduleLabel}</strong>
+      </div>
+      <div className="channel-object-list">
+        {ideas.length === 0 && <p className="notice-text">当前频道还没有可推进的 Idea。</p>}
+        {ideas.map((idea) => (
+          <button
+            className={selectedIdeaId === idea.id ? 'channel-object-pill active' : 'channel-object-pill'}
+            key={idea.id}
+            onClick={() => onSelectIdea(idea.id)}
+            type="button"
+          >
+            <span>{idea.title}</span>
+            <small>{idea.status}</small>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; moduleLabel: string }) {
+  return (
+    <section className="panel wide empty-channel-state">
+      <PanelHeader icon={Lightbulb} title={moduleLabel} detail={channel.name} />
+      <p className="body-copy">
+        当前频道还没有进入机会生命周期的 Idea。可以先回到讨论或每日洞察，把有价值的知识素材确认为 Idea 候选。
+      </p>
+    </section>
+  );
+}
+
+function ChannelDailyInsightPanel({
+  insight,
+  summary,
+  workspace,
+}: {
+  insight: ChannelDailyInsight;
+  summary: ChannelSummarySnapshot;
+  workspace: ChannelWorkspace;
+}) {
+  return (
+    <div className="daily-insight">
+      <StructuredList
+        items={[
+          ['频道管理员', workspace.admins.map((member) => member.name).join('、') || '待指定'],
+          ['AI 角色', workspace.aiParticipants.map((member) => `${member.name}(${member.role})`).join('、') || '未加入'],
+          ['外部服务', 'External Scanner Service · webhook 回写'],
+          [
+            '外部扫描',
+            insight.externalSourceCoverage
+              ? `${insight.externalSourceCoverage.healthySourceCount}/${insight.externalSourceCoverage.enabledSourceCount} 健康 · 共 ${insight.externalSourceCoverage.sourceCount} 源`
+              : '未配置',
+          ],
+          ['最近扫描', insight.externalSourceCoverage?.latestRunAt ?? '暂无'],
+          ['关系结构', summary.relationships.join('；')],
+          ['默会模式', summary.tacitPatterns.join('；')],
+          ['场景', summary.scenarios.join('；')],
+        ]}
+      />
+      <div className="daily-insight-grid">
+        <section>
+          <h4>频道内摘要</h4>
+          <div className="smart-mini-list">
+            {insight.internalSummary.map((item) => (
+              <article className="smart-mini-row" key={item}>
+                <strong>{item}</strong>
+                <span>internal</span>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h4>外部信号</h4>
+          <div className="smart-mini-list">
+            {insight.externalSignals.map((signal) => (
+              <article className="smart-mini-row" key={signal.id}>
+                <strong>{signal.title}</strong>
+                <span>
+                  {signal.source} · {Math.round(signal.confidence * 100)}% · {signal.url ?? '无链接'} · {signal.summary}
+                </span>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h4>候选 Idea</h4>
+          <div className="smart-mini-list">
+            {insight.candidateIdeas.map((idea) => (
+              <article className="smart-mini-row" key={idea.id}>
+                <strong>{idea.title}</strong>
+                <span>{Math.round(idea.confidence * 100)}% · {idea.feedbackPriority}</span>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h4>变化</h4>
+          <div className="smart-mini-list">
+            {insight.changes.map((change) => (
+              <article className="smart-mini-row" key={change.id}>
+                <strong>{change.title}</strong>
+                <span>{change.type} · {change.evidenceCount} 证据 · {Math.round(change.confidence * 100)}%</span>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h4>推荐动作</h4>
+          <div className="smart-mini-list">
+            {insight.recommendedActions.map((action) => (
+              <article className="smart-mini-row" key={action}>
+                <strong>{action}</strong>
+                <span>等待频道管理员确认</span>
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePolicy }) {
+  return (
+    <>
+      <div className="channel-card-header compact">
+        <ShieldCheck size={17} aria-hidden="true" />
+        <h3>治理与权限</h3>
+        <span>{policy.aiParticipation.mode}</span>
+      </div>
+      <div className="governance-grid">
+        <section className="governance-section">
+          <h4>AI 参与边界</h4>
+          <StructuredList
+            items={[
+              ['管理员', policy.admins.join('、')],
+              ['AI 角色', policy.aiParticipants.join('、')],
+              ['可观察', policy.aiParticipation.canObserve ? '允许' : '禁止'],
+              ['被 @ 响应', policy.aiParticipation.canRespondWhenMentioned ? '允许' : '禁止'],
+              ['主动建议', policy.aiParticipation.canProactivelySuggest ? '允许' : '需请求'],
+              ['主动执行', policy.aiParticipation.canActWithoutMention ? '主持模式允许' : '需触发事件'],
+            ]}
+          />
+        </section>
+
+        <section className="governance-section">
+          <h4>知识同步权限</h4>
+          <StructuredList
+            items={[
+              ['可见范围', policy.knowledgeSync.visibility],
+              ['审核状态', policy.knowledgeSync.reviewStatus],
+              ['可同步', policy.knowledgeSync.canSyncToKnowledgeBase ? '允许' : '等待管理员确认'],
+              ['审批要求', policy.knowledgeSync.requiresAdminApproval ? '必须频道管理员确认' : '可自动同步'],
+              ['确认人', policy.knowledgeRecommendation.approverIds.join('、') || '未配置'],
+              ['确认动作', policy.knowledgeRecommendation.confirmationAction],
+            ]}
+          />
+        </section>
+
+        <section className="governance-section">
+          <h4>角色与能力</h4>
+          <div className="risk-rule-list">
+            {policy.roleAssignments.map((assignment) => (
+              <article className="risk-rule-row" key={assignment.memberId}>
+                <Badge tone={assignment.kind === 'ai' ? 'accent' : assignment.governanceRole === 'channel_admin' ? 'positive' : 'neutral'}>
+                  {assignment.governanceRole}
+                </Badge>
+                <div>
+                  <strong>{assignment.name}</strong>
+                  <span>
+                    {assignment.role} · 知识确认 {assignment.canApproveKnowledge ? '允许' : '禁止'} · 高风险审批{' '}
+                    {assignment.canApproveHighRiskActions ? '允许' : '禁止'}
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="governance-section">
+          <h4>跨频道推荐</h4>
+          <StructuredList
+            items={[
+              ['主动发现关联', policy.crossChannelReferences.canDiscoverRelatedContent ? '允许' : '禁止'],
+              ['直接推荐入频道', policy.crossChannelReferences.canRecommendIntoChannel ? '允许' : '等待确认'],
+              ['来源频道确认', policy.crossChannelReferences.requiresSourceAdminConfirmation ? '需要' : '不需要'],
+              ['目标频道确认', policy.crossChannelReferences.requiresTargetAdminConfirmation ? '需要' : '不需要'],
+              ['可见范围', policy.crossChannelReferences.visibility],
+              ['确认动作', policy.crossChannelReferences.confirmationAction],
+            ]}
+          />
+        </section>
+
+        <section className="governance-section">
+          <h4>高风险审批链</h4>
+          <div className="risk-rule-list">
+            {policy.approvalChain.map((step) => (
+              <article className="risk-rule-row" key={step.riskLevel}>
+                <Badge tone={step.requiredApproverCount > 0 ? 'warn' : 'positive'}>{step.riskLevel}</Badge>
+                <div>
+                  <strong>{step.actionScope}</strong>
+                  <span>
+                    {step.approvalMode} · {step.requiredApproverRole} · {step.requiredApproverCount} 人确认
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="governance-section">
+          <h4>风险等级规则</h4>
+          <div className="risk-rule-list">
+            {policy.riskRules.map((rule) => (
+              <article className="risk-rule-row" key={rule.riskLevel}>
+                <Badge tone={rule.requiresAdminApproval ? 'warn' : 'positive'}>{rule.riskLevel}</Badge>
+                <div>
+                  <strong>{rule.defaultDecision}</strong>
+                  <span>{rule.description}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function KnowledgePacketPreview({
+  compact = false,
+  packet,
+  onReview,
+}: {
+  compact?: boolean;
+  packet: ChannelKnowledgePacket;
+  onReview: (decision: 'approve' | 'reject') => void;
+}) {
+  const isPending = packet.reviewStatus === 'pending_admin_review';
+
+  return (
+    <div className={compact ? 'knowledge-packet compact' : 'knowledge-packet'}>
+      <div className="knowledge-packet-heading">
+        <div>
+          <strong>知识库包预览</strong>
+          <span>{packet.targetKnowledgeBase} · {packet.reviewStatus}</span>
+        </div>
+        <Badge tone={packet.reviewStatus === 'approved_for_sync' ? 'positive' : 'accent'}>
+          {packet.blocks.length} blocks
+        </Badge>
+      </div>
+      <StructuredList
+        items={[
+          ['权限', `${packet.permission.visibility} · ${packet.permission.adminRole}确认`],
+          ['向量提示', packet.vectorHints.topics.join('、')],
+          ['证据链', `${packet.traceability.messageIds.length} 消息 · ${packet.traceability.diffIds.length} Diff`],
+        ]}
+      />
+      {!compact && (
+        <div className="knowledge-block-list">
+          {packet.blocks.map((block) => (
+            <article className="knowledge-block" key={block.id}>
+              <Badge>{block.type}</Badge>
+              <strong>{block.title}</strong>
+              <span>{block.content}</span>
+            </article>
+          ))}
+        </div>
+      )}
+      <div className="knowledge-packet-actions">
+        <button className="secondary-action" disabled={!isPending} onClick={() => onReview('approve')} type="button">
+          确认入库候选
+        </button>
+        <button className="ghost-action" disabled={!isPending} onClick={() => onReview('reject')} type="button">
+          驳回
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function IdeaCandidatePreview({
+  candidate,
+  compact = false,
+  onReview,
+}: {
+  candidate: ChannelIdeaCandidate;
+  compact?: boolean;
+  onReview: (decision: 'accept' | 'reject') => void;
+}) {
+  const isSuggested = candidate.reviewStatus === 'suggested';
+  const [feedbackCounts, setFeedbackCounts] = useState<IdeaCandidateFeedbackCounts>({
+    ...emptyIdeaCandidateFeedbackCounts,
+  });
+  const feedbackSummary = summarizeIdeaCandidateFeedback(feedbackCounts, candidate.confidence);
+  const statusText: Record<ChannelIdeaCandidate['reviewStatus'], string> = {
+    suggested: '待频道管理员确认',
+    accepted_for_research: '已进入 Idea 池',
+    rejected: '已驳回',
+  };
+  const handleReaction = (reaction: IdeaCandidateFeedbackKind) => {
+    setFeedbackCounts((current) => ({
+      ...current,
+      [reaction]: current[reaction] + 1,
+    }));
+  };
+
+  return (
+    <div className={compact ? 'idea-candidate-preview compact' : 'idea-candidate-preview'}>
+      <div className="idea-candidate-heading">
+        <div>
+          <strong>AI 生成 Idea 候选</strong>
+          <span>{statusText[candidate.reviewStatus]} · {candidate.sourceChannelName}</span>
+        </div>
+        <Badge tone={feedbackSummary.priority === 'high' ? 'positive' : candidate.reviewStatus === 'accepted_for_research' ? 'positive' : 'accent'}>
+          {Math.round(feedbackSummary.adjustedConfidence * 100)}% · {feedbackSummary.priorityLabel}
+        </Badge>
+      </div>
+      <div className="idea-candidate-body">
+        <h4>{candidate.title}</h4>
+        <p>{candidate.idea.summary}</p>
+      </div>
+      <div className="reaction-strip" aria-label={`${candidate.title} 反馈`}>
+        {ideaCandidateFeedbackOptions.map((option) => {
+          const reaction = feedbackSummary.reactions.find((item) => item.key === option.key);
+
+          return (
+            <button
+              className={reaction && reaction.count > 0 ? 'reaction-button active' : 'reaction-button'}
+              key={option.key}
+              onClick={() => handleReaction(option.key)}
+              type="button"
+            >
+              {option.label}
+              <span>{reaction?.count ?? 0}</span>
+            </button>
+          );
+        })}
+      </div>
+      <StructuredList
+        items={[
+          ['触发依据', candidate.rationale[0]],
+          ['研究问题', candidate.researchQuestions[0]],
+          ['下一步', candidate.nextAction],
+        ]}
+      />
+      {!compact && (
+        <div className="smart-mini-list">
+          {candidate.idea.successMetrics.map((metric) => (
+            <article className="smart-mini-row" key={metric}>
+              <strong>{metric}</strong>
+              <span>进入 Idea 池后用于准备度评分和后续调研</span>
+            </article>
+          ))}
+        </div>
+      )}
+      <div className="idea-candidate-actions">
+        <button className="secondary-action" disabled={!isSuggested} onClick={() => onReview('accept')} type="button">
+          {isSuggested ? '确认进入 Idea 池' : '已处理'}
+        </button>
+        <button className="ghost-action" disabled={!isSuggested} onClick={() => onReview('reject')} type="button">
+          驳回
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DailyDiffView({ diffs }: { diffs: CognitiveDiff[] }) {
+  return (
+    <section className="panel full-panel">
+      <PanelHeader icon={Activity} title="每日认知变化" detail="相比历史状态的主题 diff" />
+      <DiffRows diffs={diffs} />
+    </section>
+  );
+}
+
+function TopicRadarView({ topics }: { topics: Topic[] }) {
+  return (
+    <section className="panel full-panel">
+      <PanelHeader icon={Network} title="主题雷达" detail="跨频道主题热度与生命周期" />
+      <TopicRows topics={topics} />
+    </section>
+  );
+}
+
+function ActionQueueView({
+  actions,
+  riskFilter,
+  setRiskFilter,
+  onDecision,
+}: {
+  actions: ActionItem[];
+  riskFilter: RiskLevel;
+  setRiskFilter: (riskLevel: RiskLevel) => void;
+  onDecision: (actionId: string, decision: 'approve' | 'reject') => void;
+}) {
+  return (
+    <section className="panel full-panel">
+      <PanelHeader icon={ListChecks} title="AI 行动队列" detail="自动触发动作的治理入口" />
+      <div className="segmented" role="group" aria-label="风险等级筛选">
+        {riskLevels.map((level) => (
+          <button
+            className={riskFilter === level ? 'segment active' : 'segment'}
+            key={level}
+            onClick={() => setRiskFilter(level)}
+            type="button"
+          >
+            {level}
+          </button>
+        ))}
+      </div>
+      <div className="action-list">
+        {actions.map((action) => (
+          <div className="action-row" key={action.id}>
+            <div>
+              <strong>{action.title}</strong>
+              <span>{action.status}</span>
+            </div>
+            <div className="row-badges">
+              <Badge>{action.priority}</Badge>
+              <Badge tone={action.riskLevel === 'L3' || action.riskLevel === 'L4' ? 'warn' : 'neutral'}>
+                {action.riskLevel}
+              </Badge>
+            </div>
+            {['Suggested', 'NeedsHuman', 'Running'].includes(action.status) && (
+              <div className="workflow-actions">
+                <button className="secondary-action" onClick={() => onDecision(action.id, 'approve')} type="button">
+                  批准
+                </button>
+                <button className="ghost-action" onClick={() => onDecision(action.id, 'reject')} type="button">
+                  驳回
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function OrganizationScopeBar({
+  channels,
+  entityCount,
+  entityLabel,
+  organizationScope,
+  organizationScopeLabel,
+  userChannelPreferences,
+  onJoinChannel,
+  onOrganizationScopeChange,
+  onToggleFollowChannel,
+  onTogglePinChannel,
+}: {
+  channels: Channel[];
+  entityCount: number;
+  entityLabel: string;
+  organizationScope: OrganizationScope;
+  organizationScopeLabel: string;
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  onJoinChannel: (channelId: string) => void;
+  onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onToggleFollowChannel: (channelId: string) => void;
+  onTogglePinChannel: (channelId: string) => void;
+}) {
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [scopeSearchQuery, setScopeSearchQuery] = useState('');
+  const quickChannels = buildChannelScopeOptions(channels, userChannelPreferences, { limit: 3 });
+  const pickerChannels = buildChannelScopeOptions(channels, userChannelPreferences, {
+    searchQuery: scopeSearchQuery,
+  });
+
+  const handleScopeChange = (scope: OrganizationScope) => {
+    onOrganizationScopeChange(scope);
+    setIsPickerOpen(false);
+  };
+
+  return (
+    <div className="organization-scope-bar" aria-label="主工作流范围">
+      <button className="scope-trigger" onClick={() => setIsPickerOpen((isOpen) => !isOpen)} type="button">
+        <span>当前范围</span>
+        <strong>{organizationScopeLabel}</strong>
+        <small>{entityCount} {entityLabel}</small>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div className="scope-shortcuts" role="group" aria-label="常用范围">
+        <button
+          className={organizationScope.kind === 'all' ? 'scope-option active' : 'scope-option'}
+          onClick={() => handleScopeChange(createAllOrganizationScope())}
+          type="button"
+        >
+          全部频道
+        </button>
+        <button
+          className={organizationScope.kind === 'joined_channels' ? 'scope-option active' : 'scope-option'}
+          onClick={() => handleScopeChange(createJoinedOrganizationScope())}
+          type="button"
+        >
+          我的频道
+        </button>
+        <button
+          className={organizationScope.kind === 'followed_channels' ? 'scope-option active' : 'scope-option'}
+          onClick={() => handleScopeChange(createFollowedOrganizationScope())}
+          type="button"
+        >
+          已关注
+        </button>
+        {quickChannels.map(({ channel }) => (
+          <button
+            className={
+              organizationScope.kind === 'source_channel' && organizationScope.channelId === channel.id
+                ? 'scope-option active'
+                : 'scope-option'
+            }
+            key={channel.id}
+            onClick={() => handleScopeChange(createSourceChannelOrganizationScope(channel.id))}
+            type="button"
+          >
+            {channel.name}
+          </button>
+        ))}
+        <button className="scope-option" onClick={() => setIsPickerOpen((isOpen) => !isOpen)} type="button">
+          更多
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      </div>
+      {isPickerOpen && (
+        <div className="scope-picker" aria-label="频道范围选择器">
+          <label className="scope-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              aria-label="搜索频道"
+              onChange={(event) => setScopeSearchQuery(event.target.value)}
+              placeholder="搜索频道名称"
+              value={scopeSearchQuery}
+            />
+          </label>
+          <div className="scope-preset-grid">
+            <button className="scope-preset" onClick={() => handleScopeChange(createAllOrganizationScope())} type="button">
+              <strong>全部频道</strong>
+              <span>查看所有频道沉淀出的资产</span>
+            </button>
+            <button className="scope-preset" onClick={() => handleScopeChange(createJoinedOrganizationScope())} type="button">
+              <strong>我的频道</strong>
+              <span>只看已加入或管理的频道</span>
+            </button>
+            <button
+              className="scope-preset"
+              onClick={() => handleScopeChange(createFollowedOrganizationScope())}
+              type="button"
+            >
+              <strong>已关注频道</strong>
+              <span>只看主动关注的频道</span>
+            </button>
+          </div>
+          <div className="scope-channel-results">
+            {pickerChannels.map(({ channel, preference }) => (
+              <div className="scope-channel-row" key={channel.id}>
+                <button
+                  className="scope-channel-main"
+                  onClick={() => handleScopeChange(createSourceChannelOrganizationScope(channel.id))}
+                  type="button"
+                >
+                  <strong>{channel.name}</strong>
+                  <span>{channel.type} · {formatChannelPreferenceLabel(preference)}</span>
+                </button>
+                <div className="scope-channel-actions" aria-label={`${channel.name} 偏好`}>
+                  <button
+                    className={preference.isPinned ? 'channel-mini-action active' : 'channel-mini-action'}
+                    onClick={() => onTogglePinChannel(channel.id)}
+                    title={preference.isPinned ? '取消置顶' : '置顶频道'}
+                    type="button"
+                  >
+                    <Pin size={13} aria-hidden="true" />
+                  </button>
+                  <button
+                    className={preference.isFollowed ? 'channel-mini-action active' : 'channel-mini-action'}
+                    onClick={() => onToggleFollowChannel(channel.id)}
+                    title={preference.isFollowed ? '取消关注' : '关注频道'}
+                    type="button"
+                  >
+                    <Star size={13} aria-hidden="true" />
+                  </button>
+                  <button
+                    className={preference.isJoined ? 'channel-mini-action active' : 'channel-mini-action'}
+                    onClick={() => onJoinChannel(channel.id)}
+                    title={preference.isJoined ? '已加入' : '加入频道'}
+                    type="button"
+                  >
+                    <UserCheck size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IdeaCenterView({
+  channels,
+  ideas,
+  organizationScope,
+  organizationScopeLabel,
+  connectorReceipt,
+  handoffPayload,
+  handoffTargetSystem,
+  postLaunchAnalysis,
+  productionStatusRecord,
+  researchDossier,
+  readiness,
+  reviewKnowledgeIntakePackage,
+  reviewSession,
+  selectedIdea,
+  selectedIdeaId,
+  userChannelPreferences,
+  onCompleteResearch,
+  onJoinChannel,
+  onOpenPackage,
+  onOrganizationScopeChange,
+  onToggleFollowChannel,
+  onTogglePinChannel,
+  setSelectedIdeaId,
+  showScopeBar = true,
+}: {
+  channels: Channel[];
+  ideas: IdeaRecord[];
+  organizationScope: OrganizationScope;
+  organizationScopeLabel: string;
+  connectorReceipt?: ProjectManagementConnectorReceipt;
+  handoffPayload: ProjectHandoffPayload;
+  handoffTargetSystem: ProjectManagementTargetSystem;
+  postLaunchAnalysis: PostLaunchAnalysisModel;
+  productionStatusRecord: ProductionSystemStatusRecord;
+  researchDossier: IdeaResearchDossier;
+  readiness: ReturnType<typeof calculateReadinessScore>;
+  reviewKnowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  reviewSession: PostLaunchReviewSession;
+  selectedIdea: IdeaRecord;
+  selectedIdeaId: string;
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  onCompleteResearch: () => void;
+  onJoinChannel: (channelId: string) => void;
+  onOpenPackage: () => void;
+  onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onToggleFollowChannel: (channelId: string) => void;
+  onTogglePinChannel: (channelId: string) => void;
+  setSelectedIdeaId: (ideaId: string) => void;
+  showScopeBar?: boolean;
+}) {
+  const canCompleteResearch = researchDossier.status === 'ready_for_human_review';
+  const channelNameById = new Map(channels.map((channel) => [channel.id, channel.name]));
+  const [activeIdeaTab, setActiveIdeaTab] = useState<IdeaWorkspaceTabKey>('overview');
+
+  return (
+    <section className="content-grid two-column">
+      {showScopeBar && (
+        <div className="wide">
+          <OrganizationScopeBar
+            channels={channels}
+            entityCount={ideas.length}
+            entityLabel="Ideas"
+            organizationScope={organizationScope}
+            organizationScopeLabel={organizationScopeLabel}
+            userChannelPreferences={userChannelPreferences}
+            onJoinChannel={onJoinChannel}
+            onOrganizationScopeChange={onOrganizationScopeChange}
+            onToggleFollowChannel={onToggleFollowChannel}
+            onTogglePinChannel={onTogglePinChannel}
+          />
+        </div>
+      )}
+
+      <div className="panel">
+        <PanelHeader icon={Lightbulb} title="Idea 池" detail="可论证、可评分、可转立项" />
+        {ideas.length === 0 && <p className="notice-text">当前范围下还没有 Idea。可以切回全部频道或从频道讨论中确认候选。</p>}
+        <div className="idea-tabs">
+          {ideas.map((idea) => (
+            <button
+              className={selectedIdeaId === idea.id ? 'idea-tab active' : 'idea-tab'}
+              key={idea.id}
+              onClick={() => setSelectedIdeaId(idea.id)}
+              type="button"
+            >
+              <span>{idea.title}</span>
+              <small>{channelNameById.get(idea.sourceChannelId) ?? idea.sourceChannelId} · {idea.status}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={Gauge} title="立项准备度" detail={readiness.recommendation} />
+        <div className="score-block">
+          <strong>{readiness.overall}</strong>
+          <span>/100</span>
+        </div>
+        <MetricBars dimensions={readiness.dimensions} />
+        <div className="package-actions">
+          <button
+            className="primary-action"
+            disabled={!researchDossier.projectPackageIntent.canCreateDraft}
+            onClick={onOpenPackage}
+            type="button"
+          >
+            转入立项包
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <IdeaWorkspacePanel
+        activeTab={activeIdeaTab}
+        canCompleteResearch={canCompleteResearch}
+        channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
+        idea={selectedIdea}
+        connectorReceipt={connectorReceipt}
+        handoffPayload={handoffPayload}
+        handoffTargetSystem={handoffTargetSystem}
+        postLaunchAnalysis={postLaunchAnalysis}
+        productionStatusRecord={productionStatusRecord}
+        onCompleteResearch={onCompleteResearch}
+        onOpenPackage={onOpenPackage}
+        onSelectTab={setActiveIdeaTab}
+        researchDossier={researchDossier}
+        reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
+        reviewSession={reviewSession}
+      />
+    </section>
+  );
+}
+
+function IdeaWorkspacePanel({
+  activeTab,
+  canCompleteResearch,
+  channelName,
+  idea,
+  connectorReceipt,
+  handoffPayload,
+  handoffTargetSystem,
+  postLaunchAnalysis,
+  productionStatusRecord,
+  onCompleteResearch,
+  onOpenPackage,
+  onSelectTab,
+  researchDossier,
+  reviewKnowledgeIntakePackage,
+  reviewSession,
+}: {
+  activeTab: IdeaWorkspaceTabKey;
+  canCompleteResearch: boolean;
+  channelName: string;
+  idea: IdeaRecord;
+  connectorReceipt?: ProjectManagementConnectorReceipt;
+  handoffPayload: ProjectHandoffPayload;
+  handoffTargetSystem: ProjectManagementTargetSystem;
+  postLaunchAnalysis: PostLaunchAnalysisModel;
+  productionStatusRecord: ProductionSystemStatusRecord;
+  onCompleteResearch: () => void;
+  onOpenPackage: () => void;
+  onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
+  researchDossier: IdeaResearchDossier;
+  reviewKnowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  reviewSession: PostLaunchReviewSession;
+}) {
+  const lifecycleStage = resolveIdeaLifecycleStage(idea.status);
+  const ownerName = idea.ownerName ?? '待频道管理员指定';
+  const externalDocumentIdsByKey = new Map(
+    connectorReceipt?.externalDocumentIds?.map((document) => [document.externalKey, document.externalId]) ?? [],
+  );
+  const handoffTargetLabel =
+    handoffTargetOptions.find((option) => option.key === handoffTargetSystem)?.label ?? handoffTargetSystem;
+
+  return (
+    <div className="panel wide">
+      <PanelHeader icon={FileText} title={idea.title} detail={`${lifecycleStage} · ${ownerName}`} />
+      <div className="segmented idea-workspace-tabs" role="group" aria-label="Idea 详情标签">
+        {ideaWorkspaceTabs.map((tab) => (
+          <button
+            className={activeTab === tab.key ? 'segment active' : 'segment'}
+            key={tab.key}
+            onClick={() => onSelectTab(tab.key)}
+            title={tab.description}
+            type="button"
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'overview' && (
+        <div className="idea-workspace-body">
+          <p className="body-copy">{idea.summary}</p>
+          <StructuredList
+            items={[
+              ['Owner', ownerName],
+              ['来源频道', channelName],
+              ['生命周期', lifecycleStage],
+              ['产品类型', idea.productType],
+              ['成功指标', idea.successMetrics.join('、')],
+              ['下一步', researchDossier.feasibility.rationale],
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'discussion' && (
+        <div className="message-stream im-stream compact-list">
+          <article className="message">
+            <div className="avatar">{ownerName.slice(0, 1)}</div>
+            <div className="message-body">
+              <div className="message-meta">
+                <strong>{ownerName}</strong>
+                <span>Idea Owner · 待确认</span>
+              </div>
+              <p>围绕“{idea.title}”补齐业务判断、反例和推进约束。</p>
+            </div>
+          </article>
+          <article className="message ai">
+            <div className="avatar ai-avatar">A</div>
+            <div className="message-body">
+              <div className="message-meta">
+                <strong>AI 调研员</strong>
+                <span>可行性辅助 · {researchDossier.status}</span>
+              </div>
+              <p>{researchDossier.researchQuestions[0] ?? '等待补充研究问题。'}</p>
+            </div>
+          </article>
+        </div>
+      )}
+
+      {activeTab === 'evidence' && (
+        <StructuredList
+          items={[
+            ['证据', idea.evidence.map((item) => item.label).join('；')],
+            ['假设', idea.assumptions.map((item) => `${item.label}(${item.status})`).join('；')],
+            ['风险', idea.risks.join('；')],
+            ['知识引用', idea.knowledgeLinks.join('、') || '暂无'],
+          ]}
+        />
+      )}
+
+      {activeTab === 'research' && (
+        <>
+          <div className="research-summary">
+            <div>
+              <span>可行性</span>
+              <strong>{researchDossier.feasibility.score}/100</strong>
+            </div>
+            <div>
+              <span>系统建议</span>
+              <strong>{researchDossier.feasibility.recommendation}</strong>
+            </div>
+            <div>
+              <span>立项包</span>
+              <strong>{researchDossier.targetProjectPackageId}</strong>
+            </div>
+          </div>
+          <p className="body-copy">{researchDossier.feasibility.rationale}</p>
+          <StructuredList
+            items={[
+              ['关键发现', researchDossier.keyFindings.join('；')],
+              ['待证问题', researchDossier.researchQuestions.join('；')],
+              ['实验建议', researchDossier.suggestedExperiments.join('；')],
+            ]}
+          />
+          <div className="research-signal-grid">
+            <section>
+              <h3>内部信号</h3>
+              {researchDossier.internalSignals.slice(0, 3).map((signal) => (
+                <article className="smart-mini-row" key={signal.id}>
+                  <strong>{signal.label}</strong>
+                  <span>{signal.sourceType} · {Math.round(signal.strength * 100)}%</span>
+                </article>
+              ))}
+            </section>
+            <section>
+              <h3>外部/变化信号</h3>
+              {researchDossier.externalSignals.slice(0, 3).map((signal) => (
+                <article className="smart-mini-row" key={signal.id}>
+                  <strong>{signal.label}</strong>
+                  <span>{signal.sourceType} · {Math.round(signal.strength * 100)}%</span>
+                </article>
+              ))}
+            </section>
+          </div>
+          <div className="package-actions">
+            <button className="secondary-action" disabled={!canCompleteResearch} onClick={onCompleteResearch} type="button">
+              {canCompleteResearch ? '确认调研论证' : '论证已确认'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {activeTab === 'package' && (
+        <div className="idea-workspace-body">
+          <StructuredList
+            items={[
+              ['目标立项包', researchDossier.targetProjectPackageId],
+              ['是否可创建', researchDossier.projectPackageIntent.canCreateDraft ? '可以创建草案' : '仍有阻塞'],
+              ['阻塞项', researchDossier.projectPackageIntent.blockers.join('；') || '无'],
+            ]}
+          />
+          <div className="package-actions">
+            <button
+              className="primary-action"
+              disabled={!researchDossier.projectPackageIntent.canCreateDraft}
+              onClick={onOpenPackage}
+              type="button"
+            >
+              查看立项包
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'handoff' && (
+        <div className="idea-workspace-body">
+          <StructuredList
+            items={[
+              ['目标系统', handoffTargetLabel],
+              ['交接状态', connectorReceipt?.status ?? handoffPayload.status],
+              ['外部项目 ID', connectorReceipt?.externalProjectId ?? '待生成'],
+              ['外部任务', `${handoffPayload.workItems.length} 个`],
+              ['外部文档', `${handoffPayload.documents.length} 份：Pages / 需求文档 / 设计文档`],
+              [
+                '当前状态',
+                researchDossier.projectPackageIntent.canCreateDraft ? '等待立项审批后推送' : '等待补齐立项条件',
+              ],
+            ]}
+          />
+          <div className="handoff-preview">
+            {handoffPayload.documents.map((document) => (
+              <article className="handoff-row" key={document.externalKey}>
+                <div>
+                  <strong>{document.title}</strong>
+                  <span>
+                    {document.kind} · {externalDocumentIdsByKey.get(document.externalKey) ?? '外部链接待生成'}
+                  </span>
+                </div>
+                <Badge tone={externalDocumentIdsByKey.has(document.externalKey) ? 'positive' : 'accent'}>
+                  {document.labels.at(-1) ?? 'document'}
+                </Badge>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'analysis' && (
+        <div className="idea-workspace-body">
+          <StructuredList
+            items={[
+              ['上线状态', productionStatusRecord.status],
+              ['外部项目', productionStatusRecord.externalProjectId ?? '等待生产系统回写'],
+              ['任务完成', `${productionStatusRecord.taskCompletionRate}%`],
+              ['文档完成', `${productionStatusRecord.documentCompletionRate}%`],
+              ['达成率', `${postLaunchAnalysis.overallAchievementRate}%`],
+              ['分析结论', postLaunchAnalysis.summary],
+            ]}
+          />
+          <div className="review-signal-list">
+            {postLaunchAnalysis.metricModels.map((metric) => (
+              <article className="review-signal-row" key={metric.id}>
+                <div>
+                  <div className="candidate-meta">
+                    <Badge tone={metric.achieved ? 'positive' : 'warn'}>
+                      {metric.achieved ? '已达成' : '待复盘'}
+                    </Badge>
+                    <Badge>{metric.eventName}</Badge>
+                  </div>
+                  <h3>{metric.metric}</h3>
+                  <p>{metric.interpretation}</p>
+                  <span>{metric.databaseTable}.{metric.databaseField}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'review' && (
+        <div className="idea-workspace-body">
+          <StructuredList
+            items={[
+              ['复盘会', reviewSession.title],
+              ['复盘状态', reviewSession.status],
+              ['参与者', reviewSession.participants.map((participant) => `${participant.name}(${participant.type})`).join('、')],
+              ['知识包', reviewSession.knowledgeIntakePackageId],
+              ['知识素材', `${reviewKnowledgeIntakePackage.artifacts.length} 条`],
+              ['知识去向', reviewKnowledgeIntakePackage.targetKnowledgeBase],
+            ]}
+          />
+          <div className="review-signal-list">
+            {reviewSession.agenda.map((agenda) => (
+              <article className="review-signal-row" key={agenda}>
+                <div>
+                  <h3>{agenda}</h3>
+                  <span>{reviewSession.decisions.join('；')}</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KnowledgeSyncView({
+  candidates,
+  channels,
+  learningEntries,
+  learningSummary,
+  organizationScope,
+  organizationScopeLabel,
+  userChannelPreferences,
+  onJoinChannel,
+  onLearningSync,
+  onOrganizationScopeChange,
+  onReview,
+  onToggleFollowChannel,
+  onTogglePinChannel,
+}: {
+  candidates: KnowledgeCandidate[];
+  channels: Channel[];
+  learningEntries: WorkOrderLearningEntry[];
+  learningSummary: WorkOrderLearningSummary;
+  organizationScope: OrganizationScope;
+  organizationScopeLabel: string;
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  onJoinChannel: (channelId: string) => void;
+  onLearningSync: (entryId: string) => void;
+  onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onReview: (candidateId: string, decision: 'approve' | 'reject') => void;
+  onToggleFollowChannel: (channelId: string) => void;
+  onTogglePinChannel: (channelId: string) => void;
+}) {
+  const temporaryCount = candidates.filter((candidate) => candidate.targetZone === '临时区').length;
+  const candidateCount = candidates.filter((candidate) => candidate.targetZone === '候选区').length;
+  const channelNameById = new Map(channels.map((channel) => [channel.id, channel.name]));
+
+  return (
+    <section className="content-grid two-column">
+      <div className="wide">
+        <OrganizationScopeBar
+          channels={channels}
+          entityCount={candidates.length}
+          entityLabel="知识候选"
+          organizationScope={organizationScope}
+          organizationScopeLabel={organizationScopeLabel}
+          userChannelPreferences={userChannelPreferences}
+          onJoinChannel={onJoinChannel}
+          onOrganizationScopeChange={onOrganizationScopeChange}
+          onToggleFollowChannel={onToggleFollowChannel}
+          onTogglePinChannel={onTogglePinChannel}
+        />
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={DatabaseZap} title="知识素材网关" detail="对接外部知识库" />
+        <div className="knowledge-gateway-summary">
+          <div>
+            <span>临时区</span>
+            <strong>{temporaryCount}</strong>
+          </div>
+          <div>
+            <span>候选区</span>
+            <strong>{candidateCount}</strong>
+          </div>
+          <div>
+            <span>待回流</span>
+            <strong>{learningSummary.readyToSync}</strong>
+          </div>
+          <div>
+            <span>已同步</span>
+            <strong>{learningSummary.synced}</strong>
+          </div>
+        </div>
+        <p className="body-copy">
+          低风险认知变化自动同步到临时区；Idea、模式、假设和执行经验进入候选区或专题知识区，等待管理员确认。
+        </p>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={FileText} title="候选知识对象" detail={`${candidates.length} 条`} />
+        <div className="candidate-list">
+          {candidates.map((candidate) => (
+            <article className="candidate-row" key={candidate.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge tone={candidate.targetZone === '候选区' ? 'accent' : 'neutral'}>{candidate.targetZone}</Badge>
+                  <Badge>{candidate.type}</Badge>
+                  <Badge>{channelNameById.get(candidate.sourceChannelId) ?? candidate.sourceChannelId}</Badge>
+                </div>
+                <h3>{candidate.title}</h3>
+                <p>{candidate.summary}</p>
+              </div>
+              <div className="confidence">
+                <strong>{Math.round(candidate.confidence * 100)}%</strong>
+                <span>{candidate.reviewStatus}</span>
+              </div>
+              {candidate.reviewStatus !== 'approved' && candidate.reviewStatus !== 'rejected' && (
+                <div className="workflow-actions">
+                  <button className="secondary-action" onClick={() => onReview(candidate.id, 'approve')} type="button">
+                    确认
+                  </button>
+                  <button className="ghost-action" onClick={() => onReview(candidate.id, 'reject')} type="button">
+                    驳回
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={BrainCircuit} title="执行学习回流" detail={`${learningSummary.total} 条`} />
+        {learningEntries.length === 0 && (
+          <p className="notice-text">完成生产工单后，系统会自动生成可写回知识库的经验、证据、风险和指标条目。</p>
+        )}
+        <div className="learning-list">
+          {learningEntries.map((entry) => (
+            <article className="learning-row" key={entry.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge tone="accent">{entry.targetKnowledgeZone}</Badge>
+                  <Badge>{entry.type}</Badge>
+                  <Badge tone={entry.syncStatus === 'synced' ? 'positive' : 'neutral'}>{entry.syncStatus}</Badge>
+                </div>
+                <h3>{entry.title}</h3>
+                <p>{entry.summary}</p>
+                <div className="learning-meta">
+                  <span>制品 {entry.sourceArtifactIds.length}</span>
+                  <span>置信度 {Math.round(entry.confidence * 100)}%</span>
+                  <span>假设 {entry.traceability.assumptionIds.length}</span>
+                  <span>风险 {entry.traceability.riskIds.length}</span>
+                  <span>知识 {entry.traceability.knowledgeIds.length}</span>
+                  <span>指标 {entry.traceability.successMetric ?? '无'}</span>
+                </div>
+                <p className="notice-text">{entry.recommendedNextAction}</p>
+              </div>
+              <button
+                className="secondary-action"
+                disabled={entry.syncStatus === 'synced'}
+                onClick={() => onLearningSync(entry.id)}
+                type="button"
+              >
+                {entry.syncStatus === 'synced' ? '已同步' : '同步知识库'}
+              </button>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function LearningLoopView({
+  analysisModel,
+  knowledgeIntakePackage,
+  promotedActionIds,
+  productionStatusRecord,
+  review,
+  reviewSession,
+  onOpenKnowledge,
+  onOpenWorkOrders,
+  onPromoteAction,
+}: {
+  analysisModel: PostLaunchAnalysisModel;
+  knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  promotedActionIds: Record<string, boolean>;
+  productionStatusRecord: ProductionSystemStatusRecord;
+  review: LearningLoopReview;
+  reviewSession: PostLaunchReviewSession;
+  onOpenKnowledge: () => void;
+  onOpenWorkOrders: () => void;
+  onPromoteAction: (actionId: string) => void;
+}) {
+  const metricTrackingCount = review.metricSignals.filter((signal) => signal.status === 'tracking').length;
+  const statusTone: Record<LearningLoopReview['status'], 'neutral' | 'accent' | 'positive' | 'warn'> = {
+    collecting: 'warn',
+    ready_for_review: 'accent',
+    closed_loop: 'positive',
+  };
+
+  return (
+    <section className="content-grid two-column">
+      <div className="panel wide">
+        <PanelHeader icon={RefreshCw} title="复盘学习" detail={review.status} />
+        <div className="review-summary">
+          <div>
+            <span>闭环状态</span>
+            <strong>{review.status}</strong>
+          </div>
+          <div>
+            <span>健康度</span>
+            <strong>{review.healthScore}</strong>
+          </div>
+          <div>
+            <span>学习同步</span>
+            <strong>{review.syncedLearningEntries}/{review.totalLearningEntries}</strong>
+          </div>
+          <div>
+            <span>指标追踪</span>
+            <strong>{metricTrackingCount}/{review.metricSignals.length}</strong>
+          </div>
+        </div>
+        <div className="review-health">
+          <meter value={review.healthScore} min={0} max={100} />
+          <Badge tone={statusTone[review.status]}>{review.status}</Badge>
+        </div>
+        <p className="body-copy">{review.narrative}</p>
+        <div className="workflow-actions">
+          <button className="secondary-action" onClick={onOpenWorkOrders} type="button">
+            查看生产工单
+          </button>
+          <button className="secondary-action" onClick={onOpenKnowledge} type="button">
+            查看知识素材
+          </button>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Gauge} title="上线效果分析" detail={analysisModel.status} />
+        <div className="review-summary">
+          <div>
+            <span>生产状态</span>
+            <strong>{productionStatusRecord.status}</strong>
+          </div>
+          <div>
+            <span>外部项目</span>
+            <strong>{productionStatusRecord.externalProjectId ?? '待回写'}</strong>
+          </div>
+          <div>
+            <span>任务完成</span>
+            <strong>{productionStatusRecord.taskCompletionRate}%</strong>
+          </div>
+          <div>
+            <span>指标达成</span>
+            <strong>{analysisModel.overallAchievementRate}%</strong>
+          </div>
+        </div>
+        <p className="body-copy">{analysisModel.summary}</p>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={DatabaseZap} title="知识库 Intake" detail={knowledgeIntakePackage.status} />
+        <StructuredList
+          items={[
+            ['复盘会', reviewSession.title],
+            ['参与者', `${reviewSession.participants.length} 位`],
+            ['素材', `${knowledgeIntakePackage.artifacts.length} 条`],
+            ['本体更新', knowledgeIntakePackage.ontologyUpdates.join('；')],
+          ]}
+        />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={Gauge} title="指标信号" detail={`${review.metricSignals.length} 项`} />
+        <div className="review-signal-list">
+          {review.metricSignals.map((signal) => (
+            <article className="review-signal-row" key={signal.id}>
+              <div>
+                <h3>{signal.label}</h3>
+                <span>置信度 {Math.round(signal.confidence * 100)}%</span>
+              </div>
+              <Badge tone={signal.status === 'tracking' ? 'positive' : 'warn'}>{signal.status}</Badge>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={BrainCircuit} title="学习信号" detail={`${review.signals.length} 条`} />
+        {review.signals.length === 0 && <p className="notice-text">同步执行学习后，这里会出现可复盘的信号。</p>}
+        <div className="review-signal-list">
+          {review.signals.map((signal) => (
+            <article className="review-signal-row" key={signal.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge tone="accent">{signal.targetKnowledgeZone}</Badge>
+                  <Badge>{Math.round(signal.confidence * 100)}%</Badge>
+                </div>
+                <h3>{signal.title}</h3>
+                <p>{signal.recommendedNextAction}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ListChecks} title="复盘行动建议" detail={`${review.suggestedActions.length} 条`} />
+        {review.suggestedActions.length === 0 && (
+          <p className="notice-text">当前还没有可推进的行动建议；先完成工单并同步学习条目。</p>
+        )}
+        <div className="review-action-list">
+          {review.suggestedActions.map((action) => (
+            <ReviewActionRow
+              action={action}
+              isPromoted={Boolean(promotedActionIds[action.id])}
+              key={action.id}
+              onPromoteAction={onPromoteAction}
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ReviewActionRow({
+  action,
+  isPromoted,
+  onPromoteAction,
+}: {
+  action: LearningReviewAction;
+  isPromoted: boolean;
+  onPromoteAction: (actionId: string) => void;
+}) {
+  return (
+    <article className="review-action-row">
+      <div>
+        <div className="candidate-meta">
+          <Badge tone="accent">{action.priority}</Badge>
+          <Badge tone={action.riskLevel === 'L0' ? 'neutral' : 'warn'}>{action.riskLevel}</Badge>
+        </div>
+        <h3>{action.title}</h3>
+        <p>{action.rationale}</p>
+      </div>
+      <button
+        className="secondary-action"
+        disabled={isPromoted}
+        onClick={() => onPromoteAction(action.id)}
+        type="button"
+      >
+        {isPromoted ? '已进入行动队列' : '推进行动队列'}
+      </button>
+    </article>
+  );
+}
+
+function PackageView({
+  projectPackage,
+  qualityGate,
+  onApprove,
+  onSubmit,
+}: {
+  projectPackage: ReturnType<typeof buildProjectInitiationPackage>;
+  qualityGate: ProjectQualityGate;
+  onApprove: () => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <section className="content-grid two-column">
+      <div className="panel wide">
+        <PanelHeader icon={PackageCheck} title="ProjectInitiationPackage" detail={projectPackage.status} />
+        <div className="package-summary">
+          <div>
+            <span>项目标题</span>
+            <strong>{projectPackage.summary.title}</strong>
+          </div>
+          <div>
+            <span>项目类型</span>
+            <strong>{projectPackage.projectType}</strong>
+          </div>
+          <div>
+            <span>准备度</span>
+            <strong>{projectPackage.summary.readinessScore}</strong>
+          </div>
+        </div>
+        <p className="body-copy">{projectPackage.summary.oneLiner}</p>
+        <div className="package-actions">
+          <button
+            className="primary-action"
+            disabled={!qualityGate.canCreateDraft || projectPackage.status !== 'draft'}
+            onClick={onSubmit}
+            type="button"
+          >
+            {projectPackage.status === 'draft' ? '提交审批' : '已提交审批'}
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+          <button
+            className="secondary-action"
+            disabled={projectPackage.status !== 'pending_approval'}
+            onClick={onApprove}
+            type="button"
+          >
+            {projectPackage.status === 'approved' ? '已批准' : '审批通过'}
+          </button>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={qualityGate.canCreateDraft ? CheckCircle2 : CircleAlert}
+          title="立项质量门"
+          detail={qualityGate.canCreateDraft ? '可生成项目草案' : '需要补齐材料'}
+        />
+        <div className="gate-list">
+          {qualityGate.checks.map((check) => (
+            <div className={check.passed ? 'gate-row passed' : 'gate-row blocked'} key={check.label}>
+              {check.passed ? <CheckCircle2 size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
+              <span>{check.label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={CheckCircle2} title="假设与指标" detail={`${projectPackage.assumptions.length} 个假设`} />
+        <StructuredList
+          items={[
+            ['假设', projectPackage.assumptions.map((item) => item.statement).join('；')],
+            ['指标', projectPackage.successMetrics.join('、')],
+          ]}
+        />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={CircleAlert} title="风险与知识引用" detail={`${projectPackage.risks.length} 个风险`} />
+        <StructuredList
+          items={[
+            ['风险', projectPackage.risks.map((item) => item.description).join('；')],
+            ['知识引用', projectPackage.knowledgeLinks.map((item) => item.id).join('、')],
+          ]}
+        />
+      </div>
+    </section>
+  );
+}
+
+function PipelineView({
+  activationPlan,
+  adapterPayload,
+  connectorJob,
+  connectorReceipt,
+  connectorRequest,
+  connectorReadiness,
+  handoffPayload,
+  handoffTargetSystem,
+  onFailConnectorJob,
+  onQueueConnectorJob,
+  onRetryConnectorJob,
+  onRunConnectorJob,
+  onTargetSystemChange,
+  pipeline,
+  projectPackage,
+}: {
+  activationPlan: ProductionActivationPlan;
+  adapterPayload: ProjectManagementAdapterPayload;
+  connectorJob?: ProjectManagementConnectorJob;
+  connectorReceipt?: ProjectManagementConnectorReceipt;
+  connectorRequest: ProjectManagementConnectorRequest;
+  connectorReadiness: ProjectManagementConnectorReadiness;
+  handoffPayload: ProjectHandoffPayload;
+  handoffTargetSystem: ProjectManagementTargetSystem;
+  onFailConnectorJob: () => void;
+  onQueueConnectorJob: () => void;
+  onRetryConnectorJob: () => void;
+  onRunConnectorJob: () => void;
+  onTargetSystemChange: (targetSystem: ProjectManagementTargetSystem) => void;
+  pipeline: ProductionPipeline;
+  projectPackage: ProjectInitiationPackage;
+}) {
+  const taskCount = pipeline.workstreams.reduce((count, workstream) => count + workstream.tasks.length, 0);
+  const canQueueJob = handoffPayload.status === 'ready' && !connectorJob;
+  const canRunJob = connectorJob?.status === 'queued' && connectorReadiness.canRunLive;
+  const canSimulateJob = connectorJob?.status === 'queued' && connectorReadiness.canRunMock;
+  const canRetryJob = connectorJob?.status === 'failed' && connectorJob.retryable;
+  const firstAdapterItem = adapterPayload.items[0];
+  const handoffButtonLabel =
+    connectorJob?.status === 'succeeded'
+      ? '已完成'
+      : connectorJob
+        ? '已入队'
+        : handoffPayload.status === 'blocked'
+        ? '等待审批'
+        : `加入 ${adapterPayload.displayName} 队列`;
+
+  return (
+    <section className="content-grid two-column">
+      <div className="panel wide">
+        <PanelHeader icon={GitBranch} title="项目交接" detail={pipeline.lifecycle} />
+        <div className="pipeline-summary">
+          <div>
+            <span>立项包</span>
+            <strong>{pipeline.projectPackageId}</strong>
+          </div>
+          <div>
+            <span>项目状态</span>
+            <strong>{projectPackage.status}</strong>
+          </div>
+          <div>
+            <span>工作流</span>
+            <strong>{pipeline.workstreams.length}</strong>
+          </div>
+          <div>
+            <span>任务</span>
+            <strong>{taskCount}</strong>
+          </div>
+        </div>
+        <p className="body-copy">
+          {pipeline.projectTitle} 将被拆成研究定义、方案生产、上线学习三段，并在审批后推送到项目管理系统。
+        </p>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={BrainCircuit} title="生产启动计划" detail={activationPlan.status} />
+        <div className="activation-summary">
+          <div>
+            <span>L1 辅助</span>
+            <strong>{activationPlan.autonomySummary.l1Assist}</strong>
+          </div>
+          <div>
+            <span>L2 评审执行</span>
+            <strong>{activationPlan.autonomySummary.l2Review}</strong>
+          </div>
+          <div>
+            <span>L3 自主运行</span>
+            <strong>{activationPlan.autonomySummary.l3Autonomous}</strong>
+          </div>
+          <div>
+            <span>人工批准</span>
+            <strong>{activationPlan.autonomySummary.humanApprovalRequired}</strong>
+          </div>
+        </div>
+        {activationPlan.readiness.blockers.length > 0 && (
+          <p className="notice-text">{activationPlan.readiness.blockers.join('；')}</p>
+        )}
+        <div className="activation-grid">
+          <section>
+            <h3>能力与本体节点</h3>
+            <div className="activation-node-list">
+              {activationPlan.capabilityNodes.map((node) => (
+                <article className="activation-node" key={node.id}>
+                  <Badge tone={node.type === 'risk_control' ? 'warn' : 'accent'}>{node.type}</Badge>
+                  <div>
+                    <strong>{node.label}</strong>
+                    <span>{node.downstreamWorkOrderIds.length} 个下游工单 · {node.sourceRefs.join('、') || '项目定义'}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+          <section>
+            <h3>启动顺序</h3>
+            <div className="activation-node-list">
+              {activationPlan.launchSequence.slice(0, 5).map((step) => (
+                <article className="activation-node" key={step.id}>
+                  <Badge tone={step.status === 'waiting_human' || step.status === 'blocked' ? 'warn' : 'positive'}>
+                    {step.status}
+                  </Badge>
+                  <div>
+                    <strong>{step.title}</strong>
+                    <span>{step.autonomyLevel} · {step.ownerRole}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={FileText} title="项目系统交接包" detail={`${adapterPayload.displayName} · ${handoffPayload.status}`} />
+        <div className="adapter-selector" role="group" aria-label="目标项目系统">
+          {handoffTargetOptions.map((option) => (
+            <button
+              className={handoffTargetSystem === option.key ? 'adapter-option active' : 'adapter-option'}
+              key={option.key}
+              onClick={() => onTargetSystemChange(option.key)}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="pipeline-summary">
+          <div>
+            <span>目标系统</span>
+            <strong>{adapterPayload.displayName}</strong>
+          </div>
+          <div>
+            <span>外部项目键</span>
+            <strong>{adapterPayload.project.key}</strong>
+          </div>
+          <div>
+            <span>外部任务</span>
+            <strong>{adapterPayload.items.length}</strong>
+          </div>
+          <div>
+            <span>阶段门</span>
+            <strong>{adapterPayload.stageGates.length}</strong>
+          </div>
+        </div>
+        {handoffPayload.blockedReason && <p className="notice-text">{handoffPayload.blockedReason}</p>}
+        <div className="adapter-fields">
+          <div>
+            <span>项目字段</span>
+            <strong>{Object.keys(adapterPayload.project.fields).join(' / ')}</strong>
+          </div>
+          <div>
+            <span>任务字段</span>
+            <strong>{firstAdapterItem ? Object.keys(firstAdapterItem.fields).join(' / ') : '暂无'}</strong>
+          </div>
+          <div>
+            <span>追溯链路</span>
+            <strong>假设 / 风险 / 知识 / 指标</strong>
+          </div>
+        </div>
+        <div className="connector-grid">
+          <div>
+            <span>连接器请求</span>
+            <strong>{connectorRequest.method} {connectorRequest.endpoint}</strong>
+          </div>
+          <div>
+            <span>幂等键</span>
+            <strong>{connectorRequest.idempotencyKey}</strong>
+          </div>
+          <div>
+            <span>作业状态</span>
+            <strong>{connectorJob?.status ?? '未入队'}</strong>
+          </div>
+          <div>
+            <span>连接器状态</span>
+            <strong>{connectorReadiness.status}</strong>
+          </div>
+          <div>
+            <span>缺失凭证</span>
+            <strong>{connectorReadiness.missingSecrets.join(' / ') || '无'}</strong>
+          </div>
+          <div>
+            <span>尝试次数</span>
+            <strong>{connectorJob ? `${connectorJob.attempt}/${connectorJob.maxAttempts}` : '0/3'}</strong>
+          </div>
+          <div>
+            <span>下次运行</span>
+            <strong>{connectorJob?.nextRunAt ?? '无'}</strong>
+          </div>
+          <div>
+            <span>回执状态</span>
+            <strong>{connectorReceipt?.status ?? '等待发送'}</strong>
+          </div>
+          <div>
+            <span>外部项目 ID</span>
+            <strong>{connectorReceipt?.externalProjectId ?? '待生成'}</strong>
+          </div>
+        </div>
+        {connectorReceipt?.errorMessage && <p className="notice-text">{connectorReceipt.errorMessage}</p>}
+        <div className="handoff-preview">
+          {adapterPayload.items.slice(0, 3).map((item) => (
+            <article className="handoff-row" key={item.externalKey}>
+              <div>
+                <strong>{item.title}</strong>
+                <span>{item.fields.workstream} · {item.fields.ownerRole}</span>
+              </div>
+              <Badge>{item.status}</Badge>
+            </article>
+          ))}
+        </div>
+        <div className="package-actions">
+          <button className="primary-action" disabled={!canQueueJob} onClick={onQueueConnectorJob} type="button">
+            {handoffButtonLabel}
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+          <button className="secondary-action" disabled={!canRunJob} onClick={onRunConnectorJob} type="button">
+            {connectorReadiness.canRunLive ? '运行作业' : '配置后运行'}
+          </button>
+          <button className="ghost-action" disabled={!canSimulateJob} onClick={onFailConnectorJob} type="button">
+            模拟失败
+          </button>
+          <button className="secondary-action" disabled={!canRetryJob} onClick={onRetryConnectorJob} type="button">
+            重新排队
+          </button>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ListChecks} title="工作流拆解" detail={`${taskCount} 个可追溯任务`} />
+        <div className="pipeline-layout">
+          {pipeline.workstreams.map((workstream) => (
+            <article className="pipeline-workstream" key={workstream.id}>
+              <div className="workstream-heading">
+                <div>
+                  <h3>{workstream.name}</h3>
+                  <p>{workstream.objective}</p>
+                </div>
+                <Badge tone="accent">{workstream.tasks.length} tasks</Badge>
+              </div>
+              <div className="task-list">
+                {workstream.tasks.map((task) => (
+                  <article className="task-card" key={task.id}>
+                    <div className="task-card-header">
+                      <div>
+                        <h4>{task.title}</h4>
+                        <span>{task.ownerRole}</span>
+                      </div>
+                      {task.successMetric && <Badge tone="positive">{task.successMetric}</Badge>}
+                    </div>
+                    <p>{task.objective}</p>
+                    <ul className="criteria-list">
+                      {task.acceptanceCriteria.map((criterion) => (
+                        <li key={criterion}>{criterion}</li>
+                      ))}
+                    </ul>
+                    <div className="task-meta">
+                      <span>假设 {task.linkedAssumptionIds.length}</span>
+                      <span>风险 {task.linkedRiskIds.length}</span>
+                      <span>知识 {task.linkedKnowledgeIds.length}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ShieldCheck} title="阶段门" detail={`${pipeline.stageGates.length} 个控制点`} />
+        <div className="stage-gate-list">
+          {pipeline.stageGates.map((gate) => (
+            <article className={`stage-gate-row ${gate.status}`} key={gate.id}>
+              <div>
+                <h3>{gate.name}</h3>
+                <span>{gate.status}</span>
+              </div>
+              <ul>
+                {gate.criteria.map((criterion) => (
+                  <li key={criterion}>{criterion}</li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ProductionWorkOrdersView({
+  pipeline,
+  statusFilter,
+  summary,
+  workOrders,
+  onStatusFilterChange,
+  onTransition,
+}: {
+  pipeline: ProductionPipeline;
+  statusFilter: ProductionWorkOrderStatus | 'all';
+  summary: ProductionWorkOrderSummary;
+  workOrders: ProductionWorkOrder[];
+  onStatusFilterChange: (status: ProductionWorkOrderStatus | 'all') => void;
+  onTransition: (workOrderId: string, transition: 'approve' | 'start' | 'complete', actor: string) => void;
+}) {
+  return (
+    <section className="content-grid two-column">
+      <div className="panel wide">
+        <PanelHeader icon={CheckCircle2} title="AI 执行工单" detail={pipeline.lifecycle} />
+        <div className="work-order-summary">
+          <div>
+            <span>总数</span>
+            <strong>{summary.total}</strong>
+          </div>
+          <div>
+            <span>待批准</span>
+            <strong>{summary.awaitingHuman}</strong>
+          </div>
+          <div>
+            <span>就绪</span>
+            <strong>{summary.ready}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{summary.running}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>{summary.completed}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>{summary.blocked}</strong>
+          </div>
+        </div>
+        <p className="body-copy">每个工单都绑定原始任务、验收产物、知识/风险/指标追溯，便于 AI 进入执行而不是只停留在计划。</p>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ListChecks} title="工单队列" detail={statusFilter === 'all' ? '全部状态' : statusFilter} />
+        <div className="segmented" role="group" aria-label="生产工单状态筛选">
+          {productionWorkOrderStatusOptions.map((option) => (
+            <button
+              className={statusFilter === option.key ? 'segment active' : 'segment'}
+              key={option.key}
+              onClick={() => onStatusFilterChange(option.key)}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        {workOrders.length === 0 && <p className="notice-text">当前筛选下没有工单。</p>}
+
+        <div className="work-order-list">
+          {workOrders.map((workOrder) => {
+            const canApprove = workOrder.status === 'awaiting_human';
+            const canStart = workOrder.status === 'ready';
+            const canComplete = workOrder.status === 'running';
+
+            return (
+              <article className="work-order-row" key={workOrder.id}>
+                <div className="work-order-heading">
+                  <div>
+                    <h3>{workOrder.title}</h3>
+                    <p>{workOrder.workstreamName} · {workOrder.agentRole} · {workOrder.autonomyLevel}</p>
+                  </div>
+                  <Badge tone={workOrderTone[workOrder.status]}>{workOrder.status}</Badge>
+                </div>
+                {workOrder.blockedReason && <p className="notice-text">{workOrder.blockedReason}</p>}
+                <p className="body-copy">{workOrder.objective}</p>
+                <div className="work-order-meta">
+                  <span>假设 {workOrder.linkedAssumptionIds.length}</span>
+                  <span>风险 {workOrder.linkedRiskIds.length}</span>
+                  <span>知识 {workOrder.linkedKnowledgeIds.length}</span>
+                  <span>指标 {workOrder.successMetric ?? '无'}</span>
+                  <span>人工批准 {workOrder.requiresHumanApproval ? '需要' : '不需要'}</span>
+                </div>
+                <div className="artifact-list">
+                  {workOrder.expectedArtifacts.map((artifact) => (
+                    <div className="artifact-row" key={artifact.id}>
+                      <span>{artifact.title}</span>
+                      <Badge tone={artifact.status === 'accepted' ? 'positive' : 'neutral'}>{artifact.status}</Badge>
+                    </div>
+                  ))}
+                </div>
+                <div className="workflow-actions work-order-actions">
+                  <button
+                    className="secondary-action"
+                    disabled={!canApprove}
+                    onClick={() => onTransition(workOrder.id, 'approve', 'project-admin')}
+                    type="button"
+                  >
+                    批准执行
+                  </button>
+                  <button
+                    className="secondary-action"
+                    disabled={!canStart}
+                    onClick={() => onTransition(workOrder.id, 'start', 'ai-worker')}
+                    type="button"
+                  >
+                    启动
+                  </button>
+                  <button
+                    className="primary-action"
+                    disabled={!canComplete}
+                    onClick={() => onTransition(workOrder.id, 'complete', 'ai-worker')}
+                    type="button"
+                  >
+                    完成
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SettingsView({
+  apiMode,
+  channels,
+  connectorConfigs,
+  connectorDefinitions,
+  userChannelPreferences,
+}: {
+  apiMode: CognitiveOsApiMode;
+  channels: Channel[];
+  connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
+  connectorDefinitions: ProjectManagementConnectorDefinition[];
+  userChannelPreferences: Record<string, UserChannelPreference>;
+}) {
+  const enabledConnectors = connectorDefinitions.filter(
+    (definition) => connectorConfigs[definition.targetSystem]?.enabled,
+  );
+  const joinedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined);
+  const followedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed);
+
+  return (
+    <section className="content-grid two-column">
+      <div className="panel">
+        <PanelHeader icon={Cog} title="系统设置" detail="全局配置，不继承频道对象选择" />
+        <StructuredList
+          items={[
+            ['API 模式', apiMode.mode],
+            ['Workspace', apiMode.workspaceId],
+            ['后端地址', apiMode.mode === 'backend' ? apiMode.backendBaseUrl : 'localStorage mock'],
+            ['频道数', `${channels.length} 个`],
+            ['我的频道', `${joinedChannels.length} 个`],
+            ['已关注', `${followedChannels.length} 个`],
+          ]}
+        />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={GitBranch} title="连接器配置" detail={`${enabledConnectors.length}/${connectorDefinitions.length} 已启用`} />
+        <div className="connector-config-meta">
+          {connectorDefinitions.map((definition) => {
+            const config = connectorConfigs[definition.targetSystem];
+
+            return (
+              <article className="connector-config-card" key={definition.targetSystem}>
+                <div>
+                  <strong>{definition.displayName}</strong>
+                  <span>{config?.mode ?? 'mock'} · {config?.ownerRole ?? 'platform-admin'}</span>
+                </div>
+                <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ShieldCheck} title="治理边界" detail="频道内授权优先，全局只管理默认规则" />
+        <div className="settings-grid">
+          <article>
+            <strong>频道管理员</strong>
+            <span>负责拉人、AI 角色、知识推荐确认和高风险动作审批。</span>
+          </article>
+          <article>
+            <strong>AI 默认身份</strong>
+            <span>进入频道时默认是专家同事；可由管理员指定为调研员、观察员或执行代理。</span>
+          </article>
+          <article>
+            <strong>跨频道引用</strong>
+            <span>允许 AI 发现关联，但推荐内容必须符合权限并经过当前频道管理员确认。</span>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ConnectorJobsView({
+  apiMode,
+  backendResourceCatalog,
+  backendWorkerCycles,
+  configs,
+  definitions,
+  operationsOverview,
+  readinessByTarget,
+  records,
+  statusFilter,
+  summary,
+  workflowOutboxItems,
+  workflowOutboxSummary,
+  workflowOutboxWorkerRuns,
+  onFailJob,
+  onMarkConfigured,
+  onOpenPipeline,
+  onOutboxTransition,
+  onRetryJob,
+  onRunBackendWorkerCycle,
+  onRunJob,
+  onRunOutboxWorkerBatch,
+  onSetMode,
+  onStatusFilterChange,
+  onToggleEnabled,
+}: {
+  apiMode: CognitiveOsApiMode;
+  backendResourceCatalog: BackendResourceDescriptor[];
+  backendWorkerCycles: BackendWorkerCycleRun[];
+  configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
+  definitions: ProjectManagementConnectorDefinition[];
+  operationsOverview: WorkerOperationsOverview;
+  readinessByTarget: Record<ProjectManagementTargetSystem, ProjectManagementConnectorReadiness>;
+  records: ConnectorJobRecord[];
+  statusFilter: ProjectManagementConnectorJobStatus | 'all';
+  summary: ProjectManagementConnectorJobSummary;
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxSummary: WorkflowOutboxSummary;
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  onFailJob: (jobKey: string) => void;
+  onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
+  onOpenPipeline: () => void;
+  onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
+  onRetryJob: (jobKey: string) => void;
+  onRunBackendWorkerCycle: () => void;
+  onRunJob: (jobKey: string) => void;
+  onRunOutboxWorkerBatch: () => void;
+  onSetMode: (targetSystem: ProjectManagementTargetSystem, mode: ProjectManagementConnectorConfig['mode']) => void;
+  onStatusFilterChange: (status: ProjectManagementConnectorJobStatus | 'all') => void;
+  onToggleEnabled: (targetSystem: ProjectManagementTargetSystem) => void;
+}) {
+  const hasJobs = summary.total > 0;
+
+  return (
+    <section className="content-grid two-column">
+      <div className="panel wide">
+        <PanelHeader
+          icon={Gauge}
+          title="后台运营总览"
+          detail={apiMode.mode === 'backend' ? `后端 workspace ${apiMode.workspaceId}` : '本地模拟 workspace'}
+        />
+        <div className="worker-command-bar">
+          <div className={`worker-health ${operationsOverview.health}`}>
+            <strong>{operationsOverview.health === 'healthy' ? 'Healthy' : operationsOverview.health === 'attention' ? 'Attention' : 'Critical'}</strong>
+            <span>
+              待执行 {operationsOverview.pendingAutomationCount} · 到期重试 {operationsOverview.dueRetryCount} · 死信 {operationsOverview.deadLetterCount}
+            </span>
+          </div>
+          <button className="primary-action" onClick={onRunBackendWorkerCycle} type="button">
+            运行 Backend Cycle
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="connector-job-summary worker-summary">
+          <div>
+            <span>待执行</span>
+            <strong>{operationsOverview.pendingAutomationCount}</strong>
+          </div>
+          <div>
+            <span>到期重试</span>
+            <strong>{operationsOverview.dueRetryCount}</strong>
+          </div>
+          <div>
+            <span>死信</span>
+            <strong>{operationsOverview.deadLetterCount}</strong>
+          </div>
+          <div>
+            <span>人工介入</span>
+            <strong>{operationsOverview.manualInterventionCount}</strong>
+          </div>
+          <div>
+            <span>下次重试</span>
+            <strong>{operationsOverview.nextRetryAt ?? '无'}</strong>
+          </div>
+          <div>
+            <span>最近 Cycle</span>
+            <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Clock} title="Backend Worker Cycle" detail={`${backendWorkerCycles.length} 次扫描`} />
+        {backendWorkerCycles.length === 0 ? (
+          <p className="body-copy">暂无 backend worker cycle 记录。点击运行后会记录本轮扫描的 workspace、outbox 和 connector 处理统计。</p>
+        ) : (
+          <div className="worker-cycle-list">
+            {backendWorkerCycles.slice(0, 4).map((cycle) => (
+              <article className="connector-job-row" key={cycle.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{cycle.id}</h3>
+                      <p>{cycle.triggeredBy} · {cycle.startedAt}</p>
+                    </div>
+                    <Badge tone={cycle.connectorFailedCount > 0 ? 'warn' : 'positive'}>
+                      {cycle.workspaceCount} workspace
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>Outbox {cycle.outboxProcessedCount}</span>
+                    <span>Connector {cycle.connectorProcessedCount}</span>
+                    <span>成功 {cycle.connectorSucceededCount}</span>
+                    <span>失败 {cycle.connectorFailedCount}</span>
+                    <span>完成 {cycle.completedAt}</span>
+                    <span>范围 {cycle.workspaceResults.map((item) => item.workspaceId).join(' / ') || '无'}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={CircleAlert}
+          title="失败、重试与 Dead-letter"
+          detail={`${operationsOverview.failureSignals.length} 个风险信号`}
+        />
+        {operationsOverview.failureSignals.length === 0 ? (
+          <p className="body-copy">当前没有失败、阻塞或死信项。运营视图会在这里聚合 outbox 和 connector 的可处置信号。</p>
+        ) : (
+          <div className="failure-signal-list">
+            {operationsOverview.failureSignals.map((signal) => (
+              <article className="artifact-row" key={signal.id}>
+                <span>
+                  {signal.label} · {signal.reason}
+                  {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
+                </span>
+                <Badge tone={signal.source === 'workflow_outbox' ? 'warn' : 'accent'}>{signal.source}</Badge>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ShieldCheck} title="治理与审计追踪" detail={`${operationsOverview.governanceSummary.auditTraceCount} 条审计`} />
+        <div className="connector-job-summary">
+          <div>
+            <span>待审批</span>
+            <strong>{operationsOverview.governanceSummary.approvalRequiredCount}</strong>
+          </div>
+          <div>
+            <span>保护资源</span>
+            <strong>{operationsOverview.governanceSummary.protectedResources.length}</strong>
+          </div>
+          <div>
+            <span>最近审计</span>
+            <strong>{operationsOverview.governanceSummary.recentAuditTraces.length}</strong>
+          </div>
+        </div>
+        <div className="connector-config-meta">
+          {operationsOverview.governanceSummary.protectedResources.map((resource) => (
+            <span key={resource}>{resource}</span>
+          ))}
+        </div>
+        {operationsOverview.governanceSummary.recentAuditTraces.length === 0 ? (
+          <p className="body-copy">暂无审计事件。审批、立项、交接、工单和知识同步动作会进入这里。</p>
+        ) : (
+          <div className="failure-signal-list">
+            {operationsOverview.governanceSummary.recentAuditTraces.map((trace) => (
+              <article className="artifact-row" key={trace.id}>
+                <span>
+                  {trace.action} · {trace.targetLabel} · {trace.summary}
+                </span>
+                <Badge tone={trace.relatedRisk === 'high' ? 'warn' : 'accent'}>{trace.actor}</Badge>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Clock} title="Connector Jobs" detail={`${summary.total} 个异步作业`} />
+        <div className="connector-job-summary">
+          <div>
+            <span>排队</span>
+            <strong>{summary.queued}</strong>
+          </div>
+          <div>
+            <span>失败</span>
+            <strong>{summary.failed}</strong>
+          </div>
+          <div>
+            <span>可重试</span>
+            <strong>{summary.retryable}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>{summary.succeeded}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>{summary.blocked}</strong>
+          </div>
+          <div>
+            <span>下次重试</span>
+            <strong>{summary.nextRetryAt ?? '无'}</strong>
+          </div>
+        </div>
+        <p className="body-copy">
+          外部项目系统的推送不再是一次性按钮，而是可观察、可重试、可审计的异步作业。
+        </p>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={RefreshCw} title="Workflow Outbox" detail={`${workflowOutboxSummary.total} 个待处理意图`} />
+        <div className="connector-job-summary">
+          <div>
+            <span>排队</span>
+            <strong>{workflowOutboxSummary.queued}</strong>
+          </div>
+          <div>
+            <span>运行</span>
+            <strong>{workflowOutboxSummary.running}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>{workflowOutboxSummary.succeeded}</strong>
+          </div>
+          <div>
+            <span>失败</span>
+            <strong>{workflowOutboxSummary.failed}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>{workflowOutboxSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>死信</span>
+            <strong>{workflowOutboxSummary.deadLetter}</strong>
+          </div>
+          <div>
+            <span>可重试</span>
+            <strong>{workflowOutboxSummary.retryable}</strong>
+          </div>
+        </div>
+        <div className="workflow-actions">
+          <button
+            className="primary-action"
+            disabled={workflowOutboxSummary.queued === 0}
+            onClick={onRunOutboxWorkerBatch}
+            type="button"
+          >
+            运行 Worker 批次
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
+        </div>
+        {workflowOutboxItems.length === 0 ? (
+          <p className="body-copy">暂无待执行自动化意图。批准知识素材、立项或生产工单后会进入这里。</p>
+        ) : (
+          <div className="connector-job-list">
+            {workflowOutboxItems.map((item) => (
+              <article className="connector-job-row" key={item.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{item.summary}</h3>
+                      <p>{item.kind} · {item.targetSystem}</p>
+                    </div>
+                    <Badge tone={item.status === 'succeeded' ? 'positive' : item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter' ? 'warn' : 'accent'}>
+                      {item.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>来源 {item.sourceType}</span>
+                    <span>对象 {item.sourceId}</span>
+                    <span>尝试 {item.attempts}/{item.maxAttempts}</span>
+                    <span>创建 {item.createdAt}</span>
+                    <span>更新 {item.updatedAt}</span>
+                    <span>幂等键 {item.idempotencyKey}</span>
+                    <span>下次重试 {item.nextAttemptAt ?? '无'}</span>
+                    <span>死信时间 {item.deadLetteredAt ?? '无'}</span>
+                    <span>阻塞原因 {item.blockedReason?.message ?? item.lastErrorMessage ?? '无'}</span>
+                  </div>
+                </div>
+                <div className="workflow-actions connector-job-actions">
+                  <button
+                    className="secondary-action"
+                    disabled={item.status !== 'queued'}
+                    onClick={() => onOutboxTransition(item.id, 'start')}
+                    type="button"
+                  >
+                    运行
+                  </button>
+                  <button
+                    className="primary-action"
+                    disabled={item.status !== 'running' && item.status !== 'queued'}
+                    onClick={() => onOutboxTransition(item.id, 'succeed')}
+                    type="button"
+                  >
+                    完成
+                  </button>
+                  <button
+                    className="ghost-action"
+                    disabled={item.status !== 'running' && item.status !== 'queued'}
+                    onClick={() => onOutboxTransition(item.id, 'fail', '模拟 worker 执行失败')}
+                    type="button"
+                  >
+                    模拟失败
+                  </button>
+                  <button
+                    className="secondary-action"
+                    disabled={item.status !== 'failed' && item.status !== 'blocked'}
+                    onClick={() => onOutboxTransition(item.id, 'retry')}
+                    type="button"
+                  >
+                    重试
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Activity} title="Worker 执行记录" detail={`${workflowOutboxWorkerRuns.length} 个批次`} />
+        {workflowOutboxWorkerRuns.length === 0 ? (
+          <p className="body-copy">暂无 worker 批次记录。运行 Workflow Outbox 批次后会在这里保留逐项回执。</p>
+        ) : (
+          <div className="connector-job-list">
+            {workflowOutboxWorkerRuns.slice(0, 4).map((run) => (
+              <article className="connector-job-row" key={run.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{run.id}</h3>
+                      <p>{run.triggeredBy} · {run.startedAt}</p>
+                    </div>
+                    <Badge tone={run.status === 'completed' ? 'positive' : run.status === 'idle' ? 'neutral' : 'warn'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>处理 {run.processedCount}</span>
+                    <span>成功 {run.succeededCount}</span>
+                    <span>失败 {run.failedCount}</span>
+                    <span>阻塞 {run.blockedCount}</span>
+                    <span>完成 {run.completedAt}</span>
+                  </div>
+                  <div className="connector-job-list">
+                    {run.itemResults.map((item) => (
+                      <div className="artifact-row" key={`${run.id}-${item.outboxItemId}`}>
+                        <span>
+                          {item.kind} · {item.sourceType} · {item.idempotencyKey}
+                          {item.reasonCode ? ` · ${item.reasonCode}` : ''}
+                        </span>
+                        <Badge tone={item.status === 'succeeded' ? 'positive' : 'warn'}>{item.status}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="connector-job-list">
+                    {run.auditTrail.slice(0, 5).map((event) => (
+                      <div className="artifact-row" key={event.id}>
+                        <span>
+                          {event.eventType} · {event.message}
+                        </span>
+                        <Badge>{event.actor}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={DatabaseZap} title="后端 API 边界" detail={`${backendResourceCatalog.length} 个资源集合`} />
+        <p className="body-copy">当前 localStorage snapshot 已拆成真实后端可落库的资源集合；替换为后端时优先保持这些聚合根和命令边界。</p>
+        <div className="connector-config-grid">
+          {backendResourceCatalog.map((resource) => (
+            <article className="connector-config-card" key={resource.key}>
+              <div className="connector-config-heading">
+                <div>
+                  <h3>{resource.collectionName}</h3>
+                  <p>{resource.aggregateRoot} · {resource.writeModel}</p>
+                </div>
+                <Badge tone={resource.writeModel === 'append_only_audit' ? 'accent' : resource.writeModel === 'approval_required' ? 'warn' : 'neutral'}>
+                  {resource.count}
+                </Badge>
+              </div>
+              <div className="connector-config-meta">
+                <span>父级 {resource.parentKey ?? 'workspace'}</span>
+                <span>列表 {resource.endpoints.list}</span>
+                <span>详情 {resource.endpoints.detail ?? '无'}</span>
+              </div>
+              <p>{resource.persistenceNote}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ShieldCheck} title="连接器配置" detail="实时推送前置条件" />
+        <div className="connector-config-grid">
+          {definitions.map((definition) => {
+            const config = configs[definition.targetSystem];
+            const readiness = readinessByTarget[definition.targetSystem];
+
+            return (
+              <article className="connector-config-card" key={definition.targetSystem}>
+                <div className="connector-config-heading">
+                  <div>
+                    <h3>{definition.displayName}</h3>
+                    <p>{definition.authMode} · {definition.defaultEndpoint}</p>
+                  </div>
+                  <Badge tone={readiness.status === 'ready' ? 'positive' : readiness.status === 'mock_only' ? 'accent' : 'warn'}>
+                    {readiness.status}
+                  </Badge>
+                </div>
+                <div className="connector-config-meta">
+                  <span>模式 {config.mode}</span>
+                  <span>启用 {config.enabled ? '是' : '否'}</span>
+                  <span>缺失 {readiness.missingSecrets.join(' / ') || '无'}</span>
+                  <span>校验 {config.lastValidatedAt ?? '未校验'}</span>
+                </div>
+                <p>{readiness.summary}</p>
+                <div className="workflow-actions connector-config-actions">
+                  <button
+                    className="secondary-action"
+                    disabled={readiness.status === 'ready'}
+                    onClick={() => onMarkConfigured(definition.targetSystem)}
+                    type="button"
+                  >
+                    标记已配置
+                  </button>
+                  <button
+                    className="ghost-action"
+                    disabled={config.mode === 'mock'}
+                    onClick={() => onSetMode(definition.targetSystem, 'mock')}
+                    type="button"
+                  >
+                    转模拟
+                  </button>
+                  <button className="ghost-action" onClick={() => onToggleEnabled(definition.targetSystem)} type="button">
+                    {config.enabled ? '停用' : '启用'}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={ListChecks} title="作业列表" detail={statusFilter === 'all' ? '全部状态' : statusFilter} />
+        <div className="segmented" role="group" aria-label="连接器作业状态筛选">
+          {connectorJobStatusOptions.map((option) => (
+            <button
+              className={statusFilter === option.key ? 'segment active' : 'segment'}
+              key={option.key}
+              onClick={() => onStatusFilterChange(option.key)}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        {!hasJobs && (
+          <div className="empty-state">
+            <strong>暂无连接器作业</strong>
+            <p>先在项目交接中把交接包加入目标项目系统队列。</p>
+            <button className="primary-action" onClick={onOpenPipeline} type="button">
+              打开项目交接
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {hasJobs && records.length === 0 && <p className="notice-text">当前筛选下没有作业。</p>}
+
+        {records.length > 0 && (
+          <div className="connector-job-list">
+            {records.map((record) => {
+              const { job, request } = record;
+              const readiness = readinessByTarget[job.targetSystem];
+              const canRun = job.status === 'queued' && readiness.canRunLive;
+              const canSimulate = job.status === 'queued' && readiness.canRunMock;
+              const canRetry = job.status === 'failed' && job.retryable;
+              const projectName = request?.body.project.name ?? job.adapterPayloadId;
+              const targetName = request?.body.displayName ?? job.targetSystem;
+
+              return (
+                <article className="connector-job-row" key={record.key}>
+                  <div className="connector-job-main">
+                    <div className="connector-job-heading">
+                      <div>
+                        <h3>{projectName}</h3>
+                        <p>{targetName} · {job.idempotencyKey}</p>
+                      </div>
+                      <Badge tone={connectorJobTone[job.status]}>{job.status}</Badge>
+                    </div>
+                    <div className="connector-job-meta">
+                      <span>尝试 {job.attempt}/{job.maxAttempts}</span>
+                      <span>请求 {job.requestId}</span>
+                      <span>更新 {job.updatedAt}</span>
+                      <span>配置 {readiness.status}</span>
+                      <span>下次运行 {job.nextRunAt ?? '无'}</span>
+                      <span>外部项目 {job.receipt?.externalProjectId ?? '待生成'}</span>
+                      <span>错误 {job.lastErrorMessage ?? '无'}</span>
+                    </div>
+                  </div>
+                  <div className="workflow-actions connector-job-actions">
+                    <button className="secondary-action" disabled={!canRun} onClick={() => onRunJob(record.key)} type="button">
+                      {readiness.canRunLive ? '运行' : '配置后运行'}
+                    </button>
+                    <button className="ghost-action" disabled={!canSimulate} onClick={() => onFailJob(record.key)} type="button">
+                      模拟失败
+                    </button>
+                    <button className="secondary-action" disabled={!canRetry} onClick={() => onRetryJob(record.key)} type="button">
+                      重试
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function AiRail({
+  selectedChannel,
+  selectedIdea,
+  readiness,
+  qualityGate,
+  auditEvents,
+  eventContext,
+  onClose,
+  onOpenContext,
+}: {
+  selectedChannel: Channel;
+  selectedIdea: IdeaRecord;
+  readiness: ReturnType<typeof calculateReadinessScore>;
+  qualityGate: ProjectQualityGate;
+  auditEvents: AuditEvent[];
+  eventContext: AiEventPanelContext;
+  onClose: () => void;
+  onOpenContext: () => void;
+}) {
+  return (
+    <>
+      <div className="rail-header">
+        <div className="rail-title">
+          <Bot size={20} aria-hidden="true" />
+          <div>
+            <strong>AI 专家同事</strong>
+            <span>事件触发面板</span>
+          </div>
+        </div>
+        <button className="icon-button" onClick={onClose} type="button" aria-label="关闭 AI 事件面板">
+          <X size={17} aria-hidden="true" />
+        </button>
+      </div>
+      <section className="rail-section">
+        <h2>触发建议</h2>
+        <p>{eventContext.rationale}</p>
+        <div className="ai-event-context">
+          <span>{eventContext.sourceLabel}</span>
+          <button className="secondary-action" onClick={onOpenContext} type="button">
+            {eventContext.primaryActionLabel}
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+      <section className="rail-section">
+        <h2>当前上下文</h2>
+        <StructuredList
+          items={[
+            ['频道', selectedChannel.name],
+            ['AI 模式', selectedChannel.aiMode],
+            ['Idea', selectedIdea.title],
+            ['准备度', `${readiness.overall} · ${readiness.recommendation}`],
+          ]}
+        />
+      </section>
+      <section className="rail-section">
+        <h2>质量门</h2>
+        <ul className="check-list">
+          {qualityGate.checks.slice(0, 3).map((check) => (
+            <li key={check.label}>
+              {check.passed ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock size={15} aria-hidden="true" />}
+              {check.label}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="rail-section">
+        <h2>审计事件</h2>
+        {auditEvents.length === 0 ? (
+          <p>尚无人工确认动作。</p>
+        ) : (
+          <div className="audit-list">
+            {auditEvents.map((event) => (
+              <article className="audit-row" key={event.id}>
+                <strong>{event.action}</strong>
+                <span>{event.summary}</span>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquareText; title: string; detail: string }) {
+  return (
+    <div className="panel-header">
+      <div className="panel-title">
+        <Icon size={18} aria-hidden="true" />
+        <h2>{title}</h2>
+      </div>
+      <span>{detail}</span>
+    </div>
+  );
+}
+
+function ChannelMessageBubble({ message, onOpenSummary }: { message: ChannelMessage; onOpenSummary: () => void }) {
+  const createdAt = new Date(message.createdAt);
+  const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+
+  return (
+    <article className={message.authorKind === 'ai' ? 'message ai' : 'message'}>
+      <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
+      <div className="message-body">
+        <div className="message-meta">
+          <strong>{message.authorName}</strong>
+          <span>{message.authorRole} · {timeLabel}</span>
+          {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
+        </div>
+        <p>{message.content}</p>
+        {canOpenSummary && (
+          <div className="message-actions">
+            <button className="ghost-action" onClick={onOpenSummary} type="button">
+              打开每日洞察
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function StructuredList({ items }: { items: Array<[string, string]> }) {
+  return (
+    <dl className="structured-list">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value || '暂无'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function DiffRows({ compact = false, diffs }: { compact?: boolean; diffs: CognitiveDiff[] }) {
+  return (
+    <div className={compact ? 'data-list compact-list' : 'data-list'}>
+      {diffs.map((diff) => (
+        <article className="data-row" key={diff.id}>
+          <div>
+            <Badge tone="accent">{diff.type}</Badge>
+            <h3>{diff.title}</h3>
+            <p>{diff.suggestedAction}</p>
+          </div>
+          <div className="confidence">
+            <strong>{Math.round(diff.confidence * 100)}%</strong>
+            <span>{diff.evidenceCount} 证据</span>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function TopicRows({ compact = false, topics: topicRows }: { compact?: boolean; topics: Topic[] }) {
+  return (
+    <div className={compact ? 'data-list compact-list' : 'data-list'}>
+      {topicRows.map((topic) => (
+        <article className="data-row" key={topic.id}>
+          <div>
+            <Badge tone={topic.change === 'Rising' ? 'positive' : 'neutral'}>{topic.change}</Badge>
+            <h3>{topic.title}</h3>
+            <p>{topic.status} · 关联 {topic.channelIds.length} 个频道</p>
+          </div>
+          <div className="heat-meter" aria-label={`${topic.title} 热度 ${topic.heat}`}>
+            <span style={{ width: `${topic.heat}%` }} />
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function MetricBars({ dimensions }: { dimensions: ReturnType<typeof calculateReadinessScore>['dimensions'] }) {
+  const rows = [
+    ['证据强度', dimensions.evidenceStrength],
+    ['假设可信度', dimensions.assumptionConfidence],
+    ['指标清晰度', dimensions.metricClarity],
+    ['风险识别', dimensions.riskReadiness],
+    ['知识覆盖', dimensions.knowledgeCoverage],
+    ['范围清晰', dimensions.scopeClarity],
+  ] as const;
+
+  return (
+    <div className="metric-bars">
+      {rows.map(([label, value]) => (
+        <div className="metric-row" key={label}>
+          <div>
+            <span>{label}</span>
+            <strong>{value}</strong>
+          </div>
+          <meter max="100" min="0" value={value} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'positive' | 'warn' }) {
+  return <span className={`badge ${tone}`}>{children}</span>;
+}
+
+export default App;

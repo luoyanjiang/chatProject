@@ -1,0 +1,1218 @@
+export type ChannelType = '领域型' | '议题型' | '项目型' | '复盘型';
+export type IdeaStatus =
+  | 'Raw Idea'
+  | 'Enriched Idea'
+  | 'Researching'
+  | 'Researched'
+  | 'Needs Experiment'
+  | 'Validated'
+  | 'Project Candidate'
+  | 'Project Draft Created'
+  | 'Approved Project'
+  | 'In Production'
+  | 'Completed'
+  | 'Archived'
+  | 'Rejected';
+
+export type RiskLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
+export type ActionStatus =
+  | 'Suggested'
+  | 'Approved'
+  | 'Running'
+  | 'Blocked'
+  | 'NeedsHuman'
+  | 'Completed'
+  | 'Rejected'
+  | 'Expired'
+  | 'Archived';
+
+export type AssumptionStatus =
+  | 'unverified'
+  | 'supported'
+  | 'contradicted'
+  | 'validated'
+  | 'invalidated'
+  | 'needs-experiment';
+
+export interface Channel {
+  id: string;
+  name: string;
+  type: ChannelType;
+  status: 'Active' | 'Decision' | 'Execution' | 'Review' | 'Archived';
+  aiMode: '观察' | '响应' | '协作' | '主持';
+  members: number;
+  summary: string;
+}
+
+export type ChannelParticipantKind = 'human' | 'ai';
+export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
+export type ChannelMessageKind = 'message' | 'ai_insight' | 'summary_card' | 'decision_card' | 'action_card';
+export type ChannelSmartLinkKey = 'summary' | 'diff' | 'radar' | 'actions' | 'knowledge' | 'review' | 'governance';
+
+export interface ChannelMember {
+  id: string;
+  channelId: string;
+  name: string;
+  kind: ChannelParticipantKind;
+  role: string;
+  presence: ChannelParticipantPresence;
+  isAdmin?: boolean;
+  aiMode?: Channel['aiMode'];
+}
+
+export interface ChannelMessage {
+  id: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  authorKind: ChannelParticipantKind;
+  authorRole: string;
+  content: string;
+  createdAt: string;
+  kind: ChannelMessageKind;
+}
+
+export interface ChannelSmartLink {
+  key: ChannelSmartLinkKey;
+  label: string;
+  description: string;
+  count?: number;
+}
+
+export interface ChannelWorkspace {
+  channel: Channel;
+  admins: ChannelMember[];
+  participants: ChannelMember[];
+  aiParticipants: ChannelMember[];
+  messages: ChannelMessage[];
+  smartLinks: ChannelSmartLink[];
+  relatedTopics: Topic[];
+  relatedDiffs: CognitiveDiff[];
+  relatedActions: ActionItem[];
+  contextMetrics: {
+    participants: number;
+    topics: number;
+    diffs: number;
+    actions: number;
+  };
+}
+
+export interface ChannelSummarySnapshot {
+  channelId: string;
+  updatedAt: string;
+  primaryTheme: string;
+  consensus: string[];
+  relationships: string[];
+  tacitPatterns: string[];
+  scenarios: string[];
+  openQuestions: string[];
+  knowledgeCandidates: string[];
+  relatedIdeas: string[];
+  evidenceTrailCount: number;
+}
+
+export interface ChannelDailyInsightExternalSignal {
+  id: string;
+  sourceId?: string;
+  source: string;
+  title: string;
+  summary: string;
+  confidence: number;
+  url?: string;
+  publishedAt?: string;
+  tags?: string[];
+  candidateIdeaTitle?: string;
+}
+
+export interface ChannelDailyInsightChange {
+  id: string;
+  title: string;
+  type: Topic['change'];
+  evidenceCount: number;
+  confidence: number;
+}
+
+export interface ChannelDailyInsightCandidateIdea {
+  id: string;
+  title: string;
+  confidence: number;
+  feedbackPriority: 'low' | 'medium' | 'high';
+}
+
+export interface ChannelDailyInsight {
+  channelId: string;
+  generatedAt: string;
+  internalSummary: string[];
+  externalSignals: ChannelDailyInsightExternalSignal[];
+  externalSourceCoverage?: {
+    sourceCount: number;
+    enabledSourceCount: number;
+    healthySourceCount: number;
+    latestRunAt?: string;
+  };
+  changes: ChannelDailyInsightChange[];
+  candidateIdeas: ChannelDailyInsightCandidateIdea[];
+  recommendedActions: string[];
+}
+
+export type ExternalInformationSourceType = 'rss' | 'web' | 'newsletter' | 'report' | 'manual';
+export type ExternalInformationSourceCadence = 'hourly' | 'daily' | 'weekly';
+export type ExternalInformationSourceTrustLevel = 'verified' | 'curated' | 'open_web';
+
+export interface ExternalInformationSource {
+  id: string;
+  channelId: string;
+  name: string;
+  type: ExternalInformationSourceType;
+  url: string;
+  ownerRole: string;
+  cadence: ExternalInformationSourceCadence;
+  trustLevel: ExternalInformationSourceTrustLevel;
+  enabled: boolean;
+  tags: string[];
+  lastScannedAt?: string;
+}
+
+export type ExternalScannerJobStatus = 'queued' | 'dispatched' | 'accepted' | 'failed';
+
+export interface ExternalScannerJob {
+  id: string;
+  sourceId: string;
+  channelId: string;
+  status: ExternalScannerJobStatus;
+  requestedBy: string;
+  requestedAt: string;
+  idempotencyKey: string;
+  dispatchEndpoint: '/external-scanner/jobs';
+  callbackUrl: '/api/external-scanner/webhooks/results';
+  payload: {
+    sourceName: string;
+    sourceUrl: string;
+    sourceType: ExternalInformationSourceType;
+    cadence: ExternalInformationSourceCadence;
+    trustLevel: ExternalInformationSourceTrustLevel;
+    tags: string[];
+  };
+}
+
+export type ExternalInformationScanRunStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+export interface ExternalInformationScanSignal {
+  id: string;
+  sourceId: string;
+  channelId: string;
+  title: string;
+  summary: string;
+  url: string;
+  publishedAt: string;
+  confidence: number;
+  tags: string[];
+  candidateIdeaTitle?: string;
+}
+
+export interface ExternalInformationScanRun {
+  id: string;
+  externalRunId?: string;
+  sourceId: string;
+  channelId: string;
+  status: ExternalInformationScanRunStatus;
+  startedAt: string;
+  completedAt?: string;
+  receivedAt?: string;
+  createdBy?: 'external_scanner_service' | 'local_demo_fixture';
+  idempotencyKey?: string;
+  signalCount: number;
+  signals: ExternalInformationScanSignal[];
+  rawContentRefs?: string[];
+  errorMessage?: string;
+}
+
+export interface ExternalScannerResultPacket {
+  externalRunId: string;
+  sourceId: string;
+  channelId: string;
+  status: 'succeeded' | 'failed';
+  fetchedAt: string;
+  idempotencyKey: string;
+  signals: ExternalInformationScanSignal[];
+  rawContentRefs: string[];
+  errorMessage?: string;
+}
+
+export interface ExternalScanCandidateIdea {
+  title: string;
+  sourceSignalId: string;
+  confidence: number;
+}
+
+export interface ExternalInformationScanDigest {
+  channelId: string;
+  sourceCount: number;
+  enabledSourceCount: number;
+  healthySourceCount: number;
+  latestRunAt?: string;
+  signals: ChannelDailyInsightExternalSignal[];
+  candidateIdeas: ExternalScanCandidateIdea[];
+  recommendedActions: string[];
+}
+
+export interface ComposeChannelMessageInput {
+  channel: Channel;
+  content: string;
+  currentMessageCount: number;
+  humanActor: ChannelMember;
+  aiActor?: ChannelMember;
+  now: string;
+}
+
+export interface ChannelMessageCompositionResult {
+  messages: ChannelMessage[];
+  auditEvent?: AuditEvent;
+  openSmartLink?: ChannelSmartLinkKey;
+}
+
+export type ChannelKnowledgeBlockType = 'relationship' | 'structure' | 'pattern' | 'scenario' | 'open_question';
+export type ChannelKnowledgePacketReviewStatus = 'pending_admin_review' | 'approved_for_sync' | 'rejected';
+
+export interface ChannelKnowledgeBlock {
+  id: string;
+  type: ChannelKnowledgeBlockType;
+  title: string;
+  content: string;
+  sourceEvidenceRefs: string[];
+}
+
+export interface ChannelKnowledgePacket {
+  id: string;
+  sourceChannelId: string;
+  sourceChannelName: string;
+  summaryUpdatedAt: string;
+  targetKnowledgeBase: 'external-knowledge-base';
+  reviewStatus: ChannelKnowledgePacketReviewStatus;
+  sensitivity: 'internal';
+  permission: {
+    visibility: 'channel_members';
+    requiresAdminApproval: boolean;
+    adminRole: string;
+  };
+  blocks: ChannelKnowledgeBlock[];
+  vectorHints: {
+    topics: string[];
+    entities: string[];
+    relationships: string[];
+    retrievalScenarios: string[];
+  };
+  traceability: {
+    messageIds: string[];
+    diffIds: string[];
+    topicIds: string[];
+    ideaIds: string[];
+    knowledgeCandidateIds: string[];
+  };
+  createdAt: string;
+  approvedAt?: string;
+}
+
+export type ChannelIdeaCandidateReviewStatus = 'suggested' | 'accepted_for_research' | 'rejected';
+
+export interface ChannelIdeaCandidate {
+  id: string;
+  sourceChannelId: string;
+  sourceChannelName: string;
+  sourceKnowledgePacketId: string;
+  reviewStatus: ChannelIdeaCandidateReviewStatus;
+  title: string;
+  rationale: string[];
+  researchQuestions: string[];
+  nextAction: string;
+  confidence: number;
+  idea: IdeaRecord;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
+export type AiGovernanceAction =
+  | 'observe_channel'
+  | 'respond_to_mention'
+  | 'suggest_research_task'
+  | 'sync_knowledge_packet'
+  | 'recommend_cross_channel_content'
+  | 'push_project_handoff';
+
+export type AiActionDecision = 'allowed_with_log' | 'allowed_after_approval' | 'blocked_until_approval';
+
+export interface ChannelRiskRule {
+  riskLevel: RiskLevel;
+  defaultDecision: AiActionDecision;
+  requiresAdminApproval: boolean;
+  description: string;
+}
+
+export type ChannelGovernanceRole =
+  | 'channel_admin'
+  | 'channel_member'
+  | 'ai_expert_colleague'
+  | 'ai_facilitator';
+
+export interface ChannelGovernanceRoleAssignment {
+  memberId: string;
+  name: string;
+  kind: ChannelParticipantKind;
+  role: string;
+  governanceRole: ChannelGovernanceRole;
+  canInviteMembers: boolean;
+  canApproveKnowledge: boolean;
+  canApproveHighRiskActions: boolean;
+  canProposeKnowledge: boolean;
+  canObserve: boolean;
+}
+
+export interface ChannelKnowledgeRecommendationGovernance {
+  status: ChannelKnowledgePacketReviewStatus;
+  requiresAdminConfirmation: boolean;
+  approverIds: string[];
+  confirmationAction: string;
+}
+
+export interface ChannelCrossReferencePolicy {
+  canDiscoverRelatedContent: boolean;
+  canRecommendIntoChannel: boolean;
+  requiresSourceAdminConfirmation: boolean;
+  requiresTargetAdminConfirmation: boolean;
+  visibility: ChannelKnowledgePacket['permission']['visibility'];
+  confirmationAction: string;
+}
+
+export type HighRiskActionScope =
+  | 'internal_workflow'
+  | 'collaboration_structure'
+  | 'external_write'
+  | 'sensitive_or_irreversible';
+
+export interface HighRiskApprovalChainStep {
+  riskLevel: RiskLevel;
+  requiredApproverRole: string;
+  requiredApproverCount: number;
+  actionScope: HighRiskActionScope;
+  approvalMode: 'log_only' | 'single_admin' | 'dual_control';
+}
+
+export interface ChannelGovernancePolicy {
+  channelId: string;
+  admins: string[];
+  aiParticipants: string[];
+  roleAssignments: ChannelGovernanceRoleAssignment[];
+  aiParticipation: {
+    mode: Channel['aiMode'];
+    canObserve: boolean;
+    canRespondWhenMentioned: boolean;
+    canProactivelySuggest: boolean;
+    canActWithoutMention: boolean;
+  };
+  knowledgeSync: {
+    visibility: ChannelKnowledgePacket['permission']['visibility'];
+    reviewStatus: ChannelKnowledgePacket['reviewStatus'];
+    canSyncToKnowledgeBase: boolean;
+    requiresAdminApproval: boolean;
+  };
+  knowledgeRecommendation: ChannelKnowledgeRecommendationGovernance;
+  crossChannelReferences: ChannelCrossReferencePolicy;
+  approvalChain: HighRiskApprovalChainStep[];
+  riskRules: ChannelRiskRule[];
+}
+
+export interface AiActionPermissionRequest {
+  action: AiGovernanceAction;
+  riskLevel: RiskLevel;
+  hasAdminApproval?: boolean;
+}
+
+export interface AiActionPermissionResult {
+  decision: AiActionDecision;
+  requiresAdminApproval: boolean;
+  reason: string;
+}
+
+export interface Topic {
+  id: string;
+  title: string;
+  status: 'Seed' | 'Emerging' | 'Active' | 'Decision' | 'Experiment' | 'Settled' | 'Archived' | 'Reopened';
+  heat: number;
+  channelIds: string[];
+  change: 'New' | 'Rising' | 'Cooling' | 'Shifted' | 'Contradicted' | 'Resolved' | 'Reopened' | 'Escalated';
+}
+
+export interface Evidence {
+  id: string;
+  label: string;
+  strength: number;
+}
+
+export interface Assumption {
+  id: string;
+  label: string;
+  status: AssumptionStatus;
+}
+
+export interface IdeaRecord {
+  id: string;
+  title: string;
+  status: IdeaStatus;
+  ownerName?: string;
+  summary: string;
+  sourceChannelId: string;
+  relatedTopicIds: string[];
+  evidence: Evidence[];
+  assumptions: Assumption[];
+  successMetrics: string[];
+  risks: string[];
+  knowledgeLinks: string[];
+  productType: '产品功能型' | '服务交付型' | '运营实验型' | 'AI Agent/自动化型';
+}
+
+export interface ReadinessScore {
+  overall: number;
+  recommendation: 'Ready for Project' | 'Need More Research' | 'Run Experiment First' | 'Do Not Proceed';
+  dimensions: {
+    evidenceStrength: number;
+    assumptionConfidence: number;
+    metricClarity: number;
+    riskReadiness: number;
+    knowledgeCoverage: number;
+    scopeClarity: number;
+  };
+}
+
+export interface ActionItem {
+  id: string;
+  title: string;
+  riskLevel: RiskLevel;
+  priority: Priority;
+  status: ActionStatus;
+}
+
+export interface CognitiveDiff {
+  id: string;
+  title: string;
+  type: Topic['change'];
+  channelId: string;
+  evidenceCount: number;
+  confidence: number;
+  suggestedAction: string;
+}
+
+export interface ProjectQualityGate {
+  canCreateDraft: boolean;
+  blockers: string[];
+  checks: Array<{
+    label: string;
+    passed: boolean;
+  }>;
+}
+
+export type IdeaResearchDossierStatus = 'ready_for_human_review' | 'completed' | 'rejected';
+export type IdeaResearchRecommendation =
+  | 'proceed_to_project_package'
+  | 'run_experiment_first'
+  | 'needs_more_research'
+  | 'do_not_proceed';
+
+export interface IdeaResearchSignal {
+  id: string;
+  label: string;
+  sourceType: 'idea_evidence' | 'knowledge_candidate' | 'cognitive_diff';
+  strength: number;
+}
+
+export interface IdeaResearchDossier {
+  id: string;
+  ideaId: string;
+  title: string;
+  status: IdeaResearchDossierStatus;
+  sourceChannelId: string;
+  targetProjectPackageId: string;
+  generatedAt: string;
+  completedAt?: string;
+  internalSignals: IdeaResearchSignal[];
+  externalSignals: IdeaResearchSignal[];
+  keyFindings: string[];
+  researchQuestions: string[];
+  suggestedExperiments: string[];
+  feasibility: {
+    score: number;
+    recommendation: IdeaResearchRecommendation;
+    rationale: string;
+  };
+  projectPackageIntent: {
+    canCreateDraft: boolean;
+    blockers: string[];
+    packageId: string;
+  };
+}
+
+export type KnowledgeReviewStatus = 'auto_synced_temporary' | 'pending_human_review' | 'approved' | 'rejected';
+
+export interface KnowledgeCandidate {
+  id: string;
+  type: 'CognitiveDiff' | 'IdeaRecord';
+  title: string;
+  summary: string;
+  sourceChannelId: string;
+  evidenceIds: string[];
+  confidence: number;
+  sensitivity: 'internal';
+  reviewStatus: KnowledgeReviewStatus;
+  targetZone: '临时区' | '候选区';
+}
+
+export interface AuditEvent {
+  id: string;
+  action:
+    | 'action.approved'
+    | 'action.rejected'
+    | 'knowledge.approved'
+    | 'knowledge.rejected'
+    | 'project.submitted_for_approval'
+    | 'project.submission_blocked'
+    | 'project.approved'
+    | 'project.approval_blocked'
+    | 'handoff.sent'
+    | 'handoff.blocked'
+    | 'connector.accepted'
+    | 'connector.failed'
+    | 'connector.blocked'
+    | 'connector.job_succeeded'
+    | 'connector.job_failed'
+    | 'connector.job_retried'
+    | 'channel.ai_intervened'
+    | 'channel_knowledge.approved'
+    | 'channel_knowledge.rejected'
+    | 'idea_candidate.accepted'
+    | 'idea_candidate.rejected'
+    | 'idea_research.completed'
+    | 'work_order.approved'
+    | 'work_order.started'
+    | 'work_order.completed'
+    | 'work_order.blocked'
+    | 'learning.synced'
+    | 'learning.action_promoted';
+  actor: string;
+  targetId: string;
+  targetType:
+    | 'ActionItem'
+    | 'KnowledgeCandidate'
+    | 'ProjectInitiationPackage'
+    | 'ProjectHandoffPayload'
+    | 'ProjectManagementConnectorReceipt'
+    | 'ProjectManagementConnectorJob'
+    | 'ProductionWorkOrder'
+    | 'WorkOrderLearningEntry'
+    | 'Channel'
+    | 'ChannelKnowledgePacket'
+    | 'ChannelIdeaCandidate'
+    | 'IdeaResearchDossier';
+  summary: string;
+  createdAt: string;
+}
+
+export interface AiEventPanelState {
+  isVisible: boolean;
+  triggerCount: number;
+  latestEvent?: AuditEvent;
+}
+
+export type AiEventPanelPrimaryView =
+  | 'channels'
+  | 'actions'
+  | 'ideas'
+  | 'knowledge'
+  | 'package'
+  | 'pipeline'
+  | 'workOrders'
+  | 'jobs'
+  | 'review';
+
+export interface AiEventPanelContext {
+  sourceLabel: string;
+  primaryActionLabel: string;
+  primaryView: AiEventPanelPrimaryView;
+  primarySmartLink?: ChannelSmartLinkKey;
+  rationale: string;
+}
+
+export interface TransitionResult<T> {
+  item: T;
+  auditEvent: AuditEvent;
+}
+
+export interface IdeaResearchCompletionResult extends TransitionResult<IdeaResearchDossier> {
+  idea: IdeaRecord;
+}
+
+export interface ProjectInitiationPackage {
+  packageId: string;
+  ideaId: string;
+  status: 'draft' | 'pending_approval' | 'approved' | 'rejected';
+  projectType: IdeaRecord['productType'];
+  summary: {
+    title: string;
+    oneLiner: string;
+    readinessScore: number;
+    recommendation: ReadinessScore['recommendation'];
+  };
+  assumptions: Array<{
+    id: string;
+    statement: string;
+    status: AssumptionStatus;
+  }>;
+  risks: Array<{
+    id: string;
+    description: string;
+  }>;
+  successMetrics: string[];
+  knowledgeLinks: Array<{
+    id: string;
+    usage: 'supports_problem_definition';
+  }>;
+}
+
+export type ProductionPipelineLifecycle =
+  | 'needs_project_approval'
+  | 'waiting_project_approval'
+  | 'ready_for_production'
+  | 'blocked';
+
+export type ProductionStageGateStatus = 'passed' | 'pending_human' | 'blocked' | 'not_started';
+
+export interface ProductionTask {
+  id: string;
+  title: string;
+  ownerRole: string;
+  objective: string;
+  acceptanceCriteria: string[];
+  linkedAssumptionIds: string[];
+  linkedRiskIds: string[];
+  linkedKnowledgeIds: string[];
+  successMetric?: string;
+}
+
+export interface ProductionWorkstream {
+  id: string;
+  name: string;
+  objective: string;
+  tasks: ProductionTask[];
+}
+
+export interface ProductionStageGate {
+  id: string;
+  name: string;
+  status: ProductionStageGateStatus;
+  criteria: string[];
+}
+
+export interface ProductionPipeline {
+  id: string;
+  projectPackageId: string;
+  projectTitle: string;
+  lifecycle: ProductionPipelineLifecycle;
+  projectType: ProjectInitiationPackage['projectType'];
+  handoffTarget: 'project-management-system';
+  workstreams: ProductionWorkstream[];
+  stageGates: ProductionStageGate[];
+}
+
+export type ProductionWorkOrderStatus = 'blocked' | 'awaiting_human' | 'ready' | 'running' | 'completed';
+export type ProductionWorkOrderAutonomyLevel = 'L1_assist' | 'L2_execute_with_review' | 'L3_autonomous';
+export type ProductionWorkOrderTransition = 'approve' | 'start' | 'complete';
+
+export interface ProductionWorkOrderArtifact {
+  id: string;
+  title: string;
+  status: 'pending' | 'accepted';
+}
+
+export interface ProductionWorkOrder {
+  id: string;
+  pipelineId: string;
+  taskId: string;
+  workstreamName: string;
+  title: string;
+  objective: string;
+  agentRole: string;
+  ownerRole: string;
+  status: ProductionWorkOrderStatus;
+  autonomyLevel: ProductionWorkOrderAutonomyLevel;
+  requiresHumanApproval: boolean;
+  expectedArtifacts: ProductionWorkOrderArtifact[];
+  linkedAssumptionIds: string[];
+  linkedRiskIds: string[];
+  linkedKnowledgeIds: string[];
+  successMetric?: string;
+  blockedReason?: string;
+}
+
+export interface ProductionWorkOrderSummary {
+  total: number;
+  blocked: number;
+  awaitingHuman: number;
+  ready: number;
+  running: number;
+  completed: number;
+  approvalRequired: number;
+}
+
+export type ProductionActivationStatus = 'blocked' | 'ready_to_launch' | 'in_execution';
+export type ProductionCapabilityNodeType =
+  | 'agent_capability'
+  | 'knowledge_constraint'
+  | 'risk_control'
+  | 'data_metric';
+export type ProductionLaunchStepStatus = 'blocked' | 'ready' | 'waiting_human' | 'running' | 'completed';
+
+export interface ProductionCapabilityNode {
+  id: string;
+  type: ProductionCapabilityNodeType;
+  label: string;
+  sourceRefs: string[];
+  downstreamWorkOrderIds: string[];
+}
+
+export interface ProductionLaunchStep {
+  id: string;
+  title: string;
+  ownerRole: string;
+  status: ProductionLaunchStepStatus;
+  workOrderId: string;
+  autonomyLevel: ProductionWorkOrderAutonomyLevel;
+}
+
+export interface ProductionActivationPlan {
+  id: string;
+  pipelineId: string;
+  projectPackageId: string;
+  status: ProductionActivationStatus;
+  readiness: {
+    canLaunch: boolean;
+    blockers: string[];
+  };
+  autonomySummary: {
+    l1Assist: number;
+    l2Review: number;
+    l3Autonomous: number;
+    humanApprovalRequired: number;
+  };
+  capabilityNodes: ProductionCapabilityNode[];
+  launchSequence: ProductionLaunchStep[];
+}
+
+export type WorkOrderLearningType =
+  | 'assumption_validation'
+  | 'knowledge_application'
+  | 'risk_mitigation'
+  | 'metric_observation'
+  | 'execution_pattern';
+
+export type WorkOrderLearningSyncStatus = 'ready_to_sync' | 'synced';
+export type WorkOrderLearningTargetZone = '证据库' | '模式库' | '风险库' | '指标库' | '经验库';
+
+export interface WorkOrderLearningEntry {
+  id: string;
+  workOrderId: string;
+  pipelineId: string;
+  taskId: string;
+  type: WorkOrderLearningType;
+  title: string;
+  summary: string;
+  targetKnowledgeZone: WorkOrderLearningTargetZone;
+  syncStatus: WorkOrderLearningSyncStatus;
+  sourceArtifactIds: string[];
+  confidence: number;
+  recommendedNextAction: string;
+  traceability: {
+    assumptionIds: string[];
+    riskIds: string[];
+    knowledgeIds: string[];
+    successMetric?: string;
+  };
+  syncedAt?: string;
+}
+
+export interface WorkOrderLearningSummary {
+  total: number;
+  readyToSync: number;
+  synced: number;
+  byTargetZone: Record<WorkOrderLearningTargetZone, number>;
+}
+
+export type LearningLoopStatus = 'collecting' | 'ready_for_review' | 'closed_loop';
+export type LearningLoopMetricSignalStatus = 'needs_data' | 'tracking';
+
+export interface LearningLoopMetricSignal {
+  id: string;
+  label: string;
+  status: LearningLoopMetricSignalStatus;
+  confidence: number;
+  sourceLearningEntryId?: string;
+}
+
+export interface LearningLoopSignal {
+  id: string;
+  title: string;
+  targetKnowledgeZone: WorkOrderLearningTargetZone;
+  confidence: number;
+  sourceLearningEntryId: string;
+  recommendedNextAction: string;
+}
+
+export interface LearningReviewAction {
+  id: string;
+  title: string;
+  priority: Priority;
+  riskLevel: RiskLevel;
+  sourceLearningEntryId: string;
+  rationale: string;
+}
+
+export interface LearningLoopReview {
+  id: string;
+  projectTitle: string;
+  status: LearningLoopStatus;
+  healthScore: number;
+  totalLearningEntries: number;
+  syncedLearningEntries: number;
+  narrative: string;
+  metricSignals: LearningLoopMetricSignal[];
+  signals: LearningLoopSignal[];
+  suggestedActions: LearningReviewAction[];
+}
+
+export type ProductionSystemStatus = 'not_started' | 'launched' | 'measuring' | 'needs_review';
+
+export interface ProductionMetricValue {
+  metric: string;
+  baseline: number;
+  current: number;
+  target: number;
+  unit: string;
+  trend: 'up' | 'flat' | 'down';
+  achieved: boolean;
+}
+
+export interface ProductionSystemStatusRecord {
+  id: string;
+  ideaId: string;
+  projectPackageId: string;
+  pipelineId: string;
+  sourceSystem: ProjectManagementTargetSystem | 'manual';
+  status: ProductionSystemStatus;
+  externalProjectId?: string;
+  releasedAt?: string;
+  taskCompletionRate: number;
+  documentCompletionRate: number;
+  metricValues: ProductionMetricValue[];
+}
+
+export type PostLaunchAnalysisStatus = 'waiting_for_launch' | 'collecting_data' | 'ready_for_review';
+
+export interface PostLaunchMetricModel {
+  id: string;
+  metric: string;
+  ontologyRefs: string[];
+  eventName: string;
+  databaseTable: string;
+  databaseField: string;
+  sql: string;
+  baseline: number;
+  current: number;
+  target: number;
+  achieved: boolean;
+  interpretation: string;
+}
+
+export interface PostLaunchAnalysisModel {
+  id: string;
+  sourceStatusRecordId: string;
+  projectTitle: string;
+  status: PostLaunchAnalysisStatus;
+  overallAchievementRate: number;
+  summary: string;
+  recommendedReviewFocus: string[];
+  metricModels: PostLaunchMetricModel[];
+}
+
+export type PostLaunchReviewSessionStatus = 'scheduled' | 'ready_for_knowledge_intake';
+export type PostLaunchReviewParticipantType = 'human' | 'ai';
+
+export interface PostLaunchReviewParticipant {
+  name: string;
+  role: string;
+  type: PostLaunchReviewParticipantType;
+}
+
+export interface PostLaunchReviewSession {
+  id: string;
+  title: string;
+  status: PostLaunchReviewSessionStatus;
+  analysisModelId: string;
+  sourceLearningLoopId: string;
+  participants: PostLaunchReviewParticipant[];
+  agenda: string[];
+  decisions: string[];
+  knowledgeIntakePackageId: string;
+}
+
+export interface ReviewKnowledgeIntakeArtifact {
+  id: string;
+  title: string;
+  targetZone: WorkOrderLearningTargetZone;
+  summary: string;
+  sourceRefs: string[];
+  confidence: number;
+}
+
+export interface ReviewKnowledgeIntakePackage {
+  id: string;
+  sourceReviewSessionId: string;
+  targetKnowledgeBase: 'Knowledge OS';
+  status: 'ready_for_sync';
+  artifacts: ReviewKnowledgeIntakeArtifact[];
+  ontologyUpdates: string[];
+  methodologyUpdates: string[];
+}
+
+export type ProjectHandoffStatus = 'blocked' | 'ready' | 'sent';
+
+export interface ProjectHandoffWorkItem {
+  externalKey: string;
+  title: string;
+  description: string;
+  parentWorkstreamName: string;
+  ownerRole: string;
+  acceptanceCriteria: string[];
+  externalStatus: 'todo';
+  labels: string[];
+  traceability: {
+    projectPackageId: string;
+    pipelineId: string;
+    assumptionIds: string[];
+    riskIds: string[];
+    knowledgeIds: string[];
+    successMetric?: string;
+  };
+}
+
+export interface ProjectHandoffStageGate {
+  externalKey: string;
+  name: string;
+  status: ProductionStageGateStatus;
+  criteria: string[];
+}
+
+export type ProjectHandoffDocumentKind = 'project_page' | 'requirement_doc' | 'design_doc';
+
+export interface ProjectHandoffDocument {
+  externalKey: string;
+  kind: ProjectHandoffDocumentKind;
+  title: string;
+  body: string;
+  labels: string[];
+  traceability: {
+    ideaId: string;
+    projectPackageId: string;
+    pipelineId: string;
+    assumptionIds: string[];
+    riskIds: string[];
+    knowledgeIds: string[];
+    successMetrics: string[];
+  };
+}
+
+export interface ProjectHandoffPayload {
+  id: string;
+  sourceSystem: 'cognitive-os';
+  targetSystem: 'project-management-system';
+  status: ProjectHandoffStatus;
+  blockedReason?: string;
+  project: {
+    externalKey: string;
+    title: string;
+    summary: string;
+    projectType: ProjectInitiationPackage['projectType'];
+    readinessScore: number;
+  };
+  workItems: ProjectHandoffWorkItem[];
+  stageGates: ProjectHandoffStageGate[];
+  documents: ProjectHandoffDocument[];
+}
+
+export type ProjectManagementTargetSystem = 'generic' | 'plane' | 'linear' | 'jira' | 'feishu';
+
+export type ProjectManagementConnectorAuthMode = 'none' | 'api_token' | 'oauth_app';
+export type ProjectManagementConnectorMode = 'mock' | 'live';
+export type ProjectManagementConnectorReadinessStatus = 'ready' | 'mock_only' | 'not_configured' | 'disabled';
+
+export interface ProjectManagementConnectorDefinition {
+  targetSystem: ProjectManagementTargetSystem;
+  displayName: string;
+  authMode: ProjectManagementConnectorAuthMode;
+  requiredSecrets: string[];
+  defaultEndpoint: string;
+  supportsRetry: boolean;
+  supportsDryRun: boolean;
+  enabledByDefault: boolean;
+  terminology: {
+    project: string;
+    workItem: string;
+    document: string;
+    page?: string;
+    requirement?: string;
+    design?: string;
+  };
+}
+
+export interface ProjectManagementConnectorConfig {
+  targetSystem: ProjectManagementTargetSystem;
+  enabled: boolean;
+  mode: ProjectManagementConnectorMode;
+  configuredSecrets: string[];
+  ownerRole: string;
+  lastValidatedAt?: string;
+}
+
+export interface ProjectManagementConnectorReadiness {
+  targetSystem: ProjectManagementTargetSystem;
+  displayName: string;
+  mode: ProjectManagementConnectorMode;
+  status: ProjectManagementConnectorReadinessStatus;
+  canRunLive: boolean;
+  canRunMock: boolean;
+  missingSecrets: string[];
+  summary: string;
+}
+
+export interface ProjectManagementAdapterItem {
+  externalKey: string;
+  title: string;
+  body: string;
+  status: string;
+  labels: string[];
+  fields: Record<string, string | number | string[]>;
+  traceability: ProjectHandoffWorkItem['traceability'];
+}
+
+export interface ProjectManagementAdapterDocument {
+  externalKey: string;
+  targetKind: string;
+  title: string;
+  body: string;
+  labels: string[];
+  fields: Record<string, string | number | string[]>;
+  traceability: ProjectHandoffDocument['traceability'];
+}
+
+export interface ProjectManagementAdapterPayload {
+  id: string;
+  sourceHandoffId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  displayName: string;
+  status: ProjectHandoffStatus;
+  project: {
+    key: string;
+    name: string;
+    description: string;
+    fields: Record<string, string | number | string[]>;
+  };
+  items: ProjectManagementAdapterItem[];
+  stageGates: ProjectHandoffStageGate[];
+  documents: ProjectManagementAdapterDocument[];
+}
+
+export interface ProjectManagementConnectorRequest {
+  id: string;
+  adapterPayloadId: string;
+  sourceHandoffId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  idempotencyKey: string;
+  method: 'POST';
+  endpoint: string;
+  attempt: number;
+  body: ProjectManagementAdapterPayload;
+}
+
+export type ProjectManagementConnectorReceiptStatus = 'accepted' | 'blocked' | 'failed';
+
+export interface ProjectManagementConnectorReceipt {
+  id: string;
+  requestId: string;
+  adapterPayloadId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  status: ProjectManagementConnectorReceiptStatus;
+  idempotencyKey: string;
+  attempt: number;
+  submittedAt: string;
+  externalProjectId?: string;
+  externalItemIds: Array<{
+    externalKey: string;
+    externalId: string;
+  }>;
+  externalDocumentIds: Array<{
+    externalKey: string;
+    externalId: string;
+  }>;
+  errorCode?: string;
+  errorMessage?: string;
+  retryAfterSeconds?: number;
+}
+
+export type ProjectManagementConnectorJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+
+export interface ProjectManagementConnectorJob {
+  id: string;
+  requestId: string;
+  adapterPayloadId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  status: ProjectManagementConnectorJobStatus;
+  attempt: number;
+  maxAttempts: number;
+  idempotencyKey: string;
+  queuedAt: string;
+  updatedAt: string;
+  nextRunAt?: string;
+  retryable: boolean;
+  receipt?: ProjectManagementConnectorReceipt;
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
+}
+
+export interface ProjectManagementConnectorJobSummary {
+  total: number;
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  blocked: number;
+  retryable: number;
+  nextRetryAt?: string;
+}
+
+export interface BackendWorkerWorkspaceResult {
+  workspaceId: string;
+  outboxProcessedCount: number;
+  connectorProcessedCount: number;
+  connectorSucceededCount: number;
+  connectorFailedCount: number;
+}
+
+export interface BackendWorkerCycleRun {
+  id: string;
+  triggeredBy: string;
+  startedAt: string;
+  completedAt: string;
+  workspaceCount: number;
+  outboxProcessedCount: number;
+  connectorProcessedCount: number;
+  connectorSucceededCount: number;
+  connectorFailedCount: number;
+  workspaceResults: BackendWorkerWorkspaceResult[];
+}

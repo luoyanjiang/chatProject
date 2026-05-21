@@ -1,0 +1,349 @@
+import type { ChannelSmartLinkKey } from './types';
+
+export type WorkspaceViewKey =
+  | 'channels'
+  | 'diff'
+  | 'radar'
+  | 'actions'
+  | 'ideas'
+  | 'knowledge'
+  | 'review'
+  | 'package'
+  | 'pipeline'
+  | 'workOrders'
+  | 'jobs'
+  | 'settings';
+
+export type ChannelWorkspaceTabKey =
+  | 'discussion'
+  | 'summary'
+  | 'ideas'
+  | 'package'
+  | 'handoff'
+  | 'review'
+  | 'knowledge'
+  | 'governance';
+
+export type PrimaryWorkspaceKey = 'channels' | 'jobs' | 'settings';
+
+export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
+export type OrganizationScope =
+  | {
+      kind: 'all';
+    }
+  | {
+      kind: 'joined_channels';
+    }
+  | {
+      kind: 'followed_channels';
+    }
+  | {
+      kind: 'source_channel';
+      channelId: string;
+    };
+
+export interface UserChannelPreference {
+  channelId: string;
+  isJoined: boolean;
+  isFollowed: boolean;
+  isPinned: boolean;
+  lastVisitedAt?: string;
+}
+
+export interface ChannelWorkspaceTab {
+  key: ChannelWorkspaceTabKey;
+  label: string;
+  description: string;
+  view: WorkspaceViewKey;
+  smartLink?: ChannelSmartLinkKey;
+}
+
+export interface PrimaryWorkspaceItem {
+  key: PrimaryWorkspaceKey;
+  label: string;
+  description: string;
+}
+
+export interface OrganizationScopeChannel {
+  id: string;
+  name: string;
+}
+
+export interface ChannelScopeOption<TChannel extends OrganizationScopeChannel = OrganizationScopeChannel> {
+  channel: TChannel;
+  preference: UserChannelPreference;
+}
+
+export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
+  {
+    key: 'discussion',
+    label: '讨论',
+    description: '频道 IM 讨论、参与人和即时 AI 介入。',
+    view: 'channels',
+  },
+  {
+    key: 'summary',
+    label: '每日洞察',
+    description: '每日摘要、外部信号、关系、模式、场景和开放问题。',
+    view: 'channels',
+    smartLink: 'summary',
+  },
+  {
+    key: 'ideas',
+    label: 'Idea 池',
+    description: '本频道机会、候选 Idea、调研、评估和可行性论证。',
+    view: 'ideas',
+  },
+  {
+    key: 'package',
+    label: '立项包',
+    description: '本频道 Idea 转入立项流程前的质量门。',
+    view: 'package',
+  },
+  {
+    key: 'handoff',
+    label: '项目交接',
+    description: '把本频道立项包推送到 Plane、Jira、飞书等生产调度系统。',
+    view: 'pipeline',
+  },
+  {
+    key: 'review',
+    label: '复盘学习',
+    description: '执行结果、学习信号和复盘动作。',
+    view: 'review',
+    smartLink: 'review',
+  },
+  {
+    key: 'knowledge',
+    label: '知识资产',
+    description: '可交给知识管理系统抽取和沉淀的频道素材。',
+    view: 'knowledge',
+    smartLink: 'knowledge',
+  },
+  {
+    key: 'governance',
+    label: '频道治理',
+    description: 'AI 角色、权限、跨频道推荐和高风险审批。',
+    view: 'channels',
+    smartLink: 'governance',
+  },
+];
+
+export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
+  {
+    key: 'channels',
+    label: '频道',
+    description: '选择业务、产品或技术频道，在频道内完成机会孵化闭环。',
+  },
+  {
+    key: 'jobs',
+    label: '后台运营',
+    description: 'Worker、connector、outbox 和 dead-letter 可观测性。',
+  },
+  {
+    key: 'settings',
+    label: '设置',
+    description: '系统连接器、AI 角色、权限边界和数据源配置。',
+  },
+];
+
+export const channelModuleViews: ChannelModuleViewKey[] = [
+  'ideas',
+  'package',
+  'pipeline',
+  'workOrders',
+  'review',
+  'knowledge',
+];
+
+const legacyChannelViewToTab: Partial<Record<WorkspaceViewKey, ChannelWorkspaceTabKey>> = {
+  channels: 'discussion',
+  diff: 'summary',
+  radar: 'summary',
+  actions: 'summary',
+};
+
+const channelViewToTab: Partial<Record<WorkspaceViewKey, ChannelWorkspaceTabKey>> = {
+  ...legacyChannelViewToTab,
+  ideas: 'ideas',
+  knowledge: 'knowledge',
+  review: 'review',
+  package: 'package',
+  pipeline: 'handoff',
+  workOrders: 'handoff',
+};
+
+const smartLinkToTab: Record<ChannelSmartLinkKey, ChannelWorkspaceTabKey> = {
+  summary: 'summary',
+  diff: 'summary',
+  radar: 'summary',
+  actions: 'summary',
+  knowledge: 'knowledge',
+  review: 'review',
+  governance: 'governance',
+};
+
+export function isChannelWorkspaceView(view: string): view is keyof typeof channelViewToTab {
+  return Object.hasOwn(legacyChannelViewToTab, view);
+}
+
+export function isChannelModuleView(view: WorkspaceViewKey): view is ChannelModuleViewKey {
+  return channelModuleViews.includes(view as ChannelModuleViewKey);
+}
+
+export function resolveChannelTabFromView(
+  view: WorkspaceViewKey,
+  fallback: ChannelWorkspaceTabKey = 'discussion',
+): ChannelWorkspaceTabKey {
+  return channelViewToTab[view] ?? fallback;
+}
+
+export function resolveChannelTabFromSmartLink(smartLink: ChannelSmartLinkKey): ChannelWorkspaceTabKey {
+  return smartLinkToTab[smartLink];
+}
+
+export function resolveSmartLinkForChannelTab(tab: ChannelWorkspaceTabKey): ChannelSmartLinkKey | undefined {
+  return channelWorkspaceTabs.find((item) => item.key === tab)?.smartLink;
+}
+
+export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): WorkspaceViewKey {
+  return channelWorkspaceTabs.find((item) => item.key === tab)?.view ?? 'channels';
+}
+
+export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
+  if (view === 'jobs') {
+    return 'jobs';
+  }
+
+  if (view === 'settings') {
+    return 'settings';
+  }
+
+  return 'channels';
+}
+
+export function createAllOrganizationScope(): OrganizationScope {
+  return { kind: 'all' };
+}
+
+export function createJoinedOrganizationScope(): OrganizationScope {
+  return { kind: 'joined_channels' };
+}
+
+export function createFollowedOrganizationScope(): OrganizationScope {
+  return { kind: 'followed_channels' };
+}
+
+export function createSourceChannelOrganizationScope(channelId: string): OrganizationScope {
+  return { kind: 'source_channel', channelId };
+}
+
+export function createDefaultChannelPreference(channelId: string): UserChannelPreference {
+  return {
+    channelId,
+    isJoined: false,
+    isFollowed: false,
+    isPinned: false,
+  };
+}
+
+export function describeOrganizationScope(
+  scope: OrganizationScope,
+  channels: OrganizationScopeChannel[],
+): string {
+  if (scope.kind === 'all') {
+    return '全部频道';
+  }
+
+  if (scope.kind === 'joined_channels') {
+    return '我的频道';
+  }
+
+  if (scope.kind === 'followed_channels') {
+    return '已关注频道';
+  }
+
+  const channelName = channels.find((channel) => channel.id === scope.channelId)?.name ?? scope.channelId;
+  return `来源频道：${channelName}`;
+}
+
+export function filterRowsByOrganizationScope<T extends { sourceChannelId: string }>(
+  rows: T[],
+  scope: OrganizationScope,
+  preferences: Record<string, UserChannelPreference> = {},
+): T[] {
+  if (scope.kind === 'all') {
+    return rows;
+  }
+
+  if (scope.kind === 'joined_channels') {
+    return rows.filter((row) => preferences[row.sourceChannelId]?.isJoined);
+  }
+
+  if (scope.kind === 'followed_channels') {
+    return rows.filter((row) => preferences[row.sourceChannelId]?.isFollowed);
+  }
+
+  return rows.filter((row) => row.sourceChannelId === scope.channelId);
+}
+
+export function buildChannelScopeOptions<TChannel extends OrganizationScopeChannel>(
+  channels: TChannel[],
+  preferences: Record<string, UserChannelPreference>,
+  options: {
+    limit?: number;
+    searchQuery?: string;
+  } = {},
+): Array<ChannelScopeOption<TChannel>> {
+  const normalizedQuery = options.searchQuery?.trim().toLocaleLowerCase();
+  const rows = channels
+    .filter((channel) => {
+      if (!normalizedQuery) {
+        return true;
+      }
+
+      return channel.name.toLocaleLowerCase().includes(normalizedQuery);
+    })
+    .map((channel) => ({
+      channel,
+      preference: preferences[channel.id] ?? createDefaultChannelPreference(channel.id),
+    }))
+    .sort((left, right) => {
+      const leftPriority = getChannelPreferencePriority(left.preference);
+      const rightPriority = getChannelPreferencePriority(right.preference);
+
+      if (leftPriority !== rightPriority) {
+        return rightPriority - leftPriority;
+      }
+
+      const leftVisitedAt = left.preference.lastVisitedAt ?? '';
+      const rightVisitedAt = right.preference.lastVisitedAt ?? '';
+      if (leftVisitedAt !== rightVisitedAt) {
+        return rightVisitedAt.localeCompare(leftVisitedAt);
+      }
+
+      return left.channel.name.localeCompare(right.channel.name, 'zh-Hans-CN');
+    });
+
+  return typeof options.limit === 'number' ? rows.slice(0, options.limit) : rows;
+}
+
+function getChannelPreferencePriority(preference: UserChannelPreference): number {
+  if (preference.isPinned) {
+    return 400;
+  }
+
+  if (preference.isJoined) {
+    return 300;
+  }
+
+  if (preference.isFollowed) {
+    return 200;
+  }
+
+  if (preference.lastVisitedAt) {
+    return 100;
+  }
+
+  return 0;
+}

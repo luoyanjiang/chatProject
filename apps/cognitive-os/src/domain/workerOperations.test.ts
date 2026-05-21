@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from './mockApi';
+import {
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+  buildProductionPipeline,
+} from './selectors';
+import { createActionApprovalOutboxItem, transitionWorkflowOutboxItem } from './workflowOutbox';
+import { buildWorkerOperationsOverview } from './workerOperations';
+
+describe('worker operations overview', () => {
+  it('summarizes backend cycles, connector jobs, retryable outbox failures, and dead letters', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const queuedOutbox = createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T12:01:00.000Z');
+    const failedOutbox = transitionWorkflowOutboxItem(
+      {
+        ...queuedOutbox,
+        id: `${queuedOutbox.id}-failed`,
+        idempotencyKey: `${queuedOutbox.idempotencyKey}:failed`,
+      },
+      'fail',
+      '2026-05-21T12:02:00.000Z',
+      'temporary failure',
+    );
+    const deadLetterOutbox = transitionWorkflowOutboxItem(
+      {
+        ...queuedOutbox,
+        id: `${queuedOutbox.id}-dead`,
+        idempotencyKey: `${queuedOutbox.idempotencyKey}:dead`,
+        attempts: 2,
+      },
+      'fail',
+      '2026-05-21T12:03:00.000Z',
+      'permanent failure',
+    );
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(
+        buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage)),
+        'generic',
+      ),
+    );
+    const connectorJob = {
+      ...buildProjectManagementConnectorJob(request),
+      status: 'failed' as const,
+      retryable: true,
+      nextRunAt: '2026-05-21T12:10:00.000Z',
+      lastErrorMessage: 'HTTP 503',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [
+        {
+          id: 'backend-worker-cycle-1',
+          triggeredBy: 'ops-scheduler',
+          startedAt: '2026-05-21T12:04:00.000Z',
+          completedAt: '2026-05-21T12:04:00.000Z',
+          workspaceCount: 1,
+          outboxProcessedCount: 2,
+          connectorProcessedCount: 1,
+          connectorSucceededCount: 0,
+          connectorFailedCount: 1,
+          workspaceResults: [
+            {
+              workspaceId: 'default',
+              outboxProcessedCount: 2,
+              connectorProcessedCount: 1,
+              connectorSucceededCount: 0,
+              connectorFailedCount: 1,
+            },
+          ],
+        },
+      ],
+      connectorJobs: [connectorJob],
+      now: '2026-05-21T12:08:00.000Z',
+      workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [],
+      auditEvents: [
+        {
+          id: 'audit-action-approved',
+          action: 'action.approved',
+          actor: 'channel-admin',
+          targetId: action.id,
+          targetType: 'ActionItem',
+          summary: '频道管理员批准高风险行动',
+          createdAt: '2026-05-21T12:06:00.000Z',
+        },
+      ],
+    });
+
+    expect(overview.health).toBe('critical');
+    expect(overview.deadLetterCount).toBe(1);
+    expect(overview.dueRetryCount).toBe(1);
+    expect(overview.pendingAutomationCount).toBe(1);
+    expect(overview.connectorSummary.retryable).toBe(1);
+    expect(overview.nextRetryAt).toBe('2026-05-21T12:07:00.000Z');
+    expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
+    expect(overview.failureSignals.map((signal) => signal.label)).toEqual(
+      expect.arrayContaining(['human_approval · dead_letter', 'human_approval · failed', 'generic · failed']),
+    );
+    expect(overview.governanceSummary).toMatchObject({
+      approvalRequiredCount: 3,
+      auditTraceCount: 1,
+      protectedResources: ['channel_members', 'actions', 'knowledge_candidates', 'workflow_outbox_items', 'audit_events'],
+    });
+    expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
+      id: 'audit-action-approved',
+      action: 'action.approved',
+      actor: 'channel-admin',
+      targetLabel: `ActionItem:${action.id}`,
+      relatedRisk: 'high',
+    });
+  });
+});

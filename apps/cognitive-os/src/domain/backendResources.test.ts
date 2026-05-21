@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from './mockApi';
+import {
+  buildBackendApiContract,
+  buildBackendResourceCatalog,
+  projectBackendResources,
+} from './backendResources';
+import { buildChannelObjectIndexes } from './channelObjects';
+import {
+  buildChannelKnowledgePacket,
+  buildChannelSummarySnapshot,
+  buildChannelWorkspace,
+  buildProductionPipeline,
+  buildProductionWorkOrders,
+  buildProjectInitiationPackage,
+} from './selectors';
+import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
+
+describe('backend resource boundary', () => {
+  const buildDerivedResources = () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const workspace = buildChannelWorkspace(
+      channel,
+      snapshot.channelMembers,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+    );
+    const packet = buildChannelKnowledgePacket(
+      workspace,
+      buildChannelSummarySnapshot(workspace, snapshot.ideas, snapshot.knowledgeCandidates),
+      snapshot.ideas,
+      snapshot.knowledgeCandidates,
+    );
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const workOrders = buildProductionWorkOrders(
+      buildProductionPipeline({
+        ...buildProjectInitiationPackage(idea),
+        status: 'approved',
+      }),
+    );
+    const channelObjectIndexes = buildChannelObjectIndexes(snapshot, 'generic');
+    const approvalOutboxItem = createActionApprovalOutboxItem(
+      snapshot.actions.find((action) => action.id === 'action-3') ?? snapshot.actions[0],
+      'channel-admin',
+      'approve',
+      '2026-05-21T08:00:00.000Z',
+    );
+    const workerBatch = runWorkflowOutboxWorkerBatch([approvalOutboxItem], {
+      now: '2026-05-21T08:05:00.000Z',
+    });
+
+	    return {
+	      snapshot: {
+	        ...snapshot,
+	        backendWorkerCycles: [
+	          {
+	            id: 'backend-worker-cycle-2026-05-21T08-05-00-000Z',
+	            triggeredBy: 'ops-scheduler',
+	            startedAt: '2026-05-21T08:05:00.000Z',
+	            completedAt: '2026-05-21T08:05:00.000Z',
+	            workspaceCount: 1,
+	            outboxProcessedCount: 1,
+	            connectorProcessedCount: 0,
+	            connectorSucceededCount: 0,
+	            connectorFailedCount: 0,
+	            workspaceResults: [
+	              {
+	                workspaceId: 'default',
+	                outboxProcessedCount: 1,
+	                connectorProcessedCount: 0,
+	                connectorSucceededCount: 0,
+	                connectorFailedCount: 0,
+	              },
+	            ],
+	          },
+	        ],
+	        workflowOutboxItems: workerBatch.items,
+	        workflowOutboxWorkerRuns: [workerBatch.run],
+      },
+      packet,
+      channelObjectIndexes,
+      workOrders,
+    };
+  };
+
+  it('projects snapshot and derived objects into backend collections', () => {
+    const { snapshot, packet, channelObjectIndexes, workOrders } = buildDerivedResources();
+
+    const resources = projectBackendResources(snapshot, {
+      channelKnowledgePackets: [packet],
+      channelObjectIndexes,
+      productionWorkOrders: workOrders,
+    });
+
+    expect(resources.channels).toHaveLength(snapshot.channels.length);
+    expect(resources.ideas).toHaveLength(snapshot.ideas.length);
+    expect(resources.projectInitiationPackages.map((item) => item.packageId)).toContain('pip-idea-roi');
+    expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
+    expect(resources.postLaunchReviewSessions.map((item) => item.id)).toContain('review-session-pip-idea-roi');
+    expect(resources.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(resources.externalInformationSources).toHaveLength(snapshot.externalInformationSources.length);
+    expect(resources.externalScannerJobs).toHaveLength(snapshot.externalScannerJobs.length);
+    expect(resources.externalInformationScanRuns).toHaveLength(snapshot.externalInformationScanRuns.length);
+    expect(resources.actions.map((action) => action.id)).toContain('action-3');
+    expect(resources.channelKnowledgePackets).toEqual([packet]);
+    expect(resources.productionWorkOrders).toEqual(workOrders);
+    expect(resources.workflowOutboxItems[0]).toMatchObject({
+      kind: 'human_approval',
+      status: 'succeeded',
+    });
+	    expect(resources.workflowOutboxWorkerRuns[0]).toMatchObject({
+	      processedCount: 1,
+	      succeededCount: 1,
+	    });
+	    expect(resources.backendWorkerCycles[0]).toMatchObject({
+	      triggeredBy: 'ops-scheduler',
+	      outboxProcessedCount: 1,
+	    });
+	    expect(resources.auditEvents).toEqual(snapshot.auditEvents);
+  });
+
+  it('describes REST resource endpoints and counts for backend replacement', () => {
+    const { snapshot, packet, channelObjectIndexes, workOrders } = buildDerivedResources();
+
+    const catalog = buildBackendResourceCatalog(snapshot, {
+      channelKnowledgePackets: [packet],
+      channelObjectIndexes,
+      productionWorkOrders: workOrders,
+    });
+    const byKey = new Map(catalog.map((resource) => [resource.key, resource]));
+
+    expect(byKey.get('channels')).toMatchObject({
+      aggregateRoot: 'Channel',
+      collectionName: 'channels',
+      count: snapshot.channels.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId',
+      },
+    });
+    expect(byKey.get('channel_messages')).toMatchObject({
+      aggregateRoot: 'ChannelMessage',
+      parentKey: 'channels',
+      collectionName: 'channel_messages',
+      count: snapshot.channelMessages.length,
+    });
+    expect(byKey.get('ideas')).toMatchObject({
+      aggregateRoot: 'IdeaRecord',
+      parentKey: 'channels',
+      collectionName: 'ideas',
+      count: snapshot.ideas.length,
+    });
+    expect(byKey.get('project_initiation_packages')).toMatchObject({
+      aggregateRoot: 'ProjectInitiationPackage',
+      parentKey: 'ideas',
+      collectionName: 'project_initiation_packages',
+      writeModel: 'approval_required',
+    });
+    expect(byKey.get('project_handoff_payloads')).toMatchObject({
+      aggregateRoot: 'ProjectHandoffPayload',
+      parentKey: 'project_initiation_packages',
+      collectionName: 'project_handoff_payloads',
+      writeModel: 'outbox_worker',
+    });
+    expect(byKey.get('post_launch_review_sessions')).toMatchObject({
+      aggregateRoot: 'PostLaunchReviewSession',
+      parentKey: 'project_initiation_packages',
+      collectionName: 'post_launch_review_sessions',
+      writeModel: 'command_controlled',
+    });
+    expect(byKey.get('channel_knowledge_packets')).toMatchObject({
+      aggregateRoot: 'ChannelKnowledgePacket',
+      parentKey: 'channels',
+      count: 1,
+      writeModel: 'approval_required',
+    });
+    expect(byKey.get('external_information_sources')).toMatchObject({
+      aggregateRoot: 'ExternalInformationSource',
+      parentKey: 'channels',
+      count: snapshot.externalInformationSources.length,
+      writeModel: 'approval_required',
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/external-sources',
+      },
+    });
+    expect(byKey.get('external_scanner_jobs')).toMatchObject({
+      aggregateRoot: 'ExternalScannerJob',
+      parentKey: 'external_information_sources',
+      count: snapshot.externalScannerJobs.length,
+      writeModel: 'outbox_worker',
+      endpoints: {
+        create: '/api/external-scanner/jobs',
+      },
+    });
+    expect(byKey.get('external_information_scan_runs')).toMatchObject({
+      aggregateRoot: 'ExternalInformationScanRun',
+      parentKey: 'external_information_sources',
+      count: snapshot.externalInformationScanRuns.length,
+      writeModel: 'append_only_audit',
+    });
+    expect(byKey.get('production_work_orders')).toMatchObject({
+      aggregateRoot: 'ProductionWorkOrder',
+      parentKey: 'production_pipelines',
+      count: workOrders.length,
+    });
+    expect(byKey.get('workflow_outbox_items')).toMatchObject({
+      aggregateRoot: 'WorkflowOutboxItem',
+      collectionName: 'workflow_outbox_items',
+      writeModel: 'outbox_worker',
+    });
+	    expect(byKey.get('workflow_outbox_worker_runs')).toMatchObject({
+	      aggregateRoot: 'WorkflowOutboxWorkerRun',
+	      collectionName: 'workflow_outbox_worker_runs',
+	      count: 1,
+	      writeModel: 'append_only_audit',
+	    });
+	    expect(byKey.get('backend_worker_cycles')).toMatchObject({
+	      aggregateRoot: 'BackendWorkerCycleRun',
+	      collectionName: 'backend_worker_cycles',
+	      count: 1,
+	      writeModel: 'append_only_audit',
+	    });
+  });
+
+  it('groups backend API contract endpoints by product capability', () => {
+    const contract = buildBackendApiContract();
+
+    expect(contract).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          capability: 'channels',
+          endpoints: expect.arrayContaining([
+            'GET /api/workspaces/:workspaceId/channels',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+          ]),
+        }),
+        expect.objectContaining({
+          capability: 'opportunity-lifecycle',
+          resources: [
+            'ideas',
+            'project_initiation_packages',
+            'project_handoff_payloads',
+            'post_launch_review_sessions',
+          ],
+          endpoints: expect.arrayContaining([
+            'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+            'POST /api/workspaces/:workspaceId/commands/project-approve',
+          ]),
+        }),
+        expect.objectContaining({
+          capability: 'external-scanner',
+          resources: ['external_information_sources', 'external_scanner_jobs', 'external_information_scan_runs'],
+          endpoints: expect.arrayContaining([
+            'GET /api/workspaces/:workspaceId/channels/:channelId/external-sources',
+            'POST /api/external-scanner/jobs',
+            'POST /api/external-scanner/webhooks/results',
+          ]),
+        }),
+        expect.objectContaining({
+          capability: 'workflow-outbox',
+	          endpoints: expect.arrayContaining([
+	            'POST /api/backend-worker/run-cycle',
+	            'GET /api/backend-worker/cycles',
+	            'POST /api/workflow-outbox/run-batch',
+            'GET /api/workflow-outbox/worker-runs',
+          ]),
+        }),
+        expect.objectContaining({
+          capability: 'governance',
+          endpoints: expect.arrayContaining([
+            'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
+            'POST /api/approvals/high-risk-actions',
+          ]),
+        }),
+      ]),
+    );
+  });
+});

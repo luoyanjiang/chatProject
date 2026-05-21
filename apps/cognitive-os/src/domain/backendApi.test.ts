@@ -1,0 +1,398 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COGNITIVE_OS_SNAPSHOT_VERSION,
+  createInitialCognitiveOsSnapshot,
+  createMemorySnapshotStorage,
+} from './mockApi';
+import {
+  createCognitiveOsBackendCommandApi,
+  createCognitiveOsBackendApi,
+  createCognitiveOsClientApi,
+  resolveCognitiveOsApiMode,
+} from './backendApi';
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json',
+    },
+  });
+
+describe('cognitive os backend api client', () => {
+  it('loads and saves snapshots through workspace backend endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const api = createCognitiveOsBackendApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-1',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse(snapshot);
+      },
+    });
+
+    const loaded = await api.loadSnapshot();
+    const saved = await api.saveSnapshot({
+      ...loaded,
+      projectStatuses: {
+        'idea-roi': 'approved',
+      },
+    });
+
+    expect(loaded.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(saved.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-1/snapshot',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-1/snapshot',
+        method: 'PUT',
+        body: expect.objectContaining({
+          projectStatuses: {
+            'idea-roi': 'approved',
+          },
+        }),
+      },
+    ]);
+  });
+
+  it('patches snapshots and appends audit events through the backend snapshot boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    let currentSnapshot = snapshot;
+    const api = createCognitiveOsBackendApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-1',
+      fetchFn: async (input, init) => {
+        const method = init?.method ?? 'GET';
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({ url: String(input), method, body });
+
+        if (method === 'PATCH') {
+          currentSnapshot = {
+            ...currentSnapshot,
+            ...body,
+          };
+        }
+        if (method === 'PUT') {
+          currentSnapshot = body;
+        }
+
+        return jsonResponse(currentSnapshot);
+      },
+    });
+
+    await api.patchSnapshot({
+      projectStatuses: {
+        'idea-roi': 'pending_approval',
+      },
+    });
+    await api.appendAuditEvent({
+      id: 'audit-project-approved',
+      action: 'project.approved',
+      actor: 'project-admin',
+      targetId: 'pip-idea-roi',
+      targetType: 'ProjectInitiationPackage',
+      summary: '批准立项包',
+      createdAt: '2026-05-21T12:10:00.000Z',
+    });
+
+    expect(requests.map((request) => request.method)).toEqual(['PATCH', 'GET', 'PUT']);
+    expect(requests[0]).toMatchObject({
+      url: 'http://127.0.0.1:4180/api/workspaces/ws-1/snapshot',
+      method: 'PATCH',
+      body: {
+        projectStatuses: {
+          'idea-roi': 'pending_approval',
+        },
+      },
+    });
+    expect(requests[2].body).toMatchObject({
+      auditEvents: [
+        expect.objectContaining({
+          id: 'audit-project-approved',
+        }),
+      ],
+    });
+  });
+
+  it('selects backend mode only when a backend base url is configured', async () => {
+    expect(resolveCognitiveOsApiMode({ backendBaseUrl: 'http://127.0.0.1:4180' })).toEqual({
+      mode: 'backend',
+      backendBaseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'default',
+    });
+    expect(resolveCognitiveOsApiMode({ backendBaseUrl: '', workspaceId: 'ws-2' })).toEqual({
+      mode: 'local',
+      workspaceId: 'ws-2',
+    });
+
+    const localApi = createCognitiveOsClientApi({
+      backendBaseUrl: '',
+      storage: createMemorySnapshotStorage(),
+      now: () => '2026-05-21T12:00:00.000Z',
+    });
+
+    expect((await localApi.loadSnapshot()).persistedAt).toBe('2026-05-21T12:00:00.000Z');
+  });
+
+  it('runs workflow commands through backend command endpoints and normalizes returned snapshots', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-commands',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot: {
+            ...snapshot,
+            projectStatuses: {
+              'idea-roi': 'approved',
+            },
+          },
+          auditEvent: {
+            id: 'audit-pip-idea-roi-project.approved',
+            action: 'project.approved',
+            actor: 'project-admin',
+            targetId: 'pip-idea-roi',
+            targetType: 'ProjectInitiationPackage',
+            summary: '批准立项包',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [{ type: 'open_view', view: 'pipeline' }],
+          outboxItems: [],
+        });
+      },
+    });
+
+    const response = await commandApi.runCommand({
+      type: 'project_approve',
+      ideaId: 'idea-roi',
+      actor: 'project-admin',
+      targetSystem: 'generic',
+    });
+
+    expect(response.snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(response.snapshot.projectStatuses['idea-roi']).toBe('approved');
+    expect(response.effects).toEqual([{ type: 'open_view', view: 'pipeline' }]);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-commands/commands/project-approve',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          actor: 'project-admin',
+          targetSystem: 'generic',
+        },
+      },
+    ]);
+  });
+
+  it('routes discussion and learning commands to their backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-loop',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          auditEvent: {
+            id: 'audit-learning-synced',
+            action: 'learning.synced',
+            actor: 'knowledge-admin',
+            targetId: 'learning-work-order-1',
+            targetType: 'WorkOrderLearningEntry',
+            summary: '同步学习条目',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [],
+          outboxItems: [],
+        });
+      },
+    });
+
+    await commandApi.runCommand({
+      type: 'channel_idea_candidate_review',
+      channelId: 'channel-sales',
+      decision: 'accept',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
+      type: 'idea_research_complete',
+      ideaId: 'idea-roi',
+      actor: '产品负责人',
+    });
+    await commandApi.runCommand({
+      type: 'learning_sync',
+      ideaId: 'idea-roi',
+      learningEntryId: 'learning-work-order-1',
+      actor: 'knowledge-admin',
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/channel-idea-candidate-review',
+        method: 'POST',
+        body: {
+          channelId: 'channel-sales',
+          decision: 'accept',
+          actor: '销售负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/idea-research-complete',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          actor: '产品负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/learning-sync',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          learningEntryId: 'learning-work-order-1',
+          actor: 'knowledge-admin',
+        },
+      },
+    ]);
+  });
+
+  it('runs connector jobs through the backend job endpoint and normalizes the returned snapshot', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-connectors',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot: {
+            ...snapshot,
+            handoffStatuses: {
+              'idea-roi:generic': 'sent',
+            },
+          },
+          job: {
+            id: 'connector-job-1',
+            status: 'succeeded',
+          },
+          receipt: {
+            status: 'accepted',
+            externalProjectId: 'remote-project-1',
+          },
+          auditEvent: {
+            id: 'audit-connector-job-1',
+            action: 'connector.job_succeeded',
+            actor: 'backend-connector-worker',
+            targetId: 'connector-job-1',
+            targetType: 'ProjectManagementConnectorJob',
+            summary: '连接器执行成功',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.runConnectorJob('connector-job-1', {
+      actor: 'connector-worker',
+    });
+
+    expect(response.snapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(response.job).toMatchObject({ status: 'succeeded' });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/connector-jobs/connector-job-1/run',
+        method: 'POST',
+        body: {
+          workspaceId: 'ws-connectors',
+          actor: 'connector-worker',
+        },
+      },
+    ]);
+  });
+
+  it('runs backend worker cycles through the backend worker endpoint', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-workers',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          id: 'backend-worker-cycle-2026-05-21T12-00-00-000Z',
+          triggeredBy: 'worker-console',
+          startedAt: '2026-05-21T12:00:00.000Z',
+          completedAt: '2026-05-21T12:00:00.000Z',
+          workspaceCount: 1,
+          outboxProcessedCount: 2,
+          connectorProcessedCount: 1,
+          connectorSucceededCount: 1,
+          connectorFailedCount: 0,
+          workspaceResults: [
+            {
+              workspaceId: 'ws-workers',
+              outboxProcessedCount: 2,
+              connectorProcessedCount: 1,
+              connectorSucceededCount: 1,
+              connectorFailedCount: 0,
+            },
+          ],
+        });
+      },
+    });
+
+    const response = await commandApi.runBackendWorkerCycle({
+      triggeredBy: 'worker-console',
+      workspaceIds: ['ws-workers'],
+    });
+
+    expect(response).toMatchObject({
+      id: 'backend-worker-cycle-2026-05-21T12-00-00-000Z',
+      outboxProcessedCount: 2,
+      connectorProcessedCount: 1,
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/backend-worker/run-cycle',
+        method: 'POST',
+        body: {
+          triggeredBy: 'worker-console',
+          workspaceIds: ['ws-workers'],
+        },
+      },
+    ]);
+  });
+});

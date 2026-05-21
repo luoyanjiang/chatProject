@@ -1,0 +1,332 @@
+import { createServer } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import {
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+  buildProductionPipeline,
+} from '../src/domain/selectors';
+import { createActionApprovalOutboxItem, transitionWorkflowOutboxItem } from '../src/domain/workflowOutbox';
+import { MemoryWorkspaceStore } from './workspaceStore';
+
+const openedServers: Array<{ close: () => Promise<void> }> = [];
+
+const startProjectEndpoint = async () => {
+  const received: unknown[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push(body);
+      response.statusCode = 200;
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          externalProjectId: 'worker-remote-project',
+          externalItemIds: body.items.map((item: { externalKey: string }, index: number) => ({
+            externalKey: item.externalKey,
+            externalId: `worker-remote-item-${index + 1}`,
+          })),
+        }),
+      );
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('Test server did not open a TCP port');
+  }
+
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+  openedServers.push({ close });
+
+  return {
+    endpointUrl: `http://127.0.0.1:${address.port}/projects`,
+    received,
+  };
+};
+
+const startPlaneEndpoint = async () => {
+  const received: Array<{ body: unknown; url?: string }> = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push({ body, url: request.url });
+      response.statusCode = 201;
+      response.setHeader('content-type', 'application/json');
+
+      if (request.url === '/api/v1/workspaces/acme/projects/') {
+        response.end(JSON.stringify({ id: 'worker-plane-project' }));
+        return;
+      }
+
+      if (request.url === '/api/v1/workspaces/acme/projects/worker-plane-project/work-items/') {
+        response.end(JSON.stringify({ id: `worker-plane-item-${received.length}` }));
+        return;
+      }
+
+      if (request.url === '/api/v1/workspaces/acme/projects/worker-plane-project/pages/') {
+        response.end(JSON.stringify({ id: `worker-plane-page-${received.length}` }));
+        return;
+      }
+
+      response.statusCode = 404;
+      response.end(JSON.stringify({ error: `Unexpected path ${request.url}` }));
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('Test server did not open a TCP port');
+  }
+
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+  openedServers.push({ close });
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    received,
+  };
+};
+
+afterEach(async () => {
+  await Promise.all(openedServers.splice(0).map((server) => server.close()));
+});
+
+describe('backend automation worker', () => {
+  it('retries workflow outbox failures only after their next attempt is due', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-21T16:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const queued = createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T15:00:00.000Z');
+    const dueFailure = transitionWorkflowOutboxItem(queued, 'fail', '2026-05-21T15:01:00.000Z', 'temporary error');
+    const futureFailure = {
+      ...dueFailure,
+      id: `${dueFailure.id}-future`,
+      idempotencyKey: `${dueFailure.idempotencyKey}:future`,
+      nextAttemptAt: '2026-05-21T17:00:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-outbox-retry': {
+          ...snapshot,
+          workflowOutboxItems: [dueFailure, futureFailure],
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-outbox-retry');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(reloaded.workflowOutboxItems.find((item) => item.id === dueFailure.id)).toMatchObject({
+      status: 'succeeded',
+      attempts: 1,
+    });
+    expect(reloaded.workflowOutboxItems.find((item) => item.id === futureFailure.id)).toMatchObject({
+      status: 'failed',
+      nextAttemptAt: '2026-05-21T17:00:00.000Z',
+    });
+    expect(reloaded.backendWorkerCycles[0]).toMatchObject({
+      id: result.id,
+      triggeredBy: 'automation-worker',
+      outboxProcessedCount: 1,
+    });
+  });
+
+  it('processes due workflow outbox items and due connector jobs across workspaces', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const endpoint = await startProjectEndpoint();
+    const now = '2026-05-21T16:00:00.000Z';
+    const firstSnapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const firstAction = firstSnapshot.actions.find((item) => item.id === 'action-3') ?? firstSnapshot.actions[0];
+    const secondSnapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const idea = secondSnapshot.ideas.find((item) => item.id === 'idea-roi') ?? secondSnapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const dueJob = buildProjectManagementConnectorJob(request);
+    const futureJob = {
+      ...dueJob,
+      id: `${dueJob.id}-future`,
+      requestId: `${dueJob.requestId}-future`,
+      nextRunAt: '2026-05-21T17:00:00.000Z',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-outbox': {
+          ...firstSnapshot,
+          workflowOutboxItems: [
+            createActionApprovalOutboxItem(firstAction, 'channel-admin', 'approve', '2026-05-21T15:10:00.000Z'),
+          ],
+        },
+        'ws-connectors': {
+          ...secondSnapshot,
+          connectorJobs: {
+            'idea-roi:generic': dueJob,
+            'idea-roi:generic:future': futureJob,
+          },
+          connectorRequests: {
+            'idea-roi:generic': request,
+            'idea-roi:generic:future': {
+              ...request,
+              id: futureJob.requestId,
+            },
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const outboxSnapshot = await store.getSnapshot('ws-outbox');
+    const connectorSnapshot = await store.getSnapshot('ws-connectors');
+
+    expect(result).toMatchObject({
+      workspaceCount: 2,
+      outboxProcessedCount: 1,
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(outboxSnapshot.workflowOutboxItems[0].status).toBe('succeeded');
+    expect(outboxSnapshot.workflowOutboxWorkerRuns[0]).toMatchObject({
+      triggeredBy: 'automation-worker',
+      processedCount: 1,
+    });
+    expect(outboxSnapshot.backendWorkerCycles[0]).toMatchObject({
+      id: result.id,
+      workspaceCount: 2,
+      outboxProcessedCount: 1,
+      connectorProcessedCount: 1,
+    });
+    expect(endpoint.received).toHaveLength(1);
+    expect(connectorSnapshot.connectorJobs['idea-roi:generic']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'worker-remote-project',
+      },
+    });
+    expect(connectorSnapshot.connectorJobs['idea-roi:generic:future']).toMatchObject({
+      status: 'queued',
+      nextRunAt: '2026-05-21T17:00:00.000Z',
+    });
+    expect(connectorSnapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(connectorSnapshot.auditEvents[0]).toMatchObject({
+      action: 'connector.job_succeeded',
+      targetId: dueJob.id,
+    });
+    expect(connectorSnapshot.backendWorkerCycles[0]).toMatchObject({
+      id: result.id,
+      connectorSucceededCount: 1,
+    });
+  });
+
+  it('processes due Plane connector jobs in backend worker cycles', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const endpoint = await startPlaneEndpoint();
+    const now = '2026-05-21T16:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-plane-worker': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:plane': job,
+          },
+          connectorRequests: {
+            'idea-roi:plane': request,
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      planeConnector: {
+        baseUrl: endpoint.baseUrl,
+        workspaceSlug: 'acme',
+        apiKey: 'plane-token',
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-plane-worker');
+
+    expect(result).toMatchObject({
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(endpoint.received.map((item) => item.url)).toContain('/api/v1/workspaces/acme/projects/');
+    expect(reloaded.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'worker-plane-project',
+      },
+    });
+    expect(reloaded.handoffStatuses['idea-roi:plane']).toBe('sent');
+  });
+});

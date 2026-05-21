@@ -1,0 +1,154 @@
+# Cognitive OS 数据模型与持久化设计
+
+## 设计目标
+
+Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它要把讨论、AI 观察、每日变化、Idea、论证、立项、生产执行和复盘学习串成一个可追踪的认知闭环。因此数据模型按“可被 AI 继续推理”和“可被人治理确认”两个原则组织：
+
+- 每个关键对象都保留来源、状态、证据和审计事件，避免 AI 生成内容脱离上下文。
+- 频道讨论是默会知识捕获入口，知识库是沉淀系统，项目管理系统是生产执行系统。
+- 前端当前先用本地 mock API 持久化，后续替换为真实后端时保持同一组聚合根和 API 语义。
+
+## 聚合根
+
+| 聚合根 | 代码类型 | 职责 | 关键关系 |
+| --- | --- | --- | --- |
+| 频道 | `Channel` | IM 工作空间、主题讨论、AI 参与规则入口 | 拥有成员、消息、主题、Daily Diff、行动建议 |
+| 频道成员 | `ChannelMember` | 人类成员、AI 角色、频道管理员 | 绑定频道；管理员控制知识同步与 AI 建议 |
+| 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可触发总结、知识包、Idea 候选 |
+| 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
+| 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
+| 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束 |
+| 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
+| 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
+| Idea | `IdeaRecord` | 机会、假设、证据、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
+| Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议和实验建议 | 完成后允许创建立项草案 |
+| 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
+| 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |
+| AI 工单 | `ProductionWorkOrder` | 可被 AI 执行或请求人类批准的生产任务 | 状态变化进入审计和复盘学习 |
+| 学习条目 | `WorkOrderLearningEntry` | 从执行结果抽取的经验教训 | 可同步到知识库 |
+| 连接器作业 | `ProjectManagementConnectorJob` | 与外部项目管理系统的交接任务 | 绑定目标系统、请求 payload 和回执 |
+| Workflow Outbox | `WorkflowOutboxItem` | 知识同步、项目交接、Agent 执行等异步意图 | 由 command 产生，由 worker 消费 |
+| Worker 执行记录 | `WorkflowOutboxWorkerRun` | 每次 outbox worker 批量执行的运行流水和逐项回执 | 绑定 outbox item、幂等键和执行结果 |
+| 审计事件 | `AuditEvent` | 所有 AI/人类关键动作的事实日志 | 触发 AI 事件抽屉，也支撑追溯 |
+
+## Snapshot 持久化
+
+当前前端实现了一个版本化 snapshot，定义在 [mockApi.ts](../apps/cognitive-os/src/domain/mockApi.ts)：
+
+```ts
+interface CognitiveOsSnapshot {
+  schemaVersion: 'cognitive-os.snapshot.v1';
+  persistedAt: string;
+  uiState: CognitiveOsUiState;
+  channels: Channel[];
+  channelMembers: ChannelMember[];
+  channelMessages: ChannelMessage[];
+  topics: Topic[];
+  cognitiveDiffs: CognitiveDiff[];
+  actions: ActionItem[];
+  ideas: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  handoffStatuses: Record<string, ProjectHandoffPayload['status']>;
+  workOrderOverrides: Record<string, ProductionWorkOrder>;
+  learningEntryOverrides: Record<string, WorkOrderLearningEntry>;
+  promotedReviewActionIds: Record<string, boolean>;
+  channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
+  channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
+  connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
+  connectorJobs: Record<string, ProjectManagementConnectorJob>;
+  connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  auditEvents: AuditEvent[];
+}
+```
+
+本地运行时使用 `localStorage`，key 为 `cognitive-os:workspace-snapshot:v1`。在非浏览器环境或测试环境中使用内存 storage。
+
+`uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
+
+## 持久化策略
+
+当前 MVP 采用“前端事件后保存完整 snapshot”的方式：
+
+- 首次加载：`loadSnapshot()` 读取本地 snapshot；不存在或损坏时用 sample data 初始化。
+- 用户/AI 动作：React state 更新后通过 `saveSnapshot()` 写回 snapshot。
+- 兼容旧结构：`normalizeCognitiveOsSnapshot()` 对缺失字段补默认值，不丢弃已有 workflow 状态。
+- 审计事件：保留最新事件，用于 AI 事件抽屉、追溯和后续统计。
+- Workflow Outbox：保留外部副作用意图，例如知识库同步、项目系统交接、Agent 运行和人工审批归档；AI 工单启动后会生成 agent runtime 作业，执行学习确认同步后会生成知识库同步作业，高风险行动审批后会生成 human approval 作业，避免刷新后丢失自动化任务。
+- Worker 执行记录：每次批量执行 outbox 都会生成 `WorkflowOutboxWorkerRun`，保留 processed/succeeded/failed/blocked 计数、每个 item 的回执和 `auditTrail`，方便之后接真实任务队列、重试和审计。
+- Dead-letter：`WorkflowOutboxItem` 支持 `dead_letter` 状态、`deadLetteredAt`、`blockedReason` 和 `nextAttemptAt`。失败未达上限时进入 `failed` 并计算下次重试时间，达到 `maxAttempts` 后进入 dead-letter，避免无限重试污染外部系统。
+- 幂等检查：`checkWorkflowOutboxIdempotency()` 以 `idempotencyKey` 检查重复意图；worker 批次内部也会阻塞旧数据中残留的重复 key，保证同一外部副作用不会被重复执行。
+
+真实后端落地时建议改为“事件日志 + 读模型”：
+
+- 写模型：所有人类确认、AI 自动动作、连接器回执先写 `AuditEvent` 或领域事件。
+- 读模型：频道页、Idea 中心、Pipeline 看板用投影表/视图查询。
+- Snapshot：继续作为前端缓存、离线草稿或调试导出格式。
+- 幂等性：所有事件和连接器作业使用稳定 id，避免重放时重复创建外部任务。
+
+当前已新增第一版后端服务骨架：
+
+- `MemoryWorkspaceStore`：以内存保存 workspace snapshot，作为数据库 repository 的替身。
+- `backendService`：以 fetch-style handler 暴露健康检查、snapshot、资源目录、outbox worker 和 connector job API。
+- `nodeServer`：Node HTTP 入口，默认监听 `127.0.0.1:4180`。
+- `genericProjectManagementAdapter`：第一个真实 connector adapter，通过 HTTP POST 调用外部项目系统或 webhook。
+
+这一步仍不是最终数据库设计，但已经把“前端 localStorage mock”推进到“后端服务边界 + 可替换 store + 真实外部调用 adapter”。
+
+## 知识库对接边界
+
+知识库是独立系统，Cognitive OS 只负责产出 AI 友好的同步单元：
+
+- `ChannelKnowledgePacket`：从频道讨论抽取关系、结构、模式、场景、开放问题和向量提示。
+- `KnowledgeCandidate`：从 Daily Diff、Idea 和执行复盘中生成候选知识。
+- `WorkOrderLearningEntry`：从生产结果中形成经验、失败模式、可复用约束。
+
+推荐知识库 API 最小契约：
+
+```ts
+POST /knowledge/intake
+{
+  sourceSystem: 'cognitive-os',
+  sourceObjectType: 'ChannelKnowledgePacket' | 'KnowledgeCandidate' | 'WorkOrderLearningEntry',
+  sourceObjectId: string,
+  permissionScope: string,
+  sensitivity: 'internal',
+  contentBlocks: Array<{ type: string; title: string; content: string }>,
+  vectorHints: {
+    topics: string[];
+    entities: string[];
+    relationships: string[];
+    retrievalScenarios: string[];
+  },
+  traceability: {
+    channelId?: string;
+    messageIds?: string[];
+    diffIds?: string[];
+    ideaIds?: string[];
+  }
+}
+```
+
+## 后端表建议
+
+第一阶段可以按聚合根建表，减少过早复杂化：
+
+- `channels`, `channel_members`, `channel_messages`
+- `topics`, `cognitive_diffs`
+- `actions`, `audit_events`
+- `knowledge_packets`, `knowledge_candidates`
+- `ideas`, `idea_research_dossiers`
+- `project_packages`, `production_pipelines`, `production_work_orders`
+- `learning_entries`
+- `connector_configs`, `connector_requests`, `connector_jobs`
+- `workflow_outbox_items`, `workflow_outbox_worker_runs`
+
+当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。
+
+第二阶段再引入图关系层：
+
+- `object_links(source_type, source_id, relation_type, target_type, target_id, confidence, evidence_refs)`
+- 用它表达“频道消息启发了某个关系模式”“某个 Idea 依赖某些主题和知识条目”“某个工单验证或推翻某个假设”。

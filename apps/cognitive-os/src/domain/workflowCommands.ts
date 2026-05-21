@@ -1,0 +1,333 @@
+import {
+  approveProjectPackage,
+  calculateReadinessScore,
+  completeIdeaResearchDossier,
+  reviewChannelIdeaCandidate,
+  reviewChannelKnowledgePacket,
+  submitProjectPackageForApproval,
+  syncWorkOrderLearningEntry,
+  transitionActionItem,
+  transitionProductionWorkOrder,
+} from './selectors';
+import {
+  createActionApprovalOutboxItem,
+  createAgentRunOutboxItem,
+  createKnowledgeSyncOutboxItem,
+  createLearningSyncOutboxItem,
+  createProjectHandoffOutboxItem,
+  type WorkflowOutboxItem,
+} from './workflowOutbox';
+import type {
+  ActionItem,
+  AuditEvent,
+  ChannelIdeaCandidate,
+  ChannelKnowledgePacket,
+  IdeaRecord,
+  IdeaResearchDossier,
+  KnowledgeCandidate,
+  ProjectInitiationPackage,
+  ProjectManagementTargetSystem,
+  ProjectQualityGate,
+  ProductionWorkOrder,
+  ProductionWorkOrderTransition,
+  WorkOrderLearningEntry,
+} from './types';
+
+export type WorkflowOpenView =
+  | 'channels'
+  | 'actions'
+  | 'ideas'
+  | 'knowledge'
+  | 'review'
+  | 'package'
+  | 'pipeline'
+  | 'workOrders'
+  | 'jobs';
+
+export type WorkflowEffect =
+  | {
+      type: 'focus_idea';
+      ideaId: string;
+    }
+  | {
+      type: 'open_view';
+      view: WorkflowOpenView;
+    };
+
+export interface WorkflowCommandResult<Patch> {
+  patch: Patch;
+  auditEvent: AuditEvent;
+  effects: WorkflowEffect[];
+  outboxItems: WorkflowOutboxItem[];
+}
+
+const upsertById = <T extends { id: string }>(rows: T[], row: T) =>
+  rows.some((item) => item.id === row.id) ? rows.map((item) => (item.id === row.id ? row : item)) : [row, ...rows];
+
+const highRiskApprovalLevels = new Set<ActionItem['riskLevel']>(['L2', 'L3', 'L4']);
+
+const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => ({
+  id: `kc-${idea.id}`,
+  type: 'IdeaRecord',
+  title: idea.title,
+  summary: idea.summary,
+  sourceChannelId: idea.sourceChannelId,
+  evidenceIds: idea.evidence.map((evidence) => evidence.id),
+  confidence: calculateReadinessScore(idea).overall / 100,
+  sensitivity: 'internal',
+  reviewStatus: 'pending_human_review',
+  targetZone: '候选区',
+});
+
+export function applyActionDecision({
+  action,
+  actions,
+  actor,
+  decision,
+}: {
+  action: ActionItem;
+  actions: ActionItem[];
+  actor: string;
+  decision: 'approve' | 'reject';
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const result = transitionActionItem(action, decision, actor);
+  const requiresApprovalRecord = highRiskApprovalLevels.has(action.riskLevel);
+
+  return {
+    patch: {
+      actions: actions.map((item) => (item.id === action.id ? result.item : item)),
+    },
+    auditEvent: result.auditEvent,
+    effects: [{ type: 'open_view', view: 'actions' }],
+    outboxItems: requiresApprovalRecord ? [createActionApprovalOutboxItem(action, actor, decision)] : [],
+  };
+}
+
+export function applyChannelKnowledgePacketReview({
+  actor,
+  channelKnowledgePacketStatuses,
+  decision,
+  packet,
+}: {
+  actor: string;
+  channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
+  decision: 'approve' | 'reject';
+  packet: ChannelKnowledgePacket;
+}): WorkflowCommandResult<{
+  channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
+}> {
+  const result = reviewChannelKnowledgePacket(packet, decision, actor);
+
+  return {
+    patch: {
+      channelKnowledgePacketStatuses: {
+        ...channelKnowledgePacketStatuses,
+        [result.item.id]: result.item.reviewStatus,
+      },
+    },
+    auditEvent: result.auditEvent,
+    effects: result.item.reviewStatus === 'approved_for_sync' ? [{ type: 'open_view', view: 'knowledge' }] : [],
+    outboxItems: result.item.reviewStatus === 'approved_for_sync' ? [createKnowledgeSyncOutboxItem(result.item)] : [],
+  };
+}
+
+export function applyChannelIdeaCandidateReview({
+  actor,
+  candidate,
+  channelIdeaCandidateStatuses,
+  decision,
+  ideaRows,
+  knowledgeCandidates,
+}: {
+  actor: string;
+  candidate: ChannelIdeaCandidate;
+  channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  decision: 'accept' | 'reject';
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}): WorkflowCommandResult<{
+  channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}> {
+  const result = reviewChannelIdeaCandidate(candidate, decision, actor);
+  const channelIdeaCandidateStatusPatch = {
+    ...channelIdeaCandidateStatuses,
+    [result.item.id]: result.item.reviewStatus,
+  };
+
+  if (decision === 'reject') {
+    return {
+      patch: {
+        channelIdeaCandidateStatuses: channelIdeaCandidateStatusPatch,
+        ideaRows,
+        knowledgeCandidates,
+      },
+      auditEvent: result.auditEvent,
+      effects: [],
+      outboxItems: [],
+    };
+  }
+
+  const knowledgeCandidate = createIdeaKnowledgeCandidate(result.item.idea);
+
+  return {
+    patch: {
+      channelIdeaCandidateStatuses: channelIdeaCandidateStatusPatch,
+      ideaRows: upsertById(ideaRows, result.item.idea),
+      knowledgeCandidates: upsertById(knowledgeCandidates, knowledgeCandidate),
+    },
+    auditEvent: result.auditEvent,
+    effects: [
+      { type: 'focus_idea', ideaId: result.item.idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    outboxItems: [],
+  };
+}
+
+export function applyIdeaResearchCompletion({
+  actor,
+  dossier,
+  idea,
+  ideaResearchDossierStatuses,
+  ideaRows,
+}: {
+  actor: string;
+  dossier: IdeaResearchDossier;
+  idea: IdeaRecord;
+  ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
+  ideaRows: IdeaRecord[];
+}): WorkflowCommandResult<{
+  ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
+  ideaRows: IdeaRecord[];
+}> {
+  const result = completeIdeaResearchDossier(dossier, idea, actor);
+
+  return {
+    patch: {
+      ideaResearchDossierStatuses: {
+        ...ideaResearchDossierStatuses,
+        [result.item.id]: result.item.status,
+      },
+      ideaRows: upsertById(ideaRows, result.idea),
+    },
+    auditEvent: result.auditEvent,
+    effects: [{ type: 'open_view', view: 'package' }],
+    outboxItems: [],
+  };
+}
+
+export function applyProjectPackageSubmission({
+  actor,
+  projectPackage,
+  projectStatuses,
+  qualityGate,
+}: {
+  actor: string;
+  projectPackage: ProjectInitiationPackage;
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  qualityGate: ProjectQualityGate;
+}): WorkflowCommandResult<{
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+}> {
+  const result = submitProjectPackageForApproval(projectPackage, qualityGate, actor);
+
+  return {
+    patch: {
+      projectStatuses: {
+        ...projectStatuses,
+        [projectPackage.ideaId]: result.item.status,
+      },
+    },
+    auditEvent: result.auditEvent,
+    effects: [{ type: 'open_view', view: 'package' }],
+    outboxItems: [],
+  };
+}
+
+export function applyProjectPackageApproval({
+  actor,
+  projectPackage,
+  projectStatuses,
+  targetSystem,
+}: {
+  actor: string;
+  projectPackage: ProjectInitiationPackage;
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  targetSystem: ProjectManagementTargetSystem;
+}): WorkflowCommandResult<{
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+}> {
+  const result = approveProjectPackage(projectPackage, actor);
+  const approved = result.item.status === 'approved';
+
+  return {
+    patch: {
+      projectStatuses: {
+        ...projectStatuses,
+        [projectPackage.ideaId]: result.item.status,
+      },
+    },
+    auditEvent: result.auditEvent,
+    effects: approved ? [{ type: 'open_view', view: 'pipeline' }] : [],
+    outboxItems: approved ? [createProjectHandoffOutboxItem(result.item, targetSystem)] : [],
+  };
+}
+
+export function applyProductionWorkOrderTransition({
+  actor,
+  transition,
+  workOrder,
+  workOrderOverrides,
+}: {
+  actor: string;
+  transition: ProductionWorkOrderTransition;
+  workOrder: ProductionWorkOrder;
+  workOrderOverrides: Record<string, ProductionWorkOrder>;
+}): WorkflowCommandResult<{
+  workOrderOverrides: Record<string, ProductionWorkOrder>;
+}> {
+  const result = transitionProductionWorkOrder(workOrder, transition, actor);
+  const started = workOrder.status === 'ready' && result.item.status === 'running';
+
+  return {
+    patch: {
+      workOrderOverrides: {
+        ...workOrderOverrides,
+        [workOrder.id]: result.item,
+      },
+    },
+    auditEvent: result.auditEvent,
+    effects: [],
+    outboxItems: started ? [createAgentRunOutboxItem(result.item)] : [],
+  };
+}
+
+export function applyWorkOrderLearningSync({
+  actor,
+  learningEntry,
+  learningEntryOverrides,
+}: {
+  actor: string;
+  learningEntry: WorkOrderLearningEntry;
+  learningEntryOverrides: Record<string, WorkOrderLearningEntry>;
+}): WorkflowCommandResult<{
+  learningEntryOverrides: Record<string, WorkOrderLearningEntry>;
+}> {
+  const result = syncWorkOrderLearningEntry(learningEntry, actor);
+
+  return {
+    patch: {
+      learningEntryOverrides: {
+        ...learningEntryOverrides,
+        [learningEntry.id]: result.item,
+      },
+    },
+    auditEvent: result.auditEvent,
+    effects: [{ type: 'open_view', view: 'knowledge' }],
+    outboxItems: [createLearningSyncOutboxItem(result.item)],
+  };
+}

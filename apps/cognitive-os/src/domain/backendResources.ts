@@ -1,0 +1,460 @@
+import type { CognitiveOsSnapshot } from './mockApi';
+import type { ChannelOpportunityObjectIndex } from './channelObjects';
+import type {
+  ActionItem,
+  AuditEvent,
+  BackendWorkerCycleRun,
+  Channel,
+  ChannelKnowledgePacket,
+  ChannelMember,
+  ChannelMessage,
+  ExternalInformationScanRun,
+  ExternalScannerJob,
+  ExternalInformationSource,
+  IdeaRecord,
+  KnowledgeCandidate,
+  PostLaunchReviewSession,
+  ProductionWorkOrder,
+  ProjectHandoffPayload,
+  ProjectInitiationPackage,
+} from './types';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+
+export type BackendResourceWriteModel =
+  | 'read_model'
+  | 'command_controlled'
+  | 'approval_required'
+  | 'outbox_worker'
+  | 'append_only_audit';
+
+export interface BackendResourceEndpoints {
+  list: string;
+  detail?: string;
+  create?: string;
+  update?: string;
+}
+
+export interface BackendResourceDescriptor {
+  key: string;
+  aggregateRoot: string;
+  collectionName: string;
+  parentKey?: string;
+  count: number;
+  endpoints: BackendResourceEndpoints;
+  writeModel: BackendResourceWriteModel;
+  persistenceNote: string;
+}
+
+export interface BackendApiCapabilityContract {
+  capability: string;
+  resources: string[];
+  endpoints: string[];
+  notes: string[];
+}
+
+export interface BackendResourceDerivatives {
+  channelKnowledgePackets?: ChannelKnowledgePacket[];
+  channelObjectIndexes?: ChannelOpportunityObjectIndex[];
+  externalInformationSources?: ExternalInformationSource[];
+  externalScannerJobs?: ExternalScannerJob[];
+  externalInformationScanRuns?: ExternalInformationScanRun[];
+  productionWorkOrders?: ProductionWorkOrder[];
+}
+
+export interface BackendResourceProjection {
+  channels: Channel[];
+  channelMembers: ChannelMember[];
+  channelMessages: ChannelMessage[];
+  ideas: IdeaRecord[];
+  projectInitiationPackages: ProjectInitiationPackage[];
+  projectHandoffPayloads: ProjectHandoffPayload[];
+  postLaunchReviewSessions: PostLaunchReviewSession[];
+  actions: ActionItem[];
+  knowledgeCandidates: KnowledgeCandidate[];
+  channelKnowledgePackets: ChannelKnowledgePacket[];
+  externalInformationSources: ExternalInformationSource[];
+  externalScannerJobs: ExternalScannerJob[];
+  externalInformationScanRuns: ExternalInformationScanRun[];
+  productionWorkOrders: ProductionWorkOrder[];
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  backendWorkerCycles: BackendWorkerCycleRun[];
+  auditEvents: AuditEvent[];
+}
+
+export function projectBackendResources(
+  snapshot: CognitiveOsSnapshot,
+  derivatives: BackendResourceDerivatives = {},
+): BackendResourceProjection {
+  const channelObjectIndexes = derivatives.channelObjectIndexes ?? [];
+  const ideas = channelObjectIndexes.flatMap((index) => index.ideas);
+
+  return {
+    channels: snapshot.channels,
+    channelMembers: snapshot.channelMembers,
+    channelMessages: snapshot.channelMessages,
+    ideas: ideas.length > 0 ? ideas : snapshot.ideas,
+    projectInitiationPackages: channelObjectIndexes.flatMap((index) => index.projectPackages),
+    projectHandoffPayloads: channelObjectIndexes.flatMap((index) => index.handoffPayloads),
+    postLaunchReviewSessions: channelObjectIndexes.flatMap((index) => index.reviewSessions),
+    actions: snapshot.actions,
+    knowledgeCandidates: snapshot.knowledgeCandidates,
+    channelKnowledgePackets: derivatives.channelKnowledgePackets ?? [],
+    externalInformationSources: derivatives.externalInformationSources ?? snapshot.externalInformationSources,
+    externalScannerJobs: derivatives.externalScannerJobs ?? snapshot.externalScannerJobs,
+    externalInformationScanRuns: derivatives.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
+    productionWorkOrders: derivatives.productionWorkOrders ?? Object.values(snapshot.workOrderOverrides),
+    workflowOutboxItems: snapshot.workflowOutboxItems,
+    workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+    backendWorkerCycles: snapshot.backendWorkerCycles,
+    auditEvents: snapshot.auditEvents,
+  };
+}
+
+export function buildBackendResourceCatalog(
+  snapshot: CognitiveOsSnapshot,
+  derivatives: BackendResourceDerivatives = {},
+): BackendResourceDescriptor[] {
+  const resources = projectBackendResources(snapshot, derivatives);
+
+  return [
+    {
+      key: 'channels',
+      aggregateRoot: 'Channel',
+      collectionName: 'channels',
+      count: resources.channels.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId',
+        create: '/api/workspaces/:workspaceId/channels',
+        update: '/api/workspaces/:workspaceId/channels/:channelId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道是 IM 工作空间与治理边界，创建和成员变更都应经过频道管理员权限校验。',
+    },
+    {
+      key: 'channel_members',
+      aggregateRoot: 'ChannelMember',
+      collectionName: 'channel_members',
+      parentKey: 'channels',
+      count: resources.channelMembers.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/members',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId/members/:memberId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/members',
+        update: '/api/workspaces/:workspaceId/channels/:channelId/members/:memberId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '人类成员和 AI 角色都作为频道成员保存，管理员控制邀请、角色和 AI 参与模式。',
+    },
+    {
+      key: 'channel_messages',
+      aggregateRoot: 'ChannelMessage',
+      collectionName: 'channel_messages',
+      parentKey: 'channels',
+      count: resources.channelMessages.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/messages',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/messages',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间和 AI 插话类型。',
+    },
+    {
+      key: 'ideas',
+      aggregateRoot: 'IdeaRecord',
+      collectionName: 'ideas',
+      parentKey: 'channels',
+      count: resources.ideas.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/ideas',
+        detail: '/api/workspaces/:workspaceId/ideas/:ideaId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/ideas',
+        update: '/api/workspaces/:workspaceId/ideas/:ideaId/review',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'Idea 是频道内机会对象，保留来源频道、反馈表情、Owner、证据链和可行性研究状态。',
+    },
+    {
+      key: 'project_initiation_packages',
+      aggregateRoot: 'ProjectInitiationPackage',
+      collectionName: 'project_initiation_packages',
+      parentKey: 'ideas',
+      count: resources.projectInitiationPackages.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/project-packages',
+        detail: '/api/workspaces/:workspaceId/project-packages/:packageId',
+        create: '/api/workspaces/:workspaceId/commands/project-submit',
+        update: '/api/workspaces/:workspaceId/commands/project-approve',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '立项包由 Idea 可行性研究生成，经人工审批后才能进入生产调度交接。',
+    },
+    {
+      key: 'project_handoff_payloads',
+      aggregateRoot: 'ProjectHandoffPayload',
+      collectionName: 'project_handoff_payloads',
+      parentKey: 'project_initiation_packages',
+      count: resources.projectHandoffPayloads.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/project-handoffs',
+        detail: '/api/workspaces/:workspaceId/project-handoffs/:handoffId',
+        create: '/api/workspaces/:workspaceId/commands/project-approve',
+      },
+      writeModel: 'outbox_worker',
+      persistenceNote: '交接载荷是写入 Plane/Jira/飞书等生产调度系统的幂等 payload，由 connector worker 执行。',
+    },
+    {
+      key: 'post_launch_review_sessions',
+      aggregateRoot: 'PostLaunchReviewSession',
+      collectionName: 'post_launch_review_sessions',
+      parentKey: 'project_initiation_packages',
+      count: resources.postLaunchReviewSessions.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/review-sessions',
+        detail: '/api/workspaces/:workspaceId/review-sessions/:reviewSessionId',
+        create: '/api/workspaces/:workspaceId/review-sessions',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '复盘会话连接上线效果评估、项目成员和 AI 角色，产出进入知识库沉淀。',
+    },
+    {
+      key: 'actions',
+      aggregateRoot: 'ActionItem',
+      collectionName: 'actions',
+      count: resources.actions.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/actions',
+        detail: '/api/workspaces/:workspaceId/actions/:actionId',
+        update: '/api/workspaces/:workspaceId/actions/:actionId/decision',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '行动项由风险等级驱动审批链，高风险决策同步写入 human approval outbox。',
+    },
+    {
+      key: 'knowledge_candidates',
+      aggregateRoot: 'KnowledgeCandidate',
+      collectionName: 'knowledge_candidates',
+      count: resources.knowledgeCandidates.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/knowledge-candidates',
+        detail: '/api/workspaces/:workspaceId/knowledge-candidates/:candidateId',
+        update: '/api/workspaces/:workspaceId/knowledge-candidates/:candidateId/review',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '候选知识先由人确认，再通过知识库 intake 边界同步到外部知识系统。',
+    },
+    {
+      key: 'channel_knowledge_packets',
+      aggregateRoot: 'ChannelKnowledgePacket',
+      collectionName: 'channel_knowledge_packets',
+      parentKey: 'channels',
+      count: resources.channelKnowledgePackets.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/knowledge-packets',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId',
+        update: '/api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId/review',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '频道知识包是对接知识库的 AI 友好单元，必须保留权限、证据链和向量提示。',
+    },
+    {
+      key: 'external_information_sources',
+      aggregateRoot: 'ExternalInformationSource',
+      collectionName: 'external_information_sources',
+      parentKey: 'channels',
+      count: resources.externalInformationSources.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/external-sources',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId/external-sources/:sourceId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/external-sources',
+        update: '/api/workspaces/:workspaceId/channels/:channelId/external-sources/:sourceId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '外部信息源由频道管理员或 AI 信息源维护员管理，需保留频道权限、可信等级、扫描频率和启停状态。',
+    },
+    {
+      key: 'external_scanner_jobs',
+      aggregateRoot: 'ExternalScannerJob',
+      collectionName: 'external_scanner_jobs',
+      parentKey: 'external_information_sources',
+      count: resources.externalScannerJobs.length,
+      endpoints: {
+        list: '/api/external-scanner/jobs',
+        detail: '/api/external-scanner/jobs/:jobId',
+        create: '/api/external-scanner/jobs',
+      },
+      writeModel: 'outbox_worker',
+      persistenceNote: '主系统只创建扫描任务合同，由独立 External Scanner Service 执行抓取并通过 webhook 回写结果。',
+    },
+    {
+      key: 'external_information_scan_runs',
+      aggregateRoot: 'ExternalInformationScanRun',
+      collectionName: 'external_information_scan_runs',
+      parentKey: 'external_information_sources',
+      count: resources.externalInformationScanRuns.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/external-scan-runs',
+        detail: '/api/workspaces/:workspaceId/channels/:channelId/external-scan-runs/:runId',
+        create: '/api/external-scanner/run',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '外部扫描运行记录追加写入，保留来源、信号、候选 Idea、失败原因和可审计的运行时间。',
+    },
+    {
+      key: 'production_work_orders',
+      aggregateRoot: 'ProductionWorkOrder',
+      collectionName: 'production_work_orders',
+      parentKey: 'production_pipelines',
+      count: resources.productionWorkOrders.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/production-work-orders',
+        detail: '/api/workspaces/:workspaceId/production-work-orders/:workOrderId',
+        update: '/api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '生产工单状态变化由 workflow command 控制，启动时进入 agent runtime outbox。',
+    },
+    {
+      key: 'workflow_outbox_items',
+      aggregateRoot: 'WorkflowOutboxItem',
+      collectionName: 'workflow_outbox_items',
+      count: resources.workflowOutboxItems.length,
+      endpoints: {
+        list: '/api/workflow-outbox',
+        detail: '/api/workflow-outbox/:itemId',
+        update: '/api/workflow-outbox/:itemId/retry',
+      },
+      writeModel: 'outbox_worker',
+      persistenceNote: '所有外部副作用先写 outbox，worker 根据幂等键、重试策略和权限状态执行。',
+    },
+    {
+      key: 'workflow_outbox_worker_runs',
+      aggregateRoot: 'WorkflowOutboxWorkerRun',
+      collectionName: 'workflow_outbox_worker_runs',
+      count: resources.workflowOutboxWorkerRuns.length,
+      endpoints: {
+        list: '/api/workflow-outbox/worker-runs',
+        detail: '/api/workflow-outbox/worker-runs/:runId',
+        create: '/api/backend-worker/run-cycle',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: 'Worker run 是批次审计记录，由 backend worker cycle 扫描 workspace 后保存触发者、逐项回执、阻塞原因和统计。',
+    },
+    {
+      key: 'backend_worker_cycles',
+      aggregateRoot: 'BackendWorkerCycleRun',
+      collectionName: 'backend_worker_cycles',
+      count: resources.backendWorkerCycles.length,
+      endpoints: {
+        list: '/api/backend-worker/cycles',
+        detail: '/api/backend-worker/cycles/:cycleId',
+        create: '/api/backend-worker/run-cycle',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: 'Backend worker cycle 是跨 workspace 扫描记录，用于观察 outbox、connector job 和重试策略的运营结果。',
+    },
+    {
+      key: 'audit_events',
+      aggregateRoot: 'AuditEvent',
+      collectionName: 'audit_events',
+      count: resources.auditEvents.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/audit-events',
+        detail: '/api/workspaces/:workspaceId/audit-events/:eventId',
+        create: '/api/workspaces/:workspaceId/audit-events',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '审计事件是 AI/人类关键动作事实日志，用于追溯、事件抽屉和后续读模型投影。',
+    },
+  ];
+}
+
+export function buildBackendApiContract(): BackendApiCapabilityContract[] {
+  return [
+    {
+      capability: 'channels',
+      resources: ['channels', 'channel_members', 'channel_messages'],
+      endpoints: [
+        'GET /api/workspaces/:workspaceId/channels',
+        'POST /api/workspaces/:workspaceId/channels',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/members',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+      ],
+      notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、知识包和 Idea 候选。'],
+    },
+    {
+      capability: 'knowledge',
+      resources: ['knowledge_candidates', 'channel_knowledge_packets'],
+      endpoints: [
+        'GET /api/workspaces/:workspaceId/knowledge-candidates',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId/review',
+        'POST /api/knowledge/intake',
+      ],
+      notes: ['知识同步必须携带权限、证据链、向量提示和幂等键。'],
+    },
+    {
+      capability: 'opportunity-lifecycle',
+      resources: [
+        'ideas',
+        'project_initiation_packages',
+        'project_handoff_payloads',
+        'post_launch_review_sessions',
+      ],
+      endpoints: [
+        'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/project-packages',
+        'POST /api/workspaces/:workspaceId/commands/project-submit',
+        'POST /api/workspaces/:workspaceId/commands/project-approve',
+        'GET /api/workspaces/:workspaceId/project-handoffs',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/review-sessions',
+      ],
+      notes: ['机会生命周期资源都挂在频道下，Idea、立项、交接和复盘各自有独立集合，避免前端用单一 selectedIdea 串联所有模块。'],
+    },
+    {
+      capability: 'production',
+      resources: ['actions', 'production_work_orders'],
+      endpoints: [
+        'PATCH /api/workspaces/:workspaceId/actions/:actionId/decision',
+        'PATCH /api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition',
+      ],
+      notes: ['高风险动作和生产工单通过 workflow command 写入，不允许 UI 直接改数据库状态。'],
+    },
+    {
+      capability: 'external-scanner',
+      resources: ['external_information_sources', 'external_scanner_jobs', 'external_information_scan_runs'],
+      endpoints: [
+        'GET /api/workspaces/:workspaceId/channels/:channelId/external-sources',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/external-sources',
+        'POST /api/external-scanner/jobs',
+        'POST /api/external-scanner/webhooks/results',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/external-scan-runs',
+      ],
+      notes: ['外部扫描由独立服务执行，Cognitive OS 只维护信息源、创建扫描任务合同、接收 webhook 结果并等待频道管理员确认。'],
+    },
+    {
+      capability: 'workflow-outbox',
+      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'backend_worker_cycles'],
+      endpoints: [
+        'GET /api/workflow-outbox',
+        'POST /api/workflow-outbox/:itemId/retry',
+        'POST /api/backend-worker/run-cycle',
+        'GET /api/backend-worker/cycles',
+        'POST /api/workflow-outbox/run-batch',
+        'GET /api/workflow-outbox/worker-runs',
+      ],
+      notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，并保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
+    },
+    {
+      capability: 'governance',
+      resources: ['channel_members', 'actions', 'audit_events'],
+      endpoints: [
+        'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
+        'POST /api/approvals/high-risk-actions',
+        'GET /api/workspaces/:workspaceId/audit-events',
+      ],
+      notes: ['治理 API 负责频道管理员确认、AI 角色权限、跨频道推荐许可和高风险审批链。'],
+    },
+  ];
+}

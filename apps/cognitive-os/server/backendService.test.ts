@@ -1,0 +1,876 @@
+import { createServer } from 'node:http';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import {
+  buildChannelIdeaCandidate,
+  buildChannelKnowledgePacket,
+  buildChannelSummarySnapshot,
+  buildChannelWorkspace,
+  buildIdeaResearchDossier,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+  buildProductionPipeline,
+  buildProductionWorkOrders,
+  buildWorkOrderLearningEntries,
+  transitionProductionWorkOrder,
+} from '../src/domain/selectors';
+import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
+import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
+import { createCognitiveOsBackendService } from './backendService';
+import { MemoryWorkspaceStore } from './workspaceStore';
+
+const openedServers: Array<{ close: () => Promise<void> }> = [];
+
+const startProjectEndpoint = async () => {
+  const received: unknown[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push(body);
+      response.statusCode = 200;
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          externalProjectId: 'remote-project-from-backend',
+          externalItemIds: body.items.map((item: { externalKey: string }, index: number) => ({
+            externalKey: item.externalKey,
+            externalId: `remote-item-${index + 1}`,
+          })),
+        }),
+      );
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('Test server did not open a TCP port');
+  }
+
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+  openedServers.push({ close });
+
+  return {
+    endpointUrl: `http://127.0.0.1:${address.port}/projects`,
+    received,
+  };
+};
+
+const startPlaneEndpoint = async () => {
+  const received: Array<{ body: unknown; url?: string }> = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      received.push({ body, url: request.url });
+      response.statusCode = 201;
+      response.setHeader('content-type', 'application/json');
+
+      if (request.url === '/api/v1/workspaces/acme/projects/') {
+        response.end(JSON.stringify({ id: 'plane-project-from-backend' }));
+        return;
+      }
+
+      if (request.url === '/api/v1/workspaces/acme/projects/plane-project-from-backend/work-items/') {
+        response.end(JSON.stringify({ id: `plane-item-${received.length}` }));
+        return;
+      }
+
+      if (request.url === '/api/v1/workspaces/acme/projects/plane-project-from-backend/pages/') {
+        response.end(JSON.stringify({ id: `plane-page-${received.length}` }));
+        return;
+      }
+
+      response.statusCode = 404;
+      response.end(JSON.stringify({ error: `Unexpected path ${request.url}` }));
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('Test server did not open a TCP port');
+  }
+
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+  openedServers.push({ close });
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    received,
+  };
+};
+
+const jsonRequest = (path: string, body?: unknown, init: RequestInit = {}) =>
+  new Request(`http://localhost${path}`, {
+    ...init,
+    method: init.method ?? (body ? 'POST' : 'GET'),
+    headers: {
+      'content-type': 'application/json',
+      ...init.headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+const readJson = async <T>(response: Response): Promise<T> => response.json() as Promise<T>;
+
+const buildChannelCommandFixtures = (snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z')) => {
+  const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+  const workspace = buildChannelWorkspace(
+    channel,
+    snapshot.channelMembers,
+    snapshot.channelMessages,
+    snapshot.topics,
+    snapshot.cognitiveDiffs,
+    snapshot.actions,
+  );
+  const summary = buildChannelSummarySnapshot(workspace, snapshot.ideas, snapshot.knowledgeCandidates);
+  const packet = buildChannelKnowledgePacket(workspace, summary, snapshot.ideas, snapshot.knowledgeCandidates);
+
+  return {
+    channel,
+    packet,
+    candidate: buildChannelIdeaCandidate(workspace, summary, packet),
+    snapshot,
+  };
+};
+
+afterEach(async () => {
+  await Promise.all(openedServers.splice(0).map((server) => server.close()));
+});
+
+describe('cognitive os backend service', () => {
+  it('adds CORS headers so the Vite frontend can call the backend from another port', async () => {
+    const service = createCognitiveOsBackendService();
+
+    const options = await service.handle(
+      new Request('http://localhost/api/health', {
+        method: 'OPTIONS',
+      }),
+    );
+    const health = await service.handle(jsonRequest('/api/health'));
+
+    expect(options.status).toBe(204);
+    expect(options.headers.get('access-control-allow-origin')).toBe('*');
+    expect(options.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(health.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
+  it('serves health, snapshot persistence, and backend resource catalog', async () => {
+    const store = new MemoryWorkspaceStore({
+      now: () => '2026-05-21T12:00:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const health = await service.handle(jsonRequest('/api/health'));
+    const initial = await service.handle(jsonRequest('/api/workspaces/ws-1/snapshot'));
+    const initialSnapshot = await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(initial);
+    const saved = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-1/snapshot',
+        {
+          ...initialSnapshot,
+          projectStatuses: {
+            'idea-roi': 'approved',
+          },
+        },
+        { method: 'PUT' },
+      ),
+    );
+    const catalog = await service.handle(jsonRequest('/api/workspaces/ws-1/backend-resources'));
+
+    expect(health.status).toBe(200);
+    expect(await readJson<{ status: string }>(health)).toEqual({ status: 'ok' });
+    expect(saved.status).toBe(200);
+    expect((await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(saved)).projectStatuses).toEqual({
+      'idea-roi': 'approved',
+    });
+    expect((await readJson<Array<{ collectionName: string }>>(catalog)).map((resource) => resource.collectionName)).toContain(
+      'workflow_outbox_items',
+    );
+  });
+
+  it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-1': {
+          ...snapshot,
+          workflowOutboxItems: [
+            createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T12:01:00.000Z'),
+          ],
+        },
+      },
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const response = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        workspaceId: 'ws-1',
+      }),
+    );
+    const payload = await readJson<{
+      run: { processedCount: number; succeededCount: number };
+      summary: { succeeded: number };
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-1');
+
+    expect(response.status).toBe(200);
+    expect(payload.run).toMatchObject({
+      processedCount: 1,
+      succeededCount: 1,
+    });
+    expect(payload.summary.succeeded).toBe(1);
+    expect(reloaded.workflowOutboxItems[0].status).toBe('succeeded');
+    expect(reloaded.workflowOutboxWorkerRuns).toHaveLength(1);
+  });
+
+  it('runs the backend worker cycle across selected workspaces', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-worker-a': {
+          ...snapshot,
+          workflowOutboxItems: [
+            createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T12:01:00.000Z'),
+          ],
+        },
+        'ws-worker-b': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:05:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        triggeredBy: 'ops-scheduler',
+        workspaceIds: ['ws-worker-a', 'ws-worker-b'],
+      }),
+    );
+    const payload = await readJson<{
+      triggeredBy: string;
+      workspaceCount: number;
+      outboxProcessedCount: number;
+      workspaceResults: Array<{ workspaceId: string; outboxProcessedCount: number }>;
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-worker-a');
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      triggeredBy: 'ops-scheduler',
+      workspaceCount: 2,
+      outboxProcessedCount: 1,
+    });
+    expect(payload.workspaceResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          workspaceId: 'ws-worker-a',
+          outboxProcessedCount: 1,
+        }),
+        expect.objectContaining({
+          workspaceId: 'ws-worker-b',
+          outboxProcessedCount: 0,
+        }),
+      ]),
+    );
+    expect(reloaded.workflowOutboxItems[0]).toMatchObject({
+      status: 'succeeded',
+    });
+    expect(reloaded.workflowOutboxWorkerRuns[0]).toMatchObject({
+      triggeredBy: 'ops-scheduler',
+    });
+  });
+
+  it('lists backend worker cycle history for a workspace', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-worker-history': {
+          ...snapshot,
+          backendWorkerCycles: [
+            {
+              id: 'backend-worker-cycle-history',
+              triggeredBy: 'ops-scheduler',
+              startedAt: '2026-05-21T12:05:00.000Z',
+              completedAt: '2026-05-21T12:05:00.000Z',
+              workspaceCount: 1,
+              outboxProcessedCount: 2,
+              connectorProcessedCount: 1,
+              connectorSucceededCount: 1,
+              connectorFailedCount: 0,
+              workspaceResults: [
+                {
+                  workspaceId: 'ws-worker-history',
+                  outboxProcessedCount: 2,
+                  connectorProcessedCount: 1,
+                  connectorSucceededCount: 1,
+                  connectorFailedCount: 0,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const response = await service.handle(jsonRequest('/api/backend-worker/cycles?workspaceId=ws-worker-history'));
+    const payload = await readJson<Array<{ id: string; outboxProcessedCount: number }>>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toEqual([
+      expect.objectContaining({
+        id: 'backend-worker-cycle-history',
+        outboxProcessedCount: 2,
+      }),
+    ]);
+  });
+
+  it('rejects invalid backend worker workspace scopes', async () => {
+    const service = createCognitiveOsBackendService();
+
+    const response = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        workspaceIds: 'ws-worker-a',
+      }),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(400);
+    expect(payload.error).toContain('workspaceIds');
+  });
+
+  it('runs a queued generic connector job through the real HTTP adapter and persists the receipt', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-1': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:generic': job,
+          },
+          connectorRequests: {
+            'idea-roi:generic': request,
+          },
+        },
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+        authToken: 'backend-token',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-1',
+      }),
+    );
+    const payload = await readJson<{
+      job: { status: string; receipt?: { externalProjectId?: string } };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-1');
+
+    expect(response.status).toBe(200);
+    expect(endpoint.received).toHaveLength(1);
+    expect(payload.job).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'remote-project-from-backend',
+      },
+    });
+    expect(reloaded.connectorJobs['idea-roi:generic']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'remote-project-from-backend',
+      },
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(reloaded.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(reloaded.auditEvents[0]).toMatchObject({
+      action: 'connector.job_succeeded',
+      targetId: job.id,
+    });
+  });
+
+  it('runs a queued Plane connector job through the real Plane adapter and persists the receipt', async () => {
+    const endpoint = await startPlaneEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-plane': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:plane': job,
+          },
+          connectorRequests: {
+            'idea-roi:plane': request,
+          },
+        },
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      planeConnector: {
+        baseUrl: endpoint.baseUrl,
+        workspaceSlug: 'acme',
+        apiKey: 'plane-token',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-plane',
+      }),
+    );
+    const payload = await readJson<{
+      job: { status: string; receipt?: { externalProjectId?: string } };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-plane');
+
+    expect(response.status).toBe(200);
+    expect(endpoint.received.map((item) => item.url)).toContain('/api/v1/workspaces/acme/projects/');
+    expect(payload.job).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'plane-project-from-backend',
+      },
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:plane']).toBe('sent');
+    expect(reloaded.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+    });
+  });
+
+  it('accepts external scanner webhook results idempotently and updates source health metadata', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+
+    expect(source).toBeDefined();
+
+    const packet = buildMockExternalScannerResultPacket(source!, '2026-05-21T14:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T14:01:00.000Z' });
+
+    const first = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        workspaceId: 'ws-scanner',
+        packet,
+      }),
+    );
+    const duplicate = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        workspaceId: 'ws-scanner',
+        packet,
+      }),
+    );
+    const firstPayload = await readJson<{
+      idempotent: boolean;
+      scanRun: { idempotencyKey?: string; receivedAt?: string; signalCount: number };
+    }>(first);
+    const duplicatePayload = await readJson<{ idempotent: boolean }>(duplicate);
+    const reloaded = await store.getSnapshot('ws-scanner');
+
+    expect(first.status).toBe(200);
+    expect(firstPayload).toMatchObject({
+      idempotent: false,
+      scanRun: {
+        idempotencyKey: packet.idempotencyKey,
+        receivedAt: '2026-05-21T14:01:00.000Z',
+        signalCount: packet.signals.length,
+      },
+    });
+    expect(duplicate.status).toBe(200);
+    expect(duplicatePayload.idempotent).toBe(true);
+    expect(reloaded.externalInformationScanRuns).toHaveLength(1);
+    expect(reloaded.externalInformationSources.find((item) => item.id === source!.id)).toMatchObject({
+      lastScannedAt: packet.fetchedAt,
+    });
+  });
+
+  it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-commands': snapshot,
+      },
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-commands/commands/action-decision', {
+        actionId: 'action-3',
+        decision: 'approve',
+        actor: 'channel-admin',
+      }),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-commands/commands/action-decision', {
+        actionId: 'action-3',
+        decision: 'approve',
+        actor: 'channel-admin',
+      }),
+    );
+    const firstPayload = await readJson<{
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      outboxItems: Array<{ idempotencyKey: string }>;
+    }>(first);
+    const secondPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(second);
+
+    expect(first.status).toBe(200);
+    expect(firstPayload.snapshot.actions.find((item) => item.id === 'action-3')).toMatchObject({
+      status: 'Approved',
+    });
+    expect(firstPayload.snapshot.workflowOutboxItems).toHaveLength(1);
+    expect(firstPayload.snapshot.workflowOutboxItems[0]).toMatchObject({
+      kind: 'human_approval',
+      idempotencyKey: 'human_approval:action-3:approve',
+    });
+    expect(firstPayload.outboxItems).toHaveLength(1);
+    expect(firstPayload.snapshot.auditEvents[0]).toMatchObject({
+      action: 'action.approved',
+      targetId: 'action-3',
+    });
+    expect(secondPayload.snapshot.workflowOutboxItems).toHaveLength(1);
+  });
+
+  it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {
+    const { channel, candidate, snapshot } = buildChannelCommandFixtures(
+      createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+    );
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-governance-denied': snapshot,
+      },
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const actionResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-denied/commands/action-decision', {
+        actionId: 'action-3',
+        decision: 'approve',
+        actor: '产品经理',
+      }),
+    );
+    const ideaResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-denied/commands/channel-idea-candidate-review', {
+        channelId: channel.id,
+        decision: 'accept',
+        actor: '产品经理',
+      }),
+    );
+    const actionPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
+      actionResponse,
+    );
+    const ideaPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
+      ideaResponse,
+    );
+    const reloaded = await store.getSnapshot('ws-governance-denied');
+
+    expect(actionResponse.status).toBe(403);
+    expect(actionPayload.governanceDecision).toMatchObject({
+      allowed: false,
+      requiredRole: 'approval_operator',
+    });
+    expect(ideaResponse.status).toBe(403);
+    expect(ideaPayload.governanceDecision).toMatchObject({
+      allowed: false,
+      requiredRole: 'channel_admin',
+    });
+    expect(reloaded.actions.find((item) => item.id === 'action-3')).toMatchObject({
+      status: 'NeedsHuman',
+    });
+    expect(reloaded.workflowOutboxItems).toHaveLength(0);
+    expect(reloaded.channelIdeaCandidateStatuses[candidate.id]).toBeUndefined();
+  });
+
+  it('submits and approves project packages through backend command endpoints', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:40:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const submitted = await service.handle(
+      jsonRequest('/api/workspaces/ws-project/commands/project-submit', {
+        ideaId: 'idea-roi',
+        actor: 'project-owner',
+      }),
+    );
+    const approved = await service.handle(
+      jsonRequest('/api/workspaces/ws-project/commands/project-approve', {
+        ideaId: 'idea-roi',
+        actor: 'project-admin',
+        targetSystem: 'generic',
+      }),
+    );
+    const submittedPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      submitted,
+    );
+    const approvedPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(approved);
+
+    expect(submitted.status).toBe(200);
+    expect(submittedPayload.snapshot.projectStatuses['idea-roi']).toBe('pending_approval');
+    expect(approved.status).toBe(200);
+    expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
+    expect(approvedPayload.snapshot.workflowOutboxItems[0]).toMatchObject({
+      kind: 'project_handoff',
+      idempotencyKey: 'project_handoff:pip-idea-roi:generic',
+    });
+    expect(approvedPayload.snapshot.auditEvents[0]).toMatchObject({
+      action: 'project.approved',
+      targetId: 'pip-idea-roi',
+    });
+  });
+
+  it('starts production work orders through a backend command endpoint and queues agent execution', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-work-orders': {
+          ...snapshot,
+          projectStatuses: {
+            [idea.id]: 'approved',
+          },
+        },
+      },
+      now: () => '2026-05-21T12:50:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-orders/commands/work-order-transition', {
+        ideaId: idea.id,
+        workOrderId: readyWorkOrder!.id,
+        transition: 'start',
+        actor: 'ai-worker',
+      }),
+    );
+    const payload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.workOrderOverrides[readyWorkOrder!.id]).toMatchObject({
+      status: 'running',
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: readyWorkOrder!.id,
+      targetSystem: 'agent-runtime',
+    });
+    expect(payload.snapshot.auditEvents[0]).toMatchObject({
+      action: 'work_order.started',
+      targetId: readyWorkOrder!.id,
+    });
+  });
+
+  it('reviews channel knowledge packets and idea candidates through backend command endpoints', async () => {
+    const { channel, candidate, packet, snapshot } = buildChannelCommandFixtures();
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel': snapshot,
+      },
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const knowledgeResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel/commands/channel-knowledge-packet-review', {
+        channelId: channel.id,
+        decision: 'approve',
+        actor: '销售负责人',
+      }),
+    );
+    const ideaResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel/commands/channel-idea-candidate-review', {
+        channelId: channel.id,
+        decision: 'accept',
+        actor: '销售负责人',
+      }),
+    );
+    const knowledgePayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      knowledgeResponse,
+    );
+    const ideaPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(ideaResponse);
+
+    expect(knowledgeResponse.status).toBe(200);
+    expect(knowledgePayload.snapshot.channelKnowledgePacketStatuses[packet.id]).toBe('approved_for_sync');
+    expect(knowledgePayload.snapshot.workflowOutboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: packet.id,
+    });
+    expect(ideaResponse.status).toBe(200);
+    expect(ideaPayload.snapshot.channelIdeaCandidateStatuses[candidate.id]).toBe('accepted_for_research');
+    expect(ideaPayload.snapshot.ideas.find((item) => item.id === candidate.idea.id)).toMatchObject({
+      status: 'Researching',
+    });
+    expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
+  });
+
+  it('completes idea research through a backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research': snapshot,
+      },
+      now: () => '2026-05-21T13:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T13:10:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-research/commands/idea-research-complete', {
+        ideaId: idea.id,
+        actor: '产品负责人',
+      }),
+    );
+    const payload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideaResearchDossierStatuses[dossier.id]).toBe('completed');
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
+    expect(payload.snapshot.auditEvents[0]).toMatchObject({
+      action: 'idea_research.completed',
+      targetId: dossier.id,
+    });
+  });
+
+  it('syncs completed work order learning through a backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+    const runningWorkOrder = transitionProductionWorkOrder(readyWorkOrder!, 'start', 'ai-worker').item;
+    const completedWorkOrder = transitionProductionWorkOrder(runningWorkOrder, 'complete', 'ai-worker').item;
+    const learningEntry = buildWorkOrderLearningEntries([completedWorkOrder])[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-learning': {
+          ...snapshot,
+          projectStatuses: {
+            [idea.id]: 'approved',
+          },
+          workOrderOverrides: {
+            [completedWorkOrder.id]: completedWorkOrder,
+          },
+        },
+      },
+      now: () => '2026-05-21T13:20:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning/commands/learning-sync', {
+        ideaId: idea.id,
+        learningEntryId: learningEntry.id,
+        actor: 'knowledge-admin',
+      }),
+    );
+    const payload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.learningEntryOverrides[learningEntry.id]).toMatchObject({
+      syncStatus: 'synced',
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: learningEntry.id,
+    });
+    expect(payload.snapshot.auditEvents[0]).toMatchObject({
+      action: 'learning.synced',
+      targetId: learningEntry.id,
+    });
+  });
+});

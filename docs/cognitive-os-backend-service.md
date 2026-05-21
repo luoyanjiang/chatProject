@@ -1,0 +1,254 @@
+# Cognitive OS 后端服务骨架
+
+## 当前范围
+
+后端服务已经从前端 mock API 中拆出第一版可运行骨架，位置在 [server](../apps/cognitive-os/server)。
+
+它现在承担这些事：
+
+- 保存和读取 workspace snapshot。
+- 承接第一批真实工作流命令：频道知识/Idea 评审、调研完成、行动审批、立项提交/批准、生产工单流转、学习回流。
+- 暴露后端资源目录，帮助从 localStorage 迁移到真实资源表。
+- 执行 Backend Worker cycle，统一扫描 workspace outbox 与 connector jobs，并持久化 worker run。
+- 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、失败重试和 dead-letter。
+- 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
+- 可选使用文件型 workspace store，把原型状态持久化到本地 JSON 文件，便于后端服务重启后继续工作。
+
+## 启动
+
+在 `apps/cognitive-os` 下运行：
+
+```bash
+npm run backend
+```
+
+默认监听：
+
+```text
+http://127.0.0.1:4180
+```
+
+可选环境变量：
+
+```text
+PORT=4180
+WORKSPACE_STORE_FILE=.cognitive-os/workspaces.json
+GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
+GENERIC_PM_CONNECTOR_TOKEN=optional-token
+BACKEND_WORKER_INTERVAL_MS=30000
+```
+
+`BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
+
+前端默认仍使用 localStorage mock。要让前端走本机后端，在启动 Vite 时设置：
+
+```bash
+VITE_COGNITIVE_OS_API_BASE_URL=http://127.0.0.1:4180 \
+VITE_COGNITIVE_OS_WORKSPACE_ID=default \
+npm run dev
+```
+
+`VITE_COGNITIVE_OS_API_BASE_URL` 为空时，前端自动回到本地 mock 模式。
+
+## 服务模块
+
+| 文件 | 职责 |
+| --- | --- |
+| `server/workspaceStore.ts` | `MemoryWorkspaceStore`，后续替换为数据库 repository |
+| `server/backendWorker.ts` | 跨 workspace 的 outbox 与 connector job 扫描执行器 |
+| `server/backendService.ts` | fetch-style API handler，方便测试和 Node server 复用 |
+| `server/nodeServer.ts` | Node HTTP 入口 |
+| `server/connectors/genericProjectManagementAdapter.ts` | 第一个真实 Generic HTTP 项目管理 adapter |
+
+`server/workspaceStore.ts` 现在包含两个 repository：
+
+- `MemoryWorkspaceStore`：测试和临时会话使用。
+- `FileWorkspaceStore`：通过 `WORKSPACE_STORE_FILE` 保存 `{ workspaces: { [workspaceId]: snapshot } }`，适合作为数据库前的第一版持久化读写层。
+
+## API
+
+```text
+GET  /api/health
+GET  /api/workspaces/:workspaceId/snapshot
+PUT  /api/workspaces/:workspaceId/snapshot
+PATCH /api/workspaces/:workspaceId/snapshot
+GET  /api/workspaces/:workspaceId/backend-resources
+POST /api/workspaces/:workspaceId/commands/action-decision
+POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
+POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
+POST /api/workspaces/:workspaceId/commands/idea-research-complete
+POST /api/workspaces/:workspaceId/commands/project-submit
+POST /api/workspaces/:workspaceId/commands/project-approve
+POST /api/workspaces/:workspaceId/commands/work-order-transition
+POST /api/workspaces/:workspaceId/commands/learning-sync
+GET  /api/workflow-outbox?workspaceId=:workspaceId
+GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId
+POST /api/workflow-outbox/run-batch
+GET  /api/backend-worker/cycles?workspaceId=:workspaceId
+POST /api/backend-worker/run-cycle
+POST /api/connectors/generic/projects
+POST /api/connector-jobs/:jobId/run
+```
+
+命令接口会复用前端同一套领域命令，写回 snapshot，并返回：
+
+```json
+{
+  "snapshot": {},
+  "auditEvent": {},
+  "effects": [],
+  "outboxItems": []
+}
+```
+
+第一批命令 body：
+
+```json
+{
+  "channelId": "channel-sales",
+  "decision": "approve",
+  "actor": "销售负责人"
+}
+```
+
+```json
+{
+  "channelId": "channel-sales",
+  "decision": "accept",
+  "actor": "销售负责人"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "actor": "产品负责人"
+}
+```
+
+```json
+{
+  "actionId": "action-3",
+  "decision": "approve",
+  "actor": "channel-admin"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "actor": "project-owner"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "actor": "project-admin",
+  "targetSystem": "generic"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "workOrderId": "work-order-pip-idea-roi-task-knowledge-knowledge-budget-approval",
+  "transition": "start",
+  "actor": "ai-worker"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "learningEntryId": "learning-work-order-pip-idea-roi-task-knowledge-knowledge-budget-approval",
+  "actor": "knowledge-admin"
+}
+```
+
+`POST /api/workflow-outbox/run-batch` body：
+
+```json
+{
+  "workspaceId": "ws-1",
+  "triggeredBy": "backend-worker"
+}
+```
+
+`POST /api/backend-worker/run-cycle` body：
+
+```json
+{
+  "triggeredBy": "ops-scheduler",
+  "workspaceIds": ["ws-1", "ws-2"]
+}
+```
+
+`workspaceIds` 为空时会从 workspace store 枚举全部已知 workspace。返回值包含本轮扫描 ID、触发者、workspace 数、outbox 处理数、connector job 成功/失败数，以及每个 workspace 的处理统计。
+
+`GET /api/backend-worker/cycles?workspaceId=ws-1` 返回当前 workspace 保存的 backend worker cycle history。前端 Worker 运营页会把它与 Workflow Outbox、worker run、connector job、dead-letter 和失败重试信号合并成一个运营视图。
+
+`POST /api/connectors/generic/projects` body 使用现有 `ProjectManagementConnectorRequest`：
+
+```json
+{
+  "id": "connector-request-adapter-generic-handoff-pipeline-pip-idea-roi",
+  "targetSystem": "generic",
+  "idempotencyKey": "generic:handoff-pipeline-pip-idea-roi:4:4",
+  "method": "POST",
+  "endpoint": "/connectors/generic/projects",
+  "attempt": 1,
+  "body": {
+    "project": {
+      "key": "pip-idea-roi",
+      "name": "行业化 ROI 证明材料"
+    },
+    "items": []
+  }
+}
+```
+
+Generic adapter 会向 `GENERIC_PM_CONNECTOR_URL` 发起真实 HTTP POST：
+
+- header `content-type: application/json`
+- header `idempotency-key: <request.idempotencyKey>`
+- 可选 header `authorization: Bearer <GENERIC_PM_CONNECTOR_TOKEN>`
+- body 为 `request.body`
+
+成功响应推荐：
+
+```json
+{
+  "externalProjectId": "remote-project-42",
+  "externalItemIds": [
+    {
+      "externalKey": "task-1",
+      "externalId": "remote-item-1"
+    }
+  ]
+}
+```
+
+非 2xx 会返回 failed receipt；未配置 `GENERIC_PM_CONNECTOR_URL` 会返回 blocked receipt。
+
+`POST /api/connector-jobs/:jobId/run` 会从当前 workspace 找到已排队的 connector job 和 request，调用真实 Generic adapter，并返回：
+
+```json
+{
+  "snapshot": {},
+  "job": {},
+  "receipt": {},
+  "auditEvent": {}
+}
+```
+
+当 Generic adapter 返回 accepted receipt 时，后端会把对应 `handoffStatuses[jobKey]` 标记为 `sent`，前端 backend mode 会直接用返回的 snapshot 刷新连接器作业页。
+
+## 后续替换点
+
+第一阶段只使用内存 store。真实部署时建议按这个顺序替换：
+
+1. 将 `FileWorkspaceStore` 的 JSON 文件替换为数据库 repository。
+2. `PUT /snapshot` 改成 command + event log 写入，snapshot 只作为读模型。
+3. `run-cycle` 接入持久任务队列或 Temporal/队列型 workflow runtime。
+4. Generic adapter 固化为通用 webhook connector；随后再实现 Linear/Jira/飞书专用 adapter。

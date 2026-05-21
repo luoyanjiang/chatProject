@@ -1,0 +1,138 @@
+import { createServer, type IncomingMessage } from 'node:http';
+import { createCognitiveOsBackendService } from './backendService';
+import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
+import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
+
+export interface CognitiveOsNodeServerOptions {
+  port?: number;
+  genericEndpointUrl?: string;
+  genericAuthToken?: string;
+  planeBaseUrl?: string;
+  planeWorkspaceSlug?: string;
+  planeApiKey?: string;
+  now?: () => string;
+  store?: WorkspaceStore;
+  workerIntervalMs?: number;
+  workerTriggeredBy?: string;
+  workspaceStoreFile?: string;
+}
+
+export interface CognitiveOsServerRuntime {
+  port: number;
+  server: ReturnType<typeof createServer>;
+  close: () => Promise<void>;
+}
+
+const readRequestBody = async (request: IncomingMessage): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      resolve(Buffer.concat(chunks));
+    });
+    request.on('error', reject);
+  });
+
+export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
+  const port = options.port ?? Number(process.env.PORT ?? 4180);
+  const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
+  const store: WorkspaceStore = options.store ?? (workspaceStoreFile
+    ? new FileWorkspaceStore({ filePath: workspaceStoreFile })
+    : new MemoryWorkspaceStore());
+  const now = options.now;
+  const genericConnector = {
+    endpointUrl: options.genericEndpointUrl ?? process.env.GENERIC_PM_CONNECTOR_URL,
+    authToken: options.genericAuthToken ?? process.env.GENERIC_PM_CONNECTOR_TOKEN,
+  };
+  const planeConnector = {
+    baseUrl: options.planeBaseUrl ?? process.env.PLANE_BASE_URL,
+    workspaceSlug: options.planeWorkspaceSlug ?? process.env.PLANE_WORKSPACE_SLUG,
+    apiKey: options.planeApiKey ?? process.env.PLANE_API_KEY,
+  };
+  const service = createCognitiveOsBackendService({
+    store,
+    genericConnector,
+    planeConnector,
+    now,
+  });
+  const workerIntervalMs =
+    options.workerIntervalMs ?? Number(process.env.BACKEND_WORKER_INTERVAL_MS ?? 0);
+  let workerCyclePromise: Promise<unknown> | undefined;
+  let workerTimer: ReturnType<typeof setInterval> | undefined;
+  const runScheduledWorkerCycle = () => {
+    if (workerCyclePromise) {
+      return;
+    }
+
+    workerCyclePromise = runCognitiveOsBackendWorkerCycle({
+      store,
+      genericConnector,
+      planeConnector,
+      now,
+      triggeredBy: options.workerTriggeredBy ?? 'backend-interval-worker',
+    })
+      .catch((error: unknown) => {
+        console.error('Cognitive OS backend worker cycle failed', error);
+      })
+      .finally(() => {
+        workerCyclePromise = undefined;
+      });
+  };
+  const server = createServer(async (incoming, outgoing) => {
+    const body = await readRequestBody(incoming);
+    const requestBody = body.length > 0 ? new Uint8Array(body) : undefined;
+    const request = new Request(`http://${incoming.headers.host ?? `127.0.0.1:${port}`}${incoming.url ?? '/'}`, {
+      method: incoming.method,
+      headers: incoming.headers as HeadersInit,
+      body: requestBody,
+    });
+    const response = await service.handle(request);
+
+    outgoing.statusCode = response.status;
+    response.headers.forEach((value, key) => {
+      outgoing.setHeader(key, value);
+    });
+    outgoing.end(Buffer.from(await response.arrayBuffer()));
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  const listeningPort = address && typeof address !== 'string' ? address.port : port;
+
+  if (workerIntervalMs > 0) {
+    workerTimer = setInterval(runScheduledWorkerCycle, workerIntervalMs);
+    workerTimer.unref?.();
+  }
+
+  return {
+    port: listeningPort,
+    server,
+    close: async () => {
+      if (workerTimer) {
+        clearInterval(workerTimer);
+      }
+
+      await workerCyclePromise?.catch(() => undefined);
+
+      return new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const runtime = await startCognitiveOsServer();
+  console.log(`Cognitive OS backend listening on http://127.0.0.1:${runtime.port}`);
+}

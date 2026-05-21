@@ -1,0 +1,127 @@
+# Cognitive OS Workflow Command 层设计
+
+## 为什么需要这一层
+
+前端原型已经能完成频道讨论、知识包确认、Idea 研究、立项和生产 pipeline。但如果所有业务动作都写在 UI 事件处理函数里，后续接真实后端、审批流、知识库、项目管理系统时会变得很脆。
+
+Workflow Command 层的目标是把“用户/AI 触发了什么动作、系统应该改哪些状态、产生什么审计事件、后续应该去哪里”整理成稳定的应用服务边界。
+
+当前实现路径：
+
+- 代码：[workflowCommands.ts](../apps/cognitive-os/src/domain/workflowCommands.ts)
+- 测试：[workflowCommands.test.ts](../apps/cognitive-os/src/domain/workflowCommands.test.ts)
+
+## Command 返回结构
+
+每个 command 都返回同一种结构：
+
+```ts
+interface WorkflowCommandResult<Patch> {
+  patch: Patch;
+  auditEvent: AuditEvent;
+  effects: WorkflowEffect[];
+  outboxItems: WorkflowOutboxItem[];
+}
+```
+
+含义：
+
+- `patch`：需要写入 snapshot 或后端读模型的状态变化。
+- `auditEvent`：必须记录的可追溯事实。
+- `effects`：给 UI、自动化调度器或下一步 workflow 使用的副作用建议。
+- `outboxItems`：需要异步 worker 消费的外部动作意图，例如知识库同步、项目交接、Agent 执行。
+
+现在支持的 effect：
+
+```ts
+type WorkflowEffect =
+  | { type: 'focus_idea'; ideaId: string }
+  | { type: 'open_view'; view: WorkflowOpenView };
+```
+
+后续可以扩展：
+
+- `{ type: 'sync_knowledge_base'; packetId: string }`
+- `{ type: 'queue_project_handoff'; packageId: string; targetSystem: string }`
+- `{ type: 'start_agent_run'; agentRole: string; taskId: string }`
+- `{ type: 'request_human_approval'; riskLevel: RiskLevel; approverRole: string }`
+
+## 当前已抽出的命令
+
+| Command | 触发场景 | 状态变化 | 后续效果 |
+| --- | --- | --- | --- |
+| `applyChannelKnowledgePacketReview` | 频道管理员确认/驳回知识包 | 更新 `channelKnowledgePacketStatuses` | 通过后进入知识输出，并生成知识库同步 outbox |
+| `applyChannelIdeaCandidateReview` | 频道管理员确认/驳回 Idea 候选 | 更新候选状态；确认后 upsert Idea 和知识候选 | 聚焦新 Idea 并进入 Idea 中心 |
+| `applyActionDecision` | 频道管理员批准/驳回行动项 | 更新 `actions` | L2/L3/L4 行动生成 human approval outbox |
+| `applyIdeaResearchCompletion` | 产品负责人确认 AI 调研论证 | 更新 dossier 状态；更新 Idea 状态 | 进入立项包 |
+| `applyProjectPackageSubmission` | 提交立项审批 | 更新项目状态 | 留在立项包 |
+| `applyProjectPackageApproval` | 批准立项 | 更新项目状态 | 通过后进入生产 Pipeline，并生成项目交接 outbox |
+| `applyProductionWorkOrderTransition` | 批准/启动/完成 AI 工单 | 更新 `workOrderOverrides` | 工单启动后生成 Agent runtime outbox |
+| `applyWorkOrderLearningSync` | 知识管理员同步执行学习 | 更新 `learningEntryOverrides` | 生成知识库同步 outbox，回到知识输出视图 |
+
+## 与 UI 的关系
+
+App 现在只做四件事：
+
+1. 收集当前页面上下文和 actor。
+2. 调用 workflow command。
+3. 把 `patch` 写入 React state，随后自动持久化到 snapshot。
+4. 执行 `effects`，例如打开某个视图或聚焦某个 Idea。
+
+这意味着后续把 React state 换成真实后端时，UI 层不用重新理解业务规则。
+
+## 与真实后端的关系
+
+后端服务可以复用同样的命令语义：
+
+```ts
+POST /api/workflow-commands
+{
+  command: 'channel_idea_candidate.review',
+  actor: { id: 'user-1', role: '频道管理员' },
+  targetId: 'cic-channel-sales-2026-05-21',
+  decision: 'accept',
+  idempotencyKey: 'workspace-1:cic-channel-sales-2026-05-21:accept'
+}
+```
+
+服务端执行后返回：
+
+```ts
+{
+  patch: { ... },
+  auditEvent: { ... },
+  effects: [
+    { type: 'focus_idea', ideaId: 'idea-channel-sales-2026-05-21' },
+    { type: 'open_view', view: 'ideas' }
+  ]
+}
+```
+
+生产级建议：
+
+- command 必须有 `idempotencyKey`，防止重复点击或重试产生重复外部动作。
+- 高风险 command 先进入审批队列，批准后再执行。
+- `effects` 不应直接做不可逆外部写入，而是进入 outbox，由 worker 异步处理。
+- 所有 command 必须落审计事件，审计事件不可由 UI 伪造。
+
+## 下一步演进
+
+当前已加入 `Workflow Outbox`：
+
+- 知识库同步 outbox：知识包批准后生成同步作业。
+- 执行学习同步 outbox：AI 工单完成后形成的学习条目，人工确认同步时进入知识库作业。
+- 项目管理 outbox：立项批准后生成外部项目系统交接作业。
+- Agent run outbox：AI 工单从 `ready` 启动到 `running` 时生成执行作业；即使该工单先经过人工批准，真正启动时仍进入 agent runtime。
+- Human approval outbox：L2/L3/L4 风险行动被批准或驳回时生成审批记录，便于异步归档、通知或回调外部系统。
+
+Outbox 当前支持：
+
+- 幂等入队：按 `idempotencyKey` 去重，重复 command 不会制造重复外部动作。
+- 状态流转：`queued -> running -> succeeded/failed/blocked/dead_letter`，失败未达上限时计算 `nextAttemptAt`，达到 `maxAttempts` 后进入 dead-letter。
+- 阻塞原因：`blockedReason` 使用结构化 code 和 message 表达策略阻塞、外部依赖、重复幂等键等原因。
+- Worker 批次执行：操作台可一次处理所有 `queued` 意图，并生成 `WorkflowOutboxWorkerRun`，保留成功、失败、阻塞、逐项回执、重试状态和 `auditTrail`。
+- 批次审计：worker run 记录 `batch_started`、`item_succeeded`、`item_failed`、`item_blocked` 和 `batch_completed`，后续可直接落库为 append-only 审计流水。
+- 操作台观察：连接器作业页面展示 outbox 总数、排队、运行、完成、失败、阻塞、dead-letter 和可重试数量。
+
+这样系统会从“可交互原型”进一步变成“有可靠事件、可异步执行、可审计恢复”的 AI 原生组织操作系统。

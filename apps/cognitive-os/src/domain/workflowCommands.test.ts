@@ -1,0 +1,407 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from './mockApi';
+import {
+  buildChannelIdeaCandidate,
+  buildChannelKnowledgePacket,
+  buildChannelSummarySnapshot,
+  buildChannelWorkspace,
+  buildIdeaResearchDossier,
+  buildProductionPipeline,
+  buildProductionWorkOrders,
+  buildProjectInitiationPackage,
+  buildWorkOrderLearningEntries,
+  evaluateProjectQualityGate,
+  transitionProductionWorkOrder,
+} from './selectors';
+import {
+  applyActionDecision,
+  applyChannelKnowledgePacketReview,
+  applyChannelIdeaCandidateReview,
+  applyIdeaResearchCompletion,
+  applyProjectPackageApproval,
+  applyProjectPackageSubmission,
+  applyProductionWorkOrderTransition,
+  applyWorkOrderLearningSync,
+} from './workflowCommands';
+import type { ActionItem } from './types';
+
+describe('workflow commands', () => {
+  const buildChannelCandidate = () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const workspace = buildChannelWorkspace(
+      channel,
+      snapshot.channelMembers,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+    );
+    const summary = buildChannelSummarySnapshot(
+      workspace,
+      snapshot.ideas,
+      snapshot.knowledgeCandidates,
+      '2026-05-21T00:00:00.000Z',
+    );
+    const packet = buildChannelKnowledgePacket(
+      workspace,
+      summary,
+      snapshot.ideas,
+      snapshot.knowledgeCandidates,
+      '2026-05-21T00:00:00.000Z',
+    );
+
+    return {
+      candidate: buildChannelIdeaCandidate(workspace, summary, packet, '2026-05-21T00:00:00.000Z'),
+      snapshot,
+    };
+  };
+
+  it('approves a high-risk action and queues a human approval outbox record', () => {
+    const action: ActionItem = {
+      id: 'action-project-handoff',
+      title: '推送项目草案到项目管理系统',
+      riskLevel: 'L3',
+      priority: 'P0',
+      status: 'NeedsHuman',
+    };
+
+    const result = applyActionDecision({
+      actions: [action],
+      actor: 'channel-admin',
+      action,
+      decision: 'approve',
+    });
+
+    expect(result.patch.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Approved',
+    });
+    expect(result.auditEvent.action).toBe('action.approved');
+    expect(result.effects).toEqual([{ type: 'open_view', view: 'actions' }]);
+    expect(result.outboxItems).toHaveLength(1);
+    expect(result.outboxItems[0]).toMatchObject({
+      kind: 'human_approval',
+      sourceId: action.id,
+      sourceType: 'ActionItem',
+      targetSystem: 'human-approval',
+      status: 'queued',
+    });
+  });
+
+  it('approves a low-risk action without adding a human approval outbox record', () => {
+    const action: ActionItem = {
+      id: 'action-research',
+      title: '生成 ROI 证明材料调研任务',
+      riskLevel: 'L1',
+      priority: 'P1',
+      status: 'Running',
+    };
+
+    const result = applyActionDecision({
+      actions: [action],
+      actor: 'channel-admin',
+      action,
+      decision: 'approve',
+    });
+
+    expect(result.patch.actions[0].status).toBe('Approved');
+    expect(result.auditEvent.action).toBe('action.approved');
+    expect(result.outboxItems).toEqual([]);
+  });
+
+  it('accepts a channel idea candidate and returns an idempotent state patch plus navigation effects', () => {
+    const { candidate, snapshot } = buildChannelCandidate();
+
+    const accepted = applyChannelIdeaCandidateReview({
+      actor: '销售负责人',
+      candidate,
+      channelIdeaCandidateStatuses: {},
+      decision: 'accept',
+      ideaRows: snapshot.ideas,
+      knowledgeCandidates: snapshot.knowledgeCandidates,
+    });
+
+    expect(accepted.patch.channelIdeaCandidateStatuses[candidate.id]).toBe('accepted_for_research');
+    expect(accepted.patch.ideaRows.find((idea) => idea.id === candidate.idea.id)).toMatchObject({
+      id: candidate.idea.id,
+      status: 'Researching',
+    });
+    expect(accepted.patch.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toMatchObject({
+      type: 'IdeaRecord',
+      reviewStatus: 'pending_human_review',
+      targetZone: '候选区',
+    });
+    expect(accepted.auditEvent.action).toBe('idea_candidate.accepted');
+    expect(accepted.effects).toEqual([
+      { type: 'focus_idea', ideaId: candidate.idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ]);
+
+    const acceptedAgain = applyChannelIdeaCandidateReview({
+      actor: '销售负责人',
+      candidate,
+      channelIdeaCandidateStatuses: accepted.patch.channelIdeaCandidateStatuses,
+      decision: 'accept',
+      ideaRows: accepted.patch.ideaRows,
+      knowledgeCandidates: accepted.patch.knowledgeCandidates,
+    });
+
+    expect(acceptedAgain.patch.ideaRows.filter((idea) => idea.id === candidate.idea.id)).toHaveLength(1);
+    expect(acceptedAgain.patch.knowledgeCandidates.filter((item) => item.id === `kc-${candidate.idea.id}`)).toHaveLength(1);
+  });
+
+  it('approves a channel knowledge packet for knowledge sync and routes to knowledge output', () => {
+    const { candidate, snapshot } = buildChannelCandidate();
+    const channel = snapshot.channels.find((item) => item.id === candidate.sourceChannelId) ?? snapshot.channels[0];
+    const workspace = buildChannelWorkspace(
+      channel,
+      snapshot.channelMembers,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+    );
+    const summary = buildChannelSummarySnapshot(
+      workspace,
+      snapshot.ideas,
+      snapshot.knowledgeCandidates,
+      '2026-05-21T00:00:00.000Z',
+    );
+    const packet = buildChannelKnowledgePacket(
+      workspace,
+      summary,
+      snapshot.ideas,
+      snapshot.knowledgeCandidates,
+      '2026-05-21T00:00:00.000Z',
+    );
+
+    const approved = applyChannelKnowledgePacketReview({
+      actor: '销售负责人',
+      channelKnowledgePacketStatuses: {},
+      decision: 'approve',
+      packet,
+    });
+
+    expect(approved.patch.channelKnowledgePacketStatuses[packet.id]).toBe('approved_for_sync');
+    expect(approved.auditEvent.action).toBe('channel_knowledge.approved');
+    expect(approved.effects).toEqual([{ type: 'open_view', view: 'knowledge' }]);
+    expect(approved.outboxItems).toHaveLength(1);
+    expect(approved.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: packet.id,
+      targetSystem: 'external-knowledge-base',
+      status: 'queued',
+    });
+  });
+
+  it('rejects a channel idea candidate without creating downstream idea or knowledge records', () => {
+    const { candidate, snapshot } = buildChannelCandidate();
+
+    const rejected = applyChannelIdeaCandidateReview({
+      actor: '销售负责人',
+      candidate,
+      channelIdeaCandidateStatuses: {},
+      decision: 'reject',
+      ideaRows: snapshot.ideas,
+      knowledgeCandidates: snapshot.knowledgeCandidates,
+    });
+
+    expect(rejected.patch.channelIdeaCandidateStatuses[candidate.id]).toBe('rejected');
+    expect(rejected.patch.ideaRows.find((idea) => idea.id === candidate.idea.id)).toBeUndefined();
+    expect(rejected.patch.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeUndefined();
+    expect(rejected.auditEvent.action).toBe('idea_candidate.rejected');
+    expect(rejected.effects).toEqual([]);
+  });
+
+  it('completes idea research and keeps the changed idea in the returned patch', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      '2026-05-21T00:00:00.000Z',
+    );
+
+    const result = applyIdeaResearchCompletion({
+      actor: '产品负责人',
+      dossier,
+      idea,
+      ideaResearchDossierStatuses: {},
+      ideaRows: snapshot.ideas,
+    });
+
+    expect(result.patch.ideaResearchDossierStatuses[dossier.id]).toBe('completed');
+    expect(result.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
+    expect(result.auditEvent.action).toBe('idea_research.completed');
+    expect(result.effects).toEqual([{ type: 'open_view', view: 'package' }]);
+  });
+
+  it('submits and approves a project package through explicit project workflow commands', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const draftPackage = buildProjectInitiationPackage(idea);
+    const qualityGate = evaluateProjectQualityGate(idea);
+
+    const submitted = applyProjectPackageSubmission({
+      actor: 'project-owner',
+      projectPackage: draftPackage,
+      projectStatuses: {},
+      qualityGate,
+    });
+    const pendingPackage = {
+      ...draftPackage,
+      status: submitted.patch.projectStatuses[idea.id],
+    };
+    const approved = applyProjectPackageApproval({
+      actor: 'project-admin',
+      projectPackage: pendingPackage,
+      projectStatuses: submitted.patch.projectStatuses,
+      targetSystem: 'generic',
+    });
+
+    expect(submitted.patch.projectStatuses[idea.id]).toBe('pending_approval');
+    expect(submitted.auditEvent.action).toBe('project.submitted_for_approval');
+    expect(submitted.effects).toEqual([{ type: 'open_view', view: 'package' }]);
+    expect(approved.patch.projectStatuses[idea.id]).toBe('approved');
+    expect(approved.auditEvent.action).toBe('project.approved');
+    expect(approved.effects).toEqual([{ type: 'open_view', view: 'pipeline' }]);
+    expect(approved.outboxItems).toHaveLength(1);
+    expect(approved.outboxItems[0]).toMatchObject({
+      kind: 'project_handoff',
+      sourceId: draftPackage.packageId,
+      targetSystem: 'project-management-system',
+      status: 'queued',
+    });
+  });
+
+  it('does not route to production pipeline when project approval is blocked', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const draftPackage = buildProjectInitiationPackage(idea);
+
+    const blocked = applyProjectPackageApproval({
+      actor: 'project-admin',
+      projectPackage: draftPackage,
+      projectStatuses: {},
+      targetSystem: 'generic',
+    });
+
+    expect(blocked.patch.projectStatuses[idea.id]).toBe('draft');
+    expect(blocked.auditEvent.action).toBe('project.approval_blocked');
+    expect(blocked.effects).toEqual([]);
+    expect(blocked.outboxItems).toEqual([]);
+  });
+
+  it('queues an agent runtime outbox item when a ready production work order starts', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const approvedPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(approvedPackage);
+    const readyWorkOrder = buildProductionWorkOrders(pipeline).find((item) => item.status === 'ready');
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const result = applyProductionWorkOrderTransition({
+      actor: 'ai-worker',
+      transition: 'start',
+      workOrder: readyWorkOrder!,
+      workOrderOverrides: {},
+    });
+
+    expect(result.patch.workOrderOverrides[readyWorkOrder!.id]).toMatchObject({
+      id: readyWorkOrder!.id,
+      status: 'running',
+    });
+    expect(result.auditEvent.action).toBe('work_order.started');
+    expect(result.effects).toEqual([]);
+    expect(result.outboxItems).toHaveLength(1);
+    expect(result.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: readyWorkOrder!.id,
+      sourceType: 'ProductionWorkOrder',
+      targetSystem: 'agent-runtime',
+      status: 'queued',
+    });
+  });
+
+  it('queues agent execution after a human-gated work order has been approved and started', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const approvedPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(approvedPackage);
+    const gatedWorkOrder = buildProductionWorkOrders(pipeline).find((item) => item.status === 'awaiting_human');
+
+    expect(gatedWorkOrder).toBeDefined();
+
+    const approved = applyProductionWorkOrderTransition({
+      actor: 'project-admin',
+      transition: 'approve',
+      workOrder: gatedWorkOrder!,
+      workOrderOverrides: {},
+    });
+    const started = applyProductionWorkOrderTransition({
+      actor: 'ai-worker',
+      transition: 'start',
+      workOrder: approved.patch.workOrderOverrides[gatedWorkOrder!.id],
+      workOrderOverrides: approved.patch.workOrderOverrides,
+    });
+
+    expect(approved.outboxItems).toEqual([]);
+    expect(started.patch.workOrderOverrides[gatedWorkOrder!.id].status).toBe('running');
+    expect(started.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: gatedWorkOrder!.id,
+      targetSystem: 'agent-runtime',
+    });
+  });
+
+  it('syncs a completed work order learning entry through the knowledge outbox', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const approvedPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(approvedPackage);
+    const readyWorkOrder = buildProductionWorkOrders(pipeline).find((item) => item.status === 'ready');
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const running = transitionProductionWorkOrder(readyWorkOrder!, 'start', 'ai-worker').item;
+    const completed = transitionProductionWorkOrder(running, 'complete', 'ai-worker').item;
+    const learningEntry = buildWorkOrderLearningEntries([completed])[0];
+
+    const result = applyWorkOrderLearningSync({
+      actor: 'knowledge-admin',
+      learningEntry,
+      learningEntryOverrides: {},
+    });
+
+    expect(result.patch.learningEntryOverrides[learningEntry.id]).toMatchObject({
+      id: learningEntry.id,
+      syncStatus: 'synced',
+    });
+    expect(result.auditEvent.action).toBe('learning.synced');
+    expect(result.effects).toEqual([{ type: 'open_view', view: 'knowledge' }]);
+    expect(result.outboxItems).toHaveLength(1);
+    expect(result.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: learningEntry.id,
+      sourceType: 'WorkOrderLearningEntry',
+      targetSystem: 'external-knowledge-base',
+      status: 'queued',
+    });
+    expect(result.outboxItems[0].payload).toMatchObject({
+      targetKnowledgeZone: learningEntry.targetKnowledgeZone,
+      workOrderId: completed.id,
+    });
+  });
+});

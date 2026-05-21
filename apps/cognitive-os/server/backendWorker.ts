@@ -1,0 +1,172 @@
+import {
+  runWorkflowOutboxWorkerBatch,
+  transitionWorkflowOutboxItem,
+  type WorkflowOutboxItem,
+} from '../src/domain/workflowOutbox';
+import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
+import type {
+  BackendWorkerCycleRun,
+  BackendWorkerWorkspaceResult,
+  ProjectManagementConnectorRequest,
+} from '../src/domain/types';
+import { runGenericProjectManagementAdapter, type GenericProjectManagementAdapterConfig } from './connectors/genericProjectManagementAdapter';
+import { runPlaneProjectManagementAdapter, type PlaneProjectManagementAdapterConfig } from './connectors/planeProjectManagementAdapter';
+import {
+  applyConnectorJobResultToSnapshot,
+  isConnectorJobDue,
+  prepareConnectorJobForRun,
+} from './backendConnectorJobs';
+import type { WorkspaceStore } from './workspaceStore';
+
+export interface CognitiveOsBackendWorkerCycleOptions {
+  store: WorkspaceStore;
+  genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
+  now?: () => string;
+  triggeredBy?: string;
+  workspaceIds?: string[];
+}
+
+export type CognitiveOsBackendWorkerWorkspaceResult = BackendWorkerWorkspaceResult;
+export type CognitiveOsBackendWorkerCycleResult = BackendWorkerCycleRun;
+
+const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const isRetryableWorkflowOutboxFailureDue = (item: WorkflowOutboxItem, now: string) =>
+  item.status === 'failed' && !!item.nextAttemptAt && Date.parse(item.nextAttemptAt) <= Date.parse(now);
+
+const prepareWorkflowOutboxItemsForRun = (items: WorkflowOutboxItem[], now: string) =>
+  items.map((item) =>
+    isRetryableWorkflowOutboxFailureDue(item, now) ? transitionWorkflowOutboxItem(item, 'retry', now) : item,
+  );
+
+const hasDueWorkflowOutboxItems = (items: WorkflowOutboxItem[], now: string) =>
+  items.some((item) => item.status === 'queued' || isRetryableWorkflowOutboxFailureDue(item, now));
+
+const runProjectManagementConnectorRequest = (
+  request: ProjectManagementConnectorRequest,
+  options: CognitiveOsBackendWorkerCycleOptions,
+  now: string,
+) => {
+  if (request.targetSystem === 'generic') {
+    return runGenericProjectManagementAdapter(request, {
+      ...options.genericConnector,
+      now: () => now,
+    });
+  }
+
+  if (request.targetSystem === 'plane') {
+    return runPlaneProjectManagementAdapter(request, {
+      ...options.planeConnector,
+      now: () => now,
+    });
+  }
+
+  return undefined;
+};
+
+export async function runCognitiveOsBackendWorkerCycle(
+  options: CognitiveOsBackendWorkerCycleOptions,
+): Promise<CognitiveOsBackendWorkerCycleResult> {
+  const now = options.now?.() ?? new Date().toISOString();
+  const triggeredBy = options.triggeredBy ?? 'backend-automation-worker';
+  const workspaceIds = options.workspaceIds ?? (await options.store.listWorkspaceIds());
+  const workspaceResults: CognitiveOsBackendWorkerWorkspaceResult[] = [];
+  const snapshotsToPersist: Array<{ workspaceId: string; snapshot: CognitiveOsSnapshot }> = [];
+
+  for (const workspaceId of workspaceIds) {
+    let snapshot = await options.store.getSnapshot(workspaceId);
+    let outboxProcessedCount = 0;
+    let connectorProcessedCount = 0;
+    let connectorSucceededCount = 0;
+    let connectorFailedCount = 0;
+
+    if (hasDueWorkflowOutboxItems(snapshot.workflowOutboxItems, now)) {
+      const outboxResult = runWorkflowOutboxWorkerBatch(prepareWorkflowOutboxItemsForRun(snapshot.workflowOutboxItems, now), {
+        now,
+        triggeredBy,
+      });
+      outboxProcessedCount = outboxResult.processedCount;
+      snapshot = {
+        ...snapshot,
+        workflowOutboxItems: outboxResult.items,
+        workflowOutboxWorkerRuns: [outboxResult.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
+      };
+    }
+
+    for (const [jobKey, job] of Object.entries(snapshot.connectorJobs)) {
+      if (!isConnectorJobDue(job, now)) {
+        continue;
+      }
+
+      const connectorRequest = snapshot.connectorRequests[jobKey];
+      if (!connectorRequest) {
+        continue;
+      }
+
+      const runnableJob = prepareConnectorJobForRun(job, now);
+      const receipt = await runProjectManagementConnectorRequest(
+        {
+          ...connectorRequest,
+          attempt: runnableJob.attempt,
+        },
+        options,
+        now,
+      );
+
+      if (!receipt) {
+        continue;
+      }
+
+      const connectorResult = applyConnectorJobResultToSnapshot({
+        actor: triggeredBy,
+        job: runnableJob,
+        jobKey,
+        now,
+        receipt,
+        snapshot,
+      });
+
+      snapshot = connectorResult.snapshot;
+      connectorProcessedCount += 1;
+      connectorSucceededCount += connectorResult.job.status === 'succeeded' ? 1 : 0;
+      connectorFailedCount += connectorResult.job.status === 'failed' || connectorResult.job.status === 'blocked' ? 1 : 0;
+    }
+
+    if (outboxProcessedCount > 0 || connectorProcessedCount > 0) {
+      snapshotsToPersist.push({ workspaceId, snapshot });
+    }
+
+    workspaceResults.push({
+      workspaceId,
+      outboxProcessedCount,
+      connectorProcessedCount,
+      connectorSucceededCount,
+      connectorFailedCount,
+    });
+  }
+
+  const result: CognitiveOsBackendWorkerCycleResult = {
+    id: `backend-worker-cycle-${compactId(now)}`,
+    triggeredBy,
+    startedAt: now,
+    completedAt: now,
+    workspaceCount: workspaceIds.length,
+    outboxProcessedCount: workspaceResults.reduce((sum, item) => sum + item.outboxProcessedCount, 0),
+    connectorProcessedCount: workspaceResults.reduce((sum, item) => sum + item.connectorProcessedCount, 0),
+    connectorSucceededCount: workspaceResults.reduce((sum, item) => sum + item.connectorSucceededCount, 0),
+    connectorFailedCount: workspaceResults.reduce((sum, item) => sum + item.connectorFailedCount, 0),
+    workspaceResults,
+  };
+
+  await Promise.all(
+    snapshotsToPersist.map(({ snapshot, workspaceId }) =>
+      options.store.putSnapshot(workspaceId, {
+        ...snapshot,
+        backendWorkerCycles: [result, ...snapshot.backendWorkerCycles].slice(0, 50),
+      }),
+    ),
+  );
+
+  return result;
+}

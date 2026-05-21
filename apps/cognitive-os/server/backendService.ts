@@ -1,0 +1,847 @@
+import { buildBackendResourceCatalog } from '../src/domain/backendResources';
+import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
+import type {
+  AuditEvent,
+  ExternalScannerResultPacket,
+  ProjectManagementConnectorRequest,
+  ProjectInitiationPackage,
+  ProjectManagementTargetSystem,
+  ProductionWorkOrderTransition,
+} from '../src/domain/types';
+import {
+  enqueueWorkflowOutboxItems,
+  runWorkflowOutboxWorkerBatch,
+  type WorkflowOutboxItem,
+} from '../src/domain/workflowOutbox';
+import {
+  applyActionDecision,
+  applyChannelIdeaCandidateReview,
+  applyChannelKnowledgePacketReview,
+  applyIdeaResearchCompletion,
+  applyProductionWorkOrderTransition,
+  applyProjectPackageApproval,
+  applyProjectPackageSubmission,
+  applyWorkOrderLearningSync,
+  type WorkflowEffect,
+  type WorkflowCommandResult,
+} from '../src/domain/workflowCommands';
+import {
+  buildChannelIdeaCandidate,
+  buildChannelKnowledgePacket,
+  buildChannelSummarySnapshot,
+  buildChannelWorkspace,
+  buildIdeaResearchDossier,
+  buildProductionPipeline,
+  buildProductionWorkOrders,
+  buildProjectInitiationPackage,
+  buildWorkOrderLearningEntries,
+  evaluateProjectQualityGate,
+} from '../src/domain/selectors';
+import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
+import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
+import {
+  runGenericProjectManagementAdapter,
+  type GenericProjectManagementAdapterConfig,
+} from './connectors/genericProjectManagementAdapter';
+import {
+  runPlaneProjectManagementAdapter,
+  type PlaneProjectManagementAdapterConfig,
+} from './connectors/planeProjectManagementAdapter';
+import {
+  applyConnectorJobResultToSnapshot,
+  findConnectorJobEntry,
+} from './backendConnectorJobs';
+import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
+import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
+
+export interface CognitiveOsBackendServiceOptions {
+  store?: WorkspaceStore;
+  genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
+  now?: () => string;
+}
+
+export interface CognitiveOsBackendService {
+  handle: (request: Request) => Promise<Response>;
+}
+
+const defaultWorkspaceId = 'default';
+
+const corsHeaders = {
+  'access-control-allow-headers': 'content-type, authorization, idempotency-key',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
+  'access-control-allow-origin': '*',
+};
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      'content-type': 'application/json',
+    },
+  });
+
+const emptyResponse = (status = 204) =>
+  new Response(null, {
+    status,
+    headers: corsHeaders,
+  });
+
+const readJsonBody = async <T>(request: Request): Promise<T | undefined> => {
+  const text = await request.text();
+
+  if (!text.trim()) {
+    return undefined;
+  }
+
+  return JSON.parse(text) as T;
+};
+
+const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string }) =>
+  pathWorkspaceId ?? body?.workspaceId ?? defaultWorkspaceId;
+
+interface BackendWorkflowCommandResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  effects: WorkflowEffect[];
+  outboxItems: WorkflowOutboxItem[];
+}
+
+const decisionValues = new Set(['approve', 'reject']);
+const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
+const targetSystemValues = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
+const workOrderTransitionValues = new Set<ProductionWorkOrderTransition>(['approve', 'start', 'complete']);
+
+const isActionDecision = (value: unknown): value is 'approve' | 'reject' =>
+  typeof value === 'string' && decisionValues.has(value);
+
+const isIdeaCandidateDecision = (value: unknown): value is 'accept' | 'reject' =>
+  typeof value === 'string' && ideaCandidateDecisionValues.has(value);
+
+const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
+  typeof value === 'string' && targetSystemValues.has(value as ProjectManagementTargetSystem);
+
+const isProductionWorkOrderTransition = (value: unknown): value is ProductionWorkOrderTransition =>
+  typeof value === 'string' && workOrderTransitionValues.has(value as ProductionWorkOrderTransition);
+
+const isOptionalWorkspaceIdList = (value: unknown): value is string[] | undefined =>
+  value === undefined || (Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0));
+
+const isExternalScannerResultPacket = (value: unknown): value is ExternalScannerResultPacket => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const packet = value as Partial<ExternalScannerResultPacket>;
+
+  return (
+    typeof packet.externalRunId === 'string' &&
+    typeof packet.sourceId === 'string' &&
+    typeof packet.channelId === 'string' &&
+    typeof packet.fetchedAt === 'string' &&
+    typeof packet.idempotencyKey === 'string' &&
+    (packet.status === 'succeeded' || packet.status === 'failed') &&
+    Array.isArray(packet.signals) &&
+    Array.isArray(packet.rawContentRefs)
+  );
+};
+
+const pushAuditEvent = (auditEvents: AuditEvent[], event: AuditEvent) =>
+  [event, ...auditEvents.filter((item) => item.id !== event.id)].slice(0, 50);
+
+const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
+  const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
+    ideaRows?: CognitiveOsSnapshot['ideas'];
+  };
+
+  return {
+    ...workflowPatch,
+    ...(workflowPatch.ideaRows ? { ideas: workflowPatch.ideaRows } : {}),
+  };
+};
+
+const persistWorkflowCommandResult = async <Patch extends Partial<CognitiveOsSnapshot>>(
+  store: WorkspaceStore,
+  workspaceId: string,
+  snapshot: CognitiveOsSnapshot,
+  result: WorkflowCommandResult<Patch>,
+): Promise<BackendWorkflowCommandResponse> => {
+  const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+  const updatedSnapshot = await store.putSnapshot(workspaceId, {
+    ...snapshot,
+    ...snapshotPatch,
+    workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+  });
+
+  return {
+    snapshot: updatedSnapshot,
+    auditEvent: result.auditEvent,
+    effects: result.effects,
+    outboxItems: result.outboxItems,
+  };
+};
+
+const findIdeaProjectPackage = (
+  snapshot: CognitiveOsSnapshot,
+  ideaId: string,
+): ProjectInitiationPackage | undefined => {
+  const idea = snapshot.ideas.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    return undefined;
+  }
+
+  const draftPackage = buildProjectInitiationPackage(idea);
+
+  return {
+    ...draftPackage,
+    status: snapshot.projectStatuses[idea.id] ?? draftPackage.status,
+  };
+};
+
+const buildChannelCommandContext = (snapshot: CognitiveOsSnapshot, channelId: string) => {
+  const channel = snapshot.channels.find((item) => item.id === channelId);
+
+  if (!channel) {
+    return undefined;
+  }
+
+  const workspace = buildChannelWorkspace(
+    channel,
+    snapshot.channelMembers,
+    snapshot.channelMessages,
+    snapshot.topics,
+    snapshot.cognitiveDiffs,
+    snapshot.actions,
+  );
+  const summary = buildChannelSummarySnapshot(workspace, snapshot.ideas, snapshot.knowledgeCandidates);
+  const packet = buildChannelKnowledgePacket(workspace, summary, snapshot.ideas, snapshot.knowledgeCandidates);
+
+  return {
+    workspace,
+    summary,
+    packet,
+    candidate: buildChannelIdeaCandidate(workspace, summary, packet),
+  };
+};
+
+const buildProjectWorkOrders = (snapshot: CognitiveOsSnapshot, ideaId: string) => {
+  const projectPackage = findIdeaProjectPackage(snapshot, ideaId);
+
+  if (!projectPackage) {
+    return undefined;
+  }
+
+  return buildProductionWorkOrders(buildProductionPipeline(projectPackage)).map(
+    (item) => snapshot.workOrderOverrides[item.id] ?? item,
+  );
+};
+
+const runProjectManagementConnectorRequest = (
+  request: ProjectManagementConnectorRequest,
+  options: CognitiveOsBackendServiceOptions,
+  now: () => string,
+) => {
+  if (request.targetSystem === 'generic') {
+    return runGenericProjectManagementAdapter(request, {
+      ...options.genericConnector,
+      now,
+    });
+  }
+
+  if (request.targetSystem === 'plane') {
+    return runPlaneProjectManagementAdapter(request, {
+      ...options.planeConnector,
+      now,
+    });
+  }
+
+  return undefined;
+};
+
+const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
+  jsonResponse(
+    {
+      error: governanceDecision.reason,
+      governanceDecision,
+    },
+    403,
+  );
+
+export function createCognitiveOsBackendService(
+  options: CognitiveOsBackendServiceOptions = {},
+): CognitiveOsBackendService {
+  const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
+  const now = options.now ?? (() => new Date().toISOString());
+
+  return {
+    handle: async (request) => {
+      const url = new URL(request.url);
+      const { pathname } = url;
+
+      if (request.method === 'GET' && pathname === '/api/health') {
+        return jsonResponse({ status: 'ok' });
+      }
+
+      const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);
+      if (snapshotMatch && request.method === 'GET') {
+        return jsonResponse(await store.getSnapshot(snapshotMatch[1]));
+      }
+      if (snapshotMatch && request.method === 'PUT') {
+        const body = await readJsonBody<Parameters<WorkspaceStore['putSnapshot']>[1]>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Snapshot body is required.' }, 400);
+        }
+
+        return jsonResponse(await store.putSnapshot(snapshotMatch[1], body));
+      }
+      if (snapshotMatch && request.method === 'PATCH') {
+        const body = await readJsonBody<Parameters<WorkspaceStore['patchSnapshot']>[1]>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Snapshot patch body is required.' }, 400);
+        }
+
+        return jsonResponse(await store.patchSnapshot(snapshotMatch[1], body));
+      }
+
+      const resourcesMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/backend-resources$/);
+      if (resourcesMatch && request.method === 'GET') {
+        const snapshot = await store.getSnapshot(resourcesMatch[1]);
+
+        return jsonResponse(buildBackendResourceCatalog(snapshot));
+      }
+
+      if (pathname === '/api/external-scanner/webhooks/results' && request.method === 'POST') {
+        const body = await readJsonBody<{
+          workspaceId?: string;
+          packet?: ExternalScannerResultPacket;
+        }>(request);
+        const packet = body?.packet ?? (body as ExternalScannerResultPacket | undefined);
+
+        if (!isExternalScannerResultPacket(packet)) {
+          return jsonResponse({ error: 'A valid external scanner result packet is required.' }, 400);
+        }
+
+        const workspaceId = getWorkspaceId(undefined, body);
+        const snapshot = await store.getSnapshot(workspaceId);
+        const source = snapshot.externalInformationSources.find((item) => item.id === packet.sourceId);
+
+        if (!source) {
+          return jsonResponse({ error: `External information source ${packet.sourceId} was not found.` }, 404);
+        }
+
+        if (source.channelId !== packet.channelId) {
+          return jsonResponse(
+            {
+              error: `External scanner packet channel ${packet.channelId} does not match source channel ${source.channelId}.`,
+            },
+            409,
+          );
+        }
+
+        const existingRun = snapshot.externalInformationScanRuns.find(
+          (item) => item.idempotencyKey === packet.idempotencyKey,
+        );
+
+        if (existingRun) {
+          return jsonResponse({
+            snapshot,
+            scanRun: existingRun,
+            idempotent: true,
+          });
+        }
+
+        const scanRun = acceptExternalScannerResultPacket(source, packet, now());
+        const updatedSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          externalInformationSources: snapshot.externalInformationSources.map((item) =>
+            item.id === source.id
+              ? {
+                  ...item,
+                  lastScannedAt: packet.fetchedAt,
+                }
+              : item,
+          ),
+          externalInformationScanRuns: [scanRun, ...snapshot.externalInformationScanRuns].slice(0, 100),
+        });
+
+        return jsonResponse({
+          snapshot: updatedSnapshot,
+          scanRun,
+          idempotent: false,
+        });
+      }
+
+      const actionDecisionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/action-decision$/);
+      if (actionDecisionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actionId?: string;
+          actor?: string;
+          decision?: unknown;
+        }>(request);
+
+        if (!body?.actionId || !isActionDecision(body.decision)) {
+          return jsonResponse({ error: 'actionId and a valid decision are required.' }, 400);
+        }
+
+        const workspaceId = actionDecisionMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const action = snapshot.actions.find((item) => item.id === body.actionId);
+
+        if (!action) {
+          return jsonResponse({ error: `Action ${body.actionId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? 'channel-admin';
+        const governanceDecision = evaluateGovernanceEnforcement({
+          operation: 'high_risk_action_decision',
+          actor,
+          riskLevel: action.riskLevel,
+          channelMembers: snapshot.channelMembers,
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyActionDecision({
+              action,
+              actions: snapshot.actions,
+              actor,
+              decision: body.decision,
+            }),
+          ),
+        );
+      }
+
+      const channelKnowledgeReviewMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/channel-knowledge-packet-review$/,
+      );
+      if (channelKnowledgeReviewMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          channelId?: string;
+          actor?: string;
+          decision?: unknown;
+        }>(request);
+
+        if (!body?.channelId || !isActionDecision(body.decision)) {
+          return jsonResponse({ error: 'channelId and a valid decision are required.' }, 400);
+        }
+
+        const workspaceId = channelKnowledgeReviewMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const context = buildChannelCommandContext(snapshot, body.channelId);
+
+        if (!context) {
+          return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? 'channel-admin';
+        const governanceDecision = evaluateGovernanceEnforcement({
+          operation: 'channel_knowledge_packet_review',
+          actor,
+          channelId: body.channelId,
+          channelMembers: snapshot.channelMembers,
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyChannelKnowledgePacketReview({
+              actor,
+              channelKnowledgePacketStatuses: snapshot.channelKnowledgePacketStatuses,
+              decision: body.decision,
+              packet: context.packet,
+            }),
+          ),
+        );
+      }
+
+      const channelIdeaReviewMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/channel-idea-candidate-review$/,
+      );
+      if (channelIdeaReviewMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          channelId?: string;
+          actor?: string;
+          decision?: unknown;
+        }>(request);
+
+        if (!body?.channelId || !isIdeaCandidateDecision(body.decision)) {
+          return jsonResponse({ error: 'channelId and a valid decision are required.' }, 400);
+        }
+
+        const workspaceId = channelIdeaReviewMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const context = buildChannelCommandContext(snapshot, body.channelId);
+
+        if (!context) {
+          return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? 'channel-admin';
+        const governanceDecision = evaluateGovernanceEnforcement({
+          operation: 'channel_idea_candidate_review',
+          actor,
+          channelId: body.channelId,
+          channelMembers: snapshot.channelMembers,
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyChannelIdeaCandidateReview({
+              actor,
+              candidate: context.candidate,
+              channelIdeaCandidateStatuses: snapshot.channelIdeaCandidateStatuses,
+              decision: body.decision,
+              ideaRows: snapshot.ideas,
+              knowledgeCandidates: snapshot.knowledgeCandidates,
+            }),
+          ),
+        );
+      }
+
+      const ideaResearchCompleteMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/idea-research-complete$/,
+      );
+      if (ideaResearchCompleteMatch && request.method === 'POST') {
+        const body = await readJsonBody<{ ideaId?: string; actor?: string }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = ideaResearchCompleteMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyIdeaResearchCompletion({
+              actor: body.actor ?? '产品负责人',
+              dossier: buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates),
+              idea,
+              ideaResearchDossierStatuses: snapshot.ideaResearchDossierStatuses,
+              ideaRows: snapshot.ideas,
+            }),
+          ),
+        );
+      }
+
+      const projectSubmitMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/project-submit$/);
+      if (projectSubmitMatch && request.method === 'POST') {
+        const body = await readJsonBody<{ ideaId?: string; actor?: string }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = projectSubmitMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+        const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
+
+        if (!idea || !projectPackage) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyProjectPackageSubmission({
+              actor: body.actor ?? 'project-owner',
+              projectPackage,
+              projectStatuses: snapshot.projectStatuses,
+              qualityGate: evaluateProjectQualityGate(idea),
+            }),
+          ),
+        );
+      }
+
+      const projectApproveMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/project-approve$/);
+      if (projectApproveMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          actor?: string;
+          targetSystem?: unknown;
+        }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = projectApproveMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
+
+        if (!projectPackage) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyProjectPackageApproval({
+              actor: body.actor ?? 'project-admin',
+              projectPackage,
+              projectStatuses: snapshot.projectStatuses,
+              targetSystem: isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic',
+            }),
+          ),
+        );
+      }
+
+      const workOrderTransitionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/work-order-transition$/);
+      if (workOrderTransitionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          workOrderId?: string;
+          transition?: unknown;
+          actor?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.workOrderId || !isProductionWorkOrderTransition(body.transition)) {
+          return jsonResponse({ error: 'ideaId, workOrderId, and a valid transition are required.' }, 400);
+        }
+
+        const workspaceId = workOrderTransitionMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
+
+        if (!workOrders) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const workOrder = workOrders.find((item) => item.id === body.workOrderId);
+
+        if (!workOrder) {
+          return jsonResponse({ error: `Work order ${body.workOrderId} was not found.` }, 404);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyProductionWorkOrderTransition({
+              actor: body.actor ?? 'ai-worker',
+              transition: body.transition,
+              workOrder,
+              workOrderOverrides: snapshot.workOrderOverrides,
+            }),
+          ),
+        );
+      }
+
+      const learningSyncMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/learning-sync$/);
+      if (learningSyncMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          learningEntryId?: string;
+          actor?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.learningEntryId) {
+          return jsonResponse({ error: 'ideaId and learningEntryId are required.' }, 400);
+        }
+
+        const workspaceId = learningSyncMatch[1];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
+
+        if (!workOrders) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const learningEntries = buildWorkOrderLearningEntries(workOrders).map(
+          (item) => snapshot.learningEntryOverrides[item.id] ?? item,
+        );
+        const learningEntry = learningEntries.find((item) => item.id === body.learningEntryId);
+
+        if (!learningEntry) {
+          return jsonResponse({ error: `Learning entry ${body.learningEntryId} was not found.` }, 404);
+        }
+
+        return jsonResponse(
+          await persistWorkflowCommandResult(
+            store,
+            workspaceId,
+            snapshot,
+            applyWorkOrderLearningSync({
+              actor: body.actor ?? 'knowledge-admin',
+              learningEntry,
+              learningEntryOverrides: snapshot.learningEntryOverrides,
+            }),
+          ),
+        );
+      }
+
+      if (pathname === '/api/workflow-outbox' && request.method === 'GET') {
+        const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        return jsonResponse(snapshot.workflowOutboxItems);
+      }
+
+      if (pathname === '/api/workflow-outbox/worker-runs' && request.method === 'GET') {
+        const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        return jsonResponse(snapshot.workflowOutboxWorkerRuns);
+      }
+
+      if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
+        const body = await readJsonBody<{ workspaceId?: string; triggeredBy?: string }>(request);
+        const workspaceId = getWorkspaceId(undefined, body);
+        const snapshot = await store.getSnapshot(workspaceId);
+        const result = runWorkflowOutboxWorkerBatch(snapshot.workflowOutboxItems, {
+          now: now(),
+          triggeredBy: body?.triggeredBy ?? 'backend-worker',
+        });
+
+        await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          workflowOutboxItems: result.items,
+          workflowOutboxWorkerRuns: [result.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
+        });
+
+        return jsonResponse(result);
+      }
+
+      if (pathname === '/api/backend-worker/cycles' && request.method === 'GET') {
+        const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        return jsonResponse(snapshot.backendWorkerCycles);
+      }
+
+      if (pathname === '/api/backend-worker/run-cycle' && request.method === 'POST') {
+        const body = await readJsonBody<{
+          triggeredBy?: string;
+          workspaceIds?: string[];
+        }>(request);
+
+        if (!isOptionalWorkspaceIdList(body?.workspaceIds)) {
+          return jsonResponse({ error: 'workspaceIds must be an array of workspace ids when provided.' }, 400);
+        }
+
+        return jsonResponse(
+          await runCognitiveOsBackendWorkerCycle({
+            store,
+            genericConnector: options.genericConnector,
+            now,
+            triggeredBy: body?.triggeredBy ?? 'backend-worker',
+            workspaceIds: body?.workspaceIds,
+          }),
+        );
+      }
+
+      if (pathname === '/api/connectors/generic/projects' && request.method === 'POST') {
+        const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Connector request body is required.' }, 400);
+        }
+
+        return jsonResponse(
+          await runGenericProjectManagementAdapter(body, {
+            ...options.genericConnector,
+            now,
+          }),
+        );
+      }
+
+      if (pathname === '/api/connectors/plane/projects' && request.method === 'POST') {
+        const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Connector request body is required.' }, 400);
+        }
+
+        return jsonResponse(
+          await runPlaneProjectManagementAdapter(body, {
+            ...options.planeConnector,
+            now,
+          }),
+        );
+      }
+
+      const connectorRunMatch = pathname.match(/^\/api\/connector-jobs\/([^/]+)\/run$/);
+      if (connectorRunMatch && request.method === 'POST') {
+        const body = await readJsonBody<{ workspaceId?: string; actor?: string }>(request);
+        const workspaceId = getWorkspaceId(undefined, body);
+        const actor = body?.actor ?? 'backend-connector-worker';
+        const snapshot = await store.getSnapshot(workspaceId);
+        const jobEntry = findConnectorJobEntry(snapshot.connectorJobs, connectorRunMatch[1]);
+
+        if (!jobEntry) {
+          return jsonResponse({ error: `Connector job ${connectorRunMatch[1]} was not found.` }, 404);
+        }
+
+        const [jobKey, job] = jobEntry;
+        const connectorRequest = snapshot.connectorRequests[jobKey];
+
+        if (!connectorRequest) {
+          return jsonResponse({ error: `Connector request for ${job.id} was not found.` }, 404);
+        }
+
+        const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now);
+
+        if (!receipt) {
+          return jsonResponse({ error: `Connector ${connectorRequest.targetSystem} is not implemented yet.` }, 501);
+        }
+
+        const result = applyConnectorJobResultToSnapshot({
+          actor,
+          job,
+          jobKey,
+          now: now(),
+          receipt,
+          snapshot,
+        });
+        const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
+
+        return jsonResponse({ snapshot: updatedSnapshot, job: result.job, receipt, auditEvent: result.auditEvent });
+      }
+
+      if (request.method === 'OPTIONS') {
+        return emptyResponse();
+      }
+
+      return jsonResponse({ error: `No route for ${request.method} ${pathname}` }, 404);
+    },
+  };
+}

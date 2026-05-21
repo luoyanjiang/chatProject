@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COGNITIVE_OS_SNAPSHOT_VERSION,
+  createCognitiveOsMockApi,
+  createInitialCognitiveOsSnapshot,
+  createMemorySnapshotStorage,
+  normalizeCognitiveOsSnapshot,
+} from './mockApi';
+
+describe('cognitive os mock api', () => {
+  it('creates a versioned snapshot with all aggregate roots needed by the end-to-end loop', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+
+    expect(snapshot.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(snapshot.persistedAt).toBe('2026-05-21T00:00:00.000Z');
+    expect(snapshot.channels.map((channel) => channel.id)).toContain('channel-sales');
+    expect(snapshot.channelMessages.length).toBeGreaterThan(0);
+    expect(snapshot.ideas.map((idea) => idea.id)).toContain('idea-roi');
+    expect(snapshot.knowledgeCandidates.some((candidate) => candidate.id === 'kc-idea-roi')).toBe(true);
+    expect(snapshot.uiState).toMatchObject({
+      activeView: 'channels',
+      selectedChannelId: 'channel-sales',
+      selectedIdeaId: 'idea-roi',
+    });
+    expect(snapshot.projectStatuses).toEqual({});
+    expect(snapshot.backendWorkerCycles).toEqual([]);
+    expect(snapshot.workflowOutboxItems).toEqual([]);
+    expect(snapshot.workflowOutboxWorkerRuns).toEqual([]);
+    expect(snapshot.auditEvents).toEqual([]);
+  });
+
+  it('normalizes partial or stale snapshots without dropping persisted user workflow state', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      schemaVersion: 'legacy',
+      ideas: [
+        {
+          id: 'idea-new',
+          title: '预算委员会价值转译助手',
+          status: 'Researching',
+          summary: '帮助 champion 转译预算语言。',
+          sourceChannelId: 'channel-sales',
+          relatedTopicIds: ['topic-roi-proof'],
+          evidence: [{ id: 'ev-new', label: '频道讨论形成共识', strength: 0.72 }],
+          assumptions: [{ id: 'asm-new', label: 'champion 会使用材料', status: 'supported' }],
+          successMetrics: ['预算审批阶段推进率'],
+          risks: ['行业差异可能放大'],
+          knowledgeLinks: ['ckp-channel-sales-2026-05-21'],
+          productType: 'AI Agent/自动化型',
+        },
+      ],
+      projectStatuses: {
+        'idea-new': 'pending_approval',
+      },
+      workflowOutboxItems: [
+        {
+          id: 'outbox-project_handoff-pip-idea-new-generic',
+          kind: 'project_handoff',
+          sourceId: 'pip-idea-new',
+          sourceType: 'ProjectInitiationPackage',
+          targetSystem: 'project-management-system',
+          status: 'queued',
+          summary: '交接立项包',
+          payload: { packageId: 'pip-idea-new' },
+          idempotencyKey: 'project_handoff:pip-idea-new:generic',
+          attempts: 0,
+          maxAttempts: 3,
+          createdAt: '2026-05-21T10:00:00.000Z',
+          updatedAt: '2026-05-21T10:00:00.000Z',
+        },
+      ],
+      backendWorkerCycles: [
+        {
+          id: 'backend-worker-cycle-2026-05-21T10-06-00-000Z',
+          triggeredBy: 'ops-scheduler',
+          startedAt: '2026-05-21T10:06:00.000Z',
+          completedAt: '2026-05-21T10:06:00.000Z',
+          workspaceCount: 1,
+          outboxProcessedCount: 1,
+          connectorProcessedCount: 0,
+          connectorSucceededCount: 0,
+          connectorFailedCount: 0,
+          workspaceResults: [
+            {
+              workspaceId: 'ws-1',
+              outboxProcessedCount: 1,
+              connectorProcessedCount: 0,
+              connectorSucceededCount: 0,
+              connectorFailedCount: 0,
+            },
+          ],
+        },
+      ],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-2026-05-21T10-05-00-000Z',
+          status: 'completed',
+          triggeredBy: 'operator',
+          startedAt: '2026-05-21T10:05:00.000Z',
+          completedAt: '2026-05-21T10:05:00.000Z',
+          processedCount: 1,
+          succeededCount: 1,
+          failedCount: 0,
+          blockedCount: 0,
+          itemResults: [
+            {
+              outboxItemId: 'outbox-project_handoff-pip-idea-new-generic',
+              idempotencyKey: 'project_handoff:pip-idea-new:generic',
+              kind: 'project_handoff',
+              sourceType: 'ProjectInitiationPackage',
+              status: 'succeeded',
+            },
+          ],
+        },
+      ],
+      uiState: {
+        activeView: 'pipeline',
+        selectedIdeaId: 'idea-new',
+      },
+      auditEvents: [
+        {
+          id: 'audit-idea-new',
+          action: 'idea_research.completed',
+          actor: '产品负责人',
+          targetId: 'ird-idea-new',
+          targetType: 'IdeaResearchDossier',
+          summary: '确认调研论证',
+          createdAt: '2026-05-21T10:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(normalized.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(normalized.ideas.map((idea) => idea.id)).toEqual(['idea-new']);
+    expect(normalized.projectStatuses).toEqual({ 'idea-new': 'pending_approval' });
+    expect(normalized.workflowOutboxItems).toHaveLength(1);
+    expect(normalized.workflowOutboxItems[0]).toMatchObject({
+      kind: 'project_handoff',
+      idempotencyKey: 'project_handoff:pip-idea-new:generic',
+    });
+    expect(normalized.workflowOutboxWorkerRuns).toHaveLength(1);
+    expect(normalized.backendWorkerCycles).toHaveLength(1);
+    expect(normalized.backendWorkerCycles[0]).toMatchObject({
+      id: 'backend-worker-cycle-2026-05-21T10-06-00-000Z',
+      triggeredBy: 'ops-scheduler',
+      outboxProcessedCount: 1,
+    });
+    expect(normalized.workflowOutboxWorkerRuns[0]).toMatchObject({
+      id: 'worker-run-2026-05-21T10-05-00-000Z',
+      status: 'completed',
+      processedCount: 1,
+    });
+    expect(normalized.uiState).toMatchObject({
+      activeView: 'pipeline',
+      selectedChannelId: 'channel-sales',
+      selectedIdeaId: 'idea-new',
+    });
+    expect(normalized.auditEvents).toHaveLength(1);
+    expect(normalized.channels.length).toBeGreaterThan(0);
+    expect(normalized.knowledgeCandidates.length).toBeGreaterThan(0);
+  });
+
+  it('normalizes legacy connector receipts so idea pages can render old local snapshots', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      connectorJobs: {
+        'idea-roi:generic': {
+          id: 'connector-job-legacy',
+          requestId: 'connector-request-legacy',
+          adapterPayloadId: 'adapter-payload-legacy',
+          targetSystem: 'generic',
+          status: 'succeeded',
+          attempt: 1,
+          maxAttempts: 3,
+          idempotencyKey: 'legacy-key',
+          queuedAt: '2026-05-21T00:00:00.000Z',
+          updatedAt: '2026-05-21T00:00:00.000Z',
+          retryable: false,
+          receipt: {
+            id: 'receipt-legacy',
+            requestId: 'connector-request-legacy',
+            adapterPayloadId: 'adapter-payload-legacy',
+            targetSystem: 'generic',
+            status: 'accepted',
+            idempotencyKey: 'legacy-key',
+            attempt: 1,
+            submittedAt: '2026-05-21T00:00:00.000Z',
+            externalProjectId: 'generic-project-legacy',
+          },
+        },
+      },
+    });
+
+    const receipt = normalized.connectorJobs['idea-roi:generic']?.receipt;
+
+    expect(receipt?.externalItemIds).toEqual([]);
+    expect(receipt?.externalDocumentIds).toEqual([]);
+  });
+
+  it('persists snapshots through the mock api storage boundary and appends audit events with newest first', async () => {
+    const storage = createMemorySnapshotStorage();
+    const api = createCognitiveOsMockApi(storage, {
+      now: () => '2026-05-21T09:00:00.000Z',
+    });
+
+    const firstLoad = await api.loadSnapshot();
+    await api.saveSnapshot({
+      ...firstLoad,
+      projectStatuses: {
+        ...firstLoad.projectStatuses,
+        'idea-roi': 'approved',
+      },
+    });
+    const withEvent = await api.appendAuditEvent({
+      id: 'audit-project-approved',
+      action: 'project.approved',
+      actor: 'project-admin',
+      targetId: 'pip-idea-roi',
+      targetType: 'ProjectInitiationPackage',
+      summary: '批准立项包',
+      createdAt: '2026-05-21T09:01:00.000Z',
+    });
+
+    const reloaded = await api.loadSnapshot();
+
+    expect(withEvent.projectStatuses['idea-roi']).toBe('approved');
+    expect(reloaded.projectStatuses['idea-roi']).toBe('approved');
+    expect(reloaded.auditEvents.map((event) => event.id)).toEqual(['audit-project-approved']);
+    expect(storage.read()).toContain('"idea-roi":"approved"');
+  });
+});

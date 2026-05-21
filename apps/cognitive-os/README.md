@@ -1,0 +1,43 @@
+# Cognitive OS Prototype
+
+AI 原生组织认知操作台的前端原型与第一版后端服务骨架。
+
+## Scripts
+
+```bash
+npm run dev      # Vite frontend
+npm run backend  # Node backend service, default http://127.0.0.1:4180
+npm test
+npm run lint
+npm run build
+```
+
+## Frontend Backend Mode
+
+默认前端使用浏览器 localStorage mock。要让前端改走本机后端：
+
+```bash
+VITE_COGNITIVE_OS_API_BASE_URL=http://127.0.0.1:4180 \
+VITE_COGNITIVE_OS_WORKSPACE_ID=default \
+npm run dev
+```
+
+## Backend
+
+后端入口在 `server/nodeServer.ts`。当前使用内存或文件型 workspace store，提供 snapshot、资源目录、Workflow Command API、Backend Worker cycle 和 Generic HTTP connector adapter。
+
+已接入前端的命令包括：频道知识/Idea 评审、调研完成、行动审批、立项提交、立项批准、生产工单流转和学习回流；未配置后端时仍自动回到本地 mock 领域命令。
+
+Generic connector 环境变量：
+
+```bash
+PORT=4180
+WORKSPACE_STORE_FILE=.cognitive-os/workspaces.json
+BACKEND_WORKER_INTERVAL_MS=30000
+GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
+GENERIC_PM_CONNECTOR_TOKEN=optional-token
+```
+
+设置 `WORKSPACE_STORE_FILE` 后，后端会使用文件型 workspace store，服务重启后仍能恢复工作区 snapshot。设置 `BACKEND_WORKER_INTERVAL_MS` 后，Node 服务会周期性调用 backend worker cycle，自动扫描 outbox 与 connector jobs；也可在后台运营页手动触发 `POST /api/backend-worker/run-cycle`，并通过 `GET /api/backend-worker/cycles` 查看 cycle history。连接器作业在 backend mode 下会调用 `POST /api/connector-jobs/:jobId/run`，成功后同步更新项目交接状态。
+
+更多细节见 `../../docs/cognitive-os-backend-service.md`。

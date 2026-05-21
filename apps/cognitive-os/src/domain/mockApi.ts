@@ -1,0 +1,463 @@
+import {
+  actionItems,
+  channelMembers,
+  channelMessages,
+  channels,
+  cognitiveDiffs,
+  externalInformationSources,
+  ideas,
+  topics,
+} from './sampleData';
+import { buildExternalInformationScanRun, buildExternalScannerJob } from './channelInsights';
+import { buildKnowledgeCandidates } from './selectors';
+import type { UserChannelPreference } from './workspaceNavigation';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type {
+  ActionItem,
+  AuditEvent,
+  BackendWorkerCycleRun,
+  Channel,
+  ChannelIdeaCandidate,
+  ChannelKnowledgePacket,
+  ChannelMember,
+  ChannelMessage,
+  ChannelSmartLinkKey,
+  CognitiveDiff,
+  ExternalInformationScanRun,
+  ExternalScannerJob,
+  ExternalInformationSource,
+  IdeaRecord,
+  IdeaResearchDossier,
+  KnowledgeCandidate,
+  ProjectHandoffPayload,
+  ProjectInitiationPackage,
+  ProjectManagementConnectorConfig,
+  ProjectManagementConnectorJob,
+  ProjectManagementConnectorReceipt,
+  ProjectManagementConnectorRequest,
+  ProjectManagementTargetSystem,
+  ProductionWorkOrder,
+  Topic,
+  WorkOrderLearningEntry,
+} from './types';
+
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v1';
+export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
+
+export type CognitiveOsWorkspaceView =
+  | 'channels'
+  | 'diff'
+  | 'radar'
+  | 'actions'
+  | 'ideas'
+  | 'knowledge'
+  | 'review'
+  | 'package'
+  | 'pipeline'
+  | 'workOrders'
+  | 'jobs'
+  | 'settings';
+
+export interface CognitiveOsUiState {
+  activeView: CognitiveOsWorkspaceView;
+  selectedChannelId: string;
+  selectedIdeaId: string;
+  activeChannelSmartLink: ChannelSmartLinkKey;
+  handoffTargetSystem: ProjectManagementTargetSystem;
+}
+
+export interface CognitiveOsSnapshot {
+  schemaVersion: typeof COGNITIVE_OS_SNAPSHOT_VERSION;
+  persistedAt: string;
+  uiState: CognitiveOsUiState;
+  channels: Channel[];
+  channelMembers: ChannelMember[];
+  channelMessages: ChannelMessage[];
+  topics: Topic[];
+  cognitiveDiffs: CognitiveDiff[];
+  externalInformationSources: ExternalInformationSource[];
+  externalScannerJobs: ExternalScannerJob[];
+  externalInformationScanRuns: ExternalInformationScanRun[];
+  actions: ActionItem[];
+  ideas: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  handoffStatuses: Record<string, ProjectHandoffPayload['status']>;
+  workOrderOverrides: Record<string, ProductionWorkOrder>;
+  learningEntryOverrides: Record<string, WorkOrderLearningEntry>;
+  promotedReviewActionIds: Record<string, boolean>;
+  channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
+  channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
+  connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
+  connectorJobs: Record<string, ProjectManagementConnectorJob>;
+  connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  backendWorkerCycles: BackendWorkerCycleRun[];
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  auditEvents: AuditEvent[];
+}
+
+export interface SnapshotStorage {
+  read: () => string | undefined;
+  write: (value: string) => void;
+  clear: () => void;
+}
+
+export interface CognitiveOsMockApi {
+  loadSnapshot: () => Promise<CognitiveOsSnapshot>;
+  saveSnapshot: (snapshot: CognitiveOsSnapshot) => Promise<CognitiveOsSnapshot>;
+  patchSnapshot: (patch: Partial<CognitiveOsSnapshot>) => Promise<CognitiveOsSnapshot>;
+  appendAuditEvent: (event: AuditEvent, limit?: number) => Promise<CognitiveOsSnapshot>;
+  clearSnapshot: () => Promise<CognitiveOsSnapshot>;
+}
+
+const defaultConnectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig> = {
+  generic: {
+    targetSystem: 'generic',
+    enabled: true,
+    mode: 'live',
+    configuredSecrets: [],
+    ownerRole: 'platform-admin',
+    lastValidatedAt: new Date(0).toISOString(),
+  },
+  plane: {
+    targetSystem: 'plane',
+    enabled: true,
+    mode: 'mock',
+    configuredSecrets: [],
+    ownerRole: 'platform-admin',
+  },
+  linear: {
+    targetSystem: 'linear',
+    enabled: true,
+    mode: 'mock',
+    configuredSecrets: [],
+    ownerRole: 'platform-admin',
+  },
+  jira: {
+    targetSystem: 'jira',
+    enabled: true,
+    mode: 'live',
+    configuredSecrets: ['JIRA_BASE_URL', 'JIRA_EMAIL'],
+    ownerRole: 'platform-admin',
+  },
+  feishu: {
+    targetSystem: 'feishu',
+    enabled: false,
+    mode: 'mock',
+    configuredSecrets: [],
+    ownerRole: 'platform-admin',
+  },
+};
+
+const defaultUserChannelPreferences: Record<string, UserChannelPreference> = {
+  'channel-sales': {
+    channelId: 'channel-sales',
+    isJoined: true,
+    isFollowed: false,
+    isPinned: true,
+    lastVisitedAt: '2026-05-21T08:00:00.000Z',
+  },
+  'channel-customer-insight': {
+    channelId: 'channel-customer-insight',
+    isJoined: false,
+    isFollowed: true,
+    isPinned: false,
+    lastVisitedAt: '2026-05-21T07:30:00.000Z',
+  },
+  'channel-review': {
+    channelId: 'channel-review',
+    isJoined: true,
+    isFollowed: false,
+    isPinned: false,
+    lastVisitedAt: '2026-05-20T11:00:00.000Z',
+  },
+};
+
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const arrayOr = <T>(value: unknown, fallback: T[]): T[] => (Array.isArray(value) ? (value as T[]) : fallback);
+
+const recordOr = <T>(value: unknown, fallback: Record<string, T>): Record<string, T> =>
+  isObjectRecord(value) ? (value as Record<string, T>) : fallback;
+
+const workspaceViews: CognitiveOsWorkspaceView[] = [
+  'channels',
+  'diff',
+  'radar',
+  'actions',
+  'ideas',
+  'knowledge',
+  'review',
+  'package',
+  'pipeline',
+  'workOrders',
+  'jobs',
+  'settings',
+];
+
+const smartLinks: ChannelSmartLinkKey[] = ['summary', 'diff', 'radar', 'actions', 'knowledge', 'review', 'governance'];
+
+const targetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
+
+const memberOf = <T extends string>(value: unknown, options: T[], fallback: T): T =>
+  typeof value === 'string' && options.includes(value as T) ? (value as T) : fallback;
+
+const normalizeConnectorReceipt = (value: unknown): ProjectManagementConnectorReceipt | undefined => {
+  if (!isObjectRecord(value)) {
+    return undefined;
+  }
+
+  return {
+    ...(value as unknown as ProjectManagementConnectorReceipt),
+    externalItemIds: arrayOr<ProjectManagementConnectorReceipt['externalItemIds'][number]>(
+      value.externalItemIds,
+      [],
+    ),
+    externalDocumentIds: arrayOr<ProjectManagementConnectorReceipt['externalDocumentIds'][number]>(
+      value.externalDocumentIds,
+      [],
+    ),
+  };
+};
+
+const normalizeConnectorJobs = (
+  value: unknown,
+  fallback: Record<string, ProjectManagementConnectorJob>,
+): Record<string, ProjectManagementConnectorJob> =>
+  Object.fromEntries(
+    Object.entries(recordOr<ProjectManagementConnectorJob>(value, fallback)).map(([key, job]) => {
+      const receipt = normalizeConnectorReceipt((job as { receipt?: unknown }).receipt);
+
+      return [
+        key,
+        receipt
+          ? {
+              ...job,
+              receipt,
+            }
+          : job,
+      ];
+    }),
+  );
+
+const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOsUiState => {
+  const input = isObjectRecord(value) ? value : {};
+
+  return {
+    activeView: memberOf(input.activeView, workspaceViews, base.activeView),
+    selectedChannelId: typeof input.selectedChannelId === 'string' ? input.selectedChannelId : base.selectedChannelId,
+    selectedIdeaId: typeof input.selectedIdeaId === 'string' ? input.selectedIdeaId : base.selectedIdeaId,
+    activeChannelSmartLink: memberOf(input.activeChannelSmartLink, smartLinks, base.activeChannelSmartLink),
+    handoffTargetSystem: memberOf(input.handoffTargetSystem, targetSystems, base.handoffTargetSystem),
+  };
+};
+
+export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()): CognitiveOsSnapshot {
+  return {
+    schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
+    persistedAt: now,
+    uiState: {
+      activeView: 'channels',
+      selectedChannelId: channels[0].id,
+      selectedIdeaId: ideas[0].id,
+      activeChannelSmartLink: 'summary',
+      handoffTargetSystem: 'generic',
+    },
+    channels,
+    channelMembers,
+    channelMessages,
+    topics,
+    cognitiveDiffs,
+    externalInformationSources,
+    externalScannerJobs: externalInformationSources
+      .filter((source) => source.enabled)
+      .map((source) => buildExternalScannerJob(source, 'external-scanner-scheduler', now)),
+    externalInformationScanRuns: externalInformationSources
+      .filter((source) => source.enabled)
+      .map((source) => buildExternalInformationScanRun(source, now)),
+    actions: actionItems,
+    ideas,
+    knowledgeCandidates: buildKnowledgeCandidates(ideas, cognitiveDiffs),
+    userChannelPreferences: defaultUserChannelPreferences,
+    projectStatuses: {},
+    handoffStatuses: {},
+    workOrderOverrides: {},
+    learningEntryOverrides: {},
+    promotedReviewActionIds: {},
+    channelKnowledgePacketStatuses: {},
+    channelIdeaCandidateStatuses: {},
+    ideaResearchDossierStatuses: {},
+    connectorConfigs: defaultConnectorConfigs,
+    connectorJobs: {},
+    connectorRequests: {},
+    backendWorkerCycles: [],
+    workflowOutboxItems: [],
+    workflowOutboxWorkerRuns: [],
+    auditEvents: [],
+  };
+}
+
+export function normalizeCognitiveOsSnapshot(
+  value: unknown,
+  now = new Date(0).toISOString(),
+): CognitiveOsSnapshot {
+  const base = createInitialCognitiveOsSnapshot(now);
+  const input = isObjectRecord(value) ? value : {};
+
+  return {
+    schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
+    persistedAt: typeof input.persistedAt === 'string' ? input.persistedAt : now,
+    uiState: normalizeUiState(input.uiState, base.uiState),
+    channels: arrayOr<Channel>(input.channels, base.channels),
+    channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
+    channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
+    topics: arrayOr<Topic>(input.topics, base.topics),
+    cognitiveDiffs: arrayOr<CognitiveDiff>(input.cognitiveDiffs, base.cognitiveDiffs),
+    externalInformationSources: arrayOr<ExternalInformationSource>(
+      input.externalInformationSources,
+      base.externalInformationSources,
+    ),
+    externalScannerJobs: arrayOr<ExternalScannerJob>(input.externalScannerJobs, base.externalScannerJobs),
+    externalInformationScanRuns: arrayOr<ExternalInformationScanRun>(
+      input.externalInformationScanRuns,
+      base.externalInformationScanRuns,
+    ),
+    actions: arrayOr<ActionItem>(input.actions, base.actions),
+    ideas: arrayOr<IdeaRecord>(input.ideas, base.ideas),
+    knowledgeCandidates: arrayOr<KnowledgeCandidate>(input.knowledgeCandidates, base.knowledgeCandidates),
+    userChannelPreferences: recordOr<UserChannelPreference>(
+      input.userChannelPreferences,
+      base.userChannelPreferences,
+    ),
+    projectStatuses: recordOr<ProjectInitiationPackage['status']>(input.projectStatuses, base.projectStatuses),
+    handoffStatuses: recordOr<ProjectHandoffPayload['status']>(input.handoffStatuses, base.handoffStatuses),
+    workOrderOverrides: recordOr<ProductionWorkOrder>(input.workOrderOverrides, base.workOrderOverrides),
+    learningEntryOverrides: recordOr<WorkOrderLearningEntry>(input.learningEntryOverrides, base.learningEntryOverrides),
+    promotedReviewActionIds: recordOr<boolean>(input.promotedReviewActionIds, base.promotedReviewActionIds),
+    channelKnowledgePacketStatuses: recordOr<ChannelKnowledgePacket['reviewStatus']>(
+      input.channelKnowledgePacketStatuses,
+      base.channelKnowledgePacketStatuses,
+    ),
+    channelIdeaCandidateStatuses: recordOr<ChannelIdeaCandidate['reviewStatus']>(
+      input.channelIdeaCandidateStatuses,
+      base.channelIdeaCandidateStatuses,
+    ),
+    ideaResearchDossierStatuses: recordOr<IdeaResearchDossier['status']>(
+      input.ideaResearchDossierStatuses,
+      base.ideaResearchDossierStatuses,
+    ),
+    connectorConfigs: {
+      ...base.connectorConfigs,
+      ...recordOr<ProjectManagementConnectorConfig>(input.connectorConfigs, {}),
+    },
+    connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
+    connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
+    backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
+    workflowOutboxItems: arrayOr<WorkflowOutboxItem>(input.workflowOutboxItems, base.workflowOutboxItems),
+    workflowOutboxWorkerRuns: arrayOr<WorkflowOutboxWorkerRun>(
+      input.workflowOutboxWorkerRuns,
+      base.workflowOutboxWorkerRuns,
+    ),
+    auditEvents: arrayOr<AuditEvent>(input.auditEvents, base.auditEvents),
+  };
+}
+
+export function createMemorySnapshotStorage(initialValue?: string): SnapshotStorage {
+  let value = initialValue;
+
+  return {
+    read: () => value,
+    write: (nextValue: string) => {
+      value = nextValue;
+    },
+    clear: () => {
+      value = undefined;
+    },
+  };
+}
+
+export function createBrowserSnapshotStorage(
+  key = COGNITIVE_OS_STORAGE_KEY,
+  fallback: SnapshotStorage = createMemorySnapshotStorage(),
+): SnapshotStorage {
+  const browserStorage =
+    typeof window === 'undefined' || !window.localStorage ? undefined : window.localStorage;
+
+  if (!browserStorage) {
+    return fallback;
+  }
+
+  return {
+    read: () => browserStorage.getItem(key) ?? undefined,
+    write: (value: string) => {
+      browserStorage.setItem(key, value);
+    },
+    clear: () => {
+      browserStorage.removeItem(key);
+    },
+  };
+}
+
+export function createCognitiveOsMockApi(
+  storage: SnapshotStorage = createBrowserSnapshotStorage(),
+  options: { now?: () => string } = {},
+): CognitiveOsMockApi {
+  const now = options.now ?? (() => new Date().toISOString());
+
+  const persist = (snapshot: CognitiveOsSnapshot) => {
+    const normalized = normalizeCognitiveOsSnapshot(
+      {
+        ...snapshot,
+        persistedAt: now(),
+      },
+      now(),
+    );
+    storage.write(JSON.stringify(normalized));
+    return normalized;
+  };
+
+  return {
+    loadSnapshot: async () => {
+      const raw = storage.read();
+
+      if (!raw) {
+        const initial = createInitialCognitiveOsSnapshot(now());
+        storage.write(JSON.stringify(initial));
+        return initial;
+      }
+
+      try {
+        return normalizeCognitiveOsSnapshot(JSON.parse(raw), now());
+      } catch {
+        const initial = createInitialCognitiveOsSnapshot(now());
+        storage.write(JSON.stringify(initial));
+        return initial;
+      }
+    },
+    saveSnapshot: async (snapshot) => persist(snapshot),
+    patchSnapshot: async (patch) => {
+      const current = await createCognitiveOsMockApi(storage, options).loadSnapshot();
+      return persist({
+        ...current,
+        ...patch,
+      });
+    },
+    appendAuditEvent: async (event, limit = 20) => {
+      const current = await createCognitiveOsMockApi(storage, options).loadSnapshot();
+      return persist({
+        ...current,
+        auditEvents: [event, ...current.auditEvents.filter((item) => item.id !== event.id)].slice(0, limit),
+      });
+    },
+    clearSnapshot: async () => {
+      storage.clear();
+      const initial = createInitialCognitiveOsSnapshot(now());
+      storage.write(JSON.stringify(initial));
+      return initial;
+    },
+  };
+}

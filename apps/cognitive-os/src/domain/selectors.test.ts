@@ -1,0 +1,2195 @@
+import { describe, expect, it } from 'vitest';
+import {
+  approveProjectPackage,
+  buildChannelWorkspace,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorRequest,
+  buildProjectManagementConnectorJob,
+  buildPostLaunchAnalysisModel,
+  buildPostLaunchReviewSession,
+  buildProductionSystemStatusRecord,
+  buildProductionActivationPlan,
+  buildProductionPipeline,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildLearningLoopReview,
+  buildKnowledgeCandidates,
+  buildAiEventPanelContext,
+  buildChannelKnowledgePacket,
+  buildChannelIdeaCandidate,
+  buildChannelSummarySnapshot,
+  buildChannelGovernancePolicy,
+  buildIdeaResearchDossier,
+  buildWorkOrderLearningEntries,
+  calculateReadinessScore,
+  composeChannelMessage,
+  evaluateProjectQualityGate,
+  evaluateAiActionPermission,
+  buildProjectManagementConnectorReadiness,
+  getActionItemsByRisk,
+  getProjectManagementConnectorJobsByStatus,
+  listProjectManagementConnectorDefinitions,
+  buildProductionWorkOrders,
+  buildReviewKnowledgeIntakePackage,
+  reviewKnowledgeCandidate,
+  reviewChannelKnowledgePacket,
+  reviewChannelIdeaCandidate,
+  completeIdeaResearchDossier,
+  retryProjectManagementConnectorJob,
+  resolveAiEventPanelState,
+  runProjectManagementConnectorJob,
+  submitProjectManagementConnectorRequest,
+  submitProjectHandoff,
+  submitProjectPackageForApproval,
+  summarizeProjectManagementConnectorJobs,
+  summarizeProductionWorkOrders,
+  promoteLearningReviewAction,
+  syncWorkOrderLearningEntry,
+  transitionActionItem,
+  transitionProductionWorkOrder,
+} from './selectors';
+import type { ActionItem, AuditEvent, Channel, ChannelMember, ChannelMessage, CognitiveDiff, IdeaRecord, Topic } from './types';
+
+describe('calculateReadinessScore', () => {
+  it('combines evidence, assumptions, metrics, risks, and knowledge coverage into a project readiness score', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Researched',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [
+        { id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 },
+        { id: 'ev-2', label: '历史案例显示 ROI 材料缩短销售周期', strength: 0.7 },
+      ],
+      assumptions: [
+        { id: 'asm-1', label: 'champion 会使用材料推进预算审批', status: 'supported' },
+        { id: 'asm-2', label: '销售能稳定记录审批结果', status: 'unverified' },
+      ],
+      successMetrics: ['预算审批阶段推进率', '销售周期'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const score = calculateReadinessScore(idea);
+
+    expect(score.overall).toBe(78);
+    expect(score.recommendation).toBe('Run Experiment First');
+    expect(score.dimensions.evidenceStrength).toBe(75);
+    expect(score.dimensions.knowledgeCoverage).toBe(80);
+  });
+});
+
+describe('idea research dossier', () => {
+  const idea: IdeaRecord = {
+    id: 'idea-roi',
+    title: '行业化 ROI 证明材料',
+    status: 'Researching',
+    summary: '帮助中型客户 champion 完成内部预算审批。',
+    sourceChannelId: 'channel-sales',
+    relatedTopicIds: ['topic-roi-proof', 'topic-budget-approval'],
+    evidence: [
+      { id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 },
+      { id: 'ev-2', label: '历史案例显示 ROI 材料缩短销售周期', strength: 0.7 },
+    ],
+    assumptions: [
+      { id: 'asm-1', label: 'champion 会使用材料推进预算审批', status: 'supported' },
+      { id: 'asm-2', label: '销售能稳定记录审批结果', status: 'unverified' },
+    ],
+    successMetrics: ['预算审批阶段推进率', '销售周期'],
+    risks: ['客户不信任 ROI 假设'],
+    knowledgeLinks: ['knowledge-budget-approval'],
+    productType: '运营实验型',
+  };
+  const diffs: CognitiveDiff[] = [
+    {
+      id: 'diff-1',
+      title: '讨论重心从价格折扣转向 ROI 证明不足',
+      type: 'Shifted',
+      channelId: 'channel-sales',
+      evidenceCount: 6,
+      confidence: 0.82,
+      suggestedAction: '启动研究任务：整理中型客户预算审批材料需求。',
+    },
+  ];
+
+  it('builds an AI-assisted research dossier from idea evidence, assumptions, and channel signals', () => {
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      diffs,
+      [
+        {
+          id: 'kc-idea-roi',
+          type: 'IdeaRecord',
+          title: '行业化 ROI 证明材料',
+          summary: '帮助中型客户 champion 完成内部预算审批。',
+          sourceChannelId: 'channel-sales',
+          evidenceIds: ['ev-1', 'ev-2'],
+          confidence: 0.78,
+          sensitivity: 'internal',
+          reviewStatus: 'pending_human_review',
+          targetZone: '候选区',
+        },
+      ],
+      '2026-05-21T10:00:00.000Z',
+    );
+
+    expect(dossier).toMatchObject({
+      id: 'ird-idea-roi-2026-05-21',
+      ideaId: 'idea-roi',
+      title: '行业化 ROI 证明材料调研论证',
+      status: 'ready_for_human_review',
+      targetProjectPackageId: 'pip-idea-roi',
+      feasibility: {
+        score: 78,
+        recommendation: 'run_experiment_first',
+      },
+      projectPackageIntent: {
+        canCreateDraft: true,
+        packageId: 'pip-idea-roi',
+      },
+    });
+    expect(dossier.internalSignals.map((signal) => signal.label)).toContain('行业化 ROI 证明材料');
+    expect(dossier.externalSignals[0].label).toContain('讨论重心');
+    expect(dossier.researchQuestions[0]).toContain('销售能稳定记录审批结果');
+    expect(dossier.suggestedExperiments[0]).toContain('预算审批阶段推进率');
+  });
+
+  it('completes research and advances the idea while pointing the AI event panel to the project package', () => {
+    const dossier = buildIdeaResearchDossier(idea, diffs, [], '2026-05-21T10:00:00.000Z');
+
+    const result = completeIdeaResearchDossier(dossier, idea, '产品负责人');
+
+    expect(result.item.status).toBe('completed');
+    expect(result.idea.status).toBe('Needs Experiment');
+    expect(result.auditEvent).toMatchObject({
+      action: 'idea_research.completed',
+      actor: '产品负责人',
+      targetId: 'ird-idea-roi-2026-05-21',
+      targetType: 'IdeaResearchDossier',
+    });
+    expect(buildAiEventPanelContext(result.auditEvent)).toMatchObject({
+      primaryActionLabel: '查看立项包',
+      primaryView: 'package',
+    });
+  });
+});
+
+describe('getActionItemsByRisk', () => {
+  it('returns action items at or above the selected risk level ordered by priority', () => {
+    const actions: ActionItem[] = [
+      { id: 'a1', title: '生成候选知识', riskLevel: 'L0', priority: 'P3', status: 'Suggested' },
+      { id: 'a2', title: '提醒频道管理员', riskLevel: 'L2', priority: 'P1', status: 'Suggested' },
+      { id: 'a3', title: '推送项目草案', riskLevel: 'L3', priority: 'P0', status: 'NeedsHuman' },
+      { id: 'a4', title: '启动研究任务', riskLevel: 'L1', priority: 'P2', status: 'Running' },
+    ];
+
+    const filtered = getActionItemsByRisk(actions, 'L1');
+
+    expect(filtered.map((action) => action.id)).toEqual(['a3', 'a2', 'a4']);
+  });
+});
+
+describe('buildChannelWorkspace', () => {
+  it('builds an IM-style channel workspace with participants, messages, and in-channel smart links', () => {
+    const channel: Channel = {
+      id: 'channel-sales',
+      name: '中型客户转化',
+      type: '议题型',
+      status: 'Active',
+      aiMode: '协作',
+      members: 3,
+      summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+    };
+    const members: ChannelMember[] = [
+      {
+        id: 'member-owner',
+        channelId: 'channel-sales',
+        name: '销售负责人',
+        kind: 'human',
+        role: '频道创建者',
+        presence: 'online',
+        isAdmin: true,
+      },
+      {
+        id: 'member-ai',
+        channelId: 'channel-sales',
+        name: 'AI 专家同事',
+        kind: 'ai',
+        role: '专家同事',
+        presence: 'online',
+        aiMode: '协作',
+      },
+    ];
+    const messages: ChannelMessage[] = [
+      {
+        id: 'message-1',
+        channelId: 'channel-sales',
+        authorId: 'member-owner',
+        authorName: '销售负责人',
+        authorKind: 'human',
+        authorRole: '频道创建者',
+        content: '最近三个中型客户不是卡在价格，而是 champion 无法把价值讲给预算委员会。',
+        createdAt: '2026-05-20T09:00:00.000Z',
+        kind: 'message',
+      },
+      {
+        id: 'message-2',
+        channelId: 'channel-sales',
+        authorId: 'member-ai',
+        authorName: 'AI 专家同事',
+        authorKind: 'ai',
+        authorRole: '专家同事',
+        content: '这里的隐含判断是：预算审批阻塞更接近 ROI 证明不足。',
+        createdAt: '2026-05-20T09:04:00.000Z',
+        kind: 'ai_insight',
+      },
+    ];
+    const channelTopics: Topic[] = [
+      {
+        id: 'topic-roi-proof',
+        title: 'ROI 证明材料',
+        status: 'Active',
+        heat: 86,
+        channelIds: ['channel-sales'],
+        change: 'Rising',
+      },
+    ];
+    const diffs: CognitiveDiff[] = [
+      {
+        id: 'diff-1',
+        title: '讨论重心转向 ROI 证明不足',
+        type: 'Shifted',
+        channelId: 'channel-sales',
+        evidenceCount: 4,
+        confidence: 0.82,
+        suggestedAction: '启动研究任务。',
+      },
+    ];
+    const actions: ActionItem[] = [
+      {
+        id: 'action-1',
+        title: '生成 ROI 证明材料调研任务',
+        riskLevel: 'L1',
+        priority: 'P1',
+        status: 'Running',
+      },
+    ];
+
+    const workspace = buildChannelWorkspace(channel, members, messages, channelTopics, diffs, actions);
+
+    expect(workspace.admins.map((member) => member.name)).toEqual(['销售负责人']);
+    expect(workspace.aiParticipants.map((member) => member.name)).toEqual(['AI 专家同事']);
+    expect(workspace.messages.map((message) => message.id)).toEqual(['message-1', 'message-2']);
+    expect(workspace.smartLinks.map((link) => link.label)).toEqual([
+      '每日洞察',
+      'Daily Diff',
+      '主题雷达',
+      '行动建议',
+      '知识素材',
+      '复盘学习',
+      '治理与权限',
+    ]);
+    expect(workspace.contextMetrics).toMatchObject({
+      participants: 2,
+      topics: 1,
+      diffs: 1,
+      actions: 1,
+    });
+  });
+});
+
+describe('channel governance policy', () => {
+  const channel: Channel = {
+    id: 'channel-sales',
+    name: '中型客户转化',
+    type: '议题型',
+    status: 'Active',
+    aiMode: '协作',
+    members: 3,
+    summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+  };
+  const members: ChannelMember[] = [
+    {
+      id: 'member-owner',
+      channelId: 'channel-sales',
+      name: '销售负责人',
+      kind: 'human',
+      role: '频道创建者',
+      presence: 'online',
+      isAdmin: true,
+    },
+    {
+      id: 'member-product',
+      channelId: 'channel-sales',
+      name: '产品经理',
+      kind: 'human',
+      role: '产品负责人',
+      presence: 'away',
+    },
+    {
+      id: 'member-ai',
+      channelId: 'channel-sales',
+      name: 'AI 专家同事',
+      kind: 'ai',
+      role: '专家同事',
+      presence: 'online',
+      aiMode: '协作',
+    },
+  ];
+  const workspace = buildChannelWorkspace(channel, members, [], [], [], []);
+  const packet = buildChannelKnowledgePacket(
+    workspace,
+    {
+      channelId: 'channel-sales',
+      updatedAt: '2026-05-21T09:00:00.000Z',
+      primaryTheme: 'ROI 证明材料',
+      consensus: [],
+      relationships: ['ROI 证明材料 ↔ 预算审批链条'],
+      tacitPatterns: ['champion 能否把价值转译给预算委员会，是中型客户推进的关键默会模式。'],
+      scenarios: ['销售需要帮助 champion 在预算委员会前复述采购价值。'],
+      openQuestions: ['优先选择哪些行业进入试点？'],
+      knowledgeCandidates: [],
+      relatedIdeas: [],
+      evidenceTrailCount: 0,
+    },
+    [],
+    [],
+    '2026-05-21T09:00:00.000Z',
+  );
+
+  it('summarizes what AI can do in the channel and what needs admin confirmation', () => {
+    const policy = buildChannelGovernancePolicy(workspace, packet);
+
+    expect(policy.admins).toEqual(['销售负责人']);
+    expect(policy.aiParticipants).toEqual(['AI 专家同事']);
+    expect(policy.aiParticipation).toMatchObject({
+      mode: '协作',
+      canObserve: true,
+      canRespondWhenMentioned: true,
+      canProactivelySuggest: true,
+    });
+    expect(policy.knowledgeSync).toMatchObject({
+      visibility: 'channel_members',
+      reviewStatus: 'pending_admin_review',
+      canSyncToKnowledgeBase: false,
+      requiresAdminApproval: true,
+    });
+    expect(policy.roleAssignments).toEqual([
+      expect.objectContaining({
+        memberId: 'member-owner',
+        name: '销售负责人',
+        governanceRole: 'channel_admin',
+        canInviteMembers: true,
+        canApproveKnowledge: true,
+        canApproveHighRiskActions: true,
+      }),
+      expect.objectContaining({
+        memberId: 'member-product',
+        name: '产品经理',
+        governanceRole: 'channel_member',
+        canInviteMembers: false,
+        canApproveKnowledge: false,
+      }),
+      expect.objectContaining({
+        memberId: 'member-ai',
+        name: 'AI 专家同事',
+        governanceRole: 'ai_expert_colleague',
+        canProposeKnowledge: true,
+        canApproveKnowledge: false,
+      }),
+    ]);
+    expect(policy.knowledgeRecommendation).toMatchObject({
+      status: 'pending_admin_review',
+      requiresAdminConfirmation: true,
+      approverIds: ['member-owner'],
+      confirmationAction: '频道管理员确认后写入知识库 outbox',
+    });
+    expect(policy.crossChannelReferences).toMatchObject({
+      canDiscoverRelatedContent: true,
+      canRecommendIntoChannel: false,
+      requiresSourceAdminConfirmation: true,
+      requiresTargetAdminConfirmation: true,
+      visibility: 'channel_members',
+    });
+    expect(policy.approvalChain.find((step) => step.riskLevel === 'L3')).toMatchObject({
+      riskLevel: 'L3',
+      requiredApproverRole: '频道创建者',
+      requiredApproverCount: 1,
+      actionScope: 'external_write',
+    });
+    expect(policy.riskRules.map((rule) => rule.riskLevel)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4']);
+  });
+
+  it('allows low-risk AI recommendations but blocks high-risk external actions before approval', () => {
+    const policy = buildChannelGovernancePolicy(workspace, packet);
+
+    expect(
+      evaluateAiActionPermission(policy, {
+        action: 'suggest_research_task',
+        riskLevel: 'L1',
+      }),
+    ).toMatchObject({
+      decision: 'allowed_with_log',
+      requiresAdminApproval: false,
+    });
+    expect(
+      evaluateAiActionPermission(policy, {
+        action: 'push_project_handoff',
+        riskLevel: 'L3',
+      }),
+    ).toMatchObject({
+      decision: 'blocked_until_approval',
+      requiresAdminApproval: true,
+    });
+    expect(
+      evaluateAiActionPermission(policy, {
+        action: 'push_project_handoff',
+        riskLevel: 'L3',
+        hasAdminApproval: true,
+      }),
+    ).toMatchObject({
+      decision: 'allowed_after_approval',
+      requiresAdminApproval: true,
+    });
+  });
+
+  it('blocks cross-channel recommendations until source and target channel admins confirm', () => {
+    const policy = buildChannelGovernancePolicy(workspace, packet);
+
+    expect(
+      evaluateAiActionPermission(policy, {
+        action: 'recommend_cross_channel_content',
+        riskLevel: 'L2',
+      }),
+    ).toMatchObject({
+      decision: 'blocked_until_approval',
+      requiresAdminApproval: true,
+      reason: '跨频道关联可被 AI 发现，但推荐到频道前需要来源频道和目标频道管理员确认。',
+    });
+    expect(
+      evaluateAiActionPermission(policy, {
+        action: 'recommend_cross_channel_content',
+        riskLevel: 'L2',
+        hasAdminApproval: true,
+      }),
+    ).toMatchObject({
+      decision: 'allowed_after_approval',
+      requiresAdminApproval: true,
+    });
+  });
+});
+
+describe('buildChannelSummarySnapshot', () => {
+  it('summarizes a channel into AI-friendly tacit knowledge, relationships, patterns, and scenarios', () => {
+    const channel: Channel = {
+      id: 'channel-sales',
+      name: '中型客户转化',
+      type: '议题型',
+      status: 'Active',
+      aiMode: '协作',
+      members: 3,
+      summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+    };
+    const workspace = buildChannelWorkspace(
+      channel,
+      [
+        {
+          id: 'member-owner',
+          channelId: 'channel-sales',
+          name: '销售负责人',
+          kind: 'human',
+          role: '频道创建者',
+          presence: 'online',
+          isAdmin: true,
+        },
+        {
+          id: 'member-ai',
+          channelId: 'channel-sales',
+          name: 'AI 专家同事',
+          kind: 'ai',
+          role: '专家同事',
+          presence: 'online',
+          aiMode: '协作',
+        },
+      ],
+      [
+        {
+          id: 'message-1',
+          channelId: 'channel-sales',
+          authorId: 'member-owner',
+          authorName: '销售负责人',
+          authorKind: 'human',
+          authorRole: '频道创建者',
+          content: 'champion 无法把价值讲给预算委员会。',
+          createdAt: '2026-05-20T09:00:00.000Z',
+          kind: 'message',
+        },
+      ],
+      [
+        {
+          id: 'topic-roi-proof',
+          title: 'ROI 证明材料',
+          status: 'Active',
+          heat: 86,
+          channelIds: ['channel-sales'],
+          change: 'Rising',
+        },
+        {
+          id: 'topic-budget-approval',
+          title: '预算审批链条',
+          status: 'Emerging',
+          heat: 72,
+          channelIds: ['channel-sales'],
+          change: 'New',
+        },
+      ],
+      [
+        {
+          id: 'diff-1',
+          title: '讨论重心转向 ROI 证明不足',
+          type: 'Shifted',
+          channelId: 'channel-sales',
+          evidenceCount: 4,
+          confidence: 0.82,
+          suggestedAction: '启动研究任务。',
+        },
+      ],
+      [
+        {
+          id: 'action-1',
+          title: '生成 ROI 证明材料调研任务',
+          riskLevel: 'L1',
+          priority: 'P1',
+          status: 'Running',
+        },
+      ],
+    );
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助 champion 在内部预算审批中证明采购价值。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof', 'topic-budget-approval'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料提高内部推动能力', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const summary = buildChannelSummarySnapshot(workspace, [idea], [
+      {
+        id: 'kc-diff-1',
+        type: 'CognitiveDiff',
+        title: '预算审批链条成为新增高频主题',
+        summary: '预算审批链条成为新增高频主题',
+        sourceChannelId: 'channel-sales',
+        evidenceIds: ['diff-1'],
+        confidence: 0.74,
+        sensitivity: 'internal',
+        reviewStatus: 'auto_synced_temporary',
+        targetZone: '临时区',
+      },
+    ]);
+
+    expect(summary.primaryTheme).toBe('ROI 证明材料');
+    expect(summary.relationships).toContain('ROI 证明材料 ↔ 预算审批链条');
+    expect(summary.tacitPatterns[0]).toContain('champion');
+    expect(summary.scenarios[0]).toContain('预算委员会');
+    expect(summary.openQuestions[0]).toContain('行业');
+    expect(summary.knowledgeCandidates).toEqual(['预算审批链条成为新增高频主题']);
+    expect(summary.relatedIdeas).toEqual(['行业化 ROI 证明材料']);
+  });
+});
+
+describe('buildChannelKnowledgePacket', () => {
+  it('turns channel tacit knowledge into a permissioned knowledge-base handoff packet', () => {
+    const channel: Channel = {
+      id: 'channel-sales',
+      name: '中型客户转化',
+      type: '议题型',
+      status: 'Active',
+      aiMode: '协作',
+      members: 3,
+      summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+    };
+    const workspace = buildChannelWorkspace(
+      channel,
+      [
+        {
+          id: 'member-owner',
+          channelId: 'channel-sales',
+          name: '销售负责人',
+          kind: 'human',
+          role: '频道创建者',
+          presence: 'online',
+          isAdmin: true,
+        },
+        {
+          id: 'member-ai',
+          channelId: 'channel-sales',
+          name: 'AI 专家同事',
+          kind: 'ai',
+          role: '专家同事',
+          presence: 'online',
+          aiMode: '协作',
+        },
+      ],
+      [
+        {
+          id: 'message-1',
+          channelId: 'channel-sales',
+          authorId: 'member-owner',
+          authorName: '销售负责人',
+          authorKind: 'human',
+          authorRole: '频道创建者',
+          content: 'champion 无法把价值讲给预算委员会。',
+          createdAt: '2026-05-20T09:00:00.000Z',
+          kind: 'message',
+        },
+      ],
+      [
+        {
+          id: 'topic-roi-proof',
+          title: 'ROI 证明材料',
+          status: 'Active',
+          heat: 86,
+          channelIds: ['channel-sales'],
+          change: 'Rising',
+        },
+        {
+          id: 'topic-budget-approval',
+          title: '预算审批链条',
+          status: 'Emerging',
+          heat: 72,
+          channelIds: ['channel-sales'],
+          change: 'New',
+        },
+      ],
+      [
+        {
+          id: 'diff-1',
+          title: '讨论重心转向 ROI 证明不足',
+          type: 'Shifted',
+          channelId: 'channel-sales',
+          evidenceCount: 4,
+          confidence: 0.82,
+          suggestedAction: '启动研究任务。',
+        },
+      ],
+      [
+        {
+          id: 'action-1',
+          title: '生成 ROI 证明材料调研任务',
+          riskLevel: 'L1',
+          priority: 'P1',
+          status: 'Running',
+        },
+      ],
+    );
+    const summary = buildChannelSummarySnapshot(workspace, [], []);
+
+    const packet = buildChannelKnowledgePacket(workspace, summary, [], [], '2026-05-20T12:00:00.000Z');
+
+    expect(packet).toMatchObject({
+      id: 'ckp-channel-sales-2026-05-20',
+      sourceChannelId: 'channel-sales',
+      targetKnowledgeBase: 'external-knowledge-base',
+      reviewStatus: 'pending_admin_review',
+      sensitivity: 'internal',
+      permission: {
+        visibility: 'channel_members',
+        requiresAdminApproval: true,
+        adminRole: '频道创建者',
+      },
+    });
+    expect(packet.blocks.map((block) => block.type)).toEqual([
+      'relationship',
+      'pattern',
+      'scenario',
+      'open_question',
+    ]);
+    expect(packet.vectorHints.topics).toEqual(['ROI 证明材料', '预算审批链条']);
+    expect(packet.vectorHints.retrievalScenarios[0]).toContain('预算委员会');
+    expect(packet.traceability.messageIds).toEqual(['message-1']);
+    expect(packet.traceability.diffIds).toEqual(['diff-1']);
+  });
+
+  it('lets a channel admin approve the packet for knowledge-base sync', () => {
+    const packet = buildChannelKnowledgePacket(
+      buildChannelWorkspace(
+        {
+          id: 'channel-sales',
+          name: '中型客户转化',
+          type: '议题型',
+          status: 'Active',
+          aiMode: '协作',
+          members: 1,
+          summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+        },
+        [],
+        [],
+        [],
+        [],
+        [],
+      ),
+      {
+        channelId: 'channel-sales',
+        updatedAt: '2026-05-20T12:00:00.000Z',
+        primaryTheme: 'ROI 证明材料',
+        consensus: [],
+        relationships: ['ROI 证明材料 ↔ 预算审批链条'],
+        tacitPatterns: ['champion 能否把价值转译给预算委员会，是中型客户推进的关键默会模式。'],
+        scenarios: ['销售需要帮助 champion 在预算委员会前复述采购价值。'],
+        openQuestions: ['优先选择哪些行业进入试点？'],
+        knowledgeCandidates: [],
+        relatedIdeas: [],
+        evidenceTrailCount: 0,
+      },
+      [],
+      [],
+      '2026-05-20T12:00:00.000Z',
+    );
+
+    const result = reviewChannelKnowledgePacket(packet, 'approve', '销售负责人');
+
+    expect(result.item.reviewStatus).toBe('approved_for_sync');
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel_knowledge.approved',
+      actor: '销售负责人',
+      targetId: 'ckp-channel-sales-2026-05-20',
+      targetType: 'ChannelKnowledgePacket',
+    });
+  });
+});
+
+describe('channel idea candidates', () => {
+  const channel: Channel = {
+    id: 'channel-sales',
+    name: '中型客户转化',
+    type: '议题型',
+    status: 'Active',
+    aiMode: '协作',
+    members: 3,
+    summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+  };
+  const workspace = buildChannelWorkspace(
+    channel,
+    [
+      {
+        id: 'member-owner',
+        channelId: 'channel-sales',
+        name: '销售负责人',
+        kind: 'human',
+        role: '频道创建者',
+        presence: 'online',
+        isAdmin: true,
+      },
+      {
+        id: 'member-ai',
+        channelId: 'channel-sales',
+        name: 'AI 专家同事',
+        kind: 'ai',
+        role: '专家同事',
+        presence: 'online',
+        aiMode: '协作',
+      },
+    ],
+    [
+      {
+        id: 'message-1',
+        channelId: 'channel-sales',
+        authorId: 'member-owner',
+        authorName: '销售负责人',
+        authorKind: 'human',
+        authorRole: '频道创建者',
+        content: 'champion 无法把价值讲给预算委员会。',
+        createdAt: '2026-05-20T09:00:00.000Z',
+        kind: 'message',
+      },
+    ],
+    [
+      {
+        id: 'topic-roi-proof',
+        title: 'ROI 证明材料',
+        status: 'Active',
+        heat: 86,
+        channelIds: ['channel-sales'],
+        change: 'Rising',
+      },
+      {
+        id: 'topic-budget-approval',
+        title: '预算审批链条',
+        status: 'Emerging',
+        heat: 72,
+        channelIds: ['channel-sales'],
+        change: 'New',
+      },
+    ],
+    [
+      {
+        id: 'diff-1',
+        title: '讨论重心转向 ROI 证明不足',
+        type: 'Shifted',
+        channelId: 'channel-sales',
+        evidenceCount: 4,
+        confidence: 0.82,
+        suggestedAction: '启动研究任务。',
+      },
+    ],
+    [],
+  );
+  const summary = buildChannelSummarySnapshot(workspace, [], [], '2026-05-21T09:00:00.000Z');
+  const packet = buildChannelKnowledgePacket(workspace, summary, [], [], '2026-05-21T09:00:00.000Z');
+
+  it('turns a channel summary and knowledge packet into a reviewable Idea candidate', () => {
+    const candidate = buildChannelIdeaCandidate(
+      workspace,
+      summary,
+      packet,
+      '2026-05-21T09:00:00.000Z',
+    );
+
+    expect(candidate).toMatchObject({
+      id: 'cic-channel-sales-2026-05-21',
+      sourceChannelId: 'channel-sales',
+      sourceKnowledgePacketId: 'ckp-channel-sales-2026-05-21',
+      reviewStatus: 'suggested',
+      title: '预算委员会价值转译助手',
+      idea: {
+        id: 'idea-channel-sales-2026-05-21',
+        title: '预算委员会价值转译助手',
+        status: 'Enriched Idea',
+        sourceChannelId: 'channel-sales',
+        relatedTopicIds: ['topic-roi-proof', 'topic-budget-approval'],
+        productType: 'AI Agent/自动化型',
+      },
+    });
+    expect(candidate.rationale[0]).toContain('ROI 证明材料 ↔ 预算审批链条');
+    expect(candidate.idea.summary).toContain('champion');
+    expect(candidate.idea.evidence.map((item) => item.id)).toEqual([
+      'cic-channel-sales-2026-05-21-evidence-messages',
+      'cic-channel-sales-2026-05-21-evidence-diffs',
+    ]);
+    expect(candidate.idea.assumptions.map((item) => item.status)).toEqual(['supported', 'needs-experiment']);
+    expect(candidate.idea.successMetrics).toContain('预算审批阶段推进率');
+    expect(candidate.idea.knowledgeLinks).toEqual(['ckp-channel-sales-2026-05-21']);
+  });
+
+  it('lets a channel admin accept the candidate into the Idea Center research flow', () => {
+    const candidate = buildChannelIdeaCandidate(
+      workspace,
+      summary,
+      packet,
+      '2026-05-21T09:00:00.000Z',
+    );
+
+    const result = reviewChannelIdeaCandidate(candidate, 'accept', '销售负责人');
+
+    expect(result.item.reviewStatus).toBe('accepted_for_research');
+    expect(result.item.idea.status).toBe('Researching');
+    expect(result.auditEvent).toMatchObject({
+      action: 'idea_candidate.accepted',
+      actor: '销售负责人',
+      targetId: 'cic-channel-sales-2026-05-21',
+      targetType: 'ChannelIdeaCandidate',
+    });
+    expect(buildAiEventPanelContext(result.auditEvent)).toMatchObject({
+      primaryActionLabel: '查看 Idea 池',
+      primaryView: 'ideas',
+    });
+  });
+});
+
+describe('composeChannelMessage', () => {
+  const channel: Channel = {
+    id: 'channel-sales',
+    name: '中型客户转化',
+    type: '议题型',
+    status: 'Active',
+    aiMode: '协作',
+    members: 3,
+    summary: '围绕中型客户预算审批、ROI 证明和销售推进阻塞进行讨论。',
+  };
+  const human: ChannelMember = {
+    id: 'member-owner',
+    channelId: 'channel-sales',
+    name: '销售负责人',
+    kind: 'human',
+    role: '频道创建者',
+    presence: 'online',
+    isAdmin: true,
+  };
+  const ai: ChannelMember = {
+    id: 'member-ai',
+    channelId: 'channel-sales',
+    name: 'AI 专家同事',
+    kind: 'ai',
+    role: '专家同事',
+    presence: 'online',
+    aiMode: '协作',
+  };
+
+  it('creates a human channel message without AI intervention for ordinary text', () => {
+    const result = composeChannelMessage({
+      channel,
+      content: '客户希望能直接复用一页 ROI 材料。',
+      currentMessageCount: 2,
+      humanActor: human,
+      aiActor: ai,
+      now: '2026-05-20T12:00:00.000Z',
+    });
+
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({
+      id: 'message-channel-sales-3',
+      authorName: '销售负责人',
+      kind: 'message',
+      content: '客户希望能直接复用一页 ROI 材料。',
+    });
+    expect(result.auditEvent).toBeUndefined();
+    expect(result.openSmartLink).toBeUndefined();
+  });
+
+  it('adds an AI insight, audit event, and summary jump when the user mentions @AI', () => {
+    const result = composeChannelMessage({
+      channel,
+      content: '@AI 帮我提炼这里的默会知识，尤其是 champion 和预算委员会的关系。',
+      currentMessageCount: 2,
+      humanActor: human,
+      aiActor: ai,
+      now: '2026-05-20T12:00:00.000Z',
+    });
+
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[1]).toMatchObject({
+      id: 'message-channel-sales-4-ai',
+      authorName: 'AI 专家同事',
+      kind: 'ai_insight',
+    });
+    expect(result.messages[1].content).toContain('默会知识');
+    expect(result.openSmartLink).toBe('summary');
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel.ai_intervened',
+      targetId: 'channel-sales',
+      targetType: 'Channel',
+      actor: 'AI 专家同事',
+    });
+  });
+});
+
+describe('resolveAiEventPanelState', () => {
+  const event: AuditEvent = {
+    id: 'audit-1',
+    action: 'learning.synced',
+    actor: 'knowledge-admin',
+    targetId: 'learning-1',
+    targetType: 'WorkOrderLearningEntry',
+    summary: '同步执行学习到知识库',
+    createdAt: new Date(0).toISOString(),
+  };
+
+  it('keeps the AI event panel hidden when there are no trigger events and the user did not open it', () => {
+    expect(resolveAiEventPanelState([], false)).toMatchObject({
+      isVisible: false,
+      triggerCount: 0,
+    });
+  });
+
+  it('shows the AI event panel after a trigger event or user request', () => {
+    expect(resolveAiEventPanelState([event], false)).toMatchObject({
+      isVisible: true,
+      triggerCount: 1,
+      latestEvent: event,
+    });
+    expect(resolveAiEventPanelState([], true)).toMatchObject({
+      isVisible: true,
+      triggerCount: 0,
+    });
+  });
+
+  it('allows the user to dismiss existing AI events until a new trigger opens it again', () => {
+    expect(resolveAiEventPanelState([event], false, true)).toMatchObject({
+      isVisible: false,
+      triggerCount: 1,
+      latestEvent: event,
+    });
+  });
+});
+
+describe('buildAiEventPanelContext', () => {
+  it('maps the latest AI event to a source label and recommended navigation target', () => {
+    const event: AuditEvent = {
+      id: 'audit-channel-sales-channel.ai_intervened',
+      action: 'channel.ai_intervened',
+      actor: 'AI 专家同事',
+      targetId: 'channel-sales',
+      targetType: 'Channel',
+      summary: 'AI 专家同事已介入频道讨论并更新每日洞察建议',
+      createdAt: new Date(0).toISOString(),
+    };
+
+    expect(buildAiEventPanelContext(event)).toMatchObject({
+      sourceLabel: '频道讨论',
+      primaryActionLabel: '打开每日洞察',
+      primaryView: 'channels',
+    });
+  });
+});
+
+describe('buildProjectInitiationPackage', () => {
+  it('builds a project package draft with assumptions, risks, metrics, and knowledge links from an idea', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    expect(projectPackage.status).toBe('draft');
+    expect(projectPackage.ideaId).toBe('idea-roi');
+    expect(projectPackage.projectType).toBe('运营实验型');
+    expect(projectPackage.summary.readinessScore).toBe(76);
+    expect(projectPackage.assumptions).toHaveLength(1);
+    expect(projectPackage.risks[0].description).toBe('客户不信任 ROI 假设');
+    expect(projectPackage.knowledgeLinks[0].id).toBe('knowledge-budget-approval');
+  });
+});
+
+describe('evaluateProjectQualityGate', () => {
+  it('allows a project draft when required evidence, assumptions, metrics, risks, and knowledge links exist', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const gate = evaluateProjectQualityGate(idea);
+
+    expect(gate.canCreateDraft).toBe(true);
+    expect(gate.checks.every((check) => check.passed)).toBe(true);
+  });
+
+  it('blocks a project draft when metrics and knowledge links are missing', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-weak',
+      title: '模糊想法',
+      status: 'Raw Idea',
+      summary: '还没有明确论证。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: [],
+      evidence: [],
+      assumptions: [],
+      successMetrics: [],
+      risks: [],
+      knowledgeLinks: [],
+      productType: '产品功能型',
+    };
+
+    const gate = evaluateProjectQualityGate(idea);
+
+    expect(gate.canCreateDraft).toBe(false);
+    expect(gate.blockers).toContain('至少一条证据');
+    expect(gate.blockers).toContain('至少一个成功指标');
+    expect(gate.blockers).toContain('至少一个知识库引用或知识缺口说明');
+  });
+});
+
+describe('buildKnowledgeCandidates', () => {
+  it('turns cognitive diffs and ideas into knowledge candidates with evidence and review states', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+    const diff: CognitiveDiff = {
+      id: 'diff-1',
+      title: '预算审批链条成为新增高频主题',
+      type: 'Rising',
+      channelId: 'channel-sales',
+      evidenceCount: 4,
+      confidence: 0.74,
+      suggestedAction: '建议创建频道：中型客户 ROI 证明机制。',
+    };
+
+    const candidates = buildKnowledgeCandidates([idea], [diff]);
+
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]).toMatchObject({
+      id: 'kc-diff-1',
+      type: 'CognitiveDiff',
+      reviewStatus: 'auto_synced_temporary',
+      targetZone: '临时区',
+    });
+    expect(candidates[1]).toMatchObject({
+      id: 'kc-idea-roi',
+      type: 'IdeaRecord',
+      reviewStatus: 'pending_human_review',
+      targetZone: '候选区',
+    });
+    expect(candidates[1].evidenceIds).toEqual(['ev-1']);
+  });
+});
+
+describe('workflow transitions', () => {
+  it('approves an action item and records an audit event', () => {
+    const action: ActionItem = {
+      id: 'action-1',
+      title: '建议创建频道',
+      riskLevel: 'L2',
+      priority: 'P1',
+      status: 'Suggested',
+    };
+
+    const result = transitionActionItem(action, 'approve', 'channel-admin');
+
+    expect(result.item.status).toBe('Approved');
+    expect(result.auditEvent).toMatchObject({
+      action: 'action.approved',
+      actor: 'channel-admin',
+      targetId: 'action-1',
+      targetType: 'ActionItem',
+    });
+  });
+
+  it('approves a knowledge candidate and records an audit event', () => {
+    const candidate = buildKnowledgeCandidates([], [
+      {
+        id: 'diff-1',
+        title: '预算审批链条成为新增高频主题',
+        type: 'Rising',
+        channelId: 'channel-sales',
+        evidenceCount: 4,
+        confidence: 0.74,
+        suggestedAction: '建议创建频道：中型客户 ROI 证明机制。',
+      },
+    ])[0];
+
+    const result = reviewKnowledgeCandidate(candidate, 'approve', 'knowledge-admin');
+
+    expect(result.item.reviewStatus).toBe('approved');
+    expect(result.auditEvent).toMatchObject({
+      action: 'knowledge.approved',
+      actor: 'knowledge-admin',
+      targetId: 'kc-diff-1',
+      targetType: 'KnowledgeCandidate',
+    });
+  });
+
+  it('submits a project package for approval only when the quality gate passes', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+    const projectPackage = buildProjectInitiationPackage(idea);
+    const gate = evaluateProjectQualityGate(idea);
+
+    const result = submitProjectPackageForApproval(projectPackage, gate, 'project-owner');
+
+    expect(result.item.status).toBe('pending_approval');
+    expect(result.auditEvent.action).toBe('project.submitted_for_approval');
+  });
+
+  it('approves a pending project package and records an audit event', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'pending_approval' as const,
+    };
+
+    const result = approveProjectPackage(projectPackage, 'project-admin');
+
+    expect(result.item.status).toBe('approved');
+    expect(result.auditEvent).toMatchObject({
+      action: 'project.approved',
+      actor: 'project-admin',
+      targetType: 'ProjectInitiationPackage',
+    });
+  });
+});
+
+describe('buildProductionPipeline', () => {
+  const idea: IdeaRecord = {
+    id: 'idea-roi',
+    title: '行业化 ROI 证明材料',
+    status: 'Project Candidate',
+    summary: '帮助中型客户 champion 完成内部预算审批。',
+    sourceChannelId: 'channel-sales',
+    relatedTopicIds: ['topic-roi-proof'],
+    evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+    assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+    successMetrics: ['预算审批阶段推进率'],
+    risks: ['客户不信任 ROI 假设'],
+    knowledgeLinks: ['knowledge-budget-approval'],
+    productType: '运营实验型',
+  };
+
+  it('turns a project package into traceable production workstreams and stage gates', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'pending_approval' as const,
+    };
+
+    const pipeline = buildProductionPipeline(projectPackage);
+    const tasks = pipeline.workstreams.flatMap((workstream) => workstream.tasks);
+
+    expect(pipeline.projectPackageId).toBe('pip-idea-roi');
+    expect(pipeline.lifecycle).toBe('waiting_project_approval');
+    expect(pipeline.workstreams.map((workstream) => workstream.name)).toEqual([
+      '研究与定义',
+      '方案与生产',
+      '上线与学习',
+    ]);
+    expect(tasks.some((task) => task.linkedAssumptionIds.includes('asm-1'))).toBe(true);
+    expect(tasks.some((task) => task.linkedRiskIds.includes('idea-roi-risk-1'))).toBe(true);
+    expect(tasks.some((task) => task.linkedKnowledgeIds.includes('knowledge-budget-approval'))).toBe(true);
+    expect(tasks.some((task) => task.successMetric === '预算审批阶段推进率')).toBe(true);
+    expect(pipeline.stageGates[0]).toMatchObject({
+      name: '立项审批',
+      status: 'pending_human',
+    });
+  });
+
+  it('marks the approval gate as passed once the project package is approved', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+
+    const pipeline = buildProductionPipeline(projectPackage);
+
+    expect(pipeline.lifecycle).toBe('ready_for_production');
+    expect(pipeline.stageGates[0]).toMatchObject({
+      name: '立项审批',
+      status: 'passed',
+    });
+  });
+
+  it('turns production tasks into AI executable work orders with artifacts and traceability', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const riskWorkOrder = workOrders.find((workOrder) => workOrder.linkedRiskIds.includes('idea-roi-risk-1'));
+
+    expect(workOrders).toHaveLength(4);
+    expect(workOrders[0]).toMatchObject({
+      id: 'work-order-pip-idea-roi-task-assumption-asm-1',
+      pipelineId: 'pipeline-pip-idea-roi',
+      workstreamName: '研究与定义',
+      agentRole: 'AI 研究员',
+      status: 'ready',
+      autonomyLevel: 'L2_execute_with_review',
+      linkedAssumptionIds: ['asm-1'],
+    });
+    expect(workOrders[0].expectedArtifacts).toHaveLength(3);
+    expect(riskWorkOrder).toMatchObject({
+      status: 'awaiting_human',
+      requiresHumanApproval: true,
+      autonomyLevel: 'L1_assist',
+    });
+  });
+
+  it('blocks AI work orders until the production pipeline is approved', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'pending_approval' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const summary = summarizeProductionWorkOrders(workOrders);
+
+    expect(workOrders.every((workOrder) => workOrder.status === 'blocked')).toBe(true);
+    expect(workOrders[0].blockedReason).toBe('项目交接尚未进入 ready_for_production');
+    expect(summary).toMatchObject({
+      total: 4,
+      blocked: 4,
+      ready: 0,
+      approvalRequired: 1,
+    });
+  });
+
+  it('summarizes the approved pipeline into a production activation plan with ontology nodes and autonomy lanes', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const plan = buildProductionActivationPlan(projectPackage, pipeline, workOrders, handoff);
+
+    expect(plan).toMatchObject({
+      id: 'activation-pipeline-pip-idea-roi',
+      pipelineId: 'pipeline-pip-idea-roi',
+      status: 'ready_to_launch',
+      readiness: {
+        canLaunch: true,
+        blockers: [],
+      },
+      autonomySummary: {
+        l1Assist: 1,
+        l2Review: 2,
+        l3Autonomous: 1,
+        humanApprovalRequired: 1,
+      },
+    });
+    expect(plan.capabilityNodes.map((node) => node.type)).toEqual([
+      'agent_capability',
+      'knowledge_constraint',
+      'risk_control',
+      'data_metric',
+    ]);
+    expect(plan.capabilityNodes.find((node) => node.type === 'knowledge_constraint')).toMatchObject({
+      label: 'knowledge-budget-approval',
+      sourceRefs: ['knowledge-budget-approval'],
+    });
+    expect(plan.launchSequence.map((step) => step.status)).toEqual([
+      'ready',
+      'ready',
+      'waiting_human',
+      'ready',
+    ]);
+  });
+
+  it('keeps the production activation plan blocked while approval or project handoff is missing', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'pending_approval' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const plan = buildProductionActivationPlan(projectPackage, pipeline, workOrders, handoff);
+
+    expect(plan.status).toBe('blocked');
+    expect(plan.readiness.canLaunch).toBe(false);
+    expect(plan.readiness.blockers).toEqual(['立项包尚未审批通过', '项目系统交接包未就绪']);
+    expect(plan.launchSequence.every((step) => step.status === 'blocked')).toBe(true);
+  });
+
+  it('moves an AI work order through approval, running, and completion with audit events', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const riskWorkOrder = buildProductionWorkOrders(pipeline).find((workOrder) =>
+      workOrder.linkedRiskIds.includes('idea-roi-risk-1'),
+    );
+    if (!riskWorkOrder) {
+      throw new Error('Risk work order missing');
+    }
+
+    const approved = transitionProductionWorkOrder(riskWorkOrder, 'approve', 'project-admin');
+    const running = transitionProductionWorkOrder(approved.item, 'start', 'ai-worker');
+    const completed = transitionProductionWorkOrder(running.item, 'complete', 'ai-worker');
+
+    expect(approved.item.status).toBe('ready');
+    expect(approved.auditEvent.action).toBe('work_order.approved');
+    expect(running.item.status).toBe('running');
+    expect(running.auditEvent.action).toBe('work_order.started');
+    expect(completed.item).toMatchObject({
+      status: 'completed',
+      expectedArtifacts: [
+        { status: 'accepted' },
+        { status: 'accepted' },
+        { status: 'accepted' },
+      ],
+    });
+    expect(completed.auditEvent).toMatchObject({
+      action: 'work_order.completed',
+      targetType: 'ProductionWorkOrder',
+    });
+  });
+
+  it('turns completed AI work orders into learning entries ready for knowledge sync', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrder = buildProductionWorkOrders(pipeline).find((item) => item.linkedAssumptionIds.includes('asm-1'));
+    if (!workOrder) {
+      throw new Error('Assumption work order missing');
+    }
+
+    const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+    const completed = transitionProductionWorkOrder(running.item, 'complete', 'ai-worker');
+    const learningEntries = buildWorkOrderLearningEntries([workOrder, completed.item]);
+
+    expect(learningEntries).toHaveLength(1);
+    expect(learningEntries[0]).toMatchObject({
+      id: `learning-${completed.item.id}`,
+      workOrderId: completed.item.id,
+      pipelineId: 'pipeline-pip-idea-roi',
+      type: 'assumption_validation',
+      targetKnowledgeZone: '证据库',
+      syncStatus: 'ready_to_sync',
+      traceability: {
+        assumptionIds: ['asm-1'],
+        riskIds: [],
+        knowledgeIds: [],
+      },
+    });
+    expect(learningEntries[0].sourceArtifactIds).toEqual(
+      completed.item.expectedArtifacts.map((artifact) => artifact.id),
+    );
+  });
+
+  it('syncs a learning entry back to the knowledge gateway with an audit event', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrder = buildProductionWorkOrders(pipeline).find((item) => item.successMetric === '预算审批阶段推进率');
+    if (!workOrder) {
+      throw new Error('Metric work order missing');
+    }
+
+    const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+    const completed = transitionProductionWorkOrder(running.item, 'complete', 'ai-worker');
+    const [learningEntry] = buildWorkOrderLearningEntries([completed.item]);
+    const result = syncWorkOrderLearningEntry(learningEntry, 'knowledge-admin');
+
+    expect(result.item).toMatchObject({
+      syncStatus: 'synced',
+      targetKnowledgeZone: '指标库',
+      syncedAt: new Date(0).toISOString(),
+    });
+    expect(result.auditEvent).toMatchObject({
+      action: 'learning.synced',
+      actor: 'knowledge-admin',
+      targetType: 'WorkOrderLearningEntry',
+      targetId: learningEntry.id,
+    });
+  });
+
+  it('summarizes synced learning entries into a closed-loop review with metric signals and suggested actions', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const completedWorkOrders = workOrders
+      .filter((workOrder) => workOrder.linkedAssumptionIds.includes('asm-1') || workOrder.successMetric)
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+        return transitionProductionWorkOrder(running.item, 'complete', 'ai-worker').item;
+      });
+    const syncedEntries = buildWorkOrderLearningEntries(completedWorkOrders).map(
+      (entry) => syncWorkOrderLearningEntry(entry, 'knowledge-admin').item,
+    );
+
+    const review = buildLearningLoopReview(projectPackage, pipeline, syncedEntries);
+
+    expect(review).toMatchObject({
+      id: 'learning-loop-pipeline-pip-idea-roi',
+      projectTitle: '行业化 ROI 证明材料',
+      status: 'closed_loop',
+      totalLearningEntries: 2,
+      syncedLearningEntries: 2,
+    });
+    expect(review.metricSignals.map((signal) => signal.label)).toEqual(['预算审批阶段推进率']);
+    expect(review.suggestedActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceLearningEntryId: expect.stringContaining('task-assumption-asm-1'),
+          priority: 'P2',
+          riskLevel: 'L1',
+        }),
+        expect.objectContaining({
+          sourceLearningEntryId: expect.stringContaining('task-metric-'),
+          priority: 'P1',
+          riskLevel: 'L1',
+        }),
+      ]),
+    );
+  });
+
+  it('promotes a review suggestion into an action item with audit traceability', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrder = buildProductionWorkOrders(pipeline).find((item) => item.linkedAssumptionIds.includes('asm-1'));
+    if (!workOrder) {
+      throw new Error('Assumption work order missing');
+    }
+    const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+    const completed = transitionProductionWorkOrder(running.item, 'complete', 'ai-worker');
+    const [entry] = buildWorkOrderLearningEntries([completed.item]).map(
+      (item) => syncWorkOrderLearningEntry(item, 'knowledge-admin').item,
+    );
+    const review = buildLearningLoopReview(projectPackage, pipeline, [entry]);
+    const action = review.suggestedActions[0];
+
+    const result = promoteLearningReviewAction(action, 'review-admin');
+
+    expect(result.item).toMatchObject({
+      id: `action-${action.id}`,
+      title: action.title,
+      priority: action.priority,
+      riskLevel: action.riskLevel,
+      status: 'Suggested',
+    });
+    expect(result.auditEvent).toMatchObject({
+      action: 'learning.action_promoted',
+      actor: 'review-admin',
+      targetType: 'ActionItem',
+      targetId: `action-${action.id}`,
+    });
+  });
+});
+
+describe('project handoff payload', () => {
+  const idea: IdeaRecord = {
+    id: 'idea-roi',
+    title: '行业化 ROI 证明材料',
+    status: 'Project Candidate',
+    summary: '帮助中型客户 champion 完成内部预算审批。',
+    sourceChannelId: 'channel-sales',
+    relatedTopicIds: ['topic-roi-proof'],
+    evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+    assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+    successMetrics: ['预算审批阶段推进率'],
+    risks: ['客户不信任 ROI 假设'],
+    knowledgeLinks: ['knowledge-budget-approval'],
+    productType: '运营实验型',
+  };
+
+  it('flattens an approved production pipeline into an external project handoff payload', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    expect(handoff.status).toBe('ready');
+    expect(handoff.targetSystem).toBe('project-management-system');
+    expect(handoff.project).toMatchObject({
+      externalKey: 'pip-idea-roi',
+      title: '行业化 ROI 证明材料',
+      projectType: '运营实验型',
+    });
+    expect(handoff.workItems).toHaveLength(pipeline.workstreams.flatMap((workstream) => workstream.tasks).length);
+    expect(handoff.workItems[0]).toMatchObject({
+      parentWorkstreamName: '研究与定义',
+      externalStatus: 'todo',
+      traceability: {
+        projectPackageId: 'pip-idea-roi',
+        pipelineId: 'pipeline-pip-idea-roi',
+        assumptionIds: ['asm-1'],
+      },
+    });
+    expect(handoff.workItems.some((item) => item.traceability.riskIds.includes('idea-roi-risk-1'))).toBe(true);
+    expect(handoff.workItems.some((item) => item.traceability.knowledgeIds.includes('knowledge-budget-approval'))).toBe(true);
+    expect(handoff.workItems.some((item) => item.traceability.successMetric === '预算审批阶段推进率')).toBe(true);
+    expect(handoff.stageGates).toHaveLength(pipeline.stageGates.length);
+    expect(handoff.documents.map((document) => document.kind)).toEqual([
+      'project_page',
+      'requirement_doc',
+      'design_doc',
+    ]);
+    expect(handoff.documents[0]).toMatchObject({
+      externalKey: 'pip-idea-roi-page-project-brief',
+      title: '立项说明：行业化 ROI 证明材料',
+      traceability: {
+        ideaId: 'idea-roi',
+        projectPackageId: 'pip-idea-roi',
+        pipelineId: 'pipeline-pip-idea-roi',
+        knowledgeIds: ['knowledge-budget-approval'],
+      },
+    });
+    expect(handoff.documents[1].body).toContain('成功指标');
+    expect(handoff.documents[2].body).toContain('方案与生产');
+  });
+
+  it('blocks handoff before the project package is approved', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'pending_approval' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    expect(handoff.status).toBe('blocked');
+    expect(handoff.blockedReason).toBe('项目尚未通过立项审批');
+  });
+
+  it('submits a ready handoff payload and records an audit event', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const result = submitProjectHandoff(handoff, 'project-owner');
+
+    expect(result.item.status).toBe('sent');
+    expect(result.auditEvent).toMatchObject({
+      action: 'handoff.sent',
+      actor: 'project-owner',
+      targetId: 'handoff-pipeline-pip-idea-roi',
+      targetType: 'ProjectHandoffPayload',
+    });
+  });
+
+  it('maps a handoff payload into a target-specific Linear adapter payload without losing traceability', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'linear');
+
+    expect(adapterPayload).toMatchObject({
+      targetSystem: 'linear',
+      displayName: 'Linear',
+      status: 'ready',
+      project: {
+        name: '行业化 ROI 证明材料',
+      },
+    });
+    expect(adapterPayload.items[0]).toMatchObject({
+      title: handoff.workItems[0].title,
+      status: 'Todo',
+      fields: {
+        team: 'AI 原生组织',
+        priority: 'Medium',
+      },
+      traceability: {
+        projectPackageId: 'pip-idea-roi',
+        assumptionIds: ['asm-1'],
+      },
+    });
+    expect(adapterPayload.items[0].body).toContain('验收标准');
+    expect(adapterPayload.stageGates[0].name).toBe('立项审批');
+    expect(adapterPayload.documents).toHaveLength(3);
+    expect(adapterPayload.documents[0]).toMatchObject({
+      externalKey: 'pip-idea-roi-page-project-brief',
+      targetKind: 'Linear Project Document',
+      title: '立项说明：行业化 ROI 证明材料',
+      traceability: {
+        ideaId: 'idea-roi',
+        projectPackageId: 'pip-idea-roi',
+      },
+    });
+  });
+
+  it('maps the same handoff payload into Jira and Feishu field conventions', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const jiraPayload = buildProjectManagementAdapterPayload(handoff, 'jira');
+    const feishuPayload = buildProjectManagementAdapterPayload(handoff, 'feishu');
+    const planePayload = buildProjectManagementAdapterPayload(handoff, 'plane');
+
+    expect(jiraPayload).toMatchObject({
+      targetSystem: 'jira',
+      displayName: 'Jira',
+    });
+    expect(jiraPayload.items[0].fields.issueType).toBe('Task');
+    expect(jiraPayload.items[0].fields.statusCategory).toBe('To Do');
+    expect(feishuPayload).toMatchObject({
+      targetSystem: 'feishu',
+      displayName: '飞书项目',
+    });
+    expect(feishuPayload.items[0].fields.workItemType).toBe('任务');
+    expect(feishuPayload.items[0].fields.node).toBe('研究与定义');
+    expect(planePayload).toMatchObject({
+      targetSystem: 'plane',
+      displayName: 'Plane',
+    });
+    expect(planePayload.items[0].fields.issueType).toBe('Issue');
+    expect(planePayload.documents[0].targetKind).toBe('Plane Page');
+  });
+
+  it('builds a connector request with a stable idempotency key for the target system', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'linear');
+
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+
+    expect(request).toMatchObject({
+      id: 'connector-request-adapter-linear-handoff-pipeline-pip-idea-roi',
+      targetSystem: 'linear',
+      adapterPayloadId: 'adapter-linear-handoff-pipeline-pip-idea-roi',
+      method: 'POST',
+      endpoint: '/connectors/linear/projects',
+      attempt: 1,
+      idempotencyKey: 'linear:handoff-pipeline-pip-idea-roi:4:4',
+    });
+    expect(request.body.project.key).toBe('pip-idea-roi');
+    expect(request.body.items).toHaveLength(4);
+    expect(request.body.documents).toHaveLength(3);
+  });
+
+  it('accepts a ready connector request and returns external project and item ids', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'feishu');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+
+    const result = submitProjectManagementConnectorRequest(request, 'project-owner');
+
+    expect(result.item).toMatchObject({
+      status: 'accepted',
+      targetSystem: 'feishu',
+      idempotencyKey: 'feishu:handoff-pipeline-pip-idea-roi:4:4',
+      externalProjectId: 'feishu-pip-idea-roi',
+    });
+    expect(result.item.externalItemIds).toHaveLength(4);
+    expect(result.item.externalDocumentIds).toHaveLength(3);
+    expect(result.auditEvent).toMatchObject({
+      action: 'connector.accepted',
+      actor: 'project-owner',
+      targetType: 'ProjectManagementConnectorReceipt',
+    });
+  });
+
+  it('returns a retryable failure receipt for transient connector errors', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'jira');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+
+    const result = submitProjectManagementConnectorRequest(request, 'project-owner', {
+      outcome: 'transient_error',
+    });
+
+    expect(result.item).toMatchObject({
+      status: 'failed',
+      errorCode: 'CONNECTOR_TRANSIENT_ERROR',
+      retryAfterSeconds: 300,
+    });
+    expect(result.auditEvent.action).toBe('connector.failed');
+  });
+
+  it('queues a connector request as an observable async job', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'linear');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+
+    const job = buildProjectManagementConnectorJob(request);
+
+    expect(job).toMatchObject({
+      id: 'connector-job-connector-request-adapter-linear-handoff-pipeline-pip-idea-roi',
+      requestId: request.id,
+      targetSystem: 'linear',
+      status: 'queued',
+      attempt: 1,
+      maxAttempts: 3,
+      idempotencyKey: 'linear:handoff-pipeline-pip-idea-roi:4:4',
+    });
+  });
+
+  it('runs a queued connector job to success and stores its receipt', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'linear');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+    const job = buildProjectManagementConnectorJob(request);
+
+    const result = runProjectManagementConnectorJob(job, request, 'connector-worker');
+
+    expect(result.item).toMatchObject({
+      status: 'succeeded',
+      attempt: 1,
+      receipt: {
+        status: 'accepted',
+        externalProjectId: 'linear-pip-idea-roi',
+      },
+    });
+    expect(result.auditEvent.action).toBe('connector.job_succeeded');
+  });
+
+  it('marks a transient connector job failure retryable and requeues it with the next attempt', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'jira');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+    const job = buildProjectManagementConnectorJob(request);
+
+    const failed = runProjectManagementConnectorJob(job, request, 'connector-worker', {
+      outcome: 'transient_error',
+    });
+    const retried = retryProjectManagementConnectorJob(failed.item, 'connector-worker');
+
+    expect(failed.item).toMatchObject({
+      status: 'failed',
+      retryable: true,
+      nextRunAt: '1970-01-01T00:05:00.000Z',
+      lastErrorCode: 'CONNECTOR_TRANSIENT_ERROR',
+    });
+    expect(failed.auditEvent.action).toBe('connector.job_failed');
+    expect(retried.item).toMatchObject({
+      status: 'queued',
+      attempt: 2,
+      nextRunAt: undefined,
+    });
+    expect(retried.auditEvent.action).toBe('connector.job_retried');
+  });
+
+  it('summarizes connector jobs for a queue operations dashboard', () => {
+    const approvedPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(approvedPackage);
+    const handoff = buildProjectHandoffPayload(approvedPackage, pipeline);
+    const linearRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'linear'),
+    );
+    const jiraRequest = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const feishuRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'feishu'),
+    );
+
+    const queued = buildProjectManagementConnectorJob(linearRequest);
+    const failed = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(jiraRequest),
+      jiraRequest,
+      'connector-worker',
+      { outcome: 'transient_error' },
+    ).item;
+    const succeeded = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(feishuRequest),
+      feishuRequest,
+      'connector-worker',
+    ).item;
+
+    const summary = summarizeProjectManagementConnectorJobs([queued, failed, succeeded]);
+
+    expect(summary).toMatchObject({
+      total: 3,
+      queued: 1,
+      failed: 1,
+      succeeded: 1,
+      retryable: 1,
+      nextRetryAt: '1970-01-01T00:05:00.000Z',
+    });
+  });
+
+  it('filters connector jobs by status while keeping the provided queue order', () => {
+    const approvedPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(approvedPackage);
+    const handoff = buildProjectHandoffPayload(approvedPackage, pipeline);
+    const linearRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'linear'),
+    );
+    const jiraRequest = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const feishuRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'feishu'),
+    );
+
+    const queued = buildProjectManagementConnectorJob(linearRequest);
+    const failed = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(jiraRequest),
+      jiraRequest,
+      'connector-worker',
+      { outcome: 'transient_error' },
+    ).item;
+    const succeeded = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(feishuRequest),
+      feishuRequest,
+      'connector-worker',
+    ).item;
+
+    const visibleJobs = getProjectManagementConnectorJobsByStatus([queued, failed, succeeded], 'failed');
+
+    expect(visibleJobs.map((job) => job.id)).toEqual([failed.id]);
+    expect(getProjectManagementConnectorJobsByStatus([queued, failed, succeeded]).map((job) => job.id)).toEqual([
+      queued.id,
+      failed.id,
+      succeeded.id,
+    ]);
+  });
+
+  it('lists connector definitions with auth requirements and runtime capabilities', () => {
+    const definitions = listProjectManagementConnectorDefinitions();
+    const planeDefinition = definitions.find((definition) => definition.targetSystem === 'plane');
+
+    expect(definitions.map((definition) => definition.targetSystem)).toEqual(['generic', 'plane', 'linear', 'jira', 'feishu']);
+    expect(planeDefinition).toMatchObject({
+      displayName: 'Plane',
+      authMode: 'api_token',
+      requiredSecrets: ['PLANE_API_KEY', 'PLANE_WORKSPACE_SLUG', 'PLANE_PROJECT_ID'],
+      supportsRetry: true,
+      defaultEndpoint: '/connectors/plane/projects',
+      terminology: {
+        project: 'Project',
+        workItem: 'Issue',
+        document: 'Page',
+      },
+    });
+  });
+
+  it('evaluates connector readiness from configured secrets and selected mode', () => {
+    const linearDefinition = listProjectManagementConnectorDefinitions().find(
+      (definition) => definition.targetSystem === 'linear',
+    );
+    if (!linearDefinition) {
+      throw new Error('Linear definition missing');
+    }
+
+    const mockOnly = buildProjectManagementConnectorReadiness(linearDefinition, {
+      targetSystem: 'linear',
+      enabled: true,
+      mode: 'mock',
+      configuredSecrets: ['LINEAR_API_KEY'],
+      ownerRole: 'platform-admin',
+    });
+    const ready = buildProjectManagementConnectorReadiness(linearDefinition, {
+      targetSystem: 'linear',
+      enabled: true,
+      mode: 'live',
+      configuredSecrets: ['LINEAR_API_KEY', 'LINEAR_TEAM_ID'],
+      ownerRole: 'platform-admin',
+    });
+
+    expect(mockOnly).toMatchObject({
+      status: 'mock_only',
+      canRunLive: false,
+      canRunMock: true,
+      missingSecrets: ['LINEAR_TEAM_ID'],
+    });
+    expect(ready).toMatchObject({
+      status: 'ready',
+      canRunLive: true,
+      canRunMock: true,
+      missingSecrets: [],
+    });
+  });
+
+  it('blocks live connector job execution when the target connector is not configured', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'linear');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+    const job = buildProjectManagementConnectorJob(request);
+    const linearDefinition = listProjectManagementConnectorDefinitions().find(
+      (definition) => definition.targetSystem === 'linear',
+    );
+    if (!linearDefinition) {
+      throw new Error('Linear definition missing');
+    }
+    const readiness = buildProjectManagementConnectorReadiness(linearDefinition, {
+      targetSystem: 'linear',
+      enabled: true,
+      mode: 'mock',
+      configuredSecrets: [],
+      ownerRole: 'platform-admin',
+    });
+
+    const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
+      connectorReadiness: readiness,
+    });
+
+    expect(result.item).toMatchObject({
+      status: 'blocked',
+      retryable: false,
+      lastErrorCode: 'CONNECTOR_NOT_CONFIGURED',
+      receipt: {
+        status: 'blocked',
+        errorCode: 'CONNECTOR_NOT_CONFIGURED',
+      },
+    });
+    expect(result.auditEvent.action).toBe('connector.job_failed');
+  });
+
+  it('builds a post-launch status record and metric analysis model from production回写', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const receipt = submitProjectManagementConnectorRequest(request, 'project-owner').item;
+    const completedWorkOrders = buildProductionWorkOrders(pipeline).map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+
+    const statusRecord = buildProductionSystemStatusRecord(projectPackage, pipeline, receipt, completedWorkOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, statusRecord);
+
+    expect(statusRecord).toMatchObject({
+      status: 'measuring',
+      sourceSystem: 'plane',
+      externalProjectId: 'plane-pip-idea-roi',
+      taskCompletionRate: 100,
+      documentCompletionRate: 100,
+    });
+    expect(statusRecord.metricValues[0]).toMatchObject({
+      metric: '预算审批阶段推进率',
+      achieved: true,
+    });
+    expect(analysis).toMatchObject({
+      status: 'ready_for_review',
+      sourceStatusRecordId: statusRecord.id,
+      projectTitle: '行业化 ROI 证明材料',
+    });
+    expect(analysis.metricModels[0]).toMatchObject({
+      metric: '预算审批阶段推进率',
+      eventName: 'metric.idea_roi.1',
+      databaseTable: 'fact_project_metric_daily',
+      databaseField: 'metric_value',
+    });
+    expect(analysis.metricModels[0].ontologyRefs).toContain('knowledge-budget-approval');
+    expect(analysis.metricModels[0].sql).toContain('SELECT');
+  });
+
+  it('turns analysis and learning signals into a review session and knowledge intake package', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const receipt = submitProjectManagementConnectorRequest(request, 'project-owner').item;
+    const completedWorkOrders = buildProductionWorkOrders(pipeline).map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+    const syncedLearningEntries = buildWorkOrderLearningEntries(completedWorkOrders).map(
+      (entry) => syncWorkOrderLearningEntry(entry, 'knowledge-admin').item,
+    );
+    const learningLoop = buildLearningLoopReview(projectPackage, pipeline, syncedLearningEntries);
+    const statusRecord = buildProductionSystemStatusRecord(projectPackage, pipeline, receipt, completedWorkOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, statusRecord);
+
+    const reviewSession = buildPostLaunchReviewSession(projectPackage, analysis, learningLoop);
+    const intakePackage = buildReviewKnowledgeIntakePackage(reviewSession, analysis, syncedLearningEntries);
+
+    expect(reviewSession).toMatchObject({
+      status: 'ready_for_knowledge_intake',
+      analysisModelId: analysis.id,
+      sourceLearningLoopId: learningLoop.id,
+    });
+    expect(reviewSession.participants).toContainEqual({
+      name: 'AI 复盘主持',
+      role: 'AI 复盘主持',
+      type: 'ai',
+    });
+    expect(reviewSession.agenda).toContain('目标达成与指标偏差');
+    expect(intakePackage).toMatchObject({
+      sourceReviewSessionId: reviewSession.id,
+      targetKnowledgeBase: 'Knowledge OS',
+      status: 'ready_for_sync',
+    });
+    expect(intakePackage.artifacts.some((artifact) => artifact.targetZone === '指标库')).toBe(true);
+    expect(intakePackage.artifacts.some((artifact) => artifact.targetZone === '经验库')).toBe(true);
+    expect(intakePackage.ontologyUpdates[0]).toContain('运营实验型');
+  });
+});
