@@ -9,7 +9,11 @@ import {
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
 } from '../src/domain/selectors';
-import { createActionApprovalOutboxItem, transitionWorkflowOutboxItem } from '../src/domain/workflowOutbox';
+import {
+  createActionApprovalOutboxItem,
+  createProjectHandoffOutboxItem,
+  transitionWorkflowOutboxItem,
+} from '../src/domain/workflowOutbox';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const openedServers: Array<{ close: () => Promise<void> }> = [];
@@ -273,6 +277,77 @@ describe('backend automation worker', () => {
     expect(connectorSnapshot.backendWorkerCycles[0]).toMatchObject({
       id: result.id,
       connectorSucceededCount: 1,
+    });
+  });
+
+  it('materializes approved project handoff outbox items into connector jobs and runs them in the same cycle', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const endpoint = await startProjectEndpoint();
+    const now = '2026-05-21T16:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const projectHandoffOutboxItem = createProjectHandoffOutboxItem(
+      projectPackage,
+      'generic',
+      '2026-05-21T15:10:00.000Z',
+    );
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-handoff-outbox': {
+          ...snapshot,
+          projectStatuses: {
+            [idea.id]: 'approved',
+          },
+          workflowOutboxItems: [projectHandoffOutboxItem],
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-handoff-outbox');
+
+    expect(result).toMatchObject({
+      outboxProcessedCount: 1,
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(endpoint.received).toHaveLength(1);
+    expect(reloaded.workflowOutboxItems[0]).toMatchObject({
+      kind: 'project_handoff',
+      status: 'succeeded',
+    });
+    expect(reloaded.connectorRequests['idea-roi:generic']).toMatchObject({
+      targetSystem: 'generic',
+      body: {
+        project: {
+          key: 'pip-idea-roi',
+          name: '行业化 ROI 证明材料',
+        },
+      },
+    });
+    expect(reloaded.connectorJobs['idea-roi:generic']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'worker-remote-project',
+      },
+    });
+    expect(reloaded.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(reloaded.backendWorkerCycles[0]).toMatchObject({
+      id: result.id,
+      outboxProcessedCount: 1,
+      connectorProcessedCount: 1,
     });
   });
 

@@ -8,7 +8,16 @@ import type {
   BackendWorkerCycleRun,
   BackendWorkerWorkspaceResult,
   ProjectManagementConnectorRequest,
+  ProjectManagementTargetSystem,
 } from '../src/domain/types';
+import {
+  buildProductionPipeline,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+} from '../src/domain/selectors';
 import { runGenericProjectManagementAdapter, type GenericProjectManagementAdapterConfig } from './connectors/genericProjectManagementAdapter';
 import { runPlaneProjectManagementAdapter, type PlaneProjectManagementAdapterConfig } from './connectors/planeProjectManagementAdapter';
 import {
@@ -42,6 +51,84 @@ const prepareWorkflowOutboxItemsForRun = (items: WorkflowOutboxItem[], now: stri
 
 const hasDueWorkflowOutboxItems = (items: WorkflowOutboxItem[], now: string) =>
   items.some((item) => item.status === 'queued' || isRetryableWorkflowOutboxFailureDue(item, now));
+
+const projectManagementTargetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
+
+const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
+  typeof value === 'string' && projectManagementTargetSystems.includes(value as ProjectManagementTargetSystem);
+
+const materializeProjectHandoffConnectorJobs = (snapshot: CognitiveOsSnapshot) => {
+  let connectorJobs = snapshot.connectorJobs;
+  let connectorRequests = snapshot.connectorRequests;
+  let handoffStatuses = snapshot.handoffStatuses;
+  let materializedCount = 0;
+
+  for (const item of snapshot.workflowOutboxItems) {
+    if (item.kind !== 'project_handoff' || item.status !== 'succeeded') {
+      continue;
+    }
+
+    const ideaId = typeof item.payload.ideaId === 'string' ? item.payload.ideaId : undefined;
+    const targetSystem = item.payload.targetSystem;
+
+    if (!ideaId || !isProjectManagementTargetSystem(targetSystem)) {
+      continue;
+    }
+
+    const jobKey = `${ideaId}:${targetSystem}`;
+    if (connectorJobs[jobKey] || connectorRequests[jobKey]) {
+      continue;
+    }
+
+    const idea = snapshot.ideas.find((candidate) => candidate.id === ideaId);
+    if (!idea) {
+      continue;
+    }
+
+    const draftProjectPackage = buildProjectInitiationPackage(idea);
+    const projectPackage = {
+      ...draftProjectPackage,
+      status: snapshot.projectStatuses[idea.id] ?? draftProjectPackage.status,
+    };
+
+    if (projectPackage.status !== 'approved') {
+      continue;
+    }
+
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, targetSystem);
+    const connectorRequest = buildProjectManagementConnectorRequest(adapterPayload);
+    const connectorJob = buildProjectManagementConnectorJob(connectorRequest);
+
+    connectorRequests = {
+      ...connectorRequests,
+      [jobKey]: connectorRequest,
+    };
+    connectorJobs = {
+      ...connectorJobs,
+      [jobKey]: connectorJob,
+    };
+    handoffStatuses = {
+      ...handoffStatuses,
+      [jobKey]: handoff.status,
+    };
+    materializedCount += 1;
+  }
+
+  return {
+    materializedCount,
+    snapshot:
+      materializedCount > 0
+        ? {
+            ...snapshot,
+            connectorJobs,
+            connectorRequests,
+            handoffStatuses,
+          }
+        : snapshot,
+  };
+};
 
 const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
@@ -94,6 +181,10 @@ export async function runCognitiveOsBackendWorkerCycle(
       };
     }
 
+    const materialized = materializeProjectHandoffConnectorJobs(snapshot);
+    const materializedConnectorCount = materialized.materializedCount;
+    snapshot = materialized.snapshot;
+
     for (const [jobKey, job] of Object.entries(snapshot.connectorJobs)) {
       if (!isConnectorJobDue(job, now)) {
         continue;
@@ -133,7 +224,7 @@ export async function runCognitiveOsBackendWorkerCycle(
       connectorFailedCount += connectorResult.job.status === 'failed' || connectorResult.job.status === 'blocked' ? 1 : 0;
     }
 
-    if (outboxProcessedCount > 0 || connectorProcessedCount > 0) {
+    if (outboxProcessedCount > 0 || connectorProcessedCount > 0 || materializedConnectorCount > 0) {
       snapshotsToPersist.push({ workspaceId, snapshot });
     }
 
