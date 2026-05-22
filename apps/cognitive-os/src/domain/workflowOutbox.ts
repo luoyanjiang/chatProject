@@ -6,6 +6,7 @@ import type {
   ProductionWorkOrder,
   WorkOrderLearningEntry,
 } from './types';
+import type { GovernanceEnforcementDecision } from './governanceEnforcement';
 
 export type WorkflowOutboxKind = 'knowledge_sync' | 'project_handoff' | 'agent_run' | 'human_approval';
 export type WorkflowOutboxStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'dead_letter';
@@ -38,7 +39,8 @@ export interface WorkflowOutboxItem {
     | 'ProjectInitiationPackage'
     | 'ProductionWorkOrder'
     | 'WorkOrderLearningEntry'
-    | 'ActionItem';
+    | 'ActionItem'
+    | 'GovernanceDecision';
   targetSystem: WorkflowOutboxTargetSystem;
   status: WorkflowOutboxStatus;
   summary: string;
@@ -241,6 +243,44 @@ export function createActionApprovalOutboxItem(
       decision,
       riskLevel: action.riskLevel,
       priority: action.priority,
+    },
+  });
+}
+
+export function createGovernanceApprovalOutboxItem(
+  decision: GovernanceEnforcementDecision,
+  input: {
+    channelId?: string;
+    requestPayload?: Record<string, unknown>;
+    requestedActionLabel: string;
+    targetId: string;
+    targetType: string;
+  },
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  const sourceId = `${decision.operation}:${input.channelId ?? 'workspace'}:${input.targetId}`;
+
+  return createOutboxItem({
+    idSuffix: `governance-${sourceId}`,
+    kind: 'human_approval',
+    sourceId,
+    sourceType: 'GovernanceDecision',
+    targetSystem: 'human-approval',
+    summary: `审批频道治理动作：${input.requestedActionLabel}`,
+    idempotencyKey: `governance_approval:${decision.operation}:${input.channelId ?? 'workspace'}:${input.targetId}`,
+    now,
+    payload: {
+      actor: decision.actor,
+      actorRole: decision.actorRole,
+      channelId: input.channelId,
+      operation: decision.operation,
+      reason: decision.reason,
+      requiredRole: decision.requiredRole,
+      requiredApproval: decision.requiredApproval,
+      requestedActionLabel: input.requestedActionLabel,
+      requestPayload: input.requestPayload ?? {},
+      targetId: input.targetId,
+      targetType: input.targetType,
     },
   });
 }

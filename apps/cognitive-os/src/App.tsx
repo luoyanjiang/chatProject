@@ -6281,6 +6281,36 @@ function ConnectorJobsView({
       </div>
 
       <div className="panel wide">
+        <PanelHeader icon={UserCheck} title="人工审批队列" detail={`${operationsOverview.approvalQueue.length} 个待处理请求`} />
+        {operationsOverview.approvalQueue.length === 0 ? (
+          <p className="body-copy">当前没有等待频道管理员处理的人工审批请求。</p>
+        ) : (
+          <div className="connector-job-list">
+            {operationsOverview.approvalQueue.map((request) => (
+              <article className="connector-job-row" key={request.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{request.summary}</h3>
+                      <p>{request.operation} · {request.sourceType} · {request.createdAt}</p>
+                    </div>
+                    <Badge tone={request.status === 'queued' ? 'warn' : request.status === 'failed' ? 'warn' : 'accent'}>
+                      {request.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>请求人 {request.requestedBy}</span>
+                    <span>要求角色 {request.requiredRole}</span>
+                    <span>原因 {request.reason || '等待管理员确认'}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
         <PanelHeader icon={Clock} title="Connector Jobs" detail={`${summary.total} 个异步作业`} />
         <div className="connector-job-summary">
           <div>

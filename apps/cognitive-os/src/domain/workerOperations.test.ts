@@ -8,7 +8,11 @@ import {
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
 } from './selectors';
-import { createActionApprovalOutboxItem, transitionWorkflowOutboxItem } from './workflowOutbox';
+import {
+  createActionApprovalOutboxItem,
+  createGovernanceApprovalOutboxItem,
+  transitionWorkflowOutboxItem,
+} from './workflowOutbox';
 import { buildWorkerOperationsOverview } from './workerOperations';
 
 describe('worker operations overview', () => {
@@ -159,5 +163,47 @@ describe('worker operations overview', () => {
       targetLabel: `ActionItem:${action.id}`,
       relatedRisk: 'high',
     });
+  });
+
+  it('surfaces pending human approval outbox items as an approval queue', () => {
+    const governanceApproval = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-21T12:12:00.000Z',
+    );
+
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:13:00.000Z',
+      workflowOutboxItems: [governanceApproval],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.approvalQueue).toEqual([
+      expect.objectContaining({
+        id: governanceApproval.id,
+        createdAt: '2026-05-21T12:12:00.000Z',
+        operation: 'channel_member_invite',
+        requestedBy: '产品经理',
+        requiredRole: 'channel_admin',
+        sourceType: 'GovernanceDecision',
+        status: 'queued',
+        summary: '审批频道治理动作：邀请运营负责人加入频道',
+      }),
+    ]);
   });
 });

@@ -35,6 +35,7 @@ export interface WorkerOperationsOverview {
   deadLetterCount: number;
   manualInterventionCount: number;
   nextRetryAt?: string;
+  approvalQueue: WorkerOperationsApprovalRequest[];
   latestBackendCycle?: BackendWorkerCycleRun;
   latestOutboxRun?: WorkflowOutboxWorkerRun;
   connectorSummary: ProjectManagementConnectorJobSummary;
@@ -59,6 +60,18 @@ export interface WorkerOperationsGovernanceSummary {
   auditTraceCount: number;
   protectedResources: string[];
   recentAuditTraces: WorkerOperationsAuditTrace[];
+}
+
+export interface WorkerOperationsApprovalRequest {
+  id: string;
+  createdAt: string;
+  operation: string;
+  requestedBy: string;
+  requiredRole: string;
+  sourceType: WorkflowOutboxItem['sourceType'];
+  status: WorkflowOutboxItem['status'];
+  summary: string;
+  reason?: string;
 }
 
 const isPastOrNow = (isoString: string | undefined, now: string) =>
@@ -152,6 +165,26 @@ const buildGovernanceSummary = (
   })),
 });
 
+const payloadText = (payload: Record<string, unknown>, key: string, fallback: string) =>
+  typeof payload[key] === 'string' ? payload[key] : fallback;
+
+const buildApprovalQueue = (workflowOutboxItems: WorkflowOutboxItem[]): WorkerOperationsApprovalRequest[] =>
+  workflowOutboxItems
+    .filter((item) => item.kind === 'human_approval' && item.status !== 'succeeded')
+    .map((item) => ({
+      id: item.id,
+      createdAt: item.createdAt,
+      operation: payloadText(item.payload, 'operation', payloadText(item.payload, 'decision', item.kind)),
+      requestedBy: payloadText(item.payload, 'actor', payloadText(item.payload, 'approver', 'unknown')),
+      requiredRole: payloadText(item.payload, 'requiredRole', 'approval_operator'),
+      sourceType: item.sourceType,
+      status: item.status,
+      summary: item.summary,
+      reason: payloadText(item.payload, 'reason', item.blockedReason?.message ?? item.lastErrorMessage ?? ''),
+    }))
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, 8);
+
 export function buildWorkerOperationsOverview({
   auditEvents = [],
   agentRuntimeRuns = [],
@@ -198,6 +231,7 @@ export function buildWorkerOperationsOverview({
       ...workflowOutboxItems.map((item) => item.nextAttemptAt),
       ...connectorJobs.map((job) => job.nextRunAt),
     ]),
+    approvalQueue: buildApprovalQueue(workflowOutboxItems),
     latestBackendCycle: backendWorkerCycles[0],
     latestOutboxRun: workflowOutboxWorkerRuns[0],
     connectorSummary,

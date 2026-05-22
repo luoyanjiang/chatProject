@@ -465,6 +465,7 @@ describe('cognitive os backend service', () => {
       ),
     );
     const invitePayload = await readJson<{
+      outboxItem: { kind: string; sourceType: string; payload: Record<string, unknown> };
       governanceDecision: { allowed: boolean; operation: string; requiredRole: string };
     }>(invited);
     const managePayload = await readJson<{
@@ -478,6 +479,14 @@ describe('cognitive os backend service', () => {
       operation: 'channel_member_invite',
       requiredRole: 'channel_admin',
     });
+    expect(invitePayload.outboxItem).toMatchObject({
+      kind: 'human_approval',
+      sourceType: 'GovernanceDecision',
+      payload: {
+        requestedActionLabel: '邀请运营负责人加入频道',
+        operation: 'channel_member_invite',
+      },
+    });
     expect(managed.status).toBe(403);
     expect(managePayload.governanceDecision).toMatchObject({
       allowed: false,
@@ -486,6 +495,11 @@ describe('cognitive os backend service', () => {
     });
     expect(reloaded.channelMembers.find((member) => member.id === 'member-cs')?.role).toBe('客户场景专家');
     expect(reloaded.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
+    expect(reloaded.workflowOutboxItems).toHaveLength(2);
+    expect(reloaded.workflowOutboxItems.map((item) => item.sourceType)).toEqual([
+      'GovernanceDecision',
+      'GovernanceDecision',
+    ]);
   });
 
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {

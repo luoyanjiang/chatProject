@@ -11,6 +11,7 @@ import {
 import {
   createActionApprovalOutboxItem,
   createAgentRunOutboxItem,
+  createGovernanceApprovalOutboxItem,
   createKnowledgeSyncOutboxItem,
   createProjectHandoffOutboxItem,
   checkWorkflowOutboxIdempotency,
@@ -213,6 +214,54 @@ describe('workflow outbox', () => {
       decision: 'approve',
       approver: 'channel-admin',
       riskLevel: 'L3',
+    });
+  });
+
+  it('creates a human approval outbox item for blocked governance decisions', () => {
+    const item = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-21T08:10:00.000Z',
+    );
+
+    expect(item).toMatchObject({
+      id: 'outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+      kind: 'human_approval',
+      sourceId: 'channel_member_invite:channel-sales:channel-sales',
+      sourceType: 'GovernanceDecision',
+      targetSystem: 'human-approval',
+      status: 'queued',
+      summary: '审批频道治理动作：邀请运营负责人加入频道',
+      idempotencyKey: 'governance_approval:channel_member_invite:channel-sales:channel-sales',
+    });
+    expect(item.payload).toMatchObject({
+      actor: '产品经理',
+      actorRole: 'channel_member',
+      channelId: 'channel-sales',
+      operation: 'channel_member_invite',
+      requiredRole: 'channel_admin',
+      requestedActionLabel: '邀请运营负责人加入频道',
+      requestPayload: {
+        memberName: '运营负责人',
+        role: '运营协同',
+      },
     });
   });
 

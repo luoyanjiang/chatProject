@@ -15,6 +15,7 @@ import type {
   ProductionWorkOrderTransition,
 } from '../src/domain/types';
 import {
+  createGovernanceApprovalOutboxItem,
   enqueueWorkflowOutboxItems,
   runWorkflowOutboxWorkerBatch,
   type WorkflowOutboxItem,
@@ -380,6 +381,56 @@ const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDe
     403,
   );
 
+const governanceForbiddenApprovalResponse = async ({
+  channelId,
+  requestPayload,
+  requestedActionLabel,
+  snapshot,
+  store,
+  targetId,
+  targetType,
+  workspaceId,
+  governanceDecision,
+  now,
+}: {
+  channelId?: string;
+  governanceDecision: GovernanceEnforcementDecision;
+  now: string;
+  requestPayload?: Record<string, unknown>;
+  requestedActionLabel: string;
+  snapshot: CognitiveOsSnapshot;
+  store: WorkspaceStore;
+  targetId: string;
+  targetType: string;
+  workspaceId: string;
+}) => {
+  const outboxItem = createGovernanceApprovalOutboxItem(
+    governanceDecision,
+    {
+      channelId,
+      requestPayload,
+      requestedActionLabel,
+      targetId,
+      targetType,
+    },
+    now,
+  );
+  const updatedSnapshot = await store.putSnapshot(workspaceId, {
+    ...snapshot,
+    workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, [outboxItem]),
+  });
+
+  return jsonResponse(
+    {
+      error: governanceDecision.reason,
+      governanceDecision,
+      outboxItem,
+      snapshot: updatedSnapshot,
+    },
+    403,
+  );
+};
+
 const isPrivilegedProjectApprover = (actor: string) => actor === 'project-admin' || actor === 'platform-admin';
 
 export function createCognitiveOsBackendService(
@@ -533,7 +584,21 @@ export function createCognitiveOsBackendService(
         });
 
         if (!governanceDecision.allowed) {
-          return governanceForbiddenResponse(governanceDecision);
+          return governanceForbiddenApprovalResponse({
+            channelId,
+            governanceDecision,
+            now: now(),
+            requestPayload: {
+              memberName: body.memberName,
+              role: body.role,
+            },
+            requestedActionLabel: `邀请${body.memberName}加入频道`,
+            snapshot,
+            store,
+            targetId: channelId,
+            targetType: 'ChannelMember',
+            workspaceId,
+          });
         }
 
         if (!actor) {
@@ -657,7 +722,22 @@ export function createCognitiveOsBackendService(
         });
 
         if (!governanceDecision.allowed) {
-          return governanceForbiddenResponse(governanceDecision);
+          return governanceForbiddenApprovalResponse({
+            channelId,
+            governanceDecision,
+            now: now(),
+            requestPayload: {
+              memberId: member.id,
+              method: request.method,
+              role: body.role,
+            },
+            requestedActionLabel: request.method === 'PATCH' ? `调整${member.name}频道角色` : `移出${member.name}频道`,
+            snapshot,
+            store,
+            targetId: member.id,
+            targetType: 'ChannelMember',
+            workspaceId,
+          });
         }
 
         if (!actor) {
