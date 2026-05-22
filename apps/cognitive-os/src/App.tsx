@@ -42,6 +42,7 @@ import {
   type CognitiveOsApiContract,
   type CognitiveOsApiMode,
   type CognitiveOsBackendHealth,
+  type CognitiveOsBackendPostLaunchReviewBundle,
   type CognitiveOsBackendWorkflowCommand,
   type PlaneConnectorValidationResult,
 } from './domain/backendApi';
@@ -94,6 +95,7 @@ import {
   type IdeaWorkspaceTabKey,
 } from './domain/ideaWorkspace';
 import { buildIdeaDetailViewModel, type IdeaDetailViewModel } from './domain/ideaDetailView';
+import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
   formatProjectHandoffOperationStepStatus,
@@ -159,6 +161,9 @@ import {
   type WorkflowOutboxTransition,
   type WorkflowOutboxWorkerRun,
 } from './domain/workflowOutbox';
+import type {
+  AdminApprovalToken,
+} from './domain/identityAccess';
 import type {
   ActionItem,
   AiEventPanelContext,
@@ -400,6 +405,12 @@ function App() {
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
+  const [projectApprovalGrants, setProjectApprovalGrants] = useState<Record<string, AdminApprovalToken>>({});
+  const [projectApprovalGrantMessages, setProjectApprovalGrantMessages] = useState<Record<string, string>>({});
+  const [backendPostLaunchReviewBundles, setBackendPostLaunchReviewBundles] = useState<
+    Record<string, CognitiveOsBackendPostLaunchReviewBundle>
+  >({});
+  const [postLaunchReviewRefreshMessages, setPostLaunchReviewRefreshMessages] = useState<Record<string, string>>({});
 
   const applySnapshotToState = useCallback(
     (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
@@ -664,6 +675,12 @@ function App() {
   );
   const generatedHandoffPayload = buildProjectHandoffPayload(projectPackage, productionPipeline);
   const handoffStatusKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
+  const projectApprovalGrantKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
+  const projectApprovalGrant = projectApprovalGrants[projectApprovalGrantKey];
+  const projectApprovalGrantMessage = projectApprovalGrantMessages[projectApprovalGrantKey];
+  const postLaunchReviewBundleKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
+  const backendPostLaunchReviewBundle = backendPostLaunchReviewBundles[postLaunchReviewBundleKey];
+  const postLaunchReviewRefreshMessage = postLaunchReviewRefreshMessages[postLaunchReviewBundleKey];
   const projectHandoff: ProjectHandoffPayload = {
     ...generatedHandoffPayload,
     status: handoffStatuses[handoffStatusKey] ?? generatedHandoffPayload.status,
@@ -712,15 +729,27 @@ function App() {
     postLaunchAnalysis,
     workOrderLearningEntries,
   );
+  const effectivePostLaunchAnalysis = backendPostLaunchReviewBundle?.analysis ?? postLaunchAnalysis;
+  const effectivePostLaunchReviewSession = backendPostLaunchReviewBundle?.reviewSession ?? postLaunchReviewSession;
+  const effectiveReviewKnowledgeIntakePackage =
+    backendPostLaunchReviewBundle?.knowledgeIntakePackage ?? reviewKnowledgeIntakePackage;
+  const effectiveProductionStatusRecord = backendPostLaunchReviewBundle?.productionStatus ?? productionStatusRecord;
+  const effectiveLearningLoopReview = backendPostLaunchReviewBundle
+    ? buildLearningLoopReview(
+        backendPostLaunchReviewBundle.projectPackage,
+        backendPostLaunchReviewBundle.pipeline ?? productionPipeline,
+        backendPostLaunchReviewBundle.learningEntries ?? workOrderLearningEntries,
+      )
+    : learningLoopReview;
   const ideaDetailView = buildIdeaDetailViewModel({
-    analysis: postLaunchAnalysis,
+    analysis: effectivePostLaunchAnalysis,
     channel: selectedChannel,
     handoff: projectHandoff,
     idea: activeWorkflowIdea,
     messages: channelMessageRows,
     researchDossier: ideaResearchDossier,
-    reviewKnowledgeIntakePackage,
-    reviewSession: postLaunchReviewSession,
+    reviewKnowledgeIntakePackage: effectiveReviewKnowledgeIntakePackage,
+    reviewSession: effectivePostLaunchReviewSession,
   });
   const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
   const channelWorkspace = buildChannelWorkspace(
@@ -1293,6 +1322,39 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleRefreshPostLaunchReview = () => {
+    if (!cognitiveOsResourceApi) {
+      setPostLaunchReviewRefreshMessages((current) => ({
+        ...current,
+        [postLaunchReviewBundleKey]: '本地模式使用当前页面投影；连接后端后可刷新真实复盘 bundle。',
+      }));
+      return;
+    }
+
+    setPostLaunchReviewRefreshMessages((current) => ({
+      ...current,
+      [postLaunchReviewBundleKey]: '正在从后端生成复盘分析模型...',
+    }));
+    void cognitiveOsResourceApi
+      .loadPostLaunchReview(activeWorkflowIdea.id, handoffTargetSystem)
+      .then((bundle) => {
+        setBackendPostLaunchReviewBundles((current) => ({
+          ...current,
+          [postLaunchReviewBundleKey]: bundle,
+        }));
+        setPostLaunchReviewRefreshMessages((current) => ({
+          ...current,
+          [postLaunchReviewBundleKey]: `已刷新后端复盘 bundle：${bundle.reviewSession.title}`,
+        }));
+      })
+      .catch(() => {
+        setPostLaunchReviewRefreshMessages((current) => ({
+          ...current,
+          [postLaunchReviewBundleKey]: '刷新失败：后端复盘服务未返回该 Idea 的上线分析。',
+        }));
+      });
+  };
+
   const handleSubmitProject = () => {
     if (
       runBackendWorkflowCommand({
@@ -1317,15 +1379,89 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
-  const handleApproveProject = () => {
-    if (
-      runBackendWorkflowCommand({
-        type: 'project_approve',
-        ideaId: activeWorkflowIdea.id,
-        actor: 'project-admin',
-        targetSystem: handoffTargetSystem,
+  const handleMintProjectApprovalToken = () => {
+    const grantRequest = buildProjectApprovalGrantRequest({
+      channelMembers: channelMemberRows,
+      idea: activeWorkflowIdea,
+      operation: 'project_approve',
+      ttlMinutes: 30,
+      workspaceId: cognitiveOsApiMode.workspaceId,
+    });
+
+    if (!grantRequest) {
+      setProjectApprovalGrantMessages((current) => ({
+        ...current,
+        [projectApprovalGrantKey]: '当前频道没有可授权的频道管理员。',
+      }));
+      return;
+    }
+
+    if (!cognitiveOsResourceApi) {
+      setProjectApprovalGrantMessages((current) => ({
+        ...current,
+        [projectApprovalGrantKey]: `本地模式使用模拟审批；正式后端会由 ${grantRequest.userId} 签发授权 token。`,
+      }));
+      return;
+    }
+
+    setProjectApprovalGrantMessages((current) => ({
+      ...current,
+      [projectApprovalGrantKey]: '正在请求频道管理员授权...',
+    }));
+    void cognitiveOsResourceApi
+      .mintAdminApprovalToken(grantRequest)
+      .then((grant) => {
+        setProjectApprovalGrants((current) => ({
+          ...current,
+          [projectApprovalGrantKey]: grant,
+        }));
+        setProjectApprovalGrantMessages((current) => ({
+          ...current,
+          [projectApprovalGrantKey]: `${grant.actorId} 已授权 ${grant.operation}，有效至 ${grant.expiresAt}。`,
+        }));
       })
-    ) {
+      .catch(() => {
+        setProjectApprovalGrantMessages((current) => ({
+          ...current,
+          [projectApprovalGrantKey]: '授权失败：请确认当前用户是频道管理员，或后端 identity 服务可用。',
+        }));
+      });
+  };
+
+  const handleApproveProject = () => {
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      if (!projectApprovalGrant) {
+        setProjectApprovalGrantMessages((current) => ({
+          ...current,
+          [projectApprovalGrantKey]: '请先获取频道管理员授权，再批准立项。',
+        }));
+        return;
+      }
+
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'project_approve',
+          ideaId: activeWorkflowIdea.id,
+          actor: projectApprovalGrant.actorId,
+          approvalToken: projectApprovalGrant.token,
+          targetSystem: handoffTargetSystem,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setProjectApprovalGrantMessages((current) => ({
+            ...current,
+            [projectApprovalGrantKey]: '已使用频道管理员授权批准立项。',
+          }));
+          setIsAiEventPanelOpen(true);
+          setIsAiEventPanelDismissed(false);
+        })
+        .catch(() => {
+          setProjectApprovalGrantMessages((current) => ({
+            ...current,
+            [projectApprovalGrantKey]: '审批失败：授权 token 可能过期或权限范围不匹配。',
+          }));
+        });
       return;
     }
 
@@ -1744,12 +1880,12 @@ function App() {
             handoffPayload={projectHandoff}
             handoffTargetSystem={handoffTargetSystem}
             ideaDetail={ideaDetailView}
-            postLaunchAnalysis={postLaunchAnalysis}
-            productionStatusRecord={productionStatusRecord}
+            postLaunchAnalysis={effectivePostLaunchAnalysis}
+            productionStatusRecord={effectiveProductionStatusRecord}
             researchDossier={ideaResearchDossier}
             readiness={readiness}
-            reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
-            reviewSession={postLaunchReviewSession}
+            reviewKnowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
+            reviewSession={effectivePostLaunchReviewSession}
             selectedIdea={activeWorkflowIdea}
             selectedIdeaId={activeWorkflowIdea.id}
             userChannelPreferences={userChannelPreferences}
@@ -1794,15 +1930,18 @@ function App() {
               onSelectIdea={setSelectedIdeaId}
             />
             <LearningLoopView
-              analysisModel={postLaunchAnalysis}
-              knowledgeIntakePackage={reviewKnowledgeIntakePackage}
+              analysisModel={effectivePostLaunchAnalysis}
+              knowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
               promotedActionIds={promotedReviewActionIds}
-              productionStatusRecord={productionStatusRecord}
-              review={learningLoopReview}
-              reviewSession={postLaunchReviewSession}
+              productionStatusRecord={effectiveProductionStatusRecord}
+              review={effectiveLearningLoopReview}
+              reviewBundleSource={backendPostLaunchReviewBundle ? 'backend' : 'local'}
+              reviewBundleStatus={postLaunchReviewRefreshMessage}
+              reviewSession={effectivePostLaunchReviewSession}
               onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
               onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
               onPromoteAction={handlePromoteReviewAction}
+              onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
             />
           </>
         )}
@@ -1818,9 +1957,13 @@ function App() {
               onSelectIdea={setSelectedIdeaId}
             />
             <PackageView
+              approvalGrant={projectApprovalGrant}
+              approvalGrantStatus={projectApprovalGrantMessage}
               projectPackage={projectPackage}
               qualityGate={qualityGate}
+              requiresApprovalGrant={cognitiveOsApiMode.mode === 'backend'}
               onApprove={handleApproveProject}
+              onMintApprovalToken={handleMintProjectApprovalToken}
               onSubmit={handleSubmitProject}
             />
           </>
@@ -3646,20 +3789,26 @@ function LearningLoopView({
   promotedActionIds,
   productionStatusRecord,
   review,
+  reviewBundleSource,
+  reviewBundleStatus,
   reviewSession,
   onOpenKnowledge,
   onOpenWorkOrders,
   onPromoteAction,
+  onRefreshPostLaunchReview,
 }: {
   analysisModel: PostLaunchAnalysisModel;
   knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
   promotedActionIds: Record<string, boolean>;
   productionStatusRecord: ProductionSystemStatusRecord;
   review: LearningLoopReview;
+  reviewBundleSource: 'backend' | 'local';
+  reviewBundleStatus?: string;
   reviewSession: PostLaunchReviewSession;
   onOpenKnowledge: () => void;
   onOpenWorkOrders: () => void;
   onPromoteAction: (actionId: string) => void;
+  onRefreshPostLaunchReview: () => void;
 }) {
   const metricTrackingCount = review.metricSignals.filter((signal) => signal.status === 'tracking').length;
   const statusTone: Record<LearningLoopReview['status'], 'neutral' | 'accent' | 'positive' | 'warn'> = {
@@ -3696,6 +3845,10 @@ function LearningLoopView({
         </div>
         <p className="body-copy">{review.narrative}</p>
         <div className="workflow-actions">
+          <button className="primary-action" onClick={onRefreshPostLaunchReview} type="button">
+            刷新后端复盘模型
+            <RefreshCw size={16} aria-hidden="true" />
+          </button>
           <button className="secondary-action" onClick={onOpenWorkOrders} type="button">
             查看生产工单
           </button>
@@ -3703,6 +3856,10 @@ function LearningLoopView({
             查看知识素材
           </button>
         </div>
+        <p className="notice-text">
+          复盘来源：{reviewBundleSource === 'backend' ? '后端 post-launch review bundle' : '本地实时投影'}
+          {reviewBundleStatus ? ` · ${reviewBundleStatus}` : ''}
+        </p>
       </div>
 
       <div className="panel wide">
@@ -3826,16 +3983,27 @@ function ReviewActionRow({
 }
 
 function PackageView({
+  approvalGrant,
+  approvalGrantStatus,
   projectPackage,
   qualityGate,
+  requiresApprovalGrant,
   onApprove,
+  onMintApprovalToken,
   onSubmit,
 }: {
+  approvalGrant?: AdminApprovalToken;
+  approvalGrantStatus?: string;
   projectPackage: ReturnType<typeof buildProjectInitiationPackage>;
   qualityGate: ProjectQualityGate;
+  requiresApprovalGrant: boolean;
   onApprove: () => void;
+  onMintApprovalToken: () => void;
   onSubmit: () => void;
 }) {
+  const canApprove =
+    projectPackage.status === 'pending_approval' && (!requiresApprovalGrant || Boolean(approvalGrant));
+
   return (
     <section className="content-grid two-column">
       <div className="panel wide">
@@ -3857,6 +4025,14 @@ function PackageView({
         <p className="body-copy">{projectPackage.summary.oneLiner}</p>
         <div className="package-actions">
           <button
+            className="secondary-action"
+            disabled={!requiresApprovalGrant || projectPackage.status !== 'pending_approval' || Boolean(approvalGrant)}
+            onClick={onMintApprovalToken}
+            type="button"
+          >
+            {approvalGrant ? '已获得频道授权' : '获取频道管理员授权'}
+          </button>
+          <button
             className="primary-action"
             disabled={!qualityGate.canCreateDraft || projectPackage.status !== 'draft'}
             onClick={onSubmit}
@@ -3867,13 +4043,17 @@ function PackageView({
           </button>
           <button
             className="secondary-action"
-            disabled={projectPackage.status !== 'pending_approval'}
+            disabled={!canApprove}
             onClick={onApprove}
             type="button"
           >
             {projectPackage.status === 'approved' ? '已批准' : '审批通过'}
           </button>
         </div>
+        <p className="notice-text">
+          审批治理：{requiresApprovalGrant ? '后端模式需要频道管理员 scoped token' : '本地模拟审批'}
+          {approvalGrantStatus ? ` · ${approvalGrantStatus}` : ''}
+        </p>
       </div>
 
       <div className="panel wide">

@@ -8,6 +8,7 @@ import {
 } from './mockApi';
 import type { WorkflowEffect } from './workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type { AdminApprovalToken } from './identityAccess';
 import type {
   AuditEvent,
   BackendWorkerCycleRun,
@@ -166,6 +167,13 @@ export interface CognitiveOsBackendPostLaunchReviewBundle {
   learningEntries: WorkOrderLearningEntry[];
 }
 
+export interface AdminApprovalTokenMintRequest {
+  channelId: string;
+  operation: string;
+  ttlMinutes?: number;
+  userId: string;
+}
+
 export interface CognitiveOsBackendCommandApi {
   runCommand: (command: CognitiveOsBackendWorkflowCommand) => Promise<CognitiveOsBackendWorkflowCommandResponse>;
   runBackendWorkerCycle: (options?: {
@@ -205,6 +213,7 @@ export interface CognitiveOsBackendResourceApi {
   listExternalScannerJobs: () => Promise<ExternalScannerJob[]>;
   listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
+  mintAdminApprovalToken: (request: AdminApprovalTokenMintRequest) => Promise<AdminApprovalToken>;
   loadPostLaunchReview: (
     ideaId: string,
     targetSystem: ProjectManagementTargetSystem,
@@ -254,6 +263,9 @@ const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(base
 
 const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
+
+const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
 
 const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
 
@@ -502,6 +514,13 @@ export function createCognitiveOsBackendResourceApi(
     listExternalInformationScanRuns: () =>
       load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
+    mintAdminApprovalToken: async (request) =>
+      readJson<AdminApprovalToken>(
+        await fetchFn(adminApprovalTokenPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ),
     loadPostLaunchReview: async (ideaId, targetSystem) =>
       readJson<CognitiveOsBackendPostLaunchReviewBundle>(
         await fetchFn(postLaunchReviewPath(options.baseUrl, workspaceId, ideaId, targetSystem)),

@@ -607,4 +607,54 @@ describe('cognitive os backend api client', () => {
       },
     ]);
   });
+
+  it('mints channel admin approval tokens through the backend identity endpoint', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-approval',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          token: 'approval:ws-approval:channel-sales:member-sales-owner:project_approve:issued:expires',
+          workspaceId: 'ws-approval',
+          channelId: 'channel-sales',
+          actorId: 'member-sales-owner',
+          operation: 'project_approve',
+          issuedAt: '2026-05-22T08:00:00.000Z',
+          expiresAt: '2026-05-22T08:30:00.000Z',
+        });
+      },
+    });
+
+    const token = await resourceApi.mintAdminApprovalToken({
+      channelId: 'channel-sales',
+      operation: 'project_approve',
+      ttlMinutes: 30,
+      userId: 'member-sales-owner',
+    });
+
+    expect(token).toMatchObject({
+      token: expect.stringContaining('approval:ws-approval'),
+      actorId: 'member-sales-owner',
+      operation: 'project_approve',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-approval/approvals/admin-token',
+        method: 'POST',
+        body: {
+          channelId: 'channel-sales',
+          operation: 'project_approve',
+          ttlMinutes: 30,
+          userId: 'member-sales-owner',
+        },
+      },
+    ]);
+  });
 });
