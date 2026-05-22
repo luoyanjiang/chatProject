@@ -140,6 +140,11 @@ import {
   type IdeaWorkspaceTabKey,
 } from './domain/ideaWorkspace';
 import { buildIdeaDetailViewModel, type IdeaDetailViewModel } from './domain/ideaDetailView';
+import {
+  buildOpportunityLifecycleSpine,
+  type OpportunityLifecycleSpine,
+  type OpportunityLifecycleTargetView,
+} from './domain/opportunityLifecycle';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -376,6 +381,18 @@ const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: s
   { key: 'jira', label: 'Jira' },
   { key: 'feishu', label: '飞书' },
 ];
+
+const p0LifecycleViews: ViewKey[] = ['ideas', 'package', 'pipeline', 'workOrders', 'review'];
+const lifecycleStepTargetView: Record<OpportunityLifecycleSpine['steps'][number]['key'], OpportunityLifecycleTargetView> = {
+  handoff: 'pipeline',
+  idea: 'ideas',
+  insight: 'channels',
+  knowledge: 'knowledge',
+  package: 'package',
+  production: 'workOrders',
+  research: 'ideas',
+  review: 'review',
+};
 
 const initialSnapshot = createInitialCognitiveOsSnapshot();
 const cognitiveOsApiOptions = {
@@ -928,6 +945,30 @@ function App() {
     sources: externalInformationSourceRows,
     scanRuns: externalInformationScanRunRows,
   });
+  const channelDailyInsightForSpine = buildChannelDailyInsight({
+    candidate: channelIdeaCandidate,
+    externalDigest: channelExternalScanDigest,
+    externalSignals: channelExternalScanDigest.signals,
+    now: channelSummary.updatedAt,
+    summary: channelSummary,
+    workspace: channelWorkspace,
+  });
+  const opportunityLifecycleSpine = buildOpportunityLifecycleSpine({
+    connectorJob,
+    connectorReceipt,
+    dailyInsight: channelDailyInsightForSpine,
+    handoff: projectHandoff,
+    idea: activeWorkflowIdea,
+    learningEntries: workOrderLearningEntries,
+    postLaunchAnalysis: effectivePostLaunchAnalysis,
+    productionStatusRecord: effectiveProductionStatusRecord,
+    projectPackage,
+    researchDossier: ideaResearchDossier,
+    reviewKnowledgeIntakePackage: effectiveReviewKnowledgeIntakePackage,
+    reviewSession: effectivePostLaunchReviewSession,
+    workOrders: productionWorkOrders,
+  });
+  const shouldShowOpportunityLifecycleSpine = p0LifecycleViews.includes(activeView) && channelScopedIdeas.length > 0;
   const channelExternalSources = externalInformationSourceRows.filter((source) => source.channelId === selectedChannel.id);
   const channelExternalScannerJobs = externalScannerJobRows.filter((job) => job.channelId === selectedChannel.id);
   const connectorJobRecords: ConnectorJobRecord[] = Object.entries(connectorJobs).map(([key, job]) => ({
@@ -1843,6 +1884,12 @@ function App() {
     );
   };
 
+  const setActiveIdeaLifecycleStatus = (status: IdeaRecord['status']) => {
+    setIdeaRows((current) =>
+      current.map((idea) => (idea.id === activeWorkflowIdea.id ? { ...idea, status } : idea)),
+    );
+  };
+
   const handleLearningSync = (entryId: string) => {
     if (
       runBackendWorkflowCommand({
@@ -1865,8 +1912,12 @@ function App() {
       learningEntry,
       learningEntryOverrides,
     });
+    const nextLearningEntries = workOrderLearningEntries.map((entry) => result.patch.learningEntryOverrides[entry.id] ?? entry);
 
     setLearningEntryOverrides(result.patch.learningEntryOverrides);
+    if (nextLearningEntries.length > 0 && nextLearningEntries.every((entry) => entry.syncStatus === 'synced')) {
+      setActiveIdeaLifecycleStatus('Completed');
+    }
     enqueueOutboxItems(result.outboxItems);
     applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent);
@@ -1938,6 +1989,9 @@ function App() {
     });
 
     setProjectStatuses(result.patch.projectStatuses);
+    if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'pending_approval') {
+      setActiveIdeaLifecycleStatus('Project Draft Created');
+    }
     enqueueOutboxItems(result.outboxItems);
     applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent);
@@ -2037,6 +2091,9 @@ function App() {
     });
 
     setProjectStatuses(result.patch.projectStatuses);
+    if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'approved') {
+      setActiveIdeaLifecycleStatus('Approved Project');
+    }
     enqueueOutboxItems(result.outboxItems);
     applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent);
@@ -2195,12 +2252,16 @@ function App() {
       return;
     }
 
+    const readiness = connectorReadinessByTarget[request.targetSystem];
     const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
-      connectorReadiness: connectorReadinessByTarget[request.targetSystem],
+      connectorReadiness: readiness.canRunLive ? readiness : undefined,
     });
     setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
     if (result.item.status === 'succeeded') {
       setHandoffStatuses((current) => ({ ...current, [jobKey]: 'sent' }));
+      if (jobKey === handoffStatusKey) {
+        setActiveIdeaLifecycleStatus('In Production');
+      }
     }
     addAuditEvent(result.auditEvent);
   };
@@ -2228,6 +2289,103 @@ function App() {
     const result = retryProjectManagementConnectorJob(job, 'connector-worker');
     setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
     addAuditEvent(result.auditEvent);
+  };
+
+  const handleOpenOpportunityLifecycleView = (view: OpportunityLifecycleTargetView) => {
+    openWorkspaceView(view, {
+      preserveOrganizationScope: true,
+    });
+    if (view === 'channels') {
+      setActiveChannelSmartLink('summary');
+    }
+  };
+
+  const handleAdvanceOpportunityLifecycle = () => {
+    const nextAction = opportunityLifecycleSpine.nextAction.key;
+
+    if (nextAction === 'open_insight') {
+      handleOpenOpportunityLifecycleView('channels');
+      return;
+    }
+
+    if (nextAction === 'assign_owner') {
+      handleAssignIdeaOwner();
+      openWorkspaceView('ideas', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'complete_research') {
+      handleCompleteIdeaResearch();
+      return;
+    }
+
+    if (nextAction === 'submit_project_package') {
+      handleSubmitProject();
+      return;
+    }
+
+    if (nextAction === 'approve_project_package') {
+      handleApproveProject();
+      return;
+    }
+
+    if (nextAction === 'queue_handoff') {
+      handleQueueConnectorJob();
+      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'run_handoff') {
+      handleRunConnectorJob(handoffStatusKey);
+      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'retry_handoff') {
+      handleRetryConnectorJob(handoffStatusKey);
+      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
+      return;
+    }
+
+    const approvalWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'awaiting_human');
+    const readyWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'ready');
+    const runningWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'running');
+
+    if (nextAction === 'approve_work_order' && approvalWorkOrder) {
+      handleWorkOrderTransition(approvalWorkOrder.id, 'approve', 'project-admin');
+      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'start_work_order' && readyWorkOrder) {
+      handleWorkOrderTransition(readyWorkOrder.id, 'start', 'ai-worker');
+      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'complete_work_order' && runningWorkOrder) {
+      handleWorkOrderTransition(runningWorkOrder.id, 'complete', 'ai-worker');
+      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'refresh_review') {
+      handleRefreshPostLaunchReview();
+      openWorkspaceView('review', { preserveOrganizationScope: true });
+      return;
+    }
+
+    if (nextAction === 'sync_review_knowledge') {
+      const readyEntry = workOrderLearningEntries.find((entry) => entry.syncStatus === 'ready_to_sync');
+      if (readyEntry) {
+        handleLearningSync(readyEntry.id);
+        return;
+      }
+      openWorkspaceView('knowledge', { preserveOrganizationScope: true });
+      return;
+    }
+
+    handleOpenOpportunityLifecycleView(opportunityLifecycleSpine.nextAction.targetView);
   };
 
   const handleOutboxTransition = (
@@ -2532,6 +2690,13 @@ function App() {
             activeTab={activeChannelTabForView}
             smartLinks={channelWorkspace.smartLinks}
             onSelectTab={handleChannelTabSelect}
+          />
+        )}
+        {shouldShowOpportunityLifecycleSpine && (
+          <OpportunityLifecycleSpineBanner
+            spine={opportunityLifecycleSpine}
+            onAdvance={handleAdvanceOpportunityLifecycle}
+            onOpenStep={(view) => handleOpenOpportunityLifecycleView(view)}
           />
         )}
         {activeView === 'channelManagement' && (
@@ -2954,6 +3119,66 @@ function ChannelWorkspaceTabs({
         );
       })}
     </div>
+  );
+}
+
+function OpportunityLifecycleSpineBanner({
+  onAdvance,
+  onOpenStep,
+  spine,
+}: {
+  onAdvance: () => void;
+  onOpenStep: (view: OpportunityLifecycleTargetView) => void;
+  spine: OpportunityLifecycleSpine;
+}) {
+  const completionPercent = Math.round(spine.completionRatio * 100);
+  const nextActionCompleted = spine.nextAction.key === 'closed_loop';
+
+  return (
+    <section className="opportunity-spine" aria-label="P0 机会闭环主线">
+      <div className="opportunity-spine-header">
+        <div>
+          <span>P0 闭环主线</span>
+          <strong>{spine.currentStep.label} · {resolveIdeaLifecycleStage(spine.resolvedIdeaStatus)}</strong>
+        </div>
+        <div className="opportunity-spine-progress" aria-label={`闭环完成度 ${completionPercent}%`}>
+          <span style={{ width: `${completionPercent}%` }} />
+        </div>
+        <Badge tone={nextActionCompleted ? 'positive' : spine.currentStep.status === 'blocked' ? 'warn' : 'accent'}>
+          {spine.completedCount}/{spine.steps.length}
+        </Badge>
+      </div>
+      <div className="opportunity-spine-steps">
+        {spine.steps.map((step) => {
+          const targetView = lifecycleStepTargetView[step.key];
+          const StepIcon = step.status === 'completed' ? CheckCircle2 : step.status === 'blocked' ? CircleAlert : Clock;
+
+          return (
+            <button
+              className={`opportunity-spine-step ${step.status}`}
+              key={step.key}
+              onClick={() => onOpenStep(targetView)}
+              title={step.description}
+              type="button"
+            >
+              <StepIcon size={14} aria-hidden="true" />
+              <span>{step.label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="opportunity-spine-footer">
+        <div>
+          <span>下一步</span>
+          <strong>{spine.nextAction.label}</strong>
+          <p>{spine.blockers[0] ?? spine.nextAction.description}</p>
+        </div>
+        <button className={nextActionCompleted ? 'secondary-action' : 'primary-action'} onClick={onAdvance} type="button">
+          {spine.nextAction.label}
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -5697,7 +5922,7 @@ function PipelineView({
 }) {
   const taskCount = pipeline.workstreams.reduce((count, workstream) => count + workstream.tasks.length, 0);
   const canQueueJob = handoffPayload.status === 'ready' && !connectorJob;
-  const canRunJob = connectorJob?.status === 'queued' && connectorReadiness.canRunLive;
+  const canRunJob = connectorJob?.status === 'queued' && (connectorReadiness.canRunLive || connectorReadiness.canRunMock);
   const canSimulateJob = connectorJob?.status === 'queued' && connectorReadiness.canRunMock;
   const canRetryJob = connectorJob?.status === 'failed' && connectorJob.retryable;
   const firstAdapterItem = adapterPayload.items[0];
@@ -5898,7 +6123,7 @@ function PipelineView({
             <ArrowRight size={16} aria-hidden="true" />
           </button>
           <button className="secondary-action" disabled={!canRunJob} onClick={onRunConnectorJob} type="button">
-            {connectorReadiness.canRunLive ? '运行作业' : '配置后运行'}
+            {connectorReadiness.canRunLive ? '运行作业' : connectorReadiness.canRunMock ? '模拟运行' : '配置后运行'}
           </button>
           <button className="ghost-action" disabled={!canSimulateJob} onClick={onFailConnectorJob} type="button">
             模拟失败

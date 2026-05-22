@@ -482,6 +482,104 @@
   gap: 16px;
 }
 
+.opportunity-spine {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 16px;
+  background: var(--surface);
+}
+
+.opportunity-spine-header,
+.opportunity-spine-footer {
+  display: grid;
+  grid-template-columns: minmax(170px, auto) minmax(160px, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.opportunity-spine-header span,
+.opportunity-spine-footer span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.opportunity-spine-header strong,
+.opportunity-spine-footer strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.opportunity-spine-footer p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.opportunity-spine-progress {
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #e2e8f0;
+}
+
+.opportunity-spine-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0f766e;
+}
+
+.opportunity-spine-steps {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.opportunity-spine-step {
+  min-width: 0;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 740;
+  letter-spacing: 0;
+}
+
+.opportunity-spine-step.completed {
+  border-color: #bbf7d0;
+  background: #ecfdf3;
+  color: #166534;
+}
+
+.opportunity-spine-step.current {
+  border-color: #bde8df;
+  background: #edf8f6;
+  color: #0f766e;
+}
+
+.opportunity-spine-step.blocked {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #92400e;
+}
+
 .organization-scope-bar {
   position: relative;
   display: grid;
@@ -3154,6 +3252,15 @@ button:focus-visible {
 
   .organization-scope-bar {
     grid-template-columns: 1fr;
+  }
+
+  .opportunity-spine-header,
+  .opportunity-spine-footer {
+    grid-template-columns: 1fr;
+  }
+
+  .opportunity-spine-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .scope-shortcuts {
