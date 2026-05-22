@@ -90,6 +90,7 @@ import {
 import {
   addAiRoleToChannel,
   buildChannelMemberGovernanceProfile,
+  buildChannelMemberRoleEditorModel,
   decideChannelMemberInvitation,
   filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
@@ -3087,6 +3088,8 @@ function ChannelsView({
   const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
   const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
   const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
+  const [roleDraft, setRoleDraft] = useState('');
+  const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
@@ -3185,7 +3188,7 @@ function ChannelsView({
     action: () => string | undefined | Promise<string | undefined>,
   ) => {
     if (memberActionTargetId) {
-      return;
+      return '已有成员操作正在处理中。';
     }
 
     setMemberActionTargetId(memberId);
@@ -3194,14 +3197,41 @@ function ChannelsView({
       const error = await action();
       if (error) {
         setMemberActionError({ memberId, message: error });
+        return error;
       }
+
+      return undefined;
     } catch (error) {
+      const message = error instanceof Error ? error.message : '成员操作失败。';
       setMemberActionError({
         memberId,
-        message: error instanceof Error ? error.message : '成员操作失败。',
+        message,
       });
+      return message;
     } finally {
       setMemberActionTargetId(undefined);
+    }
+  };
+
+  const openRoleEditor = (member: ChannelMember) => {
+    setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
+    setRoleDraft(member.role);
+    setMemberActionError(undefined);
+  };
+
+  const submitRoleChange = async (member: ChannelMember) => {
+    const nextRole = roleDraft.trim();
+
+    if (!nextRole) {
+      setMemberActionError({ memberId: member.id, message: '请输入新的频道角色。' });
+      return;
+    }
+
+    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole));
+
+    if (!error) {
+      setRoleEditorMemberId(undefined);
+      setRoleDraft('');
     }
   };
 
@@ -3441,7 +3471,8 @@ function ChannelsView({
               const isBusy = memberActionTargetId === member.id;
               const governanceProfile = buildChannelMemberGovernanceProfile(member, governancePolicy);
               const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
-              const roleTarget = member.role === '运营协同负责人' ? '协作成员' : '运营协同负责人';
+              const roleEditorModel = buildChannelMemberRoleEditorModel(member);
+              const isRoleEditorOpen = roleEditorMemberId === member.id;
               const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
 
               return (
@@ -3499,16 +3530,16 @@ function ChannelsView({
                     )}
                     {canShowActiveMemberControls(member) && (
                       <div className="member-controls" aria-label={`${member.name} 成员管理`}>
-                        {member.kind === 'human' && (
+                        {roleEditorModel.canEdit && (
                           <button
                             className="member-control-button"
                             disabled={Boolean(memberActionTargetId)}
-                            onClick={() => handleMemberAction(member.id, () => onUpdateMemberRole(member.id, roleTarget))}
+                            onClick={() => openRoleEditor(member)}
                             title="调整频道角色"
                             type="button"
                           >
                             <ShieldCheck size={13} aria-hidden="true" />
-                            {member.role === '运营协同负责人' ? '转协作' : '设协同'}
+                            角色
                           </button>
                         )}
                         <button
@@ -3522,6 +3553,55 @@ function ChannelsView({
                           移出
                         </button>
                       </div>
+                    )}
+                    {isRoleEditorOpen && (
+                      <form
+                        className="member-role-editor"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void submitRoleChange(member);
+                        }}
+                      >
+                        <label>
+                          <span>频道角色</span>
+                          <input
+                            aria-label={`${member.name} 频道角色`}
+                            list={`role-options-${member.id}`}
+                            onChange={(event) => {
+                              setRoleDraft(event.target.value);
+                              setMemberActionError(undefined);
+                            }}
+                            placeholder={roleEditorModel.placeholder}
+                            value={roleDraft}
+                          />
+                          <datalist id={`role-options-${member.id}`}>
+                            {roleEditorModel.options.map((option) => (
+                              <option key={option} value={option} />
+                            ))}
+                          </datalist>
+                        </label>
+                        <p>{roleEditorModel.governanceImpact}</p>
+                        <div className="member-role-editor-actions">
+                          <button
+                            className="member-control-button positive"
+                            disabled={Boolean(memberActionTargetId) || !roleDraft.trim()}
+                            type="submit"
+                          >
+                            保存
+                          </button>
+                          <button
+                            className="member-control-button"
+                            onClick={() => {
+                              setRoleEditorMemberId(undefined);
+                              setRoleDraft('');
+                              setMemberActionError(undefined);
+                            }}
+                            type="button"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </form>
                     )}
                     {isBusy && <p className="member-action-note">处理中...</p>}
                     {actionError && <p className="member-action-error">{actionError}</p>}

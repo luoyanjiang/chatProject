@@ -71,6 +71,14 @@ export interface ChannelMemberGovernanceProfile {
   statusLabel: string;
 }
 
+export interface ChannelMemberRoleEditorModel {
+  canEdit: boolean;
+  currentRole: string;
+  governanceImpact: string;
+  options: string[];
+  placeholder: string;
+}
+
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const countExistingMembers = (members: ChannelMember[], channelId: string, kind: ChannelMember['kind']) =>
@@ -401,6 +409,25 @@ export function filterChannelMembersForPanel(
   }
 
   return members;
+}
+
+export function buildChannelMemberRoleEditorModel(member: ChannelMember): ChannelMemberRoleEditorModel {
+  const baseOptions = ['协作成员', '产品经理', '运营协同负责人', '数据分析', '风险审查'];
+  const options = baseOptions.includes(member.role) ? baseOptions : [member.role, ...baseOptions];
+  const canEdit =
+    member.kind === 'human' &&
+    !member.isAdmin &&
+    member.invitationStatus !== 'pending' &&
+    member.invitationStatus !== 'rejected' &&
+    member.invitationStatus !== 'expired';
+
+  return {
+    canEdit,
+    currentRole: member.role,
+    governanceImpact: canEdit ? '角色调整会写入频道消息和审计记录，并由频道管理员负责。' : '待确认成员接受邀请后才能调整频道角色。',
+    options,
+    placeholder: '输入新的频道角色',
+  };
 }
 
 const permissionActionLabels = [

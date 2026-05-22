@@ -3,6 +3,7 @@ import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   addAiRoleToChannel,
   buildChannelMemberGovernanceProfile,
+  buildChannelMemberRoleEditorModel,
   decideChannelMemberInvitation,
   filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
@@ -192,6 +193,33 @@ describe('channel participant mutations', () => {
     expect(removal.auditEvent).toMatchObject({
       action: 'channel.member_removed',
       targetId: member.id,
+    });
+  });
+
+  it('builds a role editor model with suggested roles and governance impact', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const member = snapshot.channelMembers.find((item) => item.id === 'member-product');
+
+    if (!member) {
+      throw new Error('member fixture was not found');
+    }
+
+    expect(buildChannelMemberRoleEditorModel(member)).toEqual({
+      canEdit: true,
+      currentRole: '产品负责人',
+      governanceImpact: '角色调整会写入频道消息和审计记录，并由频道管理员负责。',
+      options: ['产品负责人', '协作成员', '产品经理', '运营协同负责人', '数据分析', '风险审查'],
+      placeholder: '输入新的频道角色',
+    });
+    expect(
+      buildChannelMemberRoleEditorModel({
+        ...member,
+        invitationStatus: 'pending',
+        role: '运营协同',
+      }),
+    ).toMatchObject({
+      canEdit: false,
+      governanceImpact: '待确认成员接受邀请后才能调整频道角色。',
     });
   });
 
