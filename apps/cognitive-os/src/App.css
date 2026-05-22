@@ -949,6 +949,42 @@
   line-height: 1.35;
 }
 
+.daily-source-governance {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.source-governance-heading,
+.source-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.source-governance-heading h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.source-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.compact-action {
+  min-height: 34px;
+  padding: 7px 10px;
+}
+
 .member-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

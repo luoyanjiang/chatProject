@@ -53,6 +53,10 @@ import {
   type ExternalScannerOperationsOverview,
 } from './domain/externalScannerOperations';
 import {
+  createChannelExternalInformationSource,
+  queueExternalScanJob,
+} from './domain/externalSourceGovernance';
+import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
   emptyIdeaCandidateFeedbackCounts,
@@ -799,6 +803,8 @@ function App() {
     sources: externalInformationSourceRows,
     scanRuns: externalInformationScanRunRows,
   });
+  const channelExternalSources = externalInformationSourceRows.filter((source) => source.channelId === selectedChannel.id);
+  const channelExternalScannerJobs = externalScannerJobRows.filter((job) => job.channelId === selectedChannel.id);
   const connectorJobRecords: ConnectorJobRecord[] = Object.entries(connectorJobs).map(([key, job]) => ({
     key,
     job,
@@ -1039,8 +1045,14 @@ function App() {
     setActiveChannelSmartLink(smartLink);
   };
 
-  const addAuditEvent = (event: AuditEvent) => {
+  const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = { openPanel: true }) => {
     setAuditEvents((current) => [event, ...current].slice(0, 8));
+    if (options.openPanel === false) {
+      setIsAiEventPanelOpen(false);
+      setIsAiEventPanelDismissed(true);
+      return;
+    }
+
     setIsAiEventPanelOpen(true);
     setIsAiEventPanelDismissed(false);
   };
@@ -1155,6 +1167,51 @@ function App() {
         role: '研究员',
       }),
     );
+  };
+
+  const handleCreateChannelExternalSource = () => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    const result = createChannelExternalInformationSource({
+      actorName: actor.name,
+      channel: selectedChannel,
+      existingSources: externalInformationSourceRows,
+      now: new Date().toISOString(),
+    });
+
+    setExternalInformationSourceRows((current) =>
+      current.some((source) => source.id === result.source.id) ? current : [...current, result.source],
+    );
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    setActiveChannelSmartLink('summary');
+  };
+
+  const handleQueueChannelExternalScanJob = (sourceId?: string) => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    const source =
+      externalInformationSourceRows.find((item) => item.id === sourceId) ??
+      externalInformationSourceRows.find((item) => item.channelId === selectedChannel.id && item.enabled);
+
+    if (!actor || !source) {
+      return;
+    }
+
+    const result = queueExternalScanJob({
+      actorName: actor.name,
+      existingJobs: externalScannerJobRows,
+      now: new Date().toISOString(),
+      source,
+    });
+
+    setExternalScannerJobRows((current) =>
+      current.some((job) => job.idempotencyKey === result.job.idempotencyKey) ? current : [result.job, ...current],
+    );
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    setActiveChannelSmartLink('summary');
   };
 
   const openAiEventContext = () => {
@@ -1895,13 +1952,17 @@ function App() {
             knowledgeCandidates={knowledgeCandidates}
             knowledgePacket={channelKnowledgePacket}
             externalScanDigest={channelExternalScanDigest}
+            externalScannerJobs={channelExternalScannerJobs}
+            externalSources={channelExternalSources}
             governancePolicy={channelGovernancePolicy}
             learningReview={learningLoopReview}
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
+            onCreateExternalSource={handleCreateChannelExternalSource}
             onInviteMember={handleInviteChannelMember}
+            onQueueExternalScanJob={handleQueueChannelExternalScanJob}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
@@ -2268,6 +2329,8 @@ function ChannelsView({
   activeSmartLink,
   actions,
   externalScanDigest,
+  externalScannerJobs,
+  externalSources,
   governancePolicy,
   ideaCandidate,
   knowledgeCandidates,
@@ -2277,7 +2340,9 @@ function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateExternalSource,
   onInviteMember,
+  onQueueExternalScanJob,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -2288,6 +2353,8 @@ function ChannelsView({
   activeSmartLink: ChannelSmartLinkKey;
   actions: ActionItem[];
   externalScanDigest: ExternalInformationScanDigest;
+  externalScannerJobs: ExternalScannerJob[];
+  externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
   knowledgeCandidates: KnowledgeCandidate[];
@@ -2297,7 +2364,9 @@ function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: () => void;
+  onCreateExternalSource: () => void;
   onInviteMember: () => void;
+  onQueueExternalScanJob: (sourceId?: string) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -2436,11 +2505,15 @@ function ChannelsView({
             actions={actions}
             dailyInsight={dailyInsight}
             diffs={relatedDiffs}
+            externalScannerJobs={externalScannerJobs}
+            externalSources={externalSources}
             governancePolicy={governancePolicy}
             ideaCandidate={ideaCandidate}
             knowledgeCandidates={knowledgeCandidates}
             knowledgePacket={knowledgePacket}
             learningReview={learningReview}
+            onCreateExternalSource={onCreateExternalSource}
+            onQueueExternalScanJob={onQueueExternalScanJob}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
             summary={summary}
@@ -2460,11 +2533,15 @@ function ChannelSmartPanel({
   actions,
   dailyInsight,
   diffs,
+  externalScannerJobs,
+  externalSources,
   governancePolicy,
   ideaCandidate,
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
+  onCreateExternalSource,
+  onQueueExternalScanJob,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
   summary,
@@ -2476,11 +2553,15 @@ function ChannelSmartPanel({
   actions: ActionItem[];
   dailyInsight: ChannelDailyInsight;
   diffs: CognitiveDiff[];
+  externalScannerJobs: ExternalScannerJob[];
+  externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
+  onCreateExternalSource: () => void;
+  onQueueExternalScanJob: (sourceId?: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
   summary: ChannelSummarySnapshot;
@@ -2598,7 +2679,15 @@ function ChannelSmartPanel({
         <h3>每日洞察</h3>
         <span>{dailyInsight.generatedAt.slice(0, 10)}</span>
       </div>
-      <ChannelDailyInsightPanel insight={dailyInsight} summary={summary} workspace={workspace} />
+      <ChannelDailyInsightPanel
+        externalScannerJobs={externalScannerJobs}
+        externalSources={externalSources}
+        insight={dailyInsight}
+        summary={summary}
+        workspace={workspace}
+        onCreateExternalSource={onCreateExternalSource}
+        onQueueExternalScanJob={onQueueExternalScanJob}
+      />
       <KnowledgePacketPreview packet={knowledgePacket} onReview={onReviewKnowledgePacket} compact />
       <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} compact />
     </>
@@ -2652,14 +2741,33 @@ function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; mod
 }
 
 function ChannelDailyInsightPanel({
+  externalScannerJobs,
+  externalSources,
   insight,
   summary,
   workspace,
+  onCreateExternalSource,
+  onQueueExternalScanJob,
 }: {
+  externalScannerJobs: ExternalScannerJob[];
+  externalSources: ExternalInformationSource[];
   insight: ChannelDailyInsight;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
+  onCreateExternalSource: () => void;
+  onQueueExternalScanJob: (sourceId?: string) => void;
 }) {
+  const latestExternalJobBySourceId = externalScannerJobs
+    .filter((job) => job.channelId === workspace.channel.id)
+    .sort((first, second) => second.requestedAt.localeCompare(first.requestedAt))
+    .reduce<Map<string, ExternalScannerJob>>((entries, job) => {
+      if (!entries.has(job.sourceId)) {
+        entries.set(job.sourceId, job);
+      }
+
+      return entries;
+    }, new Map());
+
   return (
     <div className="daily-insight">
       <StructuredList
@@ -2679,6 +2787,52 @@ function ChannelDailyInsightPanel({
           ['场景', summary.scenarios.join('；')],
         ]}
       />
+      <section className="daily-source-governance">
+        <div className="source-governance-heading">
+          <h4>外部信息源</h4>
+          <div className="workflow-actions source-actions">
+            <button className="secondary-action" onClick={onCreateExternalSource} type="button">
+              新增外部信息源
+              <Search size={15} aria-hidden="true" />
+            </button>
+            <button
+              className="ghost-action"
+              disabled={externalSources.length === 0}
+              onClick={() => onQueueExternalScanJob()}
+              type="button"
+            >
+              创建扫描任务
+              <RefreshCw size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div className="smart-mini-list">
+          {externalSources.length === 0 && <p className="notice-text">暂无外部信息源。</p>}
+          {externalSources.map((source) => {
+            const latestJob = latestExternalJobBySourceId.get(source.id);
+
+            return (
+              <article className="smart-mini-row source-row" key={source.id}>
+                <div>
+                  <strong>{source.name}</strong>
+                  <span>
+                    {source.type} · {source.cadence} · {source.trustLevel} · {source.enabled ? '启用' : '停用'} · job{' '}
+                    {latestJob?.status ?? '未排队'}
+                  </span>
+                </div>
+                <button
+                  className="ghost-action compact-action"
+                  disabled={!source.enabled}
+                  onClick={() => onQueueExternalScanJob(source.id)}
+                  type="button"
+                >
+                  扫描
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </section>
       <div className="daily-insight-grid">
         <section>
           <h4>频道内摘要</h4>

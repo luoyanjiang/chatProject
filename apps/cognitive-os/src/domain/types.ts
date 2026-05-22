@@ -592,6 +592,8 @@ export interface AuditEvent {
     | 'channel.member_invited'
     | 'channel_knowledge.approved'
     | 'channel_knowledge.rejected'
+    | 'external_source.created'
+    | 'external_scanner.job_queued'
     | 'idea_candidate.accepted'
     | 'idea_candidate.rejected'
     | 'idea_research.completed'
@@ -616,7 +618,9 @@ export interface AuditEvent {
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'
     | 'ChannelIdeaCandidate'
-    | 'IdeaResearchDossier';
+    | 'IdeaResearchDossier'
+    | 'ExternalInformationSource'
+    | 'ExternalScannerJob';
   summary: string;
   createdAt: string;
 }
