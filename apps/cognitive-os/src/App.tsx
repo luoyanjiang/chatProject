@@ -61,6 +61,7 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from './domain/channelInsights';
+import { addAiRoleToChannel, inviteHumanMemberToChannel } from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
   type WorkerOperationsOverview,
@@ -1106,6 +1107,56 @@ function App() {
     return result.openSmartLink;
   };
 
+  const applyChannelParticipantMutation = (result: ReturnType<typeof inviteHumanMemberToChannel>) => {
+    setChannelRows((current) =>
+      current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
+    );
+    setChannelMemberRows((current) =>
+      current.some((member) => member.id === result.member.id) ? current : [...current, result.member],
+    );
+    setChannelMessageRows((current) =>
+      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
+    );
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleInviteChannelMember = () => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    applyChannelParticipantMutation(
+      inviteHumanMemberToChannel({
+        actorId: actor.id,
+        actorName: actor.name,
+        channel: selectedChannel,
+        existingMembers: channelMemberRows,
+        now: new Date().toISOString(),
+      }),
+    );
+  };
+
+  const handleAddChannelAiRole = () => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    applyChannelParticipantMutation(
+      addAiRoleToChannel({
+        actorId: actor.id,
+        actorName: actor.name,
+        channel: selectedChannel,
+        existingMembers: channelMemberRows,
+        now: new Date().toISOString(),
+        role: '研究员',
+      }),
+    );
+  };
+
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
     if (aiEventPanelContext.primarySmartLink) {
@@ -1849,6 +1900,8 @@ function App() {
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
             workspace={channelWorkspace}
+            onAddAiRole={handleAddChannelAiRole}
+            onInviteMember={handleInviteChannelMember}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
@@ -2223,6 +2276,8 @@ function ChannelsView({
   setActiveSmartLink,
   summary,
   workspace,
+  onAddAiRole,
+  onInviteMember,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -2241,6 +2296,8 @@ function ChannelsView({
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
+  onAddAiRole: () => void;
+  onInviteMember: () => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -2248,11 +2305,9 @@ function ChannelsView({
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
-  const [invitedMembers, setInvitedMembers] = useState(0);
-  const [invitedAiRoles, setInvitedAiRoles] = useState(0);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
-  const participantCount = workspace.contextMetrics.participants + invitedMembers + invitedAiRoles;
+  const participantCount = workspace.contextMetrics.participants;
   const canSend = draftMessage.trim().length > 0;
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -2298,15 +2353,13 @@ function ChannelsView({
                   {member.name.slice(0, 1)}
                 </span>
               ))}
-              {invitedMembers > 0 && <span className="avatar invited-avatar">新</span>}
-              {invitedAiRoles > 0 && <span className="avatar ai-avatar">AI</span>}
             </div>
             <div className="channel-admin-actions">
-              <button className="secondary-action" onClick={() => setInvitedMembers((count) => count + 1)} type="button">
+              <button className="secondary-action" onClick={onInviteMember} type="button">
                 邀请成员
                 <UserPlus size={15} aria-hidden="true" />
               </button>
-              <button className="ghost-action" onClick={() => setInvitedAiRoles((count) => count + 1)} type="button">
+              <button className="ghost-action" onClick={onAddAiRole} type="button">
                 添加 AI 角色
                 <Bot size={15} aria-hidden="true" />
               </button>
@@ -2371,26 +2424,6 @@ function ChannelsView({
                   <span>{member.isAdmin ? '管理员 · ' : ''}{member.role}</span>
                 </div>
                 <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
-              </div>
-            ))}
-            {invitedMembers > 0 && (
-              <div className="member-row">
-                <span className="avatar invited-avatar">新</span>
-                <div>
-                  <strong>新成员待确认</strong>
-                  <span>由频道管理员邀请</span>
-                </div>
-                <Badge tone="accent">pending</Badge>
-              </div>
-            )}
-            {Array.from({ length: invitedAiRoles }).map((_, index) => (
-              <div className="member-row" key={`invited-ai-${index + 1}`}>
-                <span className="avatar ai-avatar">AI</span>
-                <div>
-                  <strong>AI 研究员 {index + 1}</strong>
-                  <span>由频道管理员指定 · 默认专家同事</span>
-                </div>
-                <Badge tone="accent">draft</Badge>
               </div>
             ))}
           </div>
