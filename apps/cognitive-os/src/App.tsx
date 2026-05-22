@@ -252,6 +252,16 @@ interface ConnectorJobRecord {
   request?: ProjectManagementConnectorRequest;
 }
 
+interface ChannelInviteRequest {
+  memberName: string;
+  role?: string;
+}
+
+const channelInviteErrorMessageByCode: Record<string, string> = {
+  'Member already exists in channel.': '该成员已在频道中。',
+  'Member name is required.': '请输入成员姓名。',
+};
+
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   channels: MessageSquareText,
   settings: Cog,
@@ -1232,22 +1242,33 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
-  const handleInviteChannelMember = () => {
+  const handleInviteChannelMember = ({ memberName, role }: ChannelInviteRequest) => {
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
 
     if (!actor) {
-      return;
+      return '当前频道没有可执行邀请的频道管理员。';
     }
 
-    applyChannelParticipantMutation(
-      inviteHumanMemberToChannel({
-        actorId: actor.id,
-        actorName: actor.name,
-        channel: selectedChannel,
-        existingMembers: channelMemberRows,
-        now: new Date().toISOString(),
-      }),
-    );
+    try {
+      applyChannelParticipantMutation(
+        inviteHumanMemberToChannel({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel: selectedChannel,
+          existingMembers: channelMemberRows,
+          memberName,
+          now: new Date().toISOString(),
+          role,
+        }),
+      );
+      return undefined;
+    } catch (error) {
+      if (error instanceof Error) {
+        return channelInviteErrorMessageByCode[error.message] ?? error.message;
+      }
+
+      return '邀请失败，请稍后重试。';
+    }
   };
 
   const handleAddChannelAiRole = () => {
@@ -2243,6 +2264,7 @@ function App() {
             externalSources={channelExternalSources}
             governancePolicy={channelGovernancePolicy}
             learningReview={learningLoopReview}
+            key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
             workspace={channelWorkspace}
@@ -2673,7 +2695,7 @@ function ChannelsView({
   workspace: ChannelWorkspace;
   onAddAiRole: () => void;
   onCreateExternalSource: () => void;
-  onInviteMember: () => void;
+  onInviteMember: (input: ChannelInviteRequest) => string | undefined;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
@@ -2682,10 +2704,16 @@ function ChannelsView({
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
+  const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState('协作成员');
+  const [inviteError, setInviteError] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const participantCount = workspace.contextMetrics.participants;
   const canSend = draftMessage.trim().length > 0;
+  const canInvite = inviteName.trim().length > 0;
+
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
     externalDigest: externalScanDigest,
@@ -2705,6 +2733,30 @@ function ChannelsView({
     if (smartLink) {
       setActiveSmartLink(smartLink);
     }
+  };
+
+  const handleInviteSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!canInvite) {
+      setInviteError('请输入成员姓名。');
+      return;
+    }
+
+    const error = onInviteMember({
+      memberName: inviteName,
+      role: inviteRole,
+    });
+
+    if (error) {
+      setInviteError(error);
+      return;
+    }
+
+    setInviteName('');
+    setInviteRole('协作成员');
+    setInviteError(undefined);
+    setIsInvitePanelOpen(false);
   };
 
   return (
@@ -2732,7 +2784,14 @@ function ChannelsView({
               ))}
             </div>
             <div className="channel-admin-actions">
-              <button className="secondary-action" onClick={onInviteMember} type="button">
+              <button
+                className="secondary-action"
+                onClick={() => {
+                  setIsInvitePanelOpen((isOpen) => !isOpen);
+                  setInviteError(undefined);
+                }}
+                type="button"
+              >
                 邀请成员
                 <UserPlus size={15} aria-hidden="true" />
               </button>
@@ -2741,6 +2800,50 @@ function ChannelsView({
                 <Bot size={15} aria-hidden="true" />
               </button>
             </div>
+            {isInvitePanelOpen && (
+              <form className="invite-panel" onSubmit={handleInviteSubmit}>
+                <div className="invite-grid">
+                  <label className="invite-field">
+                    <span>成员姓名</span>
+                    <input
+                      aria-label="成员姓名"
+                      onChange={(event) => {
+                        setInviteName(event.target.value);
+                        setInviteError(undefined);
+                      }}
+                      placeholder="例如：运营负责人"
+                      value={inviteName}
+                    />
+                  </label>
+                  <label className="invite-field">
+                    <span>协作角色</span>
+                    <input
+                      aria-label="协作角色"
+                      onChange={(event) => setInviteRole(event.target.value)}
+                      placeholder="例如：运营协同"
+                      value={inviteRole}
+                    />
+                  </label>
+                </div>
+                {inviteError && <p className="invite-error">{inviteError}</p>}
+                <div className="package-actions">
+                  <button className="primary-action" disabled={!canInvite} type="submit">
+                    发送邀请
+                    <UserPlus size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="ghost-action"
+                    onClick={() => {
+                      setIsInvitePanelOpen(false);
+                      setInviteError(undefined);
+                    }}
+                    type="button"
+                  >
+                    取消
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
 

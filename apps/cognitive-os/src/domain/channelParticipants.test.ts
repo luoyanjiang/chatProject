@@ -41,6 +41,65 @@ describe('channel participant mutations', () => {
     });
   });
 
+  it('invites a named human member with the selected role', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const result = inviteHumanMemberToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      existingMembers: snapshot.channelMembers,
+      memberName: '运营负责人',
+      now: '2026-05-22T10:08:00.000Z',
+      role: '运营协同',
+    });
+
+    expect(result.member).toMatchObject({
+      id: 'member-channel-sales-human-4',
+      name: '运营负责人',
+      role: '运营协同',
+      presence: 'offline',
+    });
+    expect(result.message.content).toBe('销售负责人 邀请了 运营负责人 以“运营协同”身份加入频道，等待本人确认。');
+    expect(result.auditEvent.summary).toBe('销售负责人 邀请 运营负责人 加入 B2C');
+  });
+
+  it('rejects blank invitee names and duplicate channel members', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    expect(() =>
+      inviteHumanMemberToChannel({
+        actorId: 'member-sales-owner',
+        actorName: '销售负责人',
+        channel,
+        existingMembers: snapshot.channelMembers,
+        memberName: '   ',
+        now: '2026-05-22T10:08:00.000Z',
+      }),
+    ).toThrow('Member name is required.');
+
+    expect(() =>
+      inviteHumanMemberToChannel({
+        actorId: 'member-sales-owner',
+        actorName: '销售负责人',
+        channel,
+        existingMembers: snapshot.channelMembers,
+        memberName: ' 产品经理 ',
+        now: '2026-05-22T10:08:00.000Z',
+      }),
+    ).toThrow('Member already exists in channel.');
+  });
+
   it('adds an AI research role as an online AI participant with audit trail', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales');

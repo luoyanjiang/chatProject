@@ -5,7 +5,9 @@ export interface ChannelParticipantMutationInput {
   actorName: string;
   channel: Channel;
   existingMembers: ChannelMember[];
+  memberName?: string;
   now: string;
+  role?: string;
 }
 
 export interface AddAiRoleInput extends ChannelParticipantMutationInput {
@@ -24,6 +26,8 @@ const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-'
 const countExistingMembers = (members: ChannelMember[], channelId: string, kind: ChannelMember['kind']) =>
   members.filter((member) => member.channelId === channelId && member.kind === kind).length;
 
+const normalizeName = (name: string) => name.trim().toLocaleLowerCase();
+
 const withIncrementedMemberCount = (channel: Channel): Channel => ({
   ...channel,
   members: channel.members + 1,
@@ -34,15 +38,31 @@ export function inviteHumanMemberToChannel({
   actorName,
   channel,
   existingMembers,
+  memberName,
   now,
+  role,
 }: ChannelParticipantMutationInput): ChannelParticipantMutationResult {
   const index = countExistingMembers(existingMembers, channel.id, 'human') + 1;
+  const trimmedMemberName = memberName?.trim() ?? `协作成员 ${index}`;
+  const trimmedRole = role?.trim() || '待确认成员';
+
+  if (!trimmedMemberName) {
+    throw new Error('Member name is required.');
+  }
+
+  const alreadyExists = existingMembers.some(
+    (member) => member.channelId === channel.id && normalizeName(member.name) === normalizeName(trimmedMemberName),
+  );
+  if (alreadyExists) {
+    throw new Error('Member already exists in channel.');
+  }
+
   const member: ChannelMember = {
     id: `member-${channel.id}-human-${index}`,
     channelId: channel.id,
-    name: `协作成员 ${index}`,
+    name: trimmedMemberName,
     kind: 'human',
-    role: '待确认成员',
+    role: trimmedRole,
     presence: 'offline',
   };
   const message: ChannelMessage = {
@@ -52,7 +72,10 @@ export function inviteHumanMemberToChannel({
     authorName: actorName,
     authorKind: 'human',
     authorRole: '频道管理员',
-    content: `${actorName} 邀请了 ${member.name} 加入频道，等待本人确认。`,
+    content:
+      trimmedRole === '待确认成员'
+        ? `${actorName} 邀请了 ${member.name} 加入频道，等待本人确认。`
+        : `${actorName} 邀请了 ${member.name} 以“${trimmedRole}”身份加入频道，等待本人确认。`,
     createdAt: now,
     kind: 'action_card',
   };
