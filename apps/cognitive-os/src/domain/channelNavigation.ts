@@ -32,7 +32,12 @@ export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[
 export function resolveChannelNavigationGroup(channel: Pick<Channel, 'name' | 'type' | 'status'>): ChannelListNavigationGroupKey {
   const searchable = `${channel.name} ${channel.type} ${channel.status}`.toLocaleLowerCase();
 
-  if (searchable.includes('复盘') || searchable.includes('项目') || searchable.includes('review')) {
+  if (
+    searchable.includes('复盘') ||
+    searchable.includes('项目') ||
+    searchable.includes('专项') ||
+    searchable.includes('review')
+  ) {
     return 'project';
   }
 

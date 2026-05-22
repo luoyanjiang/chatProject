@@ -41,7 +41,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v1';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v2';
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -433,7 +433,15 @@ export function createCognitiveOsMockApi(
       }
 
       try {
-        return normalizeCognitiveOsSnapshot(JSON.parse(raw), now());
+        const parsed = JSON.parse(raw);
+
+        if (!isObjectRecord(parsed) || parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
+          const initial = createInitialCognitiveOsSnapshot(now());
+          storage.write(JSON.stringify(initial));
+          return initial;
+        }
+
+        return normalizeCognitiveOsSnapshot(parsed, now());
       } catch {
         const initial = createInitialCognitiveOsSnapshot(now());
         storage.write(JSON.stringify(initial));

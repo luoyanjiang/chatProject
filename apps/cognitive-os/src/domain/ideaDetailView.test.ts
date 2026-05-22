@@ -48,7 +48,7 @@ describe('idea detail view model', () => {
     expect(viewModel.header).toMatchObject({
       ideaId: 'idea-roi',
       ownerName: '销售负责人',
-      sourceChannelName: '中型客户转化',
+      sourceChannelName: 'B2C',
     });
     expect(viewModel.discussion.messages.length).toBeGreaterThan(0);
     expect(viewModel.evidence.items.map((item) => item.label)).toContain('3 个客户反馈内部审批材料不足');

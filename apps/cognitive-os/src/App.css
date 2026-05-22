@@ -82,6 +82,7 @@
 
 .nav-list,
 .channel-group-stack,
+.channel-tree,
 .channel-stack,
 .message-stream,
 .data-list,
@@ -107,6 +108,8 @@
 
 .nav-item,
 .channel-group-chip,
+.channel-tree-branch,
+.channel-tree-leaf,
 .channel-chip,
 .segment,
 .idea-tab,
@@ -121,6 +124,8 @@
 
 .nav-item,
 .channel-group-chip,
+.channel-tree-branch,
+.channel-tree-leaf,
 .channel-chip,
 .idea-tab {
   width: 100%;
@@ -142,6 +147,10 @@
 .nav-item.active,
 .channel-group-chip:hover,
 .channel-group-chip.active,
+.channel-tree-branch:hover,
+.channel-tree-branch.active,
+.channel-tree-leaf:hover,
+.channel-tree-leaf.selected,
 .channel-chip:hover,
 .channel-chip.selected,
 .idea-tab:hover,
@@ -198,6 +207,58 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.55;
+}
+
+.channel-tree-section {
+  margin-top: 18px;
+}
+
+.channel-tree {
+  gap: 6px;
+  max-height: min(62vh, 620px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.channel-tree-group {
+  display: grid;
+  gap: 3px;
+}
+
+.channel-tree-branch,
+.channel-tree-leaf {
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0;
+}
+
+.channel-tree-branch {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 9px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.channel-tree-children {
+  display: grid;
+  gap: 2px;
+  margin-left: 18px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.channel-tree-leaf {
+  min-height: 31px;
+  padding: 6px 10px;
+  color: var(--text);
+  font-size: 13px;
 }
 
 .channel-menu-row {

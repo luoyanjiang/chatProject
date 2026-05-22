@@ -662,13 +662,6 @@ function App() {
     channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
   const channelNavigationBuckets = buildChannelNavigationGroups(channelRows);
   const channelNavigationGroup = isChannelManagementView ? 'management' : activeChannelNavigationGroup;
-  const channelNavigationOptions =
-    channelNavigationGroup === 'management'
-      ? []
-      : buildChannelScopeOptions(channelNavigationBuckets[channelNavigationGroup], userChannelPreferences);
-  const activeChannelNavigationDefinition =
-    channelNavigationGroupDefinitions.find((group) => group.key === channelNavigationGroup) ??
-    channelNavigationGroupDefinitions[0];
   const organizationScopedIdeas = filterRowsByOrganizationScope(ideaRows, organizationScope, userChannelPreferences);
   const selectedChannelScope = createSourceChannelOrganizationScope(selectedChannel.id);
   const channelScopedIdeas = filterRowsByOrganizationScope(ideaRows, selectedChannelScope, userChannelPreferences);
@@ -1961,74 +1954,55 @@ function App() {
         </section>
 
         {activePrimaryWorkspace === 'channels' && (
-          <section className="sidebar-section">
-            <div className="section-label">频道分组</div>
-            <div className="channel-group-stack" aria-label="频道二级导航">
-              {channelNavigationGroupDefinitions.map((group) => {
+          <section className="sidebar-section channel-tree-section">
+            <div className="section-label">频道</div>
+            <nav className="channel-tree" aria-label="频道树状导航">
+              {(['domain', 'project'] as const).map((groupKey) => {
+                const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
+                const channels = channelNavigationBuckets[groupKey];
+
+                if (!group) {
+                  return null;
+                }
+
                 const Icon = channelNavigationIconByKey[group.key];
-                const count = group.key === 'management' ? channelRows.length : channelNavigationBuckets[group.key].length;
 
                 return (
-                  <button
-                    className={channelNavigationGroup === group.key ? 'channel-group-chip active' : 'channel-group-chip'}
-                    key={group.key}
-                    onClick={() => handleChannelNavigationGroupSelect(group.key)}
-                    title={group.description}
-                    type="button"
-                  >
-                    <Icon size={15} aria-hidden="true" />
-                    <span>{group.label}</span>
-                    <small>{group.key === 'management' ? '维护' : `${count} 个`}</small>
-                  </button>
+                  <div className="channel-tree-group" key={group.key}>
+                    <button
+                      className={channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'}
+                      onClick={() => handleChannelNavigationGroupSelect(group.key)}
+                      title={group.description}
+                      type="button"
+                    >
+                      <ChevronDown size={14} aria-hidden="true" />
+                      <Icon size={15} aria-hidden="true" />
+                      <span>{group.label}</span>
+                    </button>
+                    <div className="channel-tree-children">
+                      {channels.map((channel) => (
+                        <button
+                          className={selectedChannelId === channel.id ? 'channel-tree-leaf selected' : 'channel-tree-leaf'}
+                          key={channel.id}
+                          onClick={() => handleChannelSelect(channel.id)}
+                          type="button"
+                        >
+                          {channel.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 );
               })}
-            </div>
-          </section>
-        )}
-
-        {activePrimaryWorkspace === 'channels' && channelNavigationGroup !== 'management' && (
-          <section className="sidebar-section channel-list-section">
-            <div className="section-label">{activeChannelNavigationDefinition.label}</div>
-            <div className="channel-stack">
-              {channelNavigationOptions.length === 0 && <p className="sidebar-note">当前分组还没有频道。</p>}
-              {channelNavigationOptions.map(({ channel, preference }) => (
-                <div className="channel-menu-row" key={channel.id}>
-                  <button
-                    className={selectedChannelId === channel.id ? 'channel-chip selected' : 'channel-chip'}
-                    onClick={() => handleChannelSelect(channel.id)}
-                    type="button"
-                  >
-                    <span>{channel.name}</span>
-                    <small>{channel.type} · {formatChannelPreferenceLabel(preference)}</small>
-                  </button>
-                  <div className="channel-menu-actions" aria-label={`${channel.name} 频道操作`}>
-                    <button
-                      className={preference.isFollowed ? 'channel-mini-action active' : 'channel-mini-action'}
-                      onClick={() => handleToggleFollowChannel(channel.id)}
-                      title={preference.isFollowed ? '取消关注' : '关注频道'}
-                      type="button"
-                    >
-                      <Star size={13} aria-hidden="true" />
-                    </button>
-                    <button
-                      className={preference.isJoined ? 'channel-mini-action active' : 'channel-mini-action'}
-                      onClick={() => handleJoinChannel(channel.id)}
-                      title={preference.isJoined ? '已加入' : '加入频道'}
-                      type="button"
-                    >
-                      <UserCheck size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {activePrimaryWorkspace === 'channels' && channelNavigationGroup === 'management' && (
-          <section className="sidebar-section">
-            <div className="section-label">管理入口</div>
-            <p className="sidebar-note">系统管理人员在这里维护频道目录、默认权限和频道生命周期。</p>
+              <button
+                className={channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'}
+                onClick={() => handleChannelNavigationGroupSelect('management')}
+                type="button"
+              >
+                <Cog size={15} aria-hidden="true" />
+                <span>频道管理</span>
+              </button>
+            </nav>
           </section>
         )}
       </aside>

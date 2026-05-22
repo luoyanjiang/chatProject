@@ -24,21 +24,21 @@ describe('external source governance', () => {
     expect(result.source).toMatchObject({
       id: 'source-channel-sales-curated-2',
       channelId: 'channel-sales',
-      name: '中型客户转化 外部观察源 2',
+      name: 'B2C 外部观察源 2',
       type: 'web',
       url: 'https://example.com/channel-sales/external-source-2',
       ownerRole: '频道管理员',
       cadence: 'daily',
       trustLevel: 'curated',
       enabled: true,
-      tags: ['中型客户转化', '市场变化', '客户信号'],
+      tags: ['B2C', '市场变化', '客户信号'],
     });
     expect(result.auditEvent).toMatchObject({
       action: 'external_source.created',
       actor: '销售负责人',
       targetId: 'source-channel-sales-curated-2',
       targetType: 'ExternalInformationSource',
-      summary: '销售负责人 为中型客户转化新增外部信息源：中型客户转化 外部观察源 2',
+      summary: '销售负责人 为B2C新增外部信息源：B2C 外部观察源 2',
     });
   });
 

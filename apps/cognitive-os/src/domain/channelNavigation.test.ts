@@ -7,16 +7,14 @@ import {
 } from './channelNavigation';
 
 describe('channel navigation grouping', () => {
-  it('splits channels into domain channels, project channels, and a management entry', () => {
+  it('builds the requested tree navigation under the channel root', () => {
     expect(channelNavigationGroups.map((group) => group.label)).toEqual(['领域频道', '项目频道', '频道管理']);
     expect(resolveChannelNavigationGroup(channels[0])).toBe('domain');
-    expect(resolveChannelNavigationGroup(channels[1])).toBe('domain');
-    expect(resolveChannelNavigationGroup(channels[2])).toBe('project');
 
     const groups = buildChannelNavigationGroups(channels);
 
-    expect(groups.domain.map((channel) => channel.id)).toEqual(['channel-sales', 'channel-customer-insight']);
-    expect(groups.project.map((channel) => channel.id)).toEqual(['channel-review']);
+    expect(groups.domain.map((channel) => channel.name)).toEqual(['B2C', '自营', 'C2B', '技术', '大模型', '产品']);
+    expect(groups.project.map((channel) => channel.name)).toEqual(['收车专项', '加盟商专项', '用户体验专项']);
     expect(groups.management).toEqual([]);
   });
 });

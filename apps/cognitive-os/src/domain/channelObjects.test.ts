@@ -9,7 +9,7 @@ describe('channel object model', () => {
 
     expect(index).toMatchObject({
       channelId: 'channel-sales',
-      channelName: '中型客户转化',
+      channelName: 'B2C',
       targetSystem: 'plane',
     });
     expect(index.ideas.map((idea) => idea.id)).toEqual(['idea-roi']);
