@@ -687,15 +687,30 @@ export function evaluateAiActionPermission(
   };
 }
 
+const quietAiEventPanelActions = new Set<AuditEvent['action']>([
+  'channel.member_invited',
+  'channel.member_invitation_accepted',
+  'channel.member_invitation_rejected',
+  'channel.member_invitation_revoked',
+  'channel.member_role_updated',
+  'channel.member_removed',
+]);
+
+export function isAiEventPanelTriggerEvent(event: AuditEvent) {
+  return !quietAiEventPanelActions.has(event.action);
+}
+
 export function resolveAiEventPanelState(
   auditEvents: AuditEvent[],
   userRequestedOpen: boolean,
   userDismissed = false,
 ): AiEventPanelState {
+  const triggerEvents = auditEvents.filter(isAiEventPanelTriggerEvent);
+
   return {
-    isVisible: userRequestedOpen || (auditEvents.length > 0 && !userDismissed),
-    triggerCount: auditEvents.length,
-    latestEvent: auditEvents[0],
+    isVisible: userRequestedOpen || (triggerEvents.length > 0 && !userDismissed),
+    triggerCount: triggerEvents.length,
+    latestEvent: triggerEvents[0],
   };
 }
 

@@ -65,6 +65,7 @@ export interface ChannelMember {
   invitedBy?: string;
   joinedAt?: string;
   rejectedAt?: string;
+  revokedAt?: string;
 }
 
 export interface ChannelMessage {
@@ -602,6 +603,9 @@ export interface AuditEvent {
     | 'channel.member_invited'
     | 'channel.member_invitation_accepted'
     | 'channel.member_invitation_rejected'
+    | 'channel.member_invitation_revoked'
+    | 'channel.member_role_updated'
+    | 'channel.member_removed'
     | 'channel_knowledge.approved'
     | 'channel_knowledge.rejected'
     | 'external_source.created'

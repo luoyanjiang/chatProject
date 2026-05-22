@@ -47,6 +47,8 @@ import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights
 import {
   decideChannelMemberInvitation,
   inviteHumanMemberToChannel,
+  removeChannelMemberFromChannel,
+  updateChannelMemberRole,
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
@@ -85,7 +87,7 @@ const defaultWorkspaceId = 'default';
 
 const corsHeaders = {
   'access-control-allow-headers': 'content-type, authorization, idempotency-key',
-  'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-origin': '*',
 };
 
@@ -150,8 +152,8 @@ const isProductionWorkOrderTransition = (value: unknown): value is ProductionWor
 const isAgentRuntimeTaskKind = (value: unknown): value is CognitiveOsAgentRuntimeTaskKind =>
   typeof value === 'string' && agentRuntimeTaskKindValues.has(value as CognitiveOsAgentRuntimeTaskKind);
 
-const isChannelInvitationDecision = (value: unknown): value is 'accept' | 'reject' =>
-  value === 'accept' || value === 'reject';
+const isChannelInvitationDecision = (value: unknown): value is 'accept' | 'reject' | 'revoke' =>
+  value === 'accept' || value === 'reject' || value === 'revoke';
 
 const isResourceTableName = (value: string): value is ResourceTableName =>
   resourceTableNameValues.has(value as ResourceTableName);
@@ -251,6 +253,31 @@ const persistChannelParticipantMutation = async (
       result.member,
       ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
     ],
+    channelMessages: [
+      result.message,
+      ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+    ],
+    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+  });
+
+  return {
+    snapshot: updatedSnapshot,
+    auditEvent: result.auditEvent,
+    member: result.member,
+    message: result.message,
+  };
+};
+
+const persistChannelMemberRemoval = async (
+  store: WorkspaceStore,
+  workspaceId: string,
+  snapshot: CognitiveOsSnapshot,
+  result: ChannelParticipantMutationResult,
+) => {
+  const updatedSnapshot = await store.putSnapshot(workspaceId, {
+    ...snapshot,
+    channels: snapshot.channels.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
+    channelMembers: snapshot.channelMembers.filter((member) => member.id !== result.member.id),
     channelMessages: [
       result.message,
       ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
@@ -577,6 +604,83 @@ export function createCognitiveOsBackendService(
           );
         } catch (error) {
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation decision failed.' }, 400);
+        }
+      }
+
+      const channelMemberDetailMutationMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members\/([^/]+)$/,
+      );
+      if (channelMemberDetailMutationMatch && (request.method === 'PATCH' || request.method === 'DELETE')) {
+        const body = await readJsonBody<{
+          actorId?: string;
+          role?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, memberId] = [
+          channelMemberDetailMutationMatch[1],
+          channelMemberDetailMutationMatch[2],
+          decodeURIComponent(channelMemberDetailMutationMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const member = snapshot.channelMembers.find((item) => item.id === memberId && item.channelId === channelId);
+        const actor = snapshot.channelMembers.find((item) => item.id === body.actorId && item.channelId === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!member) {
+          return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
+        }
+
+        if (!actor?.isAdmin) {
+          return jsonResponse({ error: 'Only channel admins can manage channel members.' }, 403);
+        }
+
+        try {
+          if (request.method === 'PATCH') {
+            if (!body.role) {
+              return jsonResponse({ error: 'role is required.' }, 400);
+            }
+
+            return jsonResponse(
+              await persistChannelParticipantMutation(
+                store,
+                workspaceId,
+                snapshot,
+                updateChannelMemberRole({
+                  actorId: actor.id,
+                  actorName: actor.name,
+                  channel,
+                  member,
+                  now: now(),
+                  role: body.role,
+                }),
+              ),
+            );
+          }
+
+          return jsonResponse(
+            await persistChannelMemberRemoval(
+              store,
+              workspaceId,
+              snapshot,
+              removeChannelMemberFromChannel({
+                actorId: actor.id,
+                actorName: actor.name,
+                channel,
+                member,
+                now: now(),
+              }),
+            ),
+          );
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel member operation failed.' }, 400);
         }
       }
 

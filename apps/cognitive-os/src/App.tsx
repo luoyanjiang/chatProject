@@ -87,7 +87,13 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from './domain/channelInsights';
-import { addAiRoleToChannel, inviteHumanMemberToChannel } from './domain/channelParticipants';
+import {
+  addAiRoleToChannel,
+  decideChannelMemberInvitation,
+  inviteHumanMemberToChannel,
+  removeChannelMemberFromChannel,
+  updateChannelMemberRole,
+} from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
   type WorkerOperationsOverview,
@@ -156,6 +162,7 @@ import {
   evaluateProjectQualityGate,
   getActionItemsByRisk,
   getProjectManagementConnectorJobsByStatus,
+  isAiEventPanelTriggerEvent,
   listProjectManagementConnectorDefinitions,
   reviewKnowledgeCandidate,
   retryProjectManagementConnectorJob,
@@ -257,6 +264,8 @@ interface ChannelInviteRequest {
   memberName: string;
   role?: string;
 }
+
+type ChannelInvitationDecision = 'accept' | 'reject' | 'revoke';
 
 const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
@@ -1162,9 +1171,10 @@ function App() {
     setActiveChannelSmartLink(smartLink);
   };
 
-  const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = { openPanel: true }) => {
+  const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
     setAuditEvents((current) => [event, ...current].slice(0, 8));
-    if (options.openPanel === false) {
+    const shouldOpenPanel = options.openPanel ?? isAiEventPanelTriggerEvent(event);
+    if (!shouldOpenPanel) {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       return;
@@ -1241,8 +1251,21 @@ function App() {
       current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
     );
     setChannelMemberRows((current) =>
-      current.some((member) => member.id === result.member.id) ? current : [...current, result.member],
+      current.some((member) => member.id === result.member.id)
+        ? current.map((member) => (member.id === result.member.id ? result.member : member))
+        : [...current, result.member],
     );
+    setChannelMessageRows((current) =>
+      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
+    );
+    addAuditEvent(result.auditEvent);
+  };
+
+  const applyChannelMemberRemoval = (result: ReturnType<typeof removeChannelMemberFromChannel>) => {
+    setChannelRows((current) =>
+      current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
+    );
+    setChannelMemberRows((current) => current.filter((member) => member.id !== result.member.id));
     setChannelMessageRows((current) =>
       current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
     );
@@ -1264,8 +1287,6 @@ function App() {
           role,
         });
         applySnapshotToState(response.snapshot);
-        setIsAiEventPanelOpen(true);
-        setIsAiEventPanelDismissed(false);
         return undefined;
       } catch {
         return '后端邀请失败，请确认当前用户具备频道管理员权限。';
@@ -1291,6 +1312,119 @@ function App() {
       }
 
       return '邀请失败，请稍后重试。';
+    }
+  };
+
+  const handleDecideChannelInvitation = async (memberId: string, decision: ChannelInvitationDecision) => {
+    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
+    const admin = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
+    const actor = decision === 'revoke' ? admin : member;
+
+    if (!member || !actor) {
+      return '找不到可处理的成员邀请。';
+    }
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.decideChannelInvitation(selectedChannel.id, member.id, {
+          actorId: actor.id,
+          decision,
+        });
+        applySnapshotToState(response.snapshot);
+        return undefined;
+      } catch {
+        return '邀请处理失败，请确认权限或邀请状态。';
+      }
+    }
+
+    try {
+      applyChannelParticipantMutation(
+        decideChannelMemberInvitation({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel: selectedChannel,
+          decision,
+          member,
+          now: new Date().toISOString(),
+        }),
+      );
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : '邀请处理失败。';
+    }
+  };
+
+  const handleUpdateChannelMemberRole = async (memberId: string, role: string) => {
+    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
+
+    if (!member || !actor) {
+      return '找不到可调整的频道成员。';
+    }
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.updateChannelMemberRole(selectedChannel.id, member.id, {
+          actorId: actor.id,
+          role,
+        });
+        applySnapshotToState(response.snapshot);
+        return undefined;
+      } catch {
+        return '角色调整失败，请确认频道管理员权限。';
+      }
+    }
+
+    try {
+      applyChannelParticipantMutation(
+        updateChannelMemberRole({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel: selectedChannel,
+          member,
+          now: new Date().toISOString(),
+          role,
+        }),
+      );
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : '角色调整失败。';
+    }
+  };
+
+  const handleRemoveChannelMember = async (memberId: string) => {
+    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
+
+    if (!member || !actor) {
+      return '找不到可移出的频道成员。';
+    }
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.removeChannelMember(selectedChannel.id, member.id, {
+          actorId: actor.id,
+        });
+        applySnapshotToState(response.snapshot);
+        return undefined;
+      } catch {
+        return '移出成员失败，请确认频道管理员权限。';
+      }
+    }
+
+    try {
+      applyChannelMemberRemoval(
+        removeChannelMemberFromChannel({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel: selectedChannel,
+          member,
+          now: new Date().toISOString(),
+        }),
+      );
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : '移出成员失败。';
     }
   };
 
@@ -2293,12 +2427,15 @@ function App() {
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
             onCreateExternalSource={handleCreateChannelExternalSource}
+            onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+            onRemoveMember={handleRemoveChannelMember}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
+            onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
           />
         )}
@@ -2678,6 +2815,38 @@ function ChannelWorkspaceTabs({
   );
 }
 
+function formatChannelMemberMeta(member: ChannelMember) {
+  const parts = [];
+  if (member.isAdmin) {
+    parts.push('管理员');
+  }
+  parts.push(member.role);
+
+  if (member.invitationStatus === 'pending') {
+    parts.push('待确认');
+  }
+  if (member.invitationStatus === 'accepted') {
+    parts.push('已加入');
+  }
+  if (member.invitationStatus === 'rejected') {
+    parts.push('已拒绝');
+  }
+  if (member.invitationStatus === 'expired') {
+    parts.push('已撤回');
+  }
+
+  return parts.join(' · ');
+}
+
+function canShowActiveMemberControls(member: ChannelMember) {
+  return (
+    !member.isAdmin &&
+    member.invitationStatus !== 'pending' &&
+    member.invitationStatus !== 'rejected' &&
+    member.invitationStatus !== 'expired'
+  );
+}
+
 function ChannelsView({
   activeTab,
   activeSmartLink,
@@ -2695,12 +2864,15 @@ function ChannelsView({
   workspace,
   onAddAiRole,
   onCreateExternalSource,
+  onDecideInvitation,
   onInviteMember,
   onQueueExternalScanJob,
+  onRemoveMember,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
   onSendMessage,
+  onUpdateMemberRole,
   showTabbar = true,
 }: {
   activeTab: ChannelWorkspaceTabKey;
@@ -2719,12 +2891,18 @@ function ChannelsView({
   workspace: ChannelWorkspace;
   onAddAiRole: () => void;
   onCreateExternalSource: () => void;
+  onDecideInvitation: (
+    memberId: string,
+    decision: ChannelInvitationDecision,
+  ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
   onSendMessage: (content: string) => ChannelSmartLinkKey | undefined;
+  onUpdateMemberRole: (memberId: string, role: string) => string | undefined | Promise<string | undefined>;
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
@@ -2733,6 +2911,8 @@ function ChannelsView({
   const [inviteRole, setInviteRole] = useState('协作成员');
   const [inviteError, setInviteError] = useState<string | undefined>();
   const [isInviteSubmitting, setIsInviteSubmitting] = useState(false);
+  const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
+  const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const participantCount = workspace.contextMetrics.participants;
@@ -2786,6 +2966,31 @@ function ChannelsView({
       setIsInvitePanelOpen(false);
     } finally {
       setIsInviteSubmitting(false);
+    }
+  };
+
+  const handleMemberAction = async (
+    memberId: string,
+    action: () => string | undefined | Promise<string | undefined>,
+  ) => {
+    if (memberActionTargetId) {
+      return;
+    }
+
+    setMemberActionTargetId(memberId);
+    setMemberActionError(undefined);
+    try {
+      const error = await action();
+      if (error) {
+        setMemberActionError({ memberId, message: error });
+      }
+    } catch (error) {
+      setMemberActionError({
+        memberId,
+        message: error instanceof Error ? error.message : '成员操作失败。',
+      });
+    } finally {
+      setMemberActionTargetId(undefined);
     }
   };
 
@@ -2926,20 +3131,85 @@ function ChannelsView({
             <span>{participantCount}</span>
           </div>
           <div className="member-list">
-            {workspace.participants.map((member) => (
-              <div className="member-row" key={member.id}>
-                <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
-                <div>
-                  <strong>{member.name}</strong>
-	                  <span>
-                      {member.isAdmin ? '管理员 · ' : ''}
-                      {member.role}
-                      {member.invitationStatus === 'pending' ? ' · 待确认' : ''}
-                    </span>
+            {workspace.participants.map((member) => {
+              const isPendingInvitation = member.invitationStatus === 'pending';
+              const isBusy = memberActionTargetId === member.id;
+              const roleTarget = member.role === '运营协同负责人' ? '协作成员' : '运营协同负责人';
+              const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
+
+              return (
+                <div className="member-row" key={member.id}>
+                  <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
+                  <div className="member-detail">
+                    <strong>{member.name}</strong>
+                    <span>{formatChannelMemberMeta(member)}</span>
+                    {isPendingInvitation && (
+                      <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
+                        <button
+                          className="member-control-button positive"
+                          disabled={Boolean(memberActionTargetId)}
+                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'accept'))}
+                          title="接受频道邀请"
+                          type="button"
+                        >
+                          <UserCheck size={13} aria-hidden="true" />
+                          接受
+                        </button>
+                        <button
+                          className="member-control-button"
+                          disabled={Boolean(memberActionTargetId)}
+                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'reject'))}
+                          title="拒绝频道邀请"
+                          type="button"
+                        >
+                          <X size={13} aria-hidden="true" />
+                          拒绝
+                        </button>
+                        <button
+                          className="member-control-button"
+                          disabled={Boolean(memberActionTargetId)}
+                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'revoke'))}
+                          title="撤回频道邀请"
+                          type="button"
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                          撤回
+                        </button>
+                      </div>
+                    )}
+                    {canShowActiveMemberControls(member) && (
+                      <div className="member-controls" aria-label={`${member.name} 成员管理`}>
+                        {member.kind === 'human' && (
+                          <button
+                            className="member-control-button"
+                            disabled={Boolean(memberActionTargetId)}
+                            onClick={() => handleMemberAction(member.id, () => onUpdateMemberRole(member.id, roleTarget))}
+                            title="调整频道角色"
+                            type="button"
+                          >
+                            <ShieldCheck size={13} aria-hidden="true" />
+                            {member.role === '运营协同负责人' ? '转协作' : '设协同'}
+                          </button>
+                        )}
+                        <button
+                          className="member-control-button danger"
+                          disabled={Boolean(memberActionTargetId)}
+                          onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
+                          title="移出频道"
+                          type="button"
+                        >
+                          <X size={13} aria-hidden="true" />
+                          移出
+                        </button>
+                      </div>
+                    )}
+                    {isBusy && <p className="member-action-note">处理中...</p>}
+                    {actionError && <p className="member-action-error">{actionError}</p>}
+                  </div>
+                  <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
                 </div>
-                <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
 

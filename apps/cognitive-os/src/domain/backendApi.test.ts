@@ -408,6 +408,13 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-channel-sales-human-4',
       decision: 'accept',
     });
+    await commandApi.updateChannelMemberRole('channel-sales', 'member-channel-sales-human-4', {
+      actorId: 'member-sales-owner',
+      role: '运营协同负责人',
+    });
+    await commandApi.removeChannelMember('channel-sales', 'member-channel-sales-human-4', {
+      actorId: 'member-sales-owner',
+    });
 
     expect(invited.member).toMatchObject({
       id: 'member-channel-sales-human-4',
@@ -436,6 +443,21 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-channel-sales-human-4',
           decision: 'accept',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-invite/channels/channel-sales/members/member-channel-sales-human-4',
+        method: 'PATCH',
+        body: {
+          actorId: 'member-sales-owner',
+          role: '运营协同负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-invite/channels/channel-sales/members/member-channel-sales-human-4',
+        method: 'DELETE',
+        body: {
+          actorId: 'member-sales-owner',
         },
       },
     ]);

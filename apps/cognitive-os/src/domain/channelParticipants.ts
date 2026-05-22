@@ -18,7 +18,24 @@ export interface ChannelInvitationDecisionInput {
   actorId: string;
   actorName: string;
   channel: Channel;
-  decision: 'accept' | 'reject';
+  decision: 'accept' | 'reject' | 'revoke';
+  member: ChannelMember;
+  now: string;
+}
+
+export interface ChannelMemberRoleUpdateInput {
+  actorId: string;
+  actorName: string;
+  channel: Channel;
+  member: ChannelMember;
+  now: string;
+  role: string;
+}
+
+export interface ChannelMemberRemovalInput {
+  actorId: string;
+  actorName: string;
+  channel: Channel;
   member: ChannelMember;
   now: string;
 }
@@ -40,6 +57,11 @@ const normalizeName = (name: string) => name.trim().toLocaleLowerCase();
 const withIncrementedMemberCount = (channel: Channel): Channel => ({
   ...channel,
   members: channel.members + 1,
+});
+
+const withDecrementedMemberCount = (channel: Channel): Channel => ({
+  ...channel,
+  members: Math.max(0, channel.members - 1),
 });
 
 export function inviteHumanMemberToChannel({
@@ -129,14 +151,19 @@ export function decideChannelMemberInvitation({
   }
 
   const accepted = decision === 'accept';
+  const revoked = decision === 'revoke';
   const nextMember: ChannelMember = {
     ...member,
-    invitationStatus: accepted ? 'accepted' : 'rejected',
+    invitationStatus: accepted ? 'accepted' : revoked ? 'expired' : 'rejected',
     presence: accepted ? 'online' : 'offline',
-    ...(accepted ? { joinedAt: now } : { rejectedAt: now }),
+    ...(accepted ? { joinedAt: now } : revoked ? { revokedAt: now } : { rejectedAt: now }),
   };
-  const actionLabel = accepted ? '接受' : '拒绝';
-  const auditAction = accepted ? 'channel.member_invitation_accepted' : 'channel.member_invitation_rejected';
+  const actionLabel = accepted ? '接受' : revoked ? '撤回' : '拒绝';
+  const auditAction = accepted
+    ? 'channel.member_invitation_accepted'
+    : revoked
+      ? 'channel.member_invitation_revoked'
+      : 'channel.member_invitation_rejected';
   const message: ChannelMessage = {
     id: `message-${channel.id}-member-invitation-${decision}-${compactTimestamp(now)}`,
     channelId: channel.id,
@@ -144,7 +171,9 @@ export function decideChannelMemberInvitation({
     authorName: actorName,
     authorKind: 'human',
     authorRole: member.role,
-    content: `${actorName} ${actionLabel}了 ${channel.name} 频道邀请。`,
+    content: revoked
+      ? `${actorName} 撤回了 ${member.name} 的 ${channel.name} 频道邀请。`
+      : `${actorName} ${actionLabel}了 ${channel.name} 频道邀请。`,
     createdAt: now,
     kind: 'action_card',
   };
@@ -161,6 +190,98 @@ export function decideChannelMemberInvitation({
     },
     channel,
     member: nextMember,
+    message,
+  };
+}
+
+export function updateChannelMemberRole({
+  actorId,
+  actorName,
+  channel,
+  member,
+  now,
+  role,
+}: ChannelMemberRoleUpdateInput): ChannelParticipantMutationResult {
+  const trimmedRole = role.trim();
+  if (!trimmedRole) {
+    throw new Error('Member role is required.');
+  }
+
+  if (member.channelId !== channel.id) {
+    throw new Error('Member does not belong to channel.');
+  }
+
+  const nextMember: ChannelMember = {
+    ...member,
+    role: trimmedRole,
+  };
+  const message: ChannelMessage = {
+    id: `message-${channel.id}-member-role-updated-${member.id}-${compactTimestamp(now)}`,
+    channelId: channel.id,
+    authorId: actorId,
+    authorName: actorName,
+    authorKind: 'human',
+    authorRole: '频道管理员',
+    content: `${actorName} 将 ${member.name} 的频道角色调整为“${trimmedRole}”。`,
+    createdAt: now,
+    kind: 'action_card',
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-${member.id}-role-updated-${compactTimestamp(now)}`,
+      action: 'channel.member_role_updated',
+      actor: actorName,
+      targetId: member.id,
+      targetType: 'ChannelMember',
+      summary: `${actorName} 调整 ${member.name} 在 ${channel.name} 的角色为 ${trimmedRole}`,
+      createdAt: now,
+    },
+    channel,
+    member: nextMember,
+    message,
+  };
+}
+
+export function removeChannelMemberFromChannel({
+  actorId,
+  actorName,
+  channel,
+  member,
+  now,
+}: ChannelMemberRemovalInput): ChannelParticipantMutationResult {
+  if (member.channelId !== channel.id) {
+    throw new Error('Member does not belong to channel.');
+  }
+
+  if (member.isAdmin) {
+    throw new Error('Channel admins cannot be removed by this operation.');
+  }
+
+  const message: ChannelMessage = {
+    id: `message-${channel.id}-member-removed-${member.id}-${compactTimestamp(now)}`,
+    channelId: channel.id,
+    authorId: actorId,
+    authorName: actorName,
+    authorKind: 'human',
+    authorRole: '频道管理员',
+    content: `${actorName} 将 ${member.name} 移出了 ${channel.name} 频道。`,
+    createdAt: now,
+    kind: 'action_card',
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-${member.id}-removed-${compactTimestamp(now)}`,
+      action: 'channel.member_removed',
+      actor: actorName,
+      targetId: member.id,
+      targetType: 'ChannelMember',
+      summary: `${actorName} 将 ${member.name} 移出 ${channel.name}`,
+      createdAt: now,
+    },
+    channel: withDecrementedMemberCount(channel),
+    member,
     message,
   };
 }

@@ -213,7 +213,22 @@ export interface CognitiveOsBackendCommandApi {
     memberId: string,
     input: {
       actorId: string;
-      decision: 'accept' | 'reject';
+      decision: 'accept' | 'reject' | 'revoke';
+    },
+  ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
+  updateChannelMemberRole: (
+    channelId: string,
+    memberId: string,
+    input: {
+      actorId: string;
+      role: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
+  removeChannelMember: (
+    channelId: string,
+    memberId: string,
+    input: {
+      actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
 }
@@ -316,6 +331,11 @@ const channelInvitationDecisionPath = (
   memberId: string,
 ) =>
   `${channelInvitationPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(memberId)}/decision`;
+
+const channelMemberPath = (baseUrl: string, workspaceId: string, channelId: string, memberId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/members/${encodeURIComponent(memberId)}`;
 
 const postLaunchReviewPath = (
   baseUrl: string,
@@ -544,6 +564,32 @@ export function createCognitiveOsBackendCommandApi(
       const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelInvitationDecisionPath(options.baseUrl, workspaceId, channelId, memberId), {
           method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    updateChannelMemberRole: async (channelId, memberId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMemberPath(options.baseUrl, workspaceId, channelId, memberId), {
+          method: 'PATCH',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    removeChannelMember: async (channelId, memberId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMemberPath(options.baseUrl, workspaceId, channelId, memberId), {
+          method: 'DELETE',
           ...writeJson(input),
         }),
       );

@@ -1020,6 +1020,29 @@ describe('resolveAiEventPanelState', () => {
       latestEvent: event,
     });
   });
+
+  it('does not auto-open the AI event panel for quiet channel member governance events', () => {
+    const memberEvent: AuditEvent = {
+      id: 'audit-member-invited',
+      action: 'channel.member_invited',
+      actor: '销售负责人',
+      targetId: 'member-ops',
+      targetType: 'ChannelMember',
+      summary: '邀请运营负责人加入 B2C',
+      createdAt: new Date(0).toISOString(),
+    };
+
+    expect(resolveAiEventPanelState([memberEvent], false)).toMatchObject({
+      isVisible: false,
+      triggerCount: 0,
+      latestEvent: undefined,
+    });
+    expect(resolveAiEventPanelState([memberEvent], true)).toMatchObject({
+      isVisible: true,
+      triggerCount: 0,
+      latestEvent: undefined,
+    });
+  });
 });
 
 describe('buildAiEventPanelContext', () => {

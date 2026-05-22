@@ -4,6 +4,8 @@ import {
   addAiRoleToChannel,
   decideChannelMemberInvitation,
   inviteHumanMemberToChannel,
+  removeChannelMemberFromChannel,
+  updateChannelMemberRole,
 } from './channelParticipants';
 
 describe('channel participant mutations', () => {
@@ -76,7 +78,7 @@ describe('channel participant mutations', () => {
     expect(result.auditEvent.summary).toBe('销售负责人 邀请 运营负责人 加入 B2C');
   });
 
-  it('accepts or rejects pending human member invitations with activity and audit trail', () => {
+  it('accepts, rejects, or revokes pending human member invitations with activity and audit trail', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
 
@@ -109,6 +111,14 @@ describe('channel participant mutations', () => {
       member: invite.member,
       now: '2026-05-22T10:11:00.000Z',
     });
+    const revoked = decideChannelMemberInvitation({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      decision: 'revoke',
+      member: invite.member,
+      now: '2026-05-22T10:12:00.000Z',
+    });
 
     expect(accepted.member).toMatchObject({
       invitationStatus: 'accepted',
@@ -126,6 +136,59 @@ describe('channel participant mutations', () => {
       presence: 'offline',
     });
     expect(rejected.message.content).toBe('运营负责人 拒绝了 B2C 频道邀请。');
+    expect(revoked.member).toMatchObject({
+      invitationStatus: 'expired',
+      revokedAt: '2026-05-22T10:12:00.000Z',
+      presence: 'offline',
+    });
+    expect(revoked.message.content).toBe('销售负责人 撤回了 运营负责人 的 B2C 频道邀请。');
+    expect(revoked.auditEvent).toMatchObject({
+      action: 'channel.member_invitation_revoked',
+      targetId: invite.member.id,
+    });
+  });
+
+  it('updates member roles and removes members with channel activity and audit trail', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+    const member = snapshot.channelMembers.find((item) => item.id === 'member-product');
+
+    if (!channel || !member) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const roleUpdate = updateChannelMemberRole({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      member,
+      now: '2026-05-22T10:13:00.000Z',
+      role: '运营协同负责人',
+    });
+    const removal = removeChannelMemberFromChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      member,
+      now: '2026-05-22T10:14:00.000Z',
+    });
+
+    expect(roleUpdate.member).toMatchObject({
+      id: member.id,
+      role: '运营协同负责人',
+    });
+    expect(roleUpdate.message.content).toBe('销售负责人 将 产品经理 的频道角色调整为“运营协同负责人”。');
+    expect(roleUpdate.auditEvent).toMatchObject({
+      action: 'channel.member_role_updated',
+      targetId: member.id,
+    });
+    expect(removal.channel.members).toBe(channel.members - 1);
+    expect(removal.member.id).toBe(member.id);
+    expect(removal.message.content).toBe('销售负责人 将 产品经理 移出了 B2C 频道。');
+    expect(removal.auditEvent).toMatchObject({
+      action: 'channel.member_removed',
+      targetId: member.id,
+    });
   });
 
   it('rejects blank invitee names and duplicate channel members', () => {

@@ -359,6 +359,84 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-member-admin': snapshot,
+      },
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:09:00.000Z' });
+
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-admin/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const invitedPayload = await readJson<{ member: { id: string } }>(invited);
+    const revoked = await service.handle(
+      jsonRequest(`/api/workspaces/ws-member-admin/channels/channel-sales/invitations/${invitedPayload.member.id}/decision`, {
+        actorId: 'member-sales-owner',
+        decision: 'revoke',
+      }),
+    );
+    const roleUpdated = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-admin/channels/channel-sales/members/member-product',
+        {
+          actorId: 'member-sales-owner',
+          role: '运营协同负责人',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const removed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-admin/channels/channel-sales/members/member-product',
+        {
+          actorId: 'member-sales-owner',
+        },
+        { method: 'DELETE' },
+      ),
+    );
+    const revokedPayload = await readJson<{ member: { invitationStatus: string }; auditEvent: { action: string } }>(
+      revoked,
+    );
+    const roleUpdatedPayload = await readJson<{ member: { role: string }; auditEvent: { action: string } }>(
+      roleUpdated,
+    );
+    const removedPayload = await readJson<{ member: { id: string }; auditEvent: { action: string } }>(removed);
+    const reloaded = await store.getSnapshot('ws-member-admin');
+
+    expect(revoked.status).toBe(200);
+    expect(revokedPayload).toMatchObject({
+      member: {
+        invitationStatus: 'expired',
+      },
+      auditEvent: {
+        action: 'channel.member_invitation_revoked',
+      },
+    });
+    expect(roleUpdated.status).toBe(200);
+    expect(roleUpdatedPayload).toMatchObject({
+      member: {
+        role: '运营协同负责人',
+      },
+      auditEvent: {
+        action: 'channel.member_role_updated',
+      },
+    });
+    expect(removed.status).toBe(200);
+    expect(removedPayload.auditEvent.action).toBe('channel.member_removed');
+    expect(reloaded.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
+    expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')?.members).toBe(
+      snapshot.channels.find((channel) => channel.id === 'channel-sales')!.members,
+    );
+  });
+
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
