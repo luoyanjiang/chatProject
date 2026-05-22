@@ -55,8 +55,12 @@ import {
 import {
   buildChannelNavigationGroups,
   channelNavigationGroups as channelNavigationGroupDefinitions,
+  defaultChannelTreeExpansion,
   resolveChannelNavigationGroup,
+  toggleChannelTreeGroup,
+  type CollapsibleChannelNavigationGroupKey,
   type ChannelNavigationGroupKey,
+  type ChannelTreeExpansionState,
 } from './domain/channelNavigation';
 import {
   createChannelExternalInformationSource,
@@ -238,7 +242,6 @@ interface ConnectorJobRecord {
 
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   channels: MessageSquareText,
-  jobs: Gauge,
   settings: Cog,
 };
 
@@ -246,6 +249,8 @@ const primaryNavItems = primaryWorkspaceItems.map((item) => ({
   ...item,
   icon: primaryNavIconByKey[item.key],
 }));
+const settingsNavItem = primaryNavItems.find((item) => item.key === 'settings');
+const topPrimaryNavItems = primaryNavItems.filter((item) => item.key !== 'settings');
 
 const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeof MessageSquareText> = {
   domain: Network,
@@ -370,6 +375,9 @@ function App() {
           initialSnapshot.channels.find((channel) => channel.id === initialSnapshot.uiState.selectedChannelId) ??
             initialSnapshot.channels[0],
         ),
+  );
+  const [channelTreeExpansion, setChannelTreeExpansion] = useState<ChannelTreeExpansionState>(
+    defaultChannelTreeExpansion,
   );
   const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
   const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
@@ -684,11 +692,13 @@ function App() {
   const activeWorkspaceLabel =
     isChannelManagementView
       ? '频道管理'
-      : activePrimaryWorkspace === 'channels'
-      ? activeChannelModuleLabel
-      : primaryWorkspaceItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
-        workspaceFallbackLabelByView[activeView] ??
-        '主工作流';
+      : activeView === 'jobs'
+        ? '后台运营'
+        : activePrimaryWorkspace === 'channels'
+          ? activeChannelModuleLabel
+          : primaryWorkspaceItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
+            workspaceFallbackLabelByView[activeView] ??
+            '主工作流';
   const readiness = calculateReadinessScore(activeWorkflowIdea);
   const draftProjectPackage = buildProjectInitiationPackage(activeWorkflowIdea);
   const projectPackage: ProjectInitiationPackage = {
@@ -1035,7 +1045,12 @@ function App() {
     const channel = channelRows.find((item) => item.id === channelId);
 
     if (channel) {
-      setActiveChannelNavigationGroup(resolveChannelNavigationGroup(channel));
+      const group = resolveChannelNavigationGroup(channel);
+      setActiveChannelNavigationGroup(group);
+      setChannelTreeExpansion((current) => ({
+        ...current,
+        [group]: true,
+      }));
     }
 
     setSelectedChannelId(channelId);
@@ -1046,24 +1061,9 @@ function App() {
     markChannelVisited(channelId);
   };
 
-  const handleChannelNavigationGroupSelect = (group: ChannelNavigationGroupKey) => {
+  const handleToggleChannelTreeBranch = (group: CollapsibleChannelNavigationGroupKey) => {
     setActiveChannelNavigationGroup(group);
-
-    if (group === 'management') {
-      openWorkspaceView('channelManagement');
-      return;
-    }
-
-    const groupedChannels = channelNavigationBuckets[group];
-    const currentChannel = groupedChannels.find((channel) => channel.id === selectedChannel.id);
-    const nextChannel = currentChannel ?? groupedChannels[0];
-
-    if (nextChannel) {
-      handleChannelSelect(nextChannel.id);
-      return;
-    }
-
-    setActiveView('channels');
+    setChannelTreeExpansion((current) => toggleChannelTreeGroup(current, group));
   };
 
   const handleChannelTabSelect = (tab: ChannelWorkspaceTabKey) => {
@@ -1091,11 +1091,6 @@ function App() {
   };
 
   const handlePrimaryWorkspaceSelect = (workspace: PrimaryWorkspaceKey) => {
-    if (workspace === 'jobs') {
-      openWorkspaceView('jobs');
-      return;
-    }
-
     if (workspace === 'settings') {
       openWorkspaceView('settings');
       return;
@@ -1932,10 +1927,10 @@ function App() {
           </div>
         </div>
 
-        <section className="sidebar-section">
+        <section className="sidebar-section primary-nav-section">
           <div className="section-label">主导航</div>
           <nav className="nav-list">
-            {primaryNavItems.map((item) => {
+            {topPrimaryNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
@@ -1966,37 +1961,41 @@ function App() {
                 }
 
                 const Icon = channelNavigationIconByKey[group.key];
+                const isExpanded = channelTreeExpansion[groupKey];
 
                 return (
                   <div className="channel-tree-group" key={group.key}>
                     <button
+                      aria-expanded={isExpanded}
                       className={channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'}
-                      onClick={() => handleChannelNavigationGroupSelect(group.key)}
+                      onClick={() => handleToggleChannelTreeBranch(groupKey)}
                       title={group.description}
                       type="button"
                     >
-                      <ChevronDown size={14} aria-hidden="true" />
+                      <ChevronDown className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'} size={14} aria-hidden="true" />
                       <Icon size={15} aria-hidden="true" />
                       <span>{group.label}</span>
                     </button>
-                    <div className="channel-tree-children">
-                      {channels.map((channel) => (
-                        <button
-                          className={selectedChannelId === channel.id ? 'channel-tree-leaf selected' : 'channel-tree-leaf'}
-                          key={channel.id}
-                          onClick={() => handleChannelSelect(channel.id)}
-                          type="button"
-                        >
-                          {channel.name}
-                        </button>
-                      ))}
-                    </div>
+                    {isExpanded && (
+                      <div className="channel-tree-children">
+                        {channels.map((channel) => (
+                          <button
+                            className={selectedChannelId === channel.id ? 'channel-tree-leaf selected' : 'channel-tree-leaf'}
+                            key={channel.id}
+                            onClick={() => handleChannelSelect(channel.id)}
+                            type="button"
+                          >
+                            {channel.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
               <button
                 className={channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'}
-                onClick={() => handleChannelNavigationGroupSelect('management')}
+                onClick={() => openWorkspaceView('channelManagement')}
                 type="button"
               >
                 <Cog size={15} aria-hidden="true" />
@@ -2005,6 +2004,24 @@ function App() {
             </nav>
           </section>
         )}
+        {settingsNavItem &&
+          (() => {
+            const SettingsIcon = settingsNavItem.icon;
+
+            return (
+              <section className="sidebar-section sidebar-bottom">
+                <button
+                  className={activePrimaryWorkspace === 'settings' ? 'nav-item active' : 'nav-item'}
+                  onClick={() => handlePrimaryWorkspaceSelect('settings')}
+                  title={settingsNavItem.description}
+                  type="button"
+                >
+                  <SettingsIcon size={18} aria-hidden="true" />
+                  <span>{settingsNavItem.label}</span>
+                </button>
+              </section>
+            );
+          })()}
       </aside>
 
       <main className="workspace">
@@ -2267,6 +2284,7 @@ function App() {
             channels={channelRows}
             planeValidationResult={planeValidationResult}
             userChannelPreferences={userChannelPreferences}
+            onOpenOperations={() => openWorkspaceView('jobs')}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
         )}
@@ -4895,6 +4913,7 @@ function SettingsView({
   connectorDefinitions,
   planeValidationResult,
   userChannelPreferences,
+  onOpenOperations,
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
@@ -4905,6 +4924,7 @@ function SettingsView({
   connectorDefinitions: ProjectManagementConnectorDefinition[];
   planeValidationResult?: PlaneConnectorValidationResult;
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onOpenOperations: () => void;
   onValidatePlaneConnector: () => void;
 }) {
   const enabledConnectors = connectorDefinitions.filter(
@@ -4927,6 +4947,23 @@ function SettingsView({
             ['已关注', `${followedChannels.length} 个`],
           ]}
         />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={Gauge} title="后台运营" detail="管理员运行与观测入口" />
+        <StructuredList
+          items={[
+            ['Worker', 'backend cycle'],
+            ['Connector', 'job / retry / dead-letter'],
+            ['Outbox', '批次执行与审计'],
+          ]}
+        />
+        <div className="package-actions">
+          <button className="secondary-action" onClick={onOpenOperations} type="button">
+            打开后台运营
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="panel">

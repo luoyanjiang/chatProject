@@ -2,6 +2,8 @@ import type { Channel } from './types';
 
 export type ChannelNavigationGroupKey = 'domain' | 'project' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
+export type CollapsibleChannelNavigationGroupKey = ChannelListNavigationGroupKey;
+export type ChannelTreeExpansionState = Record<CollapsibleChannelNavigationGroupKey, boolean>;
 
 export interface ChannelNavigationGroup {
   key: ChannelNavigationGroupKey;
@@ -26,6 +28,11 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
     description: '系统管理人员维护频道目录、成员和治理默认值。',
   },
 ];
+
+export const defaultChannelTreeExpansion: ChannelTreeExpansionState = {
+  domain: true,
+  project: true,
+};
 
 export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[]>;
 
@@ -56,4 +63,14 @@ export function buildChannelNavigationGroups(channels: Channel[]): ChannelNaviga
       project: [],
     },
   );
+}
+
+export function toggleChannelTreeGroup(
+  expansion: ChannelTreeExpansionState,
+  group: CollapsibleChannelNavigationGroupKey,
+): ChannelTreeExpansionState {
+  return {
+    ...expansion,
+    [group]: !expansion[group],
+  };
 }

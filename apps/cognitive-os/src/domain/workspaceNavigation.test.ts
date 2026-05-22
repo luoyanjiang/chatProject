@@ -18,14 +18,14 @@ import {
 } from './workspaceNavigation';
 
 describe('workspace navigation model', () => {
-  it('keeps primary navigation focused on channels, operations, and settings', () => {
-    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '后台运营', '设置']);
-    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual(['channels', 'jobs', 'settings']);
+  it('keeps primary navigation focused on channels and bottom settings', () => {
+    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '设置']);
+    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual(['channels', 'settings']);
     expect(resolvePrimaryWorkspaceFromView('channels')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('package')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('pipeline')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('channelManagement')).toBe('channels');
-    expect(resolvePrimaryWorkspaceFromView('jobs')).toBe('jobs');
+    expect(resolvePrimaryWorkspaceFromView('jobs')).toBe('settings');
     expect(resolvePrimaryWorkspaceFromView('settings')).toBe('settings');
   });
 

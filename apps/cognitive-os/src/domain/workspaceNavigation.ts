@@ -25,7 +25,7 @@ export type ChannelWorkspaceTabKey =
   | 'knowledge'
   | 'governance';
 
-export type PrimaryWorkspaceKey = 'channels' | 'jobs' | 'settings';
+export type PrimaryWorkspaceKey = 'channels' | 'settings';
 
 export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
 export type OrganizationScope =
@@ -137,14 +137,9 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '选择业务、产品或技术频道，在频道内完成机会孵化闭环。',
   },
   {
-    key: 'jobs',
-    label: '后台运营',
-    description: 'Worker、connector、outbox 和 dead-letter 可观测性。',
-  },
-  {
     key: 'settings',
     label: '设置',
-    description: '系统连接器、AI 角色、权限边界和数据源配置。',
+    description: '管理员配置系统连接器、AI 角色、权限边界和后台运营。',
   },
 ];
 
@@ -212,11 +207,7 @@ export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): 
 }
 
 export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
-  if (view === 'jobs') {
-    return 'jobs';
-  }
-
-  if (view === 'settings') {
+  if (view === 'jobs' || view === 'settings') {
     return 'settings';
   }
 

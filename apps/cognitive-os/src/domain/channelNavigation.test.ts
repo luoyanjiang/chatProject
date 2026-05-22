@@ -3,7 +3,9 @@ import { channels } from './sampleData';
 import {
   buildChannelNavigationGroups,
   channelNavigationGroups,
+  defaultChannelTreeExpansion,
   resolveChannelNavigationGroup,
+  toggleChannelTreeGroup,
 } from './channelNavigation';
 
 describe('channel navigation grouping', () => {
@@ -16,5 +18,21 @@ describe('channel navigation grouping', () => {
     expect(groups.domain.map((channel) => channel.name)).toEqual(['B2C', '自营', 'C2B', '技术', '大模型', '产品']);
     expect(groups.project.map((channel) => channel.name)).toEqual(['收车专项', '加盟商专项', '用户体验专项']);
     expect(groups.management).toEqual([]);
+  });
+
+  it('keeps channel tree groups expanded by default and toggles each branch independently', () => {
+    expect(defaultChannelTreeExpansion).toEqual({
+      domain: true,
+      project: true,
+    });
+
+    expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'domain')).toEqual({
+      domain: false,
+      project: true,
+    });
+    expect(toggleChannelTreeGroup(defaultChannelTreeExpansion, 'project')).toEqual({
+      domain: true,
+      project: false,
+    });
   });
 });

@@ -10,7 +10,10 @@
   background: var(--surface);
   border-color: var(--border);
   border-style: solid;
+  min-height: 100vh;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .sidebar {
@@ -168,6 +171,16 @@
   margin-top: 0;
 }
 
+.primary-nav-section {
+  margin-top: 0;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
 .section-label {
   margin-bottom: 10px;
   text-transform: uppercase;
@@ -244,6 +257,15 @@
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 760;
+}
+
+.tree-chevron {
+  transition: transform 140ms ease;
+  transform: rotate(-90deg);
+}
+
+.tree-chevron.expanded {
+  transform: rotate(0deg);
 }
 
 .channel-tree-children {
@@ -2625,10 +2647,15 @@ button:focus-visible {
 
   .sidebar {
     border-width: 0 0 1px;
+    min-height: auto;
   }
 
   .nav-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar-bottom {
+    margin-top: 18px;
   }
 
   .organization-scope-bar {
