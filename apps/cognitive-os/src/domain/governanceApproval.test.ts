@@ -190,4 +190,52 @@ describe('governance approval decisions', () => {
       'channel.member_role_updated',
     ]);
   });
+
+  it('executes a blocked AI role update when approved', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_ai_role_manage',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          aiMode: '响应',
+          memberId: 'member-ai-expert',
+          method: 'PATCH',
+          role: '行业洞察',
+        },
+        requestedActionLabel: '调整 AI 专家同事 AI 角色',
+        targetId: 'member-ai-expert',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-22T10:01:00.000Z',
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    expect(result.snapshot.channelMembers.find((member) => member.id === 'member-ai-expert')).toMatchObject({
+      aiMode: '响应',
+      role: '行业洞察',
+    });
+    expect(result.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_approved',
+      'channel.ai_role_updated',
+    ]);
+  });
 });

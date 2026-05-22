@@ -412,6 +412,11 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       role: '运营协同负责人',
     });
+    await commandApi.updateChannelMemberRole('channel-sales', 'member-ai-expert', {
+      actorId: 'member-sales-owner',
+      aiMode: '响应',
+      role: '行业洞察',
+    });
     await commandApi.removeChannelMember('channel-sales', 'member-channel-sales-human-4', {
       actorId: 'member-sales-owner',
     });
@@ -451,6 +456,15 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
           role: '运营协同负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-invite/channels/channel-sales/members/member-ai-expert',
+        method: 'PATCH',
+        body: {
+          actorId: 'member-sales-owner',
+          aiMode: '响应',
+          role: '行业洞察',
         },
       },
       {

@@ -228,6 +228,7 @@ export interface CognitiveOsBackendCommandApi {
     memberId: string,
     input: {
       actorId: string;
+      aiMode?: Channel['aiMode'];
       role: string;
     },
   ) => Promise<CognitiveOsBackendChannelInvitationResponse>;

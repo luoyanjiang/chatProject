@@ -8,6 +8,7 @@ import {
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
   AuditEvent,
+  Channel,
   ExternalScannerResultPacket,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
@@ -49,6 +50,7 @@ import {
   decideChannelMemberInvitation,
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
+  updateChannelAiRole,
   updateChannelMemberRole,
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
@@ -690,6 +692,7 @@ export function createCognitiveOsBackendService(
       if (channelMemberDetailMutationMatch && (request.method === 'PATCH' || request.method === 'DELETE')) {
         const body = await readJsonBody<{
           actorId?: string;
+          aiMode?: Channel['aiMode'];
           role?: string;
         }>(request);
 
@@ -719,7 +722,7 @@ export function createCognitiveOsBackendService(
           actor: body.actorId,
           channelId,
           channelMembers: snapshot.channelMembers,
-          operation: 'channel_member_manage',
+          operation: member.kind === 'ai' ? 'channel_ai_role_manage' : 'channel_member_manage',
         });
 
         if (!governanceDecision.allowed) {
@@ -729,10 +732,16 @@ export function createCognitiveOsBackendService(
             now: now(),
             requestPayload: {
               memberId: member.id,
+              aiMode: body.aiMode,
               method: request.method,
               role: body.role,
             },
-            requestedActionLabel: request.method === 'PATCH' ? `调整${member.name}频道角色` : `移出${member.name}频道`,
+            requestedActionLabel:
+              request.method === 'PATCH'
+                ? member.kind === 'ai'
+                  ? `调整${member.name} AI 角色`
+                  : `调整${member.name}频道角色`
+                : `移出${member.name}频道`,
             snapshot,
             store,
             targetId: member.id,
@@ -756,14 +765,24 @@ export function createCognitiveOsBackendService(
                 store,
                 workspaceId,
                 snapshot,
-                updateChannelMemberRole({
-                  actorId: actor.id,
-                  actorName: actor.name,
-                  channel,
-                  member,
-                  now: now(),
-                  role: body.role,
-                }),
+                member.kind === 'ai'
+                  ? updateChannelAiRole({
+                      actorId: actor.id,
+                      actorName: actor.name,
+                      aiMode: body.aiMode,
+                      channel,
+                      member,
+                      now: now(),
+                      role: body.role,
+                    })
+                  : updateChannelMemberRole({
+                      actorId: actor.id,
+                      actorName: actor.name,
+                      channel,
+                      member,
+                      now: now(),
+                      role: body.role,
+                    }),
               ),
             );
           }

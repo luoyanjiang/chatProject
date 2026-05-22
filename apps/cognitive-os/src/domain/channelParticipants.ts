@@ -28,6 +28,7 @@ export interface ChannelInvitationDecisionInput {
 export interface ChannelMemberRoleUpdateInput {
   actorId: string;
   actorName: string;
+  aiMode?: Channel['aiMode'];
   channel: Channel;
   member: ChannelMember;
   now: string;
@@ -77,6 +78,15 @@ export interface ChannelMemberRoleEditorModel {
   governanceImpact: string;
   options: string[];
   placeholder: string;
+}
+
+export interface ChannelAiRoleEditorModel {
+  canEdit: boolean;
+  currentMode: Channel['aiMode'];
+  currentRole: string;
+  governanceImpact: string;
+  modeOptions: Channel['aiMode'][];
+  roleOptions: string[];
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -373,6 +383,62 @@ export function addAiRoleToChannel({
   };
 }
 
+export function updateChannelAiRole({
+  actorId,
+  actorName,
+  aiMode,
+  channel,
+  member,
+  now,
+  role,
+}: ChannelMemberRoleUpdateInput): ChannelParticipantMutationResult {
+  const trimmedRole = role.trim();
+  if (!trimmedRole) {
+    throw new Error('AI role is required.');
+  }
+
+  if (member.channelId !== channel.id) {
+    throw new Error('Member does not belong to channel.');
+  }
+
+  if (member.kind !== 'ai') {
+    throw new Error('Only AI roles can be updated by this operation.');
+  }
+
+  const nextAiMode = aiMode ?? member.aiMode ?? channel.aiMode;
+  const nextMember: ChannelMember = {
+    ...member,
+    aiMode: nextAiMode,
+    role: trimmedRole,
+  };
+  const message: ChannelMessage = {
+    id: `message-${channel.id}-ai-role-updated-${member.id}-${compactTimestamp(now)}`,
+    channelId: channel.id,
+    authorId: actorId,
+    authorName: actorName,
+    authorKind: 'human',
+    authorRole: '频道管理员',
+    content: `${actorName} 将 ${member.name} 的 AI 角色调整为“${trimmedRole}”，参与模式为“${nextAiMode}”。`,
+    createdAt: now,
+    kind: 'action_card',
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-${member.id}-ai-role-updated-${compactTimestamp(now)}`,
+      action: 'channel.ai_role_updated',
+      actor: actorName,
+      targetId: member.id,
+      targetType: 'ChannelMember',
+      summary: `${actorName} 调整 ${member.name} 在 ${channel.name} 的 AI 角色为 ${trimmedRole} / ${nextAiMode}`,
+      createdAt: now,
+    },
+    channel,
+    member: nextMember,
+    message,
+  };
+}
+
 export function summarizeChannelMemberRoster(members: ChannelMember[]): ChannelMemberRosterSummary {
   return members.reduce<ChannelMemberRosterSummary>(
     (summary, member) => ({
@@ -427,6 +493,23 @@ export function buildChannelMemberRoleEditorModel(member: ChannelMember): Channe
     governanceImpact: canEdit ? '角色调整会写入频道消息和审计记录，并由频道管理员负责。' : '待确认成员接受邀请后才能调整频道角色。',
     options,
     placeholder: '输入新的频道角色',
+  };
+}
+
+export function buildChannelAiRoleEditorModel(member: ChannelMember): ChannelAiRoleEditorModel {
+  const baseRoleOptions = ['研究员', '增长分析', '风险审查', '主持/总结'];
+  const roleOptions = baseRoleOptions.includes(member.role) ? baseRoleOptions : [member.role, ...baseRoleOptions];
+  const canEdit = member.kind === 'ai';
+
+  return {
+    canEdit,
+    currentMode: member.aiMode ?? '协作',
+    currentRole: member.role,
+    governanceImpact: canEdit
+      ? 'AI 角色和参与模式调整会写入频道消息与审计记录，高风险动作仍需频道管理员审批。'
+      : '只有 AI 频道成员可以调整 AI 参与模式。',
+    modeOptions: ['观察', '响应', '协作', '主持'],
+    roleOptions,
   };
 }
 

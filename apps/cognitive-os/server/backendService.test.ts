@@ -393,6 +393,17 @@ describe('cognitive os backend service', () => {
         { method: 'PATCH' },
       ),
     );
+    const aiRoleUpdated = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-admin/channels/channel-sales/members/member-ai-expert',
+        {
+          actorId: 'member-sales-owner',
+          aiMode: '响应',
+          role: '行业洞察',
+        },
+        { method: 'PATCH' },
+      ),
+    );
     const removed = await service.handle(
       jsonRequest(
         '/api/workspaces/ws-member-admin/channels/channel-sales/members/member-product',
@@ -408,6 +419,10 @@ describe('cognitive os backend service', () => {
     const roleUpdatedPayload = await readJson<{ member: { role: string }; auditEvent: { action: string } }>(
       roleUpdated,
     );
+    const aiRoleUpdatedPayload = await readJson<{
+      member: { aiMode: string; role: string };
+      auditEvent: { action: string };
+    }>(aiRoleUpdated);
     const removedPayload = await readJson<{ member: { id: string }; auditEvent: { action: string } }>(removed);
     const reloaded = await store.getSnapshot('ws-member-admin');
 
@@ -427,6 +442,16 @@ describe('cognitive os backend service', () => {
       },
       auditEvent: {
         action: 'channel.member_role_updated',
+      },
+    });
+    expect(aiRoleUpdated.status).toBe(200);
+    expect(aiRoleUpdatedPayload).toMatchObject({
+      member: {
+        aiMode: '响应',
+        role: '行业洞察',
+      },
+      auditEvent: {
+        action: 'channel.ai_role_updated',
       },
     });
     expect(removed.status).toBe(200);

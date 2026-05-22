@@ -1139,6 +1139,15 @@ describe('resolveAiEventPanelState', () => {
       summary: '添加 AI 增长分析师到 B2C',
       createdAt: new Date(0).toISOString(),
     };
+    const aiRoleUpdatedEvent: AuditEvent = {
+      id: 'audit-ai-role-updated',
+      action: 'channel.ai_role_updated',
+      actor: '销售负责人',
+      targetId: 'member-ai-growth',
+      targetType: 'ChannelMember',
+      summary: '调整 AI 增长分析师参与模式',
+      createdAt: new Date(0).toISOString(),
+    };
 
     expect(resolveAiEventPanelState([memberEvent], false)).toMatchObject({
       isVisible: false,
@@ -1151,6 +1160,11 @@ describe('resolveAiEventPanelState', () => {
       latestEvent: undefined,
     });
     expect(resolveAiEventPanelState([aiRoleEvent], false)).toMatchObject({
+      isVisible: false,
+      triggerCount: 0,
+      latestEvent: undefined,
+    });
+    expect(resolveAiEventPanelState([aiRoleUpdatedEvent], false)).toMatchObject({
       isVisible: false,
       triggerCount: 0,
       latestEvent: undefined,

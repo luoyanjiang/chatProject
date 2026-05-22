@@ -759,6 +759,7 @@ const quietAiEventPanelActions = new Set<AuditEvent['action']>([
   'channel.member_role_updated',
   'channel.member_removed',
   'channel.ai_role_added',
+  'channel.ai_role_updated',
   'governance.approval_approved',
   'governance.approval_rejected',
 ]);

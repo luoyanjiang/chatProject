@@ -89,6 +89,7 @@ import {
 } from './domain/channelInsights';
 import {
   addAiRoleToChannel,
+  buildChannelAiRoleEditorModel,
   buildChannelMemberGovernanceProfile,
   buildChannelMemberRoleEditorModel,
   decideChannelMemberInvitation,
@@ -96,6 +97,7 @@ import {
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
   summarizeChannelMemberRoster,
+  updateChannelAiRole,
   type ChannelMemberGovernanceProfile,
   type ChannelMemberPanelFilter,
   updateChannelMemberRole,
@@ -1373,7 +1375,7 @@ function App() {
     }
   };
 
-  const handleUpdateChannelMemberRole = async (memberId: string, role: string) => {
+  const handleUpdateChannelMemberRole = async (memberId: string, role: string, aiMode?: Channel['aiMode']) => {
     const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
 
@@ -1385,6 +1387,7 @@ function App() {
       try {
         const response = await cognitiveOsCommandApi.updateChannelMemberRole(selectedChannel.id, member.id, {
           actorId: actor.id,
+          aiMode,
           role,
         });
         applySnapshotToState(response.snapshot);
@@ -1396,14 +1399,24 @@ function App() {
 
     try {
       applyChannelParticipantMutation(
-        updateChannelMemberRole({
-          actorId: actor.id,
-          actorName: actor.name,
-          channel: selectedChannel,
-          member,
-          now: new Date().toISOString(),
-          role,
-        }),
+        member.kind === 'ai'
+          ? updateChannelAiRole({
+              actorId: actor.id,
+              actorName: actor.name,
+              aiMode,
+              channel: selectedChannel,
+              member,
+              now: new Date().toISOString(),
+              role,
+            })
+          : updateChannelMemberRole({
+              actorId: actor.id,
+              actorName: actor.name,
+              channel: selectedChannel,
+              member,
+              now: new Date().toISOString(),
+              role,
+            }),
       );
       return undefined;
     } catch (error) {
@@ -3071,7 +3084,11 @@ function ChannelsView({
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
   onSendMessage: (content: string) => ChannelSmartLinkKey | undefined;
-  onUpdateMemberRole: (memberId: string, role: string) => string | undefined | Promise<string | undefined>;
+  onUpdateMemberRole: (
+    memberId: string,
+    role: string,
+    aiMode?: Channel['aiMode'],
+  ) => string | undefined | Promise<string | undefined>;
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
@@ -3088,6 +3105,9 @@ function ChannelsView({
   const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
   const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
   const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
+  const [aiRoleDraft, setAiRoleDraft] = useState('');
+  const [aiModeDraft, setAiModeDraft] = useState<Channel['aiMode']>('协作');
+  const [aiRoleEditorMemberId, setAiRoleEditorMemberId] = useState<string | undefined>();
   const [roleDraft, setRoleDraft] = useState('');
   const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
@@ -3215,7 +3235,16 @@ function ChannelsView({
 
   const openRoleEditor = (member: ChannelMember) => {
     setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
+    setAiRoleEditorMemberId(undefined);
     setRoleDraft(member.role);
+    setMemberActionError(undefined);
+  };
+
+  const openAiRoleEditor = (member: ChannelMember) => {
+    setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
+    setRoleEditorMemberId(undefined);
+    setAiRoleDraft(member.role);
+    setAiModeDraft(member.aiMode ?? workspace.channel.aiMode);
     setMemberActionError(undefined);
   };
 
@@ -3232,6 +3261,23 @@ function ChannelsView({
     if (!error) {
       setRoleEditorMemberId(undefined);
       setRoleDraft('');
+    }
+  };
+
+  const submitAiRoleChange = async (member: ChannelMember) => {
+    const nextRole = aiRoleDraft.trim();
+
+    if (!nextRole) {
+      setMemberActionError({ memberId: member.id, message: '请输入 AI 角色定位。' });
+      return;
+    }
+
+    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole, aiModeDraft));
+
+    if (!error) {
+      setAiRoleEditorMemberId(undefined);
+      setAiRoleDraft('');
+      setAiModeDraft('协作');
     }
   };
 
@@ -3471,6 +3517,8 @@ function ChannelsView({
               const isBusy = memberActionTargetId === member.id;
               const governanceProfile = buildChannelMemberGovernanceProfile(member, governancePolicy);
               const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
+              const aiRoleEditorModel = buildChannelAiRoleEditorModel(member);
+              const isAiRoleEditorOpen = aiRoleEditorMemberId === member.id;
               const roleEditorModel = buildChannelMemberRoleEditorModel(member);
               const isRoleEditorOpen = roleEditorMemberId === member.id;
               const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
@@ -3542,6 +3590,18 @@ function ChannelsView({
                             角色
                           </button>
                         )}
+                        {aiRoleEditorModel.canEdit && (
+                          <button
+                            className="member-control-button"
+                            disabled={Boolean(memberActionTargetId)}
+                            onClick={() => openAiRoleEditor(member)}
+                            title="调整 AI 角色和参与模式"
+                            type="button"
+                          >
+                            <Bot size={13} aria-hidden="true" />
+                            AI 设置
+                          </button>
+                        )}
                         <button
                           className="member-control-button danger"
                           disabled={Boolean(memberActionTargetId)}
@@ -3553,6 +3613,70 @@ function ChannelsView({
                           移出
                         </button>
                       </div>
+                    )}
+                    {isAiRoleEditorOpen && (
+                      <form
+                        className="member-role-editor member-ai-role-editor"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void submitAiRoleChange(member);
+                        }}
+                      >
+                        <label>
+                          <span>AI 角色定位</span>
+                          <input
+                            aria-label={`${member.name} AI 角色定位`}
+                            list={`ai-role-options-${member.id}`}
+                            onChange={(event) => {
+                              setAiRoleDraft(event.target.value);
+                              setMemberActionError(undefined);
+                            }}
+                            placeholder="例如：增长分析"
+                            value={aiRoleDraft}
+                          />
+                          <datalist id={`ai-role-options-${member.id}`}>
+                            {aiRoleEditorModel.roleOptions.map((option) => (
+                              <option key={option} value={option} />
+                            ))}
+                          </datalist>
+                        </label>
+                        <label>
+                          <span>参与模式</span>
+                          <select
+                            aria-label={`${member.name} AI 参与模式`}
+                            onChange={(event) => setAiModeDraft(event.target.value as Channel['aiMode'])}
+                            value={aiModeDraft}
+                          >
+                            {aiRoleEditorModel.modeOptions.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <p>{aiRoleEditorModel.governanceImpact}</p>
+                        <div className="member-role-editor-actions">
+                          <button
+                            className="member-control-button positive"
+                            disabled={Boolean(memberActionTargetId) || !aiRoleDraft.trim()}
+                            type="submit"
+                          >
+                            保存
+                          </button>
+                          <button
+                            className="member-control-button"
+                            onClick={() => {
+                              setAiRoleEditorMemberId(undefined);
+                              setAiRoleDraft('');
+                              setAiModeDraft('协作');
+                              setMemberActionError(undefined);
+                            }}
+                            type="button"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </form>
                     )}
                     {isRoleEditorOpen && (
                       <form

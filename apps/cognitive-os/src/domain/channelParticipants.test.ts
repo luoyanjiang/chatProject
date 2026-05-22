@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   addAiRoleToChannel,
+  buildChannelAiRoleEditorModel,
   buildChannelMemberGovernanceProfile,
   buildChannelMemberRoleEditorModel,
   decideChannelMemberInvitation,
@@ -9,6 +10,7 @@ import {
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
   summarizeChannelMemberRoster,
+  updateChannelAiRole,
   updateChannelMemberRole,
 } from './channelParticipants';
 import { buildChannelGovernancePolicy, buildChannelKnowledgePacket, buildChannelWorkspace } from './selectors';
@@ -326,6 +328,62 @@ describe('channel participant mutations', () => {
         role: '增长分析',
       }),
     ).toThrow('Member already exists in channel.');
+  });
+
+  it('updates an AI role and participation mode with channel activity and audit trail', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+    const member = snapshot.channelMembers.find((item) => item.id === 'member-ai-expert');
+
+    if (!channel || !member) {
+      throw new Error('AI member fixture was not found');
+    }
+
+    const result = updateChannelAiRole({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      aiMode: '响应',
+      channel,
+      member,
+      now: '2026-05-22T10:20:00.000Z',
+      role: '行业洞察',
+    });
+
+    expect(result.member).toMatchObject({
+      id: 'member-ai-expert',
+      aiMode: '响应',
+      kind: 'ai',
+      role: '行业洞察',
+    });
+    expect(result.message.content).toBe('销售负责人 将 AI 专家同事 的 AI 角色调整为“行业洞察”，参与模式为“响应”。');
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel.ai_role_updated',
+      targetId: 'member-ai-expert',
+      targetType: 'ChannelMember',
+    });
+  });
+
+  it('builds an AI role editor model with mode options and governance impact', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const aiMember = snapshot.channelMembers.find((item) => item.id === 'member-ai-expert');
+    const humanMember = snapshot.channelMembers.find((item) => item.id === 'member-product');
+
+    if (!aiMember || !humanMember) {
+      throw new Error('member fixture was not found');
+    }
+
+    expect(buildChannelAiRoleEditorModel(aiMember)).toEqual({
+      canEdit: true,
+      currentMode: '协作',
+      currentRole: '专家同事',
+      governanceImpact: 'AI 角色和参与模式调整会写入频道消息与审计记录，高风险动作仍需频道管理员审批。',
+      modeOptions: ['观察', '响应', '协作', '主持'],
+      roleOptions: ['专家同事', '研究员', '增长分析', '风险审查', '主持/总结'],
+    });
+    expect(buildChannelAiRoleEditorModel(humanMember)).toMatchObject({
+      canEdit: false,
+      governanceImpact: '只有 AI 频道成员可以调整 AI 参与模式。',
+    });
   });
 
   it('summarizes and filters channel members for the scalable member panel', () => {

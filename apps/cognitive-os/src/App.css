@@ -1378,7 +1378,8 @@
   font-weight: 740;
 }
 
-.member-role-editor input {
+.member-role-editor input,
+.member-role-editor select {
   min-width: 0;
   min-height: 34px;
   width: 100%;

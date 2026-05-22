@@ -639,6 +639,7 @@ export interface AuditEvent {
     | 'channel.created'
     | 'channel.restored'
     | 'channel.ai_role_added'
+    | 'channel.ai_role_updated'
     | 'channel.member_invited'
     | 'channel.member_invitation_accepted'
     | 'channel.member_invitation_rejected'

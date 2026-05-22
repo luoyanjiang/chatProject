@@ -1,6 +1,7 @@
 import {
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
+  updateChannelAiRole,
   updateChannelMemberRole,
   type ChannelParticipantMutationResult,
 } from './channelParticipants';
@@ -165,6 +166,43 @@ const executeApprovedGovernanceRequest = (
       result: updateChannelMemberRole({
         actorId: actor.id,
         actorName: actor.name,
+        channel,
+        member,
+        now,
+        role: payloadText(requestPayload, 'role') ?? member.role,
+      }),
+    };
+  }
+
+  if (operation === 'channel_ai_role_manage') {
+    const memberId = payloadText(requestPayload, 'memberId') ?? payloadText(item.payload, 'targetId');
+    const member = snapshot.channelMembers.find(
+      (candidate) => candidate.id === memberId && candidate.channelId === channel.id,
+    );
+
+    if (!member) {
+      throw new Error('Approval target AI member was not found.');
+    }
+
+    if (requestPayload.method === 'DELETE') {
+      return {
+        mode: 'remove' as const,
+        result: removeChannelMemberFromChannel({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel,
+          member,
+          now,
+        }),
+      };
+    }
+
+    return {
+      mode: 'upsert' as const,
+      result: updateChannelAiRole({
+        actorId: actor.id,
+        actorName: actor.name,
+        aiMode: payloadText(requestPayload, 'aiMode') as Parameters<typeof updateChannelAiRole>[0]['aiMode'],
         channel,
         member,
         now,
