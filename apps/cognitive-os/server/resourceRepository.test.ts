@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import {
+  buildProductionPipeline,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+} from '../src/domain/selectors';
 import { MemoryWorkspaceStore } from './workspaceStore';
 import {
   SnapshotResourceRepository,
@@ -51,5 +59,58 @@ describe('resource repository', () => {
     });
     expect(detail).toMatchObject(updated);
     expect(snapshot.channels[0].summary).toBe('已升级为真实资源集合的频道。');
+  });
+
+  it('upserts connector runtime resources while keeping generated read models read-only', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const connectorRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'generic'),
+    );
+    const connectorJob = buildProjectManagementConnectorJob(connectorRequest);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-connectors': snapshot,
+      },
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    const repository = new SnapshotResourceRepository(store, {
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+
+    await repository.upsert('ws-connectors', 'connector_configs', {
+      ...snapshot.connectorConfigs.generic,
+      lastValidatedAt: '2026-05-21T12:08:00.000Z',
+      mode: 'live',
+    });
+    await repository.upsert('ws-connectors', 'connector_requests', connectorRequest);
+    await repository.upsert('ws-connectors', 'connector_jobs', connectorJob);
+    await expect(
+      repository.upsert('ws-connectors', 'project_handoff_payloads', handoff),
+    ).rejects.toThrow('read-only');
+
+    const reloaded = await store.getSnapshot('ws-connectors');
+
+    expect(reloaded.connectorConfigs.generic).toMatchObject({
+      mode: 'live',
+      lastValidatedAt: '2026-05-21T12:08:00.000Z',
+    });
+    expect(reloaded.connectorRequests['idea-roi:generic']).toMatchObject({
+      id: connectorRequest.id,
+      sourceHandoffId: handoff.id,
+    });
+    expect(reloaded.connectorJobs['idea-roi:generic']).toMatchObject({
+      id: connectorJob.id,
+      requestId: connectorRequest.id,
+      status: 'queued',
+    });
+    await expect(repository.get('ws-connectors', 'connector_jobs', connectorJob.id)).resolves.toMatchObject({
+      id: connectorJob.id,
+    });
   });
 });

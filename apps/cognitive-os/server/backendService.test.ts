@@ -798,7 +798,13 @@ describe('cognitive os backend service', () => {
       },
     });
     expect(payload.snapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(payload.snapshot.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
     expect(reloaded.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
     expect(reloaded.auditEvents[0]).toMatchObject({
       action: 'connector.job_succeeded',
       targetId: job.id,
@@ -1085,8 +1091,14 @@ describe('cognitive os backend service', () => {
 
     expect(submitted.status).toBe(200);
     expect(submittedPayload.snapshot.projectStatuses['idea-roi']).toBe('pending_approval');
+    expect(submittedPayload.snapshot.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'Project Draft Created',
+    });
     expect(approved.status).toBe(200);
     expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
+    expect(approvedPayload.snapshot.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'Approved Project',
+    });
     expect(approvedPayload.snapshot.workflowOutboxItems[0]).toMatchObject({
       kind: 'project_handoff',
       idempotencyKey: 'project_handoff:pip-idea-roi:generic',

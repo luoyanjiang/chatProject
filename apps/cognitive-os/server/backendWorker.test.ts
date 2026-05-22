@@ -272,6 +272,9 @@ describe('backend automation worker', () => {
       nextRunAt: '2026-05-21T17:00:00.000Z',
     });
     expect(connectorSnapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(connectorSnapshot.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
     expect(connectorSnapshot.auditEvents[0]).toMatchObject({
       action: 'connector.job_succeeded',
       targetId: dueJob.id,
@@ -346,6 +349,9 @@ describe('backend automation worker', () => {
       },
     });
     expect(reloaded.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
     expect(reloaded.backendWorkerCycles[0]).toMatchObject({
       id: result.id,
       outboxProcessedCount: 1,
@@ -405,6 +411,9 @@ describe('backend automation worker', () => {
       },
     });
     expect(reloaded.handoffStatuses['idea-roi:plane']).toBe('sent');
+    expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
   });
 
   it('applies agent runtime side effects for successful agent_run outbox items', async () => {

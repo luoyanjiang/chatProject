@@ -246,6 +246,8 @@ describe('workflow commands', () => {
 
     const submitted = applyProjectPackageSubmission({
       actor: 'project-owner',
+      idea,
+      ideaRows: snapshot.ideas,
       projectPackage: draftPackage,
       projectStatuses: {},
       qualityGate,
@@ -256,15 +258,19 @@ describe('workflow commands', () => {
     };
     const approved = applyProjectPackageApproval({
       actor: 'project-admin',
+      idea,
+      ideaRows: submitted.patch.ideaRows,
       projectPackage: pendingPackage,
       projectStatuses: submitted.patch.projectStatuses,
       targetSystem: 'generic',
     });
 
     expect(submitted.patch.projectStatuses[idea.id]).toBe('pending_approval');
+    expect(submitted.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe('Project Draft Created');
     expect(submitted.auditEvent.action).toBe('project.submitted_for_approval');
     expect(submitted.effects).toEqual([{ type: 'open_view', view: 'package' }]);
     expect(approved.patch.projectStatuses[idea.id]).toBe('approved');
+    expect(approved.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe('Approved Project');
     expect(approved.auditEvent.action).toBe('project.approved');
     expect(approved.effects).toEqual([{ type: 'open_view', view: 'pipeline' }]);
     expect(approved.outboxItems).toHaveLength(1);
@@ -283,12 +289,15 @@ describe('workflow commands', () => {
 
     const blocked = applyProjectPackageApproval({
       actor: 'project-admin',
+      idea,
+      ideaRows: snapshot.ideas,
       projectPackage: draftPackage,
       projectStatuses: {},
       targetSystem: 'generic',
     });
 
     expect(blocked.patch.projectStatuses[idea.id]).toBe('draft');
+    expect(blocked.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe(idea.status);
     expect(blocked.auditEvent.action).toBe('project.approval_blocked');
     expect(blocked.effects).toEqual([]);
     expect(blocked.outboxItems).toEqual([]);

@@ -1273,6 +1273,8 @@ export function createCognitiveOsBackendService(
             snapshot,
             applyProjectPackageSubmission({
               actor: body.actor ?? 'project-owner',
+              idea,
+              ideaRows: snapshot.ideas,
               projectPackage,
               projectStatuses: snapshot.projectStatuses,
               qualityGate: evaluateProjectQualityGate(idea),
@@ -1332,6 +1334,8 @@ export function createCognitiveOsBackendService(
             snapshot,
             applyProjectPackageApproval({
               actor,
+              idea,
+              ideaRows: snapshot.ideas,
               projectPackage,
               projectStatuses: snapshot.projectStatuses,
               targetSystem: isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic',

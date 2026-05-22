@@ -679,6 +679,129 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('reads and writes normalized backend resources through the generic resource API', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-generic-resources',
+      fetchFn: async (input, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body,
+        });
+
+        const url = String(input);
+
+        if (url.endsWith('/resources/channels/channel-sales')) {
+          return jsonResponse({
+            resource: {
+              ...snapshot.channels.find((channel) => channel.id === 'channel-sales'),
+              summary: body.summary,
+            },
+          });
+        }
+        if (url.endsWith('/resources/connector_jobs')) {
+          return jsonResponse({
+            resource: body,
+          });
+        }
+        if (url.endsWith('/resources/channel_members')) {
+          return jsonResponse(snapshot.channelMembers);
+        }
+        if (url.endsWith('/resources/channel_members/member-product')) {
+          return jsonResponse(snapshot.channelMembers.find((member) => member.id === 'member-product'));
+        }
+        if (url.endsWith('/channels/channel-sales/members')) {
+          return jsonResponse(snapshot.channelMembers.filter((member) => member.channelId === 'channel-sales'));
+        }
+        if (url.endsWith('/channels/channel-sales')) {
+          return jsonResponse(snapshot.channels.find((channel) => channel.id === 'channel-sales'));
+        }
+
+        return jsonResponse([]);
+      },
+    });
+
+    const channel = await resourceApi.getChannel('channel-sales');
+    const members = await resourceApi.listChannelMembers('channel-sales');
+    const allMembers = await resourceApi.listResources('channel_members');
+    const member = await resourceApi.getResource('channel_members', 'member-product');
+    const patchedChannel = await resourceApi.patchResource('channels', 'channel-sales', {
+      summary: '资源 API 更新后的频道摘要。',
+    });
+    const connectorJob = await resourceApi.upsertResource('connector_jobs', {
+      id: 'job-api-client',
+      requestId: 'request-api-client',
+      adapterPayloadId: 'payload-api-client',
+      targetSystem: 'generic',
+      status: 'queued',
+      attempt: 0,
+      maxAttempts: 3,
+      idempotencyKey: 'api-client-job',
+      queuedAt: '2026-05-21T12:10:00.000Z',
+      updatedAt: '2026-05-21T12:10:00.000Z',
+      retryable: false,
+    });
+
+    expect(channel).toMatchObject({ id: 'channel-sales' });
+    expect(members.every((item) => item.channelId === 'channel-sales')).toBe(true);
+    expect(allMembers.map((item) => item.id)).toContain('member-product');
+    expect(member).toMatchObject({ id: 'member-product' });
+    expect(patchedChannel).toMatchObject({
+      id: 'channel-sales',
+      summary: '资源 API 更新后的频道摘要。',
+    });
+    expect(connectorJob).toMatchObject({
+      id: 'job-api-client',
+      status: 'queued',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/channels/channel-sales',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/channels/channel-sales/members',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channel_members',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channel_members/member-product',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channels/channel-sales',
+        method: 'PATCH',
+        body: {
+          summary: '资源 API 更新后的频道摘要。',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/connector_jobs',
+        method: 'POST',
+        body: {
+          id: 'job-api-client',
+          requestId: 'request-api-client',
+          adapterPayloadId: 'payload-api-client',
+          targetSystem: 'generic',
+          status: 'queued',
+          attempt: 0,
+          maxAttempts: 3,
+          idempotencyKey: 'api-client-job',
+          queuedAt: '2026-05-21T12:10:00.000Z',
+          updatedAt: '2026-05-21T12:10:00.000Z',
+          retryable: false,
+        },
+      },
+    ]);
+  });
+
   it('loads all ideas and validates Plane connector configuration through backend admin endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];

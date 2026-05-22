@@ -109,6 +109,36 @@ const getResourceId = (row: unknown) => {
   return candidate.id ?? candidate.packageId ?? candidate.targetSystem;
 };
 
+const preserveRecordKeyById = <Row extends { id: string }>(
+  current: Record<string, Row>,
+  rows: Row[],
+  keyForRow: (row: Row) => string | undefined = (row) => row.id,
+) =>
+  Object.fromEntries(
+    rows.map((row) => [
+      Object.entries(current).find(([, currentRow]) => currentRow.id === row.id)?.[0] ?? keyForRow(row) ?? row.id,
+      row,
+    ]),
+  ) as Record<string, Row>;
+
+const connectorKeyFromSourceHandoff = (
+  sourceHandoffId: string | undefined,
+  targetSystem: ProjectManagementConnectorRequest['targetSystem'] | undefined,
+) => {
+  const ideaId = sourceHandoffId?.match(/pip-(.+)$/)?.[1];
+
+  return ideaId && targetSystem ? `${ideaId}:${targetSystem}` : undefined;
+};
+
+const connectorRequestKey = (row: ProjectManagementConnectorRequest) =>
+  connectorKeyFromSourceHandoff(row.sourceHandoffId, row.targetSystem);
+
+const connectorJobKey = (snapshot: CognitiveOsSnapshot, row: ProjectManagementConnectorJob) => {
+  const request = Object.values(snapshot.connectorRequests).find((item) => item.id === row.requestId);
+
+  return request ? connectorRequestKey(request) : undefined;
+};
+
 const toTable = <TableName extends ResourceTableName>(
   name: TableName,
   rows: ResourceRowByTable[TableName][],
@@ -211,6 +241,30 @@ const nativeCollectionAccessors = {
   channels: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channels,
     set: (snapshot: CognitiveOsSnapshot, rows: Channel[]) => ({ ...snapshot, channels: rows }),
+  },
+  connector_configs: {
+    get: (snapshot: CognitiveOsSnapshot) => Object.values(snapshot.connectorConfigs),
+    set: (snapshot: CognitiveOsSnapshot, rows: ProjectManagementConnectorConfig[]) => ({
+      ...snapshot,
+      connectorConfigs: Object.fromEntries(rows.map((row) => [row.targetSystem, row])) as Record<
+        ProjectManagementConnectorConfig['targetSystem'],
+        ProjectManagementConnectorConfig
+      >,
+    }),
+  },
+  connector_jobs: {
+    get: (snapshot: CognitiveOsSnapshot) => Object.values(snapshot.connectorJobs),
+    set: (snapshot: CognitiveOsSnapshot, rows: ProjectManagementConnectorJob[]) => ({
+      ...snapshot,
+      connectorJobs: preserveRecordKeyById(snapshot.connectorJobs, rows, (row) => connectorJobKey(snapshot, row)),
+    }),
+  },
+  connector_requests: {
+    get: (snapshot: CognitiveOsSnapshot) => Object.values(snapshot.connectorRequests),
+    set: (snapshot: CognitiveOsSnapshot, rows: ProjectManagementConnectorRequest[]) => ({
+      ...snapshot,
+      connectorRequests: preserveRecordKeyById(snapshot.connectorRequests, rows, connectorRequestKey),
+    }),
   },
   external_information_scan_runs: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.externalInformationScanRuns,

@@ -64,6 +64,15 @@ export interface WorkflowCommandResult<Patch> {
 const upsertById = <T extends { id: string }>(rows: T[], row: T) =>
   rows.some((item) => item.id === row.id) ? rows.map((item) => (item.id === row.id ? row : item)) : [row, ...rows];
 
+const updateIdeaStatus = (
+  ideaRows: IdeaRecord[],
+  idea: IdeaRecord,
+  status: IdeaRecord['status'],
+) => upsertById(ideaRows, {
+  ...idea,
+  status,
+});
+
 const highRiskApprovalLevels = new Set<ActionItem['riskLevel']>(['L2', 'L3', 'L4']);
 
 const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => ({
@@ -222,18 +231,24 @@ export function applyIdeaResearchCompletion({
 
 export function applyProjectPackageSubmission({
   actor,
+  idea,
+  ideaRows,
   projectPackage,
   projectStatuses,
   qualityGate,
 }: {
   actor: string;
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
   projectPackage: ProjectInitiationPackage;
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
   qualityGate: ProjectQualityGate;
 }): WorkflowCommandResult<{
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  ideaRows: IdeaRecord[];
 }> {
   const result = submitProjectPackageForApproval(projectPackage, qualityGate, actor);
+  const submitted = result.item.status === 'pending_approval';
 
   return {
     patch: {
@@ -241,6 +256,7 @@ export function applyProjectPackageSubmission({
         ...projectStatuses,
         [projectPackage.ideaId]: result.item.status,
       },
+      ideaRows: submitted ? updateIdeaStatus(ideaRows, idea, 'Project Draft Created') : upsertById(ideaRows, idea),
     },
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'package' }],
@@ -250,16 +266,21 @@ export function applyProjectPackageSubmission({
 
 export function applyProjectPackageApproval({
   actor,
+  idea,
+  ideaRows,
   projectPackage,
   projectStatuses,
   targetSystem,
 }: {
   actor: string;
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
   projectPackage: ProjectInitiationPackage;
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
   targetSystem: ProjectManagementTargetSystem;
 }): WorkflowCommandResult<{
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
+  ideaRows: IdeaRecord[];
 }> {
   const result = approveProjectPackage(projectPackage, actor);
   const approved = result.item.status === 'approved';
@@ -270,6 +291,7 @@ export function applyProjectPackageApproval({
         ...projectStatuses,
         [projectPackage.ideaId]: result.item.status,
       },
+      ideaRows: approved ? updateIdeaStatus(ideaRows, idea, 'Approved Project') : upsertById(ideaRows, idea),
     },
     auditEvent: result.auditEvent,
     effects: approved ? [{ type: 'open_view', view: 'pipeline' }] : [],

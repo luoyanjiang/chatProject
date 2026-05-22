@@ -257,10 +257,68 @@ export interface CognitiveOsBackendWorkerOperations {
   agentRuntimeRuns: AgentRuntimeRun[];
 }
 
+export type CognitiveOsBackendResourceTableName =
+  | 'channels'
+  | 'channel_members'
+  | 'channel_messages'
+  | 'ideas'
+  | 'project_initiation_packages'
+  | 'project_handoff_payloads'
+  | 'post_launch_review_sessions'
+  | 'actions'
+  | 'knowledge_candidates'
+  | 'external_information_sources'
+  | 'external_scanner_jobs'
+  | 'external_information_scan_runs'
+  | 'production_work_orders'
+  | 'workflow_outbox_items'
+  | 'workflow_outbox_worker_runs'
+  | 'backend_worker_cycles'
+  | 'agent_runtime_runs'
+  | 'connector_configs'
+  | 'connector_requests'
+  | 'connector_jobs'
+  | 'audit_events';
+
+export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendResourceTableName> =
+  TableName extends 'channels'
+    ? Channel
+    : TableName extends 'channel_members'
+      ? ChannelMember
+      : TableName extends 'channel_messages'
+        ? ChannelMessage
+        : TableName extends 'ideas'
+          ? IdeaRecord
+          : TableName extends 'project_initiation_packages'
+            ? ProjectInitiationPackage
+            : TableName extends 'project_handoff_payloads'
+              ? ProjectHandoffPayload
+              : TableName extends 'post_launch_review_sessions'
+                ? PostLaunchReviewSession
+                : TableName extends 'external_information_sources'
+                  ? ExternalInformationSource
+                  : TableName extends 'external_scanner_jobs'
+                    ? ExternalScannerJob
+                    : TableName extends 'external_information_scan_runs'
+                      ? ExternalInformationScanRun
+                      : TableName extends 'workflow_outbox_items'
+                        ? WorkflowOutboxItem
+                        : TableName extends 'workflow_outbox_worker_runs'
+                          ? WorkflowOutboxWorkerRun
+                          : TableName extends 'backend_worker_cycles'
+                            ? BackendWorkerCycleRun
+                            : TableName extends 'agent_runtime_runs'
+                              ? AgentRuntimeRun
+                              : TableName extends 'connector_jobs'
+                                ? ProjectManagementConnectorJob
+                                : unknown;
+
 export interface CognitiveOsBackendResourceApi {
   getHealth: () => Promise<CognitiveOsBackendHealth>;
   getApiContract: () => Promise<CognitiveOsApiContract>;
+  getChannel: (channelId: string) => Promise<Channel>;
   listChannels: () => Promise<Channel[]>;
+  listChannelMembers: (channelId: string) => Promise<ChannelMember[]>;
   listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
   listAllIdeas: () => Promise<IdeaRecord[]>;
@@ -272,6 +330,23 @@ export interface CognitiveOsBackendResourceApi {
   listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
   listAgentRuntimeRuns: () => Promise<AgentRuntimeRun[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
+  listResources: <TableName extends CognitiveOsBackendResourceTableName>(
+    tableName: TableName,
+  ) => Promise<Array<CognitiveOsBackendResourceRow<TableName>>>;
+  getResource: <TableName extends CognitiveOsBackendResourceTableName>(
+    tableName: TableName,
+    resourceId: string,
+  ) => Promise<CognitiveOsBackendResourceRow<TableName>>;
+  upsertResource: <Row = unknown>(
+    tableName: CognitiveOsBackendResourceTableName,
+    row: Row,
+    resourceId?: string,
+  ) => Promise<Row>;
+  patchResource: <Row = unknown>(
+    tableName: CognitiveOsBackendResourceTableName,
+    resourceId: string,
+    patch: Partial<Row>,
+  ) => Promise<Row>;
   mintAdminApprovalToken: (request: AdminApprovalTokenMintRequest) => Promise<AdminApprovalToken>;
   loadPostLaunchReview: (
     ideaId: string,
@@ -322,6 +397,18 @@ const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(base
 
 const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
+
+const genericResourcePath = (
+  baseUrl: string,
+  workspaceId: string,
+  tableName: CognitiveOsBackendResourceTableName,
+  resourceId?: string,
+) =>
+  workspaceResourcePath(
+    baseUrl,
+    workspaceId,
+    `/resources/${encodeURIComponent(tableName)}${resourceId ? `/${encodeURIComponent(resourceId)}` : ''}`,
+  );
 
 const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
@@ -645,11 +732,28 @@ export function createCognitiveOsBackendResourceApi(
   const workspaceId = options.workspaceId ?? defaultWorkspaceId;
   const load = async <T>(resourcePath: string) =>
     readJson<T>(await fetchFn(workspaceResourcePath(options.baseUrl, workspaceId, resourcePath)));
+  const mutateResource = async <Row>(
+    tableName: CognitiveOsBackendResourceTableName,
+    method: 'PATCH' | 'POST' | 'PUT',
+    body: unknown,
+    resourceId?: string,
+  ) => {
+    const payload = await readJson<{ resource: Row }>(
+      await fetchFn(genericResourcePath(options.baseUrl, workspaceId, tableName, resourceId), {
+        method,
+        ...writeJson(body),
+      }),
+    );
+
+    return payload.resource;
+  };
 
   return {
     getHealth: async () => readJson<CognitiveOsBackendHealth>(await fetchFn(backendHealthPath(options.baseUrl))),
     getApiContract: async () => readJson<CognitiveOsApiContract>(await fetchFn(apiContractPath(options.baseUrl))),
+    getChannel: (channelId) => load<Channel>(`/channels/${encodeURIComponent(channelId)}`),
     listChannels: () => load<Channel[]>('/channels'),
+    listChannelMembers: (channelId) => load<ChannelMember[]>(`/channels/${encodeURIComponent(channelId)}/members`),
     listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
       load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
@@ -664,6 +768,24 @@ export function createCognitiveOsBackendResourceApi(
       load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
     listAgentRuntimeRuns: () => load<AgentRuntimeRun[]>('/resources/agent_runtime_runs'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
+    listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) =>
+      readJson<Array<CognitiveOsBackendResourceRow<TableName>>>(
+        await fetchFn(genericResourcePath(options.baseUrl, workspaceId, tableName)),
+      ),
+    getResource: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName, resourceId: string) =>
+      readJson<CognitiveOsBackendResourceRow<TableName>>(
+        await fetchFn(genericResourcePath(options.baseUrl, workspaceId, tableName, resourceId)),
+      ),
+    upsertResource: <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      row: Row,
+      resourceId?: string,
+    ) => mutateResource<Row>(tableName, resourceId ? 'PUT' : 'POST', row, resourceId),
+    patchResource: <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      resourceId: string,
+      patch: Partial<Row>,
+    ) => mutateResource<Row>(tableName, 'PATCH', patch, resourceId),
     mintAdminApprovalToken: async (request) =>
       readJson<AdminApprovalToken>(
         await fetchFn(adminApprovalTokenPath(options.baseUrl, workspaceId), {

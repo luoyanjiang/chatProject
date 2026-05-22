@@ -1983,12 +1983,15 @@ function App() {
 
     const result = applyProjectPackageSubmission({
       actor: 'project-owner',
+      idea: activeWorkflowIdea,
+      ideaRows,
       projectPackage,
       projectStatuses,
       qualityGate,
     });
 
     setProjectStatuses(result.patch.projectStatuses);
+    setIdeaRows(result.patch.ideaRows);
     if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'pending_approval') {
       setActiveIdeaLifecycleStatus('Project Draft Created');
     }
@@ -2085,12 +2088,15 @@ function App() {
 
     const result = applyProjectPackageApproval({
       actor: 'project-admin',
+      idea: activeWorkflowIdea,
+      ideaRows,
       projectPackage,
       projectStatuses,
       targetSystem: handoffTargetSystem,
     });
 
     setProjectStatuses(result.patch.projectStatuses);
+    setIdeaRows(result.patch.ideaRows);
     if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'approved') {
       setActiveIdeaLifecycleStatus('Approved Project');
     }

@@ -3,6 +3,7 @@ import type {
   AuditEvent,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
+  ProjectManagementTargetSystem,
 } from '../src/domain/types';
 
 export const makeConnectorJobAuditEvent = (
@@ -73,6 +74,28 @@ export const prepareConnectorJobForRun = (
   return job;
 };
 
+const targetSystems = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
+
+const resolveIdeaIdForConnectorJob = (
+  snapshot: CognitiveOsSnapshot,
+  jobKey: string,
+  job: ProjectManagementConnectorJob,
+) => {
+  const [maybeIdeaId, maybeTargetSystem] = jobKey.split(':');
+  if (maybeIdeaId && targetSystems.has(maybeTargetSystem as ProjectManagementTargetSystem)) {
+    return maybeIdeaId;
+  }
+
+  const connectorRequest =
+    snapshot.connectorRequests[jobKey] ??
+    Object.values(snapshot.connectorRequests).find((request) => request.id === job.requestId);
+
+  return (
+    connectorRequest?.body.documents.find((document) => document.traceability.ideaId)?.traceability.ideaId ??
+    connectorRequest?.body.project.key.replace(/^pip-/, '')
+  );
+};
+
 export const applyConnectorJobResultToSnapshot = ({
   actor,
   job,
@@ -90,6 +113,7 @@ export const applyConnectorJobResultToSnapshot = ({
 }) => {
   const updatedJob = applyReceiptToConnectorJob(job, receipt, now);
   const auditEvent = makeConnectorJobAuditEvent(updatedJob, receipt, actor, now);
+  const ideaId = receipt.status === 'accepted' ? resolveIdeaIdForConnectorJob(snapshot, jobKey, job) : undefined;
 
   return {
     auditEvent,
@@ -107,6 +131,16 @@ export const applyConnectorJobResultToSnapshot = ({
               [jobKey]: 'sent' as const,
             }
           : snapshot.handoffStatuses,
+      ideas: ideaId
+        ? snapshot.ideas.map((idea) =>
+            idea.id === ideaId
+              ? {
+                  ...idea,
+                  status: 'In Production' as const,
+                }
+              : idea,
+          )
+        : snapshot.ideas,
       auditEvents: [auditEvent, ...snapshot.auditEvents].slice(0, 50),
     },
   };
