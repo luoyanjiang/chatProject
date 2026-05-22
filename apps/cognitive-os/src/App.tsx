@@ -90,8 +90,11 @@ import {
 import {
   addAiRoleToChannel,
   decideChannelMemberInvitation,
+  filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
+  summarizeChannelMemberRoster,
+  type ChannelMemberPanelFilter,
   updateChannelMemberRole,
 } from './domain/channelParticipants';
 import {
@@ -266,6 +269,12 @@ interface ConnectorJobRecord {
 
 interface ChannelInviteRequest {
   memberName: string;
+  role?: string;
+}
+
+interface ChannelAiRoleRequest {
+  aiMode?: Channel['aiMode'];
+  aiName?: string;
   role?: string;
 }
 
@@ -1435,23 +1444,34 @@ function App() {
     }
   };
 
-  const handleAddChannelAiRole = () => {
+  const handleAddChannelAiRole = async ({ aiMode, aiName, role }: ChannelAiRoleRequest) => {
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
 
     if (!actor) {
-      return;
+      return '当前频道没有可管理 AI 角色的频道管理员。';
     }
 
-    applyChannelParticipantMutation(
-      addAiRoleToChannel({
-        actorId: actor.id,
-        actorName: actor.name,
-        channel: selectedChannel,
-        existingMembers: channelMemberRows,
-        now: new Date().toISOString(),
-        role: '研究员',
-      }),
-    );
+    try {
+      applyChannelParticipantMutation(
+        addAiRoleToChannel({
+          actorId: actor.id,
+          actorName: actor.name,
+          aiMode,
+          aiName,
+          channel: selectedChannel,
+          existingMembers: channelMemberRows,
+          now: new Date().toISOString(),
+          role,
+        }),
+      );
+      return undefined;
+    } catch (error) {
+      if (error instanceof Error) {
+        return channelInviteErrorMessageByCode[error.message] ?? error.message;
+      }
+
+      return '添加 AI 角色失败。';
+    }
   };
 
   const handleCreateManagedChannel = ({
@@ -2995,7 +3015,7 @@ function ChannelsView({
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
-  onAddAiRole: () => void;
+  onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateExternalSource: () => void;
   onDecideInvitation: (
     memberId: string,
@@ -3013,17 +3033,28 @@ function ChannelsView({
 }) {
   const [draftMessage, setDraftMessage] = useState('');
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
+  const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('协作成员');
   const [inviteError, setInviteError] = useState<string | undefined>();
   const [isInviteSubmitting, setIsInviteSubmitting] = useState(false);
+  const [aiName, setAiName] = useState('');
+  const [aiRole, setAiRole] = useState('研究员');
+  const [aiMode, setAiMode] = useState<Channel['aiMode']>('协作');
+  const [aiRoleError, setAiRoleError] = useState<string | undefined>();
+  const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
+  const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
-  const participantCount = workspace.contextMetrics.participants;
+  const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
+  const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter);
+  const participantCount = memberRosterSummary.total;
+  const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
   const canSend = draftMessage.trim().length > 0;
   const canInvite = inviteName.trim().length > 0;
+  const canAddAiRole = aiRole.trim().length > 0;
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -3072,6 +3103,37 @@ function ChannelsView({
       setIsInvitePanelOpen(false);
     } finally {
       setIsInviteSubmitting(false);
+    }
+  };
+
+  const handleAiRoleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!canAddAiRole || isAiRoleSubmitting) {
+      setAiRoleError('请输入 AI 角色定位。');
+      return;
+    }
+
+    setIsAiRoleSubmitting(true);
+    try {
+      const error = await onAddAiRole({
+        aiMode,
+        aiName,
+        role: aiRole,
+      });
+
+      if (error) {
+        setAiRoleError(error);
+        return;
+      }
+
+      setAiName('');
+      setAiRole('研究员');
+      setAiMode('协作');
+      setAiRoleError(undefined);
+      setIsAiRolePanelOpen(false);
+    } finally {
+      setIsAiRoleSubmitting(false);
     }
   };
 
@@ -3129,6 +3191,7 @@ function ChannelsView({
                 className="secondary-action"
                 onClick={() => {
                   setIsInvitePanelOpen((isOpen) => !isOpen);
+                  setIsAiRolePanelOpen(false);
                   setInviteError(undefined);
                 }}
                 type="button"
@@ -3136,13 +3199,24 @@ function ChannelsView({
                 邀请成员
                 <UserPlus size={15} aria-hidden="true" />
               </button>
-              <button className="ghost-action" onClick={onAddAiRole} type="button">
+              <button
+                className="ghost-action"
+                onClick={() => {
+                  setIsAiRolePanelOpen((isOpen) => !isOpen);
+                  setIsInvitePanelOpen(false);
+                  setAiRoleError(undefined);
+                }}
+                type="button"
+              >
                 添加 AI 角色
                 <Bot size={15} aria-hidden="true" />
               </button>
             </div>
             {isInvitePanelOpen && (
               <form className="invite-panel" onSubmit={handleInviteSubmit}>
+                <p className="governance-inline-note">
+                  成员邀请由 {channelAdminNames} 确认；未授权请求会进入后台人工审批。
+                </p>
                 <div className="invite-grid">
                   <label className="invite-field">
                     <span>成员姓名</span>
@@ -3168,8 +3242,8 @@ function ChannelsView({
                 </div>
                 {inviteError && <p className="invite-error">{inviteError}</p>}
                 <div className="package-actions">
-	                  <button className="primary-action" disabled={!canInvite || isInviteSubmitting} type="submit">
-	                    {isInviteSubmitting ? '发送中' : '发送邀请'}
+                  <button className="primary-action" disabled={!canInvite || isInviteSubmitting} type="submit">
+                    {isInviteSubmitting ? '发送中' : '发送邀请'}
                     <UserPlus size={15} aria-hidden="true" />
                   </button>
                   <button
@@ -3177,6 +3251,69 @@ function ChannelsView({
                     onClick={() => {
                       setIsInvitePanelOpen(false);
                       setInviteError(undefined);
+                    }}
+                    type="button"
+                  >
+                    取消
+                  </button>
+                </div>
+              </form>
+            )}
+            {isAiRolePanelOpen && (
+              <form className="invite-panel ai-role-panel" onSubmit={handleAiRoleSubmit}>
+                <p className="governance-inline-note">
+                  AI 角色加入后按频道权限参与讨论；高风险动作仍需 {channelAdminNames} 审批。
+                </p>
+                <div className="invite-grid">
+                  <label className="invite-field">
+                    <span>AI 名称</span>
+                    <input
+                      aria-label="AI 名称"
+                      onChange={(event) => {
+                        setAiName(event.target.value);
+                        setAiRoleError(undefined);
+                      }}
+                      placeholder="默认：AI 研究员"
+                      value={aiName}
+                    />
+                  </label>
+                  <label className="invite-field">
+                    <span>角色定位</span>
+                    <input
+                      aria-label="AI 角色定位"
+                      onChange={(event) => {
+                        setAiRole(event.target.value);
+                        setAiRoleError(undefined);
+                      }}
+                      placeholder="例如：增长分析"
+                      value={aiRole}
+                    />
+                  </label>
+                  <label className="invite-field">
+                    <span>参与模式</span>
+                    <select
+                      aria-label="AI 参与模式"
+                      onChange={(event) => setAiMode(event.target.value as Channel['aiMode'])}
+                      value={aiMode}
+                    >
+                      <option value="观察">观察</option>
+                      <option value="响应">响应</option>
+                      <option value="协作">协作</option>
+                      <option value="主持">主持</option>
+                    </select>
+                  </label>
+                </div>
+                {aiRoleError && <p className="invite-error">{aiRoleError}</p>}
+                <div className="package-actions">
+                  <button className="primary-action" disabled={!canAddAiRole || isAiRoleSubmitting} type="submit">
+                    {isAiRoleSubmitting ? '添加中' : '确认添加'}
+                    <Bot size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    className="ghost-action"
+                    onClick={() => {
+                      setIsAiRolePanelOpen(false);
+                      setAiRoleError(undefined);
                     }}
                     type="button"
                   >
@@ -3236,8 +3373,27 @@ function ChannelsView({
             <h3>参与人</h3>
             <span>{participantCount}</span>
           </div>
+          <div className="member-filter-bar" aria-label="参与人筛选">
+            {[
+              { count: memberRosterSummary.total, key: 'all' as const, label: '全部' },
+              { count: memberRosterSummary.humans, key: 'human' as const, label: '人员' },
+              { count: memberRosterSummary.ai, key: 'ai' as const, label: 'AI' },
+              { count: memberRosterSummary.pending, key: 'pending' as const, label: '待确认' },
+            ].map((filter) => (
+              <button
+                className={memberFilter === filter.key ? 'member-filter-button active' : 'member-filter-button'}
+                key={filter.key}
+                onClick={() => setMemberFilter(filter.key)}
+                type="button"
+              >
+                {filter.label}
+                <span>{filter.count}</span>
+              </button>
+            ))}
+          </div>
           <div className="member-list">
-            {workspace.participants.map((member) => {
+            {visibleParticipants.length === 0 && <p className="empty-note">当前筛选下没有参与人。</p>}
+            {visibleParticipants.map((member) => {
               const isPendingInvitation = member.invitationStatus === 'pending';
               const isBusy = memberActionTargetId === member.id;
               const roleTarget = member.role === '运营协同负责人' ? '协作成员' : '运营协同负责人';

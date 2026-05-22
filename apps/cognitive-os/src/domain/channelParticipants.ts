@@ -11,6 +11,8 @@ export interface ChannelParticipantMutationInput {
 }
 
 export interface AddAiRoleInput extends ChannelParticipantMutationInput {
+  aiMode?: Channel['aiMode'];
+  aiName?: string;
   role?: string;
 }
 
@@ -47,12 +49,25 @@ export interface ChannelParticipantMutationResult {
   message: ChannelMessage;
 }
 
+export type ChannelMemberPanelFilter = 'all' | 'human' | 'ai' | 'pending';
+
+export interface ChannelMemberRosterSummary {
+  admins: number;
+  ai: number;
+  humans: number;
+  pending: number;
+  total: number;
+}
+
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const countExistingMembers = (members: ChannelMember[], channelId: string, kind: ChannelMember['kind']) =>
   members.filter((member) => member.channelId === channelId && member.kind === kind).length;
 
 const normalizeName = (name: string) => name.trim().toLocaleLowerCase();
+
+const hasChannelMemberNamed = (members: ChannelMember[], channelId: string, name: string) =>
+  members.some((member) => member.channelId === channelId && normalizeName(member.name) === normalizeName(name));
 
 const withIncrementedMemberCount = (channel: Channel): Channel => ({
   ...channel,
@@ -81,10 +96,7 @@ export function inviteHumanMemberToChannel({
     throw new Error('Member name is required.');
   }
 
-  const alreadyExists = existingMembers.some(
-    (member) => member.channelId === channel.id && normalizeName(member.name) === normalizeName(trimmedMemberName),
-  );
-  if (alreadyExists) {
+  if (hasChannelMemberNamed(existingMembers, channel.id, trimmedMemberName)) {
     throw new Error('Member already exists in channel.');
   }
 
@@ -289,20 +301,29 @@ export function removeChannelMemberFromChannel({
 export function addAiRoleToChannel({
   actorId,
   actorName,
+  aiMode = '协作',
+  aiName,
   channel,
   existingMembers,
   now,
   role = '研究员',
 }: AddAiRoleInput): ChannelParticipantMutationResult {
   const index = countExistingMembers(existingMembers, channel.id, 'ai') + 1;
+  const trimmedAiName = aiName?.trim() || `AI 研究员 ${index}`;
+  const trimmedRole = role.trim() || '研究员';
+
+  if (hasChannelMemberNamed(existingMembers, channel.id, trimmedAiName)) {
+    throw new Error('Member already exists in channel.');
+  }
+
   const member: ChannelMember = {
     id: `member-${channel.id}-ai-${index}`,
     channelId: channel.id,
-    name: `AI 研究员 ${index}`,
+    name: trimmedAiName,
     kind: 'ai',
-    role,
+    role: trimmedRole,
     presence: 'online',
-    aiMode: '协作',
+    aiMode,
   };
   const message: ChannelMessage = {
     id: `message-${channel.id}-ai-role-added-${compactTimestamp(now)}`,
@@ -311,7 +332,7 @@ export function addAiRoleToChannel({
     authorName: actorName,
     authorKind: 'human',
     authorRole: '频道管理员',
-    content: `${actorName} 添加了 ${member.name}，角色为${role}，默认以协作模式参与。`,
+    content: `${actorName} 添加了 ${member.name}，角色为${trimmedRole}，默认以${aiMode}模式参与。`,
     createdAt: now,
     kind: 'action_card',
   };
@@ -330,4 +351,42 @@ export function addAiRoleToChannel({
     member,
     message,
   };
+}
+
+export function summarizeChannelMemberRoster(members: ChannelMember[]): ChannelMemberRosterSummary {
+  return members.reduce<ChannelMemberRosterSummary>(
+    (summary, member) => ({
+      admins: summary.admins + (member.isAdmin ? 1 : 0),
+      ai: summary.ai + (member.kind === 'ai' ? 1 : 0),
+      humans: summary.humans + (member.kind === 'human' ? 1 : 0),
+      pending: summary.pending + (member.invitationStatus === 'pending' ? 1 : 0),
+      total: summary.total + 1,
+    }),
+    {
+      admins: 0,
+      ai: 0,
+      humans: 0,
+      pending: 0,
+      total: 0,
+    },
+  );
+}
+
+export function filterChannelMembersForPanel(
+  members: ChannelMember[],
+  filter: ChannelMemberPanelFilter,
+): ChannelMember[] {
+  if (filter === 'human') {
+    return members.filter((member) => member.kind === 'human');
+  }
+
+  if (filter === 'ai') {
+    return members.filter((member) => member.kind === 'ai');
+  }
+
+  if (filter === 'pending') {
+    return members.filter((member) => member.invitationStatus === 'pending');
+  }
+
+  return members;
 }

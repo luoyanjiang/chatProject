@@ -997,7 +997,8 @@
   text-align: left;
 }
 
-.invite-field input {
+.invite-field input,
+.invite-field select {
   min-width: 0;
   min-height: 38px;
   width: 100%;
@@ -1012,6 +1013,17 @@
 
 .invite-field input::placeholder {
   color: var(--text-muted);
+}
+
+.governance-inline-note {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #edf8f6;
+  color: #0f766e;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .invite-error {
@@ -1145,6 +1157,50 @@
 .smart-mini-list {
   display: grid;
   gap: 8px;
+}
+
+.empty-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.member-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.member-filter-button {
+  min-width: 0;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+  letter-spacing: 0;
+}
+
+.member-filter-button span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.member-filter-button.active {
+  border-color: #bde8df;
+  background: #edf8f6;
+  color: #0f766e;
 }
 
 .daily-insight {

@@ -1130,6 +1130,15 @@ describe('resolveAiEventPanelState', () => {
       summary: '拒绝邀请运营负责人加入 B2C',
       createdAt: new Date(0).toISOString(),
     };
+    const aiRoleEvent: AuditEvent = {
+      id: 'audit-ai-role-added',
+      action: 'channel.ai_role_added',
+      actor: '销售负责人',
+      targetId: 'member-ai-growth',
+      targetType: 'ChannelMember',
+      summary: '添加 AI 增长分析师到 B2C',
+      createdAt: new Date(0).toISOString(),
+    };
 
     expect(resolveAiEventPanelState([memberEvent], false)).toMatchObject({
       isVisible: false,
@@ -1137,6 +1146,11 @@ describe('resolveAiEventPanelState', () => {
       latestEvent: undefined,
     });
     expect(resolveAiEventPanelState([approvalEvent], false)).toMatchObject({
+      isVisible: false,
+      triggerCount: 0,
+      latestEvent: undefined,
+    });
+    expect(resolveAiEventPanelState([aiRoleEvent], false)).toMatchObject({
       isVisible: false,
       triggerCount: 0,
       latestEvent: undefined,

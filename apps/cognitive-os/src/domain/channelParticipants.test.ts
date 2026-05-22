@@ -3,8 +3,10 @@ import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   addAiRoleToChannel,
   decideChannelMemberInvitation,
+  filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
+  summarizeChannelMemberRoster,
   updateChannelMemberRole,
 } from './channelParticipants';
 
@@ -255,5 +257,69 @@ describe('channel participant mutations', () => {
       targetId: 'member-channel-sales-ai-3',
       targetType: 'ChannelMember',
     });
+  });
+
+  it('adds a named AI role with a selected participation mode', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const result = addAiRoleToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      aiMode: '响应',
+      aiName: 'AI 增长分析师',
+      channel,
+      existingMembers: snapshot.channelMembers,
+      now: '2026-05-22T10:16:00.000Z',
+      role: '增长分析',
+    });
+
+    expect(result.member).toMatchObject({
+      aiMode: '响应',
+      kind: 'ai',
+      name: 'AI 增长分析师',
+      role: '增长分析',
+    });
+    expect(result.message.content).toBe('销售负责人 添加了 AI 增长分析师，角色为增长分析，默认以响应模式参与。');
+    expect(() =>
+      addAiRoleToChannel({
+        actorId: 'member-sales-owner',
+        actorName: '销售负责人',
+        aiName: ' AI 增长分析师 ',
+        channel,
+        existingMembers: [...snapshot.channelMembers, result.member],
+        now: '2026-05-22T10:17:00.000Z',
+        role: '增长分析',
+      }),
+    ).toThrow('Member already exists in channel.');
+  });
+
+  it('summarizes and filters channel members for the scalable member panel', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const salesMembers = snapshot.channelMembers.filter((member) => member.channelId === 'channel-sales');
+    const pendingInvite = inviteHumanMemberToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel: snapshot.channels.find((item) => item.id === 'channel-sales')!,
+      existingMembers: snapshot.channelMembers,
+      memberName: '运营负责人',
+      now: '2026-05-22T10:18:00.000Z',
+      role: '运营协同',
+    }).member;
+    const roster = [...salesMembers, pendingInvite];
+
+    expect(summarizeChannelMemberRoster(roster)).toEqual({
+      admins: 1,
+      ai: 2,
+      humans: 4,
+      pending: 1,
+      total: 6,
+    });
+    expect(filterChannelMembersForPanel(roster, 'ai').map((member) => member.kind)).toEqual(['ai', 'ai']);
+    expect(filterChannelMembersForPanel(roster, 'pending')).toEqual([pendingInvite]);
   });
 });
