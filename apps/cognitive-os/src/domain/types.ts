@@ -47,6 +47,7 @@ export interface Channel {
 
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
+export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
 export type ChannelMessageKind = 'message' | 'ai_insight' | 'summary_card' | 'decision_card' | 'action_card';
 export type ChannelSmartLinkKey = 'summary' | 'diff' | 'radar' | 'actions' | 'knowledge' | 'review' | 'governance';
 
@@ -59,6 +60,11 @@ export interface ChannelMember {
   presence: ChannelParticipantPresence;
   isAdmin?: boolean;
   aiMode?: Channel['aiMode'];
+  invitationStatus?: ChannelInvitationStatus;
+  invitedAt?: string;
+  invitedBy?: string;
+  joinedAt?: string;
+  rejectedAt?: string;
 }
 
 export interface ChannelMessage {
@@ -594,6 +600,8 @@ export interface AuditEvent {
     | 'channel.restored'
     | 'channel.ai_role_added'
     | 'channel.member_invited'
+    | 'channel.member_invitation_accepted'
+    | 'channel.member_invitation_rejected'
     | 'channel_knowledge.approved'
     | 'channel_knowledge.rejected'
     | 'external_source.created'
@@ -627,6 +635,26 @@ export interface AuditEvent {
     | 'ExternalScannerJob';
   summary: string;
   createdAt: string;
+}
+
+export type AgentRuntimeTaskKind = 'discussion_intervention' | 'daily_summary' | 'idea_research';
+export type AgentRuntimeRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+
+export interface AgentRuntimeRun {
+  id: string;
+  taskKind: AgentRuntimeTaskKind;
+  actor: string;
+  status: AgentRuntimeRunStatus;
+  startedAt: string;
+  completedAt?: string;
+  channelId?: string;
+  ideaId?: string;
+  inputRefs: string[];
+  outputRefs: string[];
+  auditEventId?: string;
+  riskLevel: RiskLevel;
+  approvalStatus: 'not_required' | 'pending' | 'approved' | 'rejected';
+  error?: string;
 }
 
 export interface AiEventPanelState {

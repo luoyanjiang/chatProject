@@ -3,6 +3,7 @@ import { projectBackendResources } from '../src/domain/backendResources';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
   ActionItem,
+  AgentRuntimeRun,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -41,6 +42,7 @@ export const resourceTableNames = [
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
   'backend_worker_cycles',
+  'agent_runtime_runs',
   'connector_configs',
   'connector_requests',
   'connector_jobs',
@@ -66,6 +68,7 @@ export type ResourceRowByTable = {
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
   backend_worker_cycles: BackendWorkerCycleRun;
+  agent_runtime_runs: AgentRuntimeRun;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
   connector_jobs: ProjectManagementConnectorJob;
@@ -169,6 +172,7 @@ export function buildResourceDatabaseFromSnapshot({
       ),
       workflow_outbox_items: toTable('workflow_outbox_items', resources.workflowOutboxItems),
       workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
+      agent_runtime_runs: toTable('agent_runtime_runs', resources.agentRuntimeRuns),
     },
   };
 }
@@ -187,6 +191,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: BackendWorkerCycleRun[]) => ({
       ...snapshot,
       backendWorkerCycles: rows,
+    }),
+  },
+  agent_runtime_runs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentRuntimeRuns,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentRuntimeRun[]) => ({
+      ...snapshot,
+      agentRuntimeRuns: rows,
     }),
   },
   channel_members: {

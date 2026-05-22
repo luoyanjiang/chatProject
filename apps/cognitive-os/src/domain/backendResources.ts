@@ -2,6 +2,7 @@ import type { CognitiveOsSnapshot } from './mockApi';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
 import type {
   ActionItem,
+  AgentRuntimeRun,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -79,6 +80,7 @@ export interface BackendResourceProjection {
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  agentRuntimeRuns: AgentRuntimeRun[];
   auditEvents: AuditEvent[];
 }
 
@@ -107,6 +109,7 @@ export function projectBackendResources(
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
     backendWorkerCycles: snapshot.backendWorkerCycles,
+    agentRuntimeRuns: snapshot.agentRuntimeRuns,
     auditEvents: snapshot.auditEvents,
   };
 }
@@ -356,6 +359,19 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'Backend worker cycle 是跨 workspace 扫描记录，用于观察 outbox、connector job 和重试策略的运营结果。',
     },
     {
+      key: 'agent_runtime_runs',
+      aggregateRoot: 'AgentRuntimeRun',
+      collectionName: 'agent_runtime_runs',
+      count: resources.agentRuntimeRuns.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_runtime_runs',
+        detail: '/api/workspaces/:workspaceId/resources/agent_runtime_runs/:runId',
+        create: '/api/workspaces/:workspaceId/agent-runtime/run',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: 'Agent run 是 AI 每次参与、调研、总结和工具调用的事实记录，保留输入、输出、审计事件和审批状态。',
+    },
+    {
       key: 'audit_events',
       aggregateRoot: 'AuditEvent',
       collectionName: 'audit_events',
@@ -379,7 +395,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels',
-        'POST /api/workspaces/:workspaceId/channels/:channelId/members',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/invitations',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
       ],
       notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、知识包和 Idea 候选。'],
@@ -445,6 +462,15 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workflow-outbox/worker-runs',
       ],
       notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，并保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
+    },
+    {
+      capability: 'agent-runtime',
+      resources: ['agent_runtime_runs', 'channel_messages', 'audit_events'],
+      endpoints: [
+        'POST /api/workspaces/:workspaceId/agent-runtime/run',
+        'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
+      ],
+      notes: ['每次 AI 介入都必须生成 AgentRuntimeRun，方便回放输入、输出、引用证据和审批状态。'],
     },
     {
       capability: 'governance',

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
-import { addAiRoleToChannel, inviteHumanMemberToChannel } from './channelParticipants';
+import {
+  addAiRoleToChannel,
+  decideChannelMemberInvitation,
+  inviteHumanMemberToChannel,
+} from './channelParticipants';
 
 describe('channel participant mutations', () => {
   it('invites a human member with a channel activity message and audit event', () => {
@@ -22,6 +26,9 @@ describe('channel participant mutations', () => {
     expect(result.member).toMatchObject({
       id: 'member-channel-sales-human-4',
       channelId: 'channel-sales',
+      invitationStatus: 'pending',
+      invitedAt: '2026-05-22T10:05:00.000Z',
+      invitedBy: 'member-sales-owner',
       kind: 'human',
       name: '协作成员 4',
       presence: 'offline',
@@ -67,6 +74,58 @@ describe('channel participant mutations', () => {
     });
     expect(result.message.content).toBe('销售负责人 邀请了 运营负责人 以“运营协同”身份加入频道，等待本人确认。');
     expect(result.auditEvent.summary).toBe('销售负责人 邀请 运营负责人 加入 B2C');
+  });
+
+  it('accepts or rejects pending human member invitations with activity and audit trail', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const invite = inviteHumanMemberToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      existingMembers: snapshot.channelMembers,
+      memberName: '运营负责人',
+      now: '2026-05-22T10:08:00.000Z',
+      role: '运营协同',
+    });
+    const accepted = decideChannelMemberInvitation({
+      actorId: invite.member.id,
+      actorName: '运营负责人',
+      channel,
+      decision: 'accept',
+      member: invite.member,
+      now: '2026-05-22T10:10:00.000Z',
+    });
+    const rejected = decideChannelMemberInvitation({
+      actorId: invite.member.id,
+      actorName: '运营负责人',
+      channel,
+      decision: 'reject',
+      member: invite.member,
+      now: '2026-05-22T10:11:00.000Z',
+    });
+
+    expect(accepted.member).toMatchObject({
+      invitationStatus: 'accepted',
+      joinedAt: '2026-05-22T10:10:00.000Z',
+      presence: 'online',
+    });
+    expect(accepted.message.content).toBe('运营负责人 接受了 B2C 频道邀请。');
+    expect(accepted.auditEvent).toMatchObject({
+      action: 'channel.member_invitation_accepted',
+      targetId: invite.member.id,
+    });
+    expect(rejected.member).toMatchObject({
+      invitationStatus: 'rejected',
+      rejectedAt: '2026-05-22T10:11:00.000Z',
+      presence: 'offline',
+    });
+    expect(rejected.message.content).toBe('运营负责人 拒绝了 B2C 频道邀请。');
   });
 
   it('rejects blank invitee names and duplicate channel members', () => {

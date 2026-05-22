@@ -14,6 +14,7 @@ import type { UserChannelPreference } from './workspaceNavigation';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
+  AgentRuntimeRun,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -95,6 +96,7 @@ export interface CognitiveOsSnapshot {
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
   backendWorkerCycles: BackendWorkerCycleRun[];
+  agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   auditEvents: AuditEvent[];
@@ -297,6 +299,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorJobs: {},
     connectorRequests: {},
     backendWorkerCycles: [],
+    agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
     auditEvents: [],
@@ -359,6 +362,7 @@ export function normalizeCognitiveOsSnapshot(
     connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
     connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
+    agentRuntimeRuns: arrayOr<AgentRuntimeRun>(input.agentRuntimeRuns, base.agentRuntimeRuns),
     workflowOutboxItems: arrayOr<WorkflowOutboxItem>(input.workflowOutboxItems, base.workflowOutboxItems),
     workflowOutboxWorkerRuns: arrayOr<WorkflowOutboxWorkerRun>(
       input.workflowOutboxWorkerRuns,

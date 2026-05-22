@@ -25,6 +25,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
 | 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |
 | AI 工单 | `ProductionWorkOrder` | 可被 AI 执行或请求人类批准的生产任务 | 状态变化进入审计和复盘学习 |
+| Agent 运行记录 | `AgentRuntimeRun` | AI 每次总结、插话、调研和工具调用的事实流水 | 绑定频道或 Idea；连接输入引用、输出引用和审计事件 |
 | 学习条目 | `WorkOrderLearningEntry` | 从执行结果抽取的经验教训 | 可同步到知识库 |
 | 连接器作业 | `ProjectManagementConnectorJob` | 与外部项目管理系统的交接任务 | 绑定目标系统、请求 payload 和回执 |
 | Workflow Outbox | `WorkflowOutboxItem` | 知识同步、项目交接、Agent 执行等异步意图 | 由 command 产生，由 worker 消费 |
@@ -59,6 +60,7 @@ interface CognitiveOsSnapshot {
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   auditEvents: AuditEvent[];
@@ -97,6 +99,12 @@ interface CognitiveOsSnapshot {
 - `genericProjectManagementAdapter`：第一个真实 connector adapter，通过 HTTP POST 调用外部项目系统或 webhook。
 
 这一步仍不是最终数据库设计，但已经把“前端 localStorage mock”推进到“后端服务边界 + 可替换 store + 真实外部调用 adapter”。
+
+当前已进一步补齐三类硬边界：
+
+- 规范化资源写入：`resources/:tableName/:resourceId` 支持对原生可变集合做 `PATCH`/`PUT`/`POST`，并拒绝直接写入由领域读模型生成的集合。
+- 频道邀请生命周期：邀请、接受、拒绝都由后端命令写入 `ChannelMember`、`ChannelMessage` 和 `AuditEvent`，前端后续应调用该边界而不是本地直接改 snapshot。
+- Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
 
 ## 知识库对接边界
 
@@ -144,6 +152,7 @@ POST /knowledge/intake
 - `project_packages`, `production_pipelines`, `production_work_orders`
 - `learning_entries`
 - `connector_configs`, `connector_requests`, `connector_jobs`
+- `agent_runtime_runs`
 - `workflow_outbox_items`, `workflow_outbox_worker_runs`
 
 当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。

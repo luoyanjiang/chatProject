@@ -31,6 +31,9 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'List channel messages.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/ideas', summary: 'List channel ideas.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'List normalized resource table rows.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'Create a mutable normalized resource row.' },
+          { method: 'PUT', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Replace a mutable normalized resource row.' },
+          { method: 'PATCH', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Patch a mutable normalized resource row.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation read model.' },
         ],
       },
@@ -42,6 +45,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-submit', summary: 'Submit a project package.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-approve', summary: 'Approve a project package with approval governance.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },
         ],
       },
       {

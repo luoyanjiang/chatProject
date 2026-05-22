@@ -21,6 +21,7 @@ describe('resource repository', () => {
     expect(database.tables.ideas.order).toContain('idea-roi');
     expect(database.tables.project_initiation_packages.order).toContain('pip-idea-roi');
     expect(database.tables.external_information_sources.order).toContain('source-budget-report');
+    expect(database.tables.agent_runtime_runs.order).toEqual([]);
     expect(database.tables.connector_configs.order).toEqual(['generic', 'plane', 'linear', 'jira', 'feishu']);
     expect(database.tables.workflow_outbox_items.order).toEqual([]);
   });

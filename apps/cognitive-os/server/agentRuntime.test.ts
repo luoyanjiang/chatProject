@@ -25,6 +25,18 @@ describe('agent runtime', () => {
       authorKind: 'ai',
       kind: 'summary_card',
     });
+    expect(result.agentRun).toMatchObject({
+      actor: 'AI 讨论主持',
+      channelId: 'channel-sales',
+      inputRefs: ['channel:channel-sales'],
+      outputRefs: [result.createdMessages[0].id],
+      status: 'succeeded',
+      taskKind: 'daily_summary',
+    });
+    expect(result.snapshot.agentRuntimeRuns[0]).toMatchObject({
+      auditEventId: result.auditEvent.id,
+      id: result.agentRun.id,
+    });
   });
 
   it('can complete idea research as an agent runtime task', () => {
@@ -42,6 +54,13 @@ describe('agent runtime', () => {
     expect(result.auditEvent).toMatchObject({
       action: 'idea_research.completed',
       actor: 'AI 调研员',
+    });
+    expect(result.snapshot.agentRuntimeRuns[0]).toMatchObject({
+      actor: 'AI 调研员',
+      ideaId: 'idea-roi',
+      inputRefs: ['idea:idea-roi'],
+      status: 'succeeded',
+      taskKind: 'idea_research',
     });
   });
 });

@@ -14,6 +14,15 @@ export interface AddAiRoleInput extends ChannelParticipantMutationInput {
   role?: string;
 }
 
+export interface ChannelInvitationDecisionInput {
+  actorId: string;
+  actorName: string;
+  channel: Channel;
+  decision: 'accept' | 'reject';
+  member: ChannelMember;
+  now: string;
+}
+
 export interface ChannelParticipantMutationResult {
   auditEvent: AuditEvent;
   channel: Channel;
@@ -64,6 +73,9 @@ export function inviteHumanMemberToChannel({
     kind: 'human',
     role: trimmedRole,
     presence: 'offline',
+    invitationStatus: 'pending',
+    invitedAt: now,
+    invitedBy: actorId,
   };
   const message: ChannelMessage = {
     id: `message-${channel.id}-member-invited-${compactTimestamp(now)}`,
@@ -92,6 +104,63 @@ export function inviteHumanMemberToChannel({
     },
     channel: withIncrementedMemberCount(channel),
     member,
+    message,
+  };
+}
+
+export function decideChannelMemberInvitation({
+  actorId,
+  actorName,
+  channel,
+  decision,
+  member,
+  now,
+}: ChannelInvitationDecisionInput): ChannelParticipantMutationResult {
+  if (member.channelId !== channel.id) {
+    throw new Error('Member does not belong to channel.');
+  }
+
+  if (member.kind !== 'human') {
+    throw new Error('Only human member invitations can be decided.');
+  }
+
+  if (member.invitationStatus && member.invitationStatus !== 'pending') {
+    throw new Error('Member invitation is not pending.');
+  }
+
+  const accepted = decision === 'accept';
+  const nextMember: ChannelMember = {
+    ...member,
+    invitationStatus: accepted ? 'accepted' : 'rejected',
+    presence: accepted ? 'online' : 'offline',
+    ...(accepted ? { joinedAt: now } : { rejectedAt: now }),
+  };
+  const actionLabel = accepted ? '接受' : '拒绝';
+  const auditAction = accepted ? 'channel.member_invitation_accepted' : 'channel.member_invitation_rejected';
+  const message: ChannelMessage = {
+    id: `message-${channel.id}-member-invitation-${decision}-${compactTimestamp(now)}`,
+    channelId: channel.id,
+    authorId: actorId,
+    authorName: actorName,
+    authorKind: 'human',
+    authorRole: member.role,
+    content: `${actorName} ${actionLabel}了 ${channel.name} 频道邀请。`,
+    createdAt: now,
+    kind: 'action_card',
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-${member.id}-invitation-${decision}-${compactTimestamp(now)}`,
+      action: auditAction,
+      actor: actorName,
+      targetId: member.id,
+      targetType: 'ChannelMember',
+      summary: `${actorName} ${actionLabel} ${channel.name} 频道邀请`,
+      createdAt: now,
+    },
+    channel,
+    member: nextMember,
     message,
   };
 }

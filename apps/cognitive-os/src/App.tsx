@@ -193,6 +193,7 @@ import type {
 } from './domain/identityAccess';
 import type {
   ActionItem,
+  AgentRuntimeRun,
   AiEventPanelContext,
   AuditEvent,
   BackendWorkerCycleRun,
@@ -447,6 +448,7 @@ function App() {
   const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
     initialSnapshot.backendWorkerCycles,
   );
+  const [agentRuntimeRuns, setAgentRuntimeRuns] = useState<AgentRuntimeRun[]>(initialSnapshot.agentRuntimeRuns);
   const [workflowOutboxItems, setWorkflowOutboxItems] = useState<WorkflowOutboxItem[]>(
     initialSnapshot.workflowOutboxItems,
   );
@@ -493,6 +495,7 @@ function App() {
       setConnectorJobs(snapshot.connectorJobs);
       setConnectorRequests(snapshot.connectorRequests);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
+      setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
       setChannelMessageRows(snapshot.channelMessages);
@@ -647,11 +650,12 @@ function App() {
       promotedReviewActionIds,
       channelKnowledgePacketStatuses,
       channelIdeaCandidateStatuses,
-      ideaResearchDossierStatuses,
-      connectorConfigs,
-      connectorJobs,
+	      ideaResearchDossierStatuses,
+	      connectorConfigs,
+	      connectorJobs,
       connectorRequests,
       backendWorkerCycles,
+      agentRuntimeRuns,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
       auditEvents,
@@ -660,6 +664,7 @@ function App() {
     void cognitiveOsApi.saveSnapshot(snapshot);
   }, [
     actions,
+    agentRuntimeRuns,
     activeChannelSmartLink,
     activeView,
     auditEvents,
@@ -947,9 +952,10 @@ function App() {
       ideaResearchDossierStatuses,
       connectorConfigs,
       connectorJobs,
-      connectorRequests,
-      backendWorkerCycles,
-      workflowOutboxItems,
+	      connectorRequests,
+	      backendWorkerCycles,
+      agentRuntimeRuns,
+	      workflowOutboxItems,
       workflowOutboxWorkerRuns,
       auditEvents,
     },

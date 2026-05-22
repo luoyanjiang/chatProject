@@ -44,6 +44,11 @@ import {
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
+import {
+  decideChannelMemberInvitation,
+  inviteHumanMemberToChannel,
+  type ChannelParticipantMutationResult,
+} from '../src/domain/channelParticipants';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
   runGenericProjectManagementAdapter,
@@ -145,6 +150,9 @@ const isProductionWorkOrderTransition = (value: unknown): value is ProductionWor
 const isAgentRuntimeTaskKind = (value: unknown): value is CognitiveOsAgentRuntimeTaskKind =>
   typeof value === 'string' && agentRuntimeTaskKindValues.has(value as CognitiveOsAgentRuntimeTaskKind);
 
+const isChannelInvitationDecision = (value: unknown): value is 'accept' | 'reject' =>
+  value === 'accept' || value === 'reject';
+
 const isResourceTableName = (value: string): value is ResourceTableName =>
   resourceTableNameValues.has(value as ResourceTableName);
 
@@ -172,6 +180,30 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
 
 const pushAuditEvent = (auditEvents: AuditEvent[], event: AuditEvent) =>
   [event, ...auditEvents.filter((item) => item.id !== event.id)].slice(0, 50);
+
+const getResourceLikeId = (row: unknown) => {
+  const candidate = row as {
+    id?: string;
+    packageId?: string;
+    targetSystem?: string;
+  };
+
+  return candidate.id ?? candidate.packageId ?? candidate.targetSystem;
+};
+
+const upsertResourceRow = (
+  repository: SnapshotResourceRepository,
+  workspaceId: string,
+  tableName: ResourceTableName,
+  row: unknown,
+) =>
+  (
+    repository.upsert as (
+      workspaceId: string,
+      tableName: ResourceTableName,
+      row: unknown,
+    ) => Promise<unknown>
+  )(workspaceId, tableName, row);
 
 const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
   const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
@@ -203,6 +235,34 @@ const persistWorkflowCommandResult = async <Patch extends Partial<CognitiveOsSna
     auditEvent: result.auditEvent,
     effects: result.effects,
     outboxItems: result.outboxItems,
+  };
+};
+
+const persistChannelParticipantMutation = async (
+  store: WorkspaceStore,
+  workspaceId: string,
+  snapshot: CognitiveOsSnapshot,
+  result: ChannelParticipantMutationResult,
+) => {
+  const updatedSnapshot = await store.putSnapshot(workspaceId, {
+    ...snapshot,
+    channels: snapshot.channels.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
+    channelMembers: [
+      result.member,
+      ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
+    ],
+    channelMessages: [
+      result.message,
+      ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+    ],
+    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+  });
+
+  return {
+    snapshot: updatedSnapshot,
+    auditEvent: result.auditEvent,
+    member: result.member,
+    message: result.message,
   };
 };
 
@@ -361,6 +421,47 @@ export function createCognitiveOsBackendService(
 
         return jsonResponse(await resourceRepository.list(workspaceId, tableName));
       }
+      if (genericResourceMatch && ['PATCH', 'POST', 'PUT'].includes(request.method)) {
+        const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
+
+        if (!isResourceTableName(tableName)) {
+          return jsonResponse({ error: `Resource table ${tableName} is not defined.` }, 404);
+        }
+
+        const body = await readJsonBody<Record<string, unknown>>(request);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return jsonResponse({ error: 'Resource body is required.' }, 400);
+        }
+
+        const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : getResourceLikeId(body);
+        if (!resourceId) {
+          return jsonResponse({ error: 'Resource id is required.' }, 400);
+        }
+
+        const existing = await resourceRepository.get(workspaceId, tableName, resourceId);
+        if (request.method === 'PATCH' && !existing) {
+          return jsonResponse({ error: `${resourceId} was not found.` }, 404);
+        }
+
+        const row = request.method === 'PATCH' ? { ...(existing as object), ...body } : { ...body };
+        const bodyResourceId = getResourceLikeId(row);
+        if (bodyResourceId && bodyResourceId !== resourceId) {
+          return jsonResponse({ error: `Resource id ${bodyResourceId} does not match path id ${resourceId}.` }, 409);
+        }
+
+        try {
+          const resource = await upsertResourceRow(resourceRepository, workspaceId, tableName, {
+            ...row,
+            ...(rawResourceId && !bodyResourceId ? { id: resourceId } : {}),
+          });
+
+          return jsonResponse({ resource });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Resource write failed.';
+
+          return jsonResponse({ error: message }, message.includes('read-only') ? 409 : 400);
+        }
+      }
 
       const channelListMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels$/);
       if (channelListMatch && request.method === 'GET') {
@@ -372,6 +473,111 @@ export function createCognitiveOsBackendService(
         const channel = await resourceRepository.get(channelDetailMatch[1], 'channels', channelDetailMatch[2]);
 
         return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
+      }
+
+      const channelInvitationCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/invitations$/,
+      );
+      if (channelInvitationCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          memberName?: string;
+          role?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.memberName) {
+          return jsonResponse({ error: 'actorId and memberName are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelInvitationCreateMatch[1], channelInvitationCreateMatch[2]];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find((member) => member.id === body.actorId && member.channelId === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor?.isAdmin) {
+          return jsonResponse({ error: 'Only channel admins can invite members.' }, 403);
+        }
+
+        try {
+          return jsonResponse(
+            await persistChannelParticipantMutation(
+              store,
+              workspaceId,
+              snapshot,
+              inviteHumanMemberToChannel({
+                actorId: actor.id,
+                actorName: actor.name,
+                channel,
+                existingMembers: snapshot.channelMembers,
+                memberName: body.memberName,
+                now: now(),
+                role: body.role,
+              }),
+            ),
+          );
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation failed.' }, 400);
+        }
+      }
+
+      const channelInvitationDecisionMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/invitations\/([^/]+)\/decision$/,
+      );
+      if (channelInvitationDecisionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          decision?: unknown;
+        }>(request);
+
+        if (!body?.actorId || !isChannelInvitationDecision(body.decision)) {
+          return jsonResponse({ error: 'actorId and a valid decision are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, memberId] = [
+          channelInvitationDecisionMatch[1],
+          channelInvitationDecisionMatch[2],
+          decodeURIComponent(channelInvitationDecisionMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const member = snapshot.channelMembers.find((item) => item.id === memberId && item.channelId === channelId);
+        const actor = snapshot.channelMembers.find((item) => item.id === body.actorId && item.channelId === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!member) {
+          return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
+        }
+
+        if (!actor || (actor.id !== member.id && !actor.isAdmin)) {
+          return jsonResponse({ error: 'Only the invited member or a channel admin can decide an invitation.' }, 403);
+        }
+
+        try {
+          return jsonResponse(
+            await persistChannelParticipantMutation(
+              store,
+              workspaceId,
+              snapshot,
+              decideChannelMemberInvitation({
+                actorId: actor.id,
+                actorName: actor.name,
+                channel,
+                decision: body.decision,
+                member,
+                now: now(),
+              }),
+            ),
+          );
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation decision failed.' }, 400);
+        }
       }
 
       const channelChildResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/([^/]+)$/);
@@ -1037,6 +1243,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({
             snapshot: updatedSnapshot,
             auditEvent: result.auditEvent,
+            agentRun: result.agentRun,
             createdMessages: result.createdMessages,
           });
         } catch (error) {

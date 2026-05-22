@@ -7,10 +7,17 @@ import {
   buildChannelWorkspace,
   buildIdeaResearchDossier,
 } from '../src/domain/selectors';
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from '../src/domain/types';
+import type {
+  AgentRuntimeRun,
+  AgentRuntimeTaskKind,
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+} from '../src/domain/types';
 import { applyIdeaResearchCompletion } from '../src/domain/workflowCommands';
 
-export type CognitiveOsAgentRuntimeTaskKind = 'discussion_intervention' | 'daily_summary' | 'idea_research';
+export type CognitiveOsAgentRuntimeTaskKind = AgentRuntimeTaskKind;
 
 export interface CognitiveOsAgentRuntimeTaskInput {
   snapshot: CognitiveOsSnapshot;
@@ -24,8 +31,11 @@ export interface CognitiveOsAgentRuntimeTaskInput {
 export interface CognitiveOsAgentRuntimeTaskResult {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
+  agentRun: AgentRuntimeRun;
   createdMessages: ChannelMessage[];
 }
+
+type InternalAgentRuntimeTaskResult = Omit<CognitiveOsAgentRuntimeTaskResult, 'agentRun'>;
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
@@ -98,7 +108,7 @@ const runDailySummary = ({
   channelId,
   now,
   snapshot,
-}: CognitiveOsAgentRuntimeTaskInput): CognitiveOsAgentRuntimeTaskResult => {
+}: CognitiveOsAgentRuntimeTaskInput): InternalAgentRuntimeTaskResult => {
   const channel = findChannel(snapshot, channelId);
 
   if (!channel) {
@@ -167,7 +177,7 @@ const runDiscussionIntervention = ({
   channelId,
   now,
   snapshot,
-}: CognitiveOsAgentRuntimeTaskInput): CognitiveOsAgentRuntimeTaskResult => {
+}: CognitiveOsAgentRuntimeTaskInput): InternalAgentRuntimeTaskResult => {
   const channel = findChannel(snapshot, channelId);
 
   if (!channel) {
@@ -208,7 +218,7 @@ const runIdeaResearch = ({
   ideaId,
   now,
   snapshot,
-}: CognitiveOsAgentRuntimeTaskInput): CognitiveOsAgentRuntimeTaskResult => {
+}: CognitiveOsAgentRuntimeTaskInput): InternalAgentRuntimeTaskResult => {
   const idea = snapshot.ideas.find((item) => item.id === ideaId);
 
   if (!idea) {
@@ -244,16 +254,65 @@ const runIdeaResearch = ({
   };
 };
 
+const buildAgentRuntimeRun = (
+  input: CognitiveOsAgentRuntimeTaskInput,
+  result: InternalAgentRuntimeTaskResult,
+): AgentRuntimeRun => {
+  const messageChannelId = result.createdMessages[0]?.channelId;
+  const channelId = input.channelId ?? messageChannelId;
+  const inputRefs = input.ideaId ? [`idea:${input.ideaId}`] : channelId ? [`channel:${channelId}`] : [];
+  const outputRefs =
+    result.createdMessages.length > 0
+      ? result.createdMessages.map((message) => message.id)
+      : [result.auditEvent.targetId];
+
+  return {
+    id: `agent-run-${input.kind}-${input.ideaId ?? channelId ?? 'workspace'}-${compactTimestamp(input.now)}`,
+    taskKind: input.kind,
+    actor: result.auditEvent.actor,
+    status: 'succeeded',
+    startedAt: input.now,
+    completedAt: input.now,
+    channelId,
+    ideaId: input.ideaId,
+    inputRefs,
+    outputRefs,
+    auditEventId: result.auditEvent.id,
+    riskLevel: input.kind === 'idea_research' ? 'L2' : 'L1',
+    approvalStatus: 'not_required',
+  };
+};
+
+const appendAgentRun = (
+  result: InternalAgentRuntimeTaskResult,
+  agentRun: AgentRuntimeRun,
+): CognitiveOsAgentRuntimeTaskResult => ({
+  ...result,
+  agentRun,
+  snapshot: {
+    ...result.snapshot,
+    agentRuntimeRuns: [
+      agentRun,
+      ...(result.snapshot.agentRuntimeRuns ?? []).filter((run) => run.id !== agentRun.id),
+    ].slice(0, 100),
+  },
+});
+
 export function runCognitiveOsAgentRuntimeTask(
   input: CognitiveOsAgentRuntimeTaskInput,
 ): CognitiveOsAgentRuntimeTaskResult {
+  let result: InternalAgentRuntimeTaskResult;
+
   if (input.kind === 'daily_summary') {
-    return runDailySummary(input);
+    result = runDailySummary(input);
+    return appendAgentRun(result, buildAgentRuntimeRun(input, result));
   }
 
   if (input.kind === 'discussion_intervention') {
-    return runDiscussionIntervention(input);
+    result = runDiscussionIntervention(input);
+    return appendAgentRun(result, buildAgentRuntimeRun(input, result));
   }
 
-  return runIdeaResearch(input);
+  result = runIdeaResearch(input);
+  return appendAgentRun(result, buildAgentRuntimeRun(input, result));
 }

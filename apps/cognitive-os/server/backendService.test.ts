@@ -262,6 +262,103 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('writes native resources through normalized resource endpoints and rejects generated read models', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-write': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:07:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:07:00.000Z' });
+
+    const patched = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-write/resources/channels/channel-sales',
+        {
+          summary: '服务端资源 API 已可持久化频道摘要。',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const blocked = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-write/resources/project_initiation_packages/pip-idea-roi',
+        {
+          status: 'approved',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const patchedPayload = await readJson<{ resource: { id: string; summary: string } }>(patched);
+    const blockedPayload = await readJson<{ error: string }>(blocked);
+    const reloaded = await store.getSnapshot('ws-resource-write');
+
+    expect(patched.status).toBe(200);
+    expect(patchedPayload.resource).toMatchObject({
+      id: 'channel-sales',
+      summary: '服务端资源 API 已可持久化频道摘要。',
+    });
+    expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
+      summary: '服务端资源 API 已可持久化频道摘要。',
+    });
+    expect(blocked.status).toBe(409);
+    expect(blockedPayload.error).toContain('read-only');
+  });
+
+  it('invites and resolves channel members through backend invitation endpoints', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-invitations': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:08:00.000Z' });
+
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-invitations/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const invitedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { id: string; invitationStatus: string; role: string };
+      message: { content: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(invited);
+    const accepted = await service.handle(
+      jsonRequest(`/api/workspaces/ws-invitations/channels/channel-sales/invitations/${invitedPayload.member.id}/decision`, {
+        actorId: invitedPayload.member.id,
+        decision: 'accept',
+      }),
+    );
+    const acceptedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { invitationStatus: string; joinedAt: string; presence: string };
+      message: { content: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(accepted);
+
+    expect(invited.status).toBe(200);
+    expect(invitedPayload.member).toMatchObject({
+      invitationStatus: 'pending',
+      role: '运营协同',
+    });
+    expect(invitedPayload.message.content).toBe('销售负责人 邀请了 运营负责人 以“运营协同”身份加入频道，等待本人确认。');
+    expect(invitedPayload.auditEvent.action).toBe('channel.member_invited');
+    expect(accepted.status).toBe(200);
+    expect(acceptedPayload.member).toMatchObject({
+      invitationStatus: 'accepted',
+      joinedAt: '2026-05-21T12:08:00.000Z',
+      presence: 'online',
+    });
+    expect(acceptedPayload.message.content).toBe('运营负责人 接受了 B2C 频道邀请。');
+    expect(acceptedPayload.snapshot.channelMembers.find((member) => member.id === invitedPayload.member.id)).toMatchObject({
+      invitationStatus: 'accepted',
+    });
+  });
+
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
@@ -940,6 +1037,12 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.channelMessages[0]).toMatchObject({
       authorKind: 'ai',
       kind: 'summary_card',
+    });
+    expect(payload.snapshot.agentRuntimeRuns[0]).toMatchObject({
+      actor: 'AI 讨论主持',
+      channelId: 'channel-sales',
+      status: 'succeeded',
+      taskKind: 'daily_summary',
     });
   });
 

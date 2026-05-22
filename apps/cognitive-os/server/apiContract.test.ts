@@ -15,6 +15,9 @@ describe('api contract generation', () => {
     expect(contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => endpoint.path))).toEqual(
       expect.arrayContaining([
         '/api/workspaces/:workspaceId/channels/:channelId/ideas',
+        '/api/workspaces/:workspaceId/resources/:tableName/:resourceId',
+        '/api/workspaces/:workspaceId/channels/:channelId/invitations',
+        '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',
         '/api/external-scanner/webhooks/results',
         '/api/workspaces/:workspaceId/agent-runtime/run',

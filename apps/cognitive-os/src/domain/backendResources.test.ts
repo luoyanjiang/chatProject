@@ -14,6 +14,7 @@ import {
   buildProductionWorkOrders,
   buildProjectInitiationPackage,
 } from './selectors';
+import type { AgentRuntimeRun } from './types';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
 
 describe('backend resource boundary', () => {
@@ -52,33 +53,49 @@ describe('backend resource boundary', () => {
       now: '2026-05-21T08:05:00.000Z',
     });
 
-	    return {
-	      snapshot: {
-	        ...snapshot,
-	        backendWorkerCycles: [
-	          {
-	            id: 'backend-worker-cycle-2026-05-21T08-05-00-000Z',
-	            triggeredBy: 'ops-scheduler',
-	            startedAt: '2026-05-21T08:05:00.000Z',
-	            completedAt: '2026-05-21T08:05:00.000Z',
-	            workspaceCount: 1,
-	            outboxProcessedCount: 1,
-	            connectorProcessedCount: 0,
-	            connectorSucceededCount: 0,
-	            connectorFailedCount: 0,
-	            workspaceResults: [
-	              {
-	                workspaceId: 'default',
-	                outboxProcessedCount: 1,
-	                connectorProcessedCount: 0,
-	                connectorSucceededCount: 0,
-	                connectorFailedCount: 0,
-	              },
-	            ],
-	          },
-	        ],
-	        workflowOutboxItems: workerBatch.items,
-	        workflowOutboxWorkerRuns: [workerBatch.run],
+    const agentRuntimeRun: AgentRuntimeRun = {
+      id: 'agent-run-daily-summary-channel-sales',
+      actor: 'AI 讨论主持',
+      approvalStatus: 'not_required',
+      auditEventId: 'audit-agent-run-daily-summary-channel-sales',
+      channelId: 'channel-sales',
+      completedAt: '2026-05-21T08:07:00.000Z',
+      inputRefs: ['channel:channel-sales'],
+      outputRefs: ['message-channel-sales-agent-summary'],
+      riskLevel: 'L1',
+      startedAt: '2026-05-21T08:07:00.000Z',
+      status: 'succeeded',
+      taskKind: 'daily_summary',
+    };
+
+    return {
+      snapshot: {
+        ...snapshot,
+        agentRuntimeRuns: [agentRuntimeRun],
+        backendWorkerCycles: [
+          {
+            id: 'backend-worker-cycle-2026-05-21T08-05-00-000Z',
+            triggeredBy: 'ops-scheduler',
+            startedAt: '2026-05-21T08:05:00.000Z',
+            completedAt: '2026-05-21T08:05:00.000Z',
+            workspaceCount: 1,
+            outboxProcessedCount: 1,
+            connectorProcessedCount: 0,
+            connectorSucceededCount: 0,
+            connectorFailedCount: 0,
+            workspaceResults: [
+              {
+                workspaceId: 'default',
+                outboxProcessedCount: 1,
+                connectorProcessedCount: 0,
+                connectorSucceededCount: 0,
+                connectorFailedCount: 0,
+              },
+            ],
+          },
+        ],
+        workflowOutboxItems: workerBatch.items,
+        workflowOutboxWorkerRuns: [workerBatch.run],
       },
       packet,
       channelObjectIndexes,
@@ -111,15 +128,19 @@ describe('backend resource boundary', () => {
       kind: 'human_approval',
       status: 'succeeded',
     });
-	    expect(resources.workflowOutboxWorkerRuns[0]).toMatchObject({
-	      processedCount: 1,
-	      succeededCount: 1,
-	    });
-	    expect(resources.backendWorkerCycles[0]).toMatchObject({
-	      triggeredBy: 'ops-scheduler',
-	      outboxProcessedCount: 1,
-	    });
-	    expect(resources.auditEvents).toEqual(snapshot.auditEvents);
+    expect(resources.workflowOutboxWorkerRuns[0]).toMatchObject({
+      processedCount: 1,
+      succeededCount: 1,
+    });
+    expect(resources.backendWorkerCycles[0]).toMatchObject({
+      triggeredBy: 'ops-scheduler',
+      outboxProcessedCount: 1,
+    });
+    expect(resources.agentRuntimeRuns[0]).toMatchObject({
+      id: 'agent-run-daily-summary-channel-sales',
+      taskKind: 'daily_summary',
+    });
+    expect(resources.auditEvents).toEqual(snapshot.auditEvents);
   });
 
   it('describes REST resource endpoints and counts for backend replacement', () => {
@@ -211,18 +232,24 @@ describe('backend resource boundary', () => {
       collectionName: 'workflow_outbox_items',
       writeModel: 'outbox_worker',
     });
-	    expect(byKey.get('workflow_outbox_worker_runs')).toMatchObject({
-	      aggregateRoot: 'WorkflowOutboxWorkerRun',
-	      collectionName: 'workflow_outbox_worker_runs',
-	      count: 1,
-	      writeModel: 'append_only_audit',
-	    });
-	    expect(byKey.get('backend_worker_cycles')).toMatchObject({
-	      aggregateRoot: 'BackendWorkerCycleRun',
-	      collectionName: 'backend_worker_cycles',
-	      count: 1,
-	      writeModel: 'append_only_audit',
-	    });
+    expect(byKey.get('workflow_outbox_worker_runs')).toMatchObject({
+      aggregateRoot: 'WorkflowOutboxWorkerRun',
+      collectionName: 'workflow_outbox_worker_runs',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
+    expect(byKey.get('backend_worker_cycles')).toMatchObject({
+      aggregateRoot: 'BackendWorkerCycleRun',
+      collectionName: 'backend_worker_cycles',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
+    expect(byKey.get('agent_runtime_runs')).toMatchObject({
+      aggregateRoot: 'AgentRuntimeRun',
+      collectionName: 'agent_runtime_runs',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
   });
 
   it('groups backend API contract endpoints by product capability', () => {
@@ -261,11 +288,19 @@ describe('backend resource boundary', () => {
         }),
         expect.objectContaining({
           capability: 'workflow-outbox',
-	          endpoints: expect.arrayContaining([
-	            'POST /api/backend-worker/run-cycle',
-	            'GET /api/backend-worker/cycles',
-	            'POST /api/workflow-outbox/run-batch',
+          endpoints: expect.arrayContaining([
+            'POST /api/backend-worker/run-cycle',
+            'GET /api/backend-worker/cycles',
+            'POST /api/workflow-outbox/run-batch',
             'GET /api/workflow-outbox/worker-runs',
+          ]),
+        }),
+        expect.objectContaining({
+          capability: 'agent-runtime',
+          resources: ['agent_runtime_runs', 'channel_messages', 'audit_events'],
+          endpoints: expect.arrayContaining([
+            'POST /api/workspaces/:workspaceId/agent-runtime/run',
+            'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
           ]),
         }),
         expect.objectContaining({
