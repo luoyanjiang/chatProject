@@ -543,7 +543,14 @@ export function buildChannelGovernancePolicy(
   const canProactivelySuggest = workspace.channel.aiMode === '协作' || workspace.channel.aiMode === '主持';
   const canActWithoutMention = workspace.channel.aiMode === '主持';
   const adminMemberIds = workspace.admins.map((member) => member.id);
-  const roleAssignments: ChannelGovernanceRoleAssignment[] = workspace.participants.map((member) => {
+  const memberNameById = new Map(workspace.participants.map((member) => [member.id, member.name]));
+  const activeGovernanceMembers = workspace.participants.filter(
+    (member) =>
+      member.invitationStatus !== 'pending' &&
+      member.invitationStatus !== 'rejected' &&
+      member.invitationStatus !== 'expired',
+  );
+  const roleAssignments: ChannelGovernanceRoleAssignment[] = activeGovernanceMembers.map((member) => {
     const governanceRole =
       member.kind === 'ai'
         ? member.role.includes('主持')
@@ -568,12 +575,69 @@ export function buildChannelGovernancePolicy(
       canObserve: true,
     };
   });
+  const invitationRecords = workspace.participants
+    .filter(
+      (member): member is ChannelMember & { invitationStatus: NonNullable<ChannelMember['invitationStatus']> } =>
+        member.kind === 'human' && Boolean(member.invitationStatus),
+    )
+    .map((member) => {
+      const decidedAt = member.joinedAt ?? member.rejectedAt ?? member.revokedAt;
+      const nextAction =
+        member.invitationStatus === 'pending'
+          ? '等待本人接受/拒绝；频道管理员可撤回'
+          : member.invitationStatus === 'accepted'
+            ? '成员已加入频道'
+            : member.invitationStatus === 'rejected'
+              ? '本人已拒绝，可重新邀请'
+              : '邀请已撤回，可重新邀请';
+
+      return {
+        memberId: member.id,
+        name: member.name,
+        role: member.role,
+        status: member.invitationStatus,
+        invitedAt: member.invitedAt,
+        invitedBy: member.invitedBy,
+        invitedByName: member.invitedBy ? memberNameById.get(member.invitedBy) : undefined,
+        decidedAt,
+        nextAction,
+      };
+    });
+  const aiRoleDirectory = workspace.aiParticipants.map((member) => ({
+    memberId: member.id,
+    name: member.name,
+    role: member.role,
+    aiMode: member.aiMode ?? workspace.channel.aiMode,
+    canObserve: true,
+    canRespondWhenMentioned: workspace.channel.aiMode !== '观察',
+    canProactivelySuggest,
+    canActWithoutMention,
+  }));
+  const permissionMatrix = roleAssignments.map((assignment) => {
+    const isAdmin = assignment.governanceRole === 'channel_admin';
+
+    return {
+      memberId: assignment.memberId,
+      name: assignment.name,
+      kind: assignment.kind,
+      governanceRole: assignment.governanceRole,
+      canInviteMembers: assignment.canInviteMembers,
+      canManageAiRoles: isAdmin,
+      canApproveKnowledge: assignment.canApproveKnowledge,
+      canApproveHighRiskActions: assignment.canApproveHighRiskActions,
+      canProposeKnowledge: assignment.canProposeKnowledge,
+      canRecommendCrossChannelContent: isAdmin,
+    };
+  });
 
   return {
     channelId: workspace.channel.id,
     admins: workspace.admins.map((member) => member.name),
     aiParticipants: workspace.aiParticipants.map((member) => member.name),
     roleAssignments,
+    invitationRecords,
+    aiRoleDirectory,
+    permissionMatrix,
     aiParticipation: {
       mode: workspace.channel.aiMode,
       canObserve: true,

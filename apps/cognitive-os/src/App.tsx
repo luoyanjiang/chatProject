@@ -3612,6 +3612,15 @@ function ChannelDailyInsightPanel({
 }
 
 function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePolicy }) {
+  const permissionLabels = [
+    ['邀请', 'canInviteMembers'],
+    ['AI 角色', 'canManageAiRoles'],
+    ['知识确认', 'canApproveKnowledge'],
+    ['高风险', 'canApproveHighRiskActions'],
+    ['提议知识', 'canProposeKnowledge'],
+    ['跨频道推荐', 'canRecommendCrossChannelContent'],
+  ] as const;
+
   return (
     <>
       <div className="channel-card-header compact">
@@ -3662,6 +3671,77 @@ function ChannelGovernancePanel({ policy }: { policy: ChannelGovernancePolicy })
                     {assignment.role} · 知识确认 {assignment.canApproveKnowledge ? '允许' : '禁止'} · 高风险审批{' '}
                     {assignment.canApproveHighRiskActions ? '允许' : '禁止'}
                   </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="governance-section">
+          <h4>邀请审批记录</h4>
+          {policy.invitationRecords.length === 0 ? (
+            <p className="notice-text">当前频道没有待处理或已结束的邀请记录。</p>
+          ) : (
+            <div className="risk-rule-list">
+              {policy.invitationRecords.map((record) => (
+                <article className="risk-rule-row" key={record.memberId}>
+                  <Badge tone={record.status === 'pending' ? 'warn' : record.status === 'accepted' ? 'positive' : 'neutral'}>
+                    {record.status}
+                  </Badge>
+                  <div>
+                    <strong>{record.name}</strong>
+                    <span>
+                      {record.role} · 邀请人 {record.invitedByName ?? record.invitedBy ?? '未知'} ·{' '}
+                      {record.decidedAt ?? record.invitedAt ?? '未记录'}
+                    </span>
+                    <span>{record.nextAction}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="governance-section">
+          <h4>AI 角色目录</h4>
+          {policy.aiRoleDirectory.length === 0 ? (
+            <p className="notice-text">当前频道还没有 AI 角色。</p>
+          ) : (
+            <div className="risk-rule-list">
+              {policy.aiRoleDirectory.map((role) => (
+                <article className="risk-rule-row" key={role.memberId}>
+                  <Badge tone="accent">{role.aiMode}</Badge>
+                  <div>
+                    <strong>{role.name}</strong>
+                    <span>{role.role}</span>
+                    <div className="permission-chip-row" aria-label={`${role.name} AI 能力`}>
+                      <span>{role.canObserve ? '可观察' : '不可观察'}</span>
+                      <span>{role.canRespondWhenMentioned ? '@ 响应' : '不响应'}</span>
+                      <span>{role.canProactivelySuggest ? '主动建议' : '仅被动'}</span>
+                      <span>{role.canActWithoutMention ? '主动执行' : '需触发'}</span>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="governance-section">
+          <h4>成员权限矩阵</h4>
+          <div className="permission-matrix-list">
+            {policy.permissionMatrix.map((row) => (
+              <article className="permission-matrix-row" key={row.memberId}>
+                <div>
+                  <strong>{row.name}</strong>
+                  <span>{row.governanceRole}</span>
+                </div>
+                <div className="permission-chip-row" aria-label={`${row.name} 权限`}>
+                  {permissionLabels.map(([label, key]) => (
+                    <span className={row[key] ? 'allowed' : ''} key={key}>
+                      {label}
+                    </span>
+                  ))}
                 </div>
               </article>
             ))}

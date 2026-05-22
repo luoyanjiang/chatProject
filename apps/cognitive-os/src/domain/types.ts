@@ -375,6 +375,42 @@ export interface ChannelGovernanceRoleAssignment {
   canObserve: boolean;
 }
 
+export interface ChannelInvitationGovernanceRecord {
+  memberId: string;
+  name: string;
+  role: string;
+  status: ChannelInvitationStatus;
+  invitedAt?: string;
+  invitedBy?: string;
+  invitedByName?: string;
+  decidedAt?: string;
+  nextAction: string;
+}
+
+export interface ChannelAiRoleDirectoryItem {
+  memberId: string;
+  name: string;
+  role: string;
+  aiMode: Channel['aiMode'];
+  canObserve: boolean;
+  canRespondWhenMentioned: boolean;
+  canProactivelySuggest: boolean;
+  canActWithoutMention: boolean;
+}
+
+export interface ChannelPermissionMatrixRow {
+  memberId: string;
+  name: string;
+  kind: ChannelParticipantKind;
+  governanceRole: ChannelGovernanceRole;
+  canInviteMembers: boolean;
+  canManageAiRoles: boolean;
+  canApproveKnowledge: boolean;
+  canApproveHighRiskActions: boolean;
+  canProposeKnowledge: boolean;
+  canRecommendCrossChannelContent: boolean;
+}
+
 export interface ChannelKnowledgeRecommendationGovernance {
   status: ChannelKnowledgePacketReviewStatus;
   requiresAdminConfirmation: boolean;
@@ -410,6 +446,9 @@ export interface ChannelGovernancePolicy {
   admins: string[];
   aiParticipants: string[];
   roleAssignments: ChannelGovernanceRoleAssignment[];
+  invitationRecords: ChannelInvitationGovernanceRecord[];
+  aiRoleDirectory: ChannelAiRoleDirectoryItem[];
+  permissionMatrix: ChannelPermissionMatrixRow[];
   aiParticipation: {
     mode: Channel['aiMode'];
     canObserve: boolean;

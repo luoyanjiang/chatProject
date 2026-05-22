@@ -423,6 +423,96 @@ describe('channel governance policy', () => {
     expect(policy.riskRules.map((rule) => rule.riskLevel)).toEqual(['L0', 'L1', 'L2', 'L3', 'L4']);
   });
 
+  it('projects invitation records, AI role directory, and member permission matrix for operations', () => {
+    const augmentedWorkspace = buildChannelWorkspace(
+      channel,
+      [
+        ...members,
+        {
+          id: 'member-ops-pending',
+          channelId: 'channel-sales',
+          name: '运营负责人',
+          kind: 'human',
+          role: '运营协同',
+          presence: 'offline',
+          invitationStatus: 'pending',
+          invitedAt: '2026-05-22T10:00:00.000Z',
+          invitedBy: 'member-owner',
+        },
+        {
+          id: 'member-legal-revoked',
+          channelId: 'channel-sales',
+          name: '法务负责人',
+          kind: 'human',
+          role: '风险审查',
+          presence: 'offline',
+          invitationStatus: 'expired',
+          invitedAt: '2026-05-22T10:03:00.000Z',
+          invitedBy: 'member-owner',
+          revokedAt: '2026-05-22T10:05:00.000Z',
+        },
+      ],
+      [],
+      [],
+      [],
+      [],
+    );
+
+    const policy = buildChannelGovernancePolicy(augmentedWorkspace, packet);
+
+    expect(policy.invitationRecords).toEqual([
+      expect.objectContaining({
+        memberId: 'member-ops-pending',
+        name: '运营负责人',
+        status: 'pending',
+        invitedByName: '销售负责人',
+        nextAction: '等待本人接受/拒绝；频道管理员可撤回',
+      }),
+      expect.objectContaining({
+        memberId: 'member-legal-revoked',
+        name: '法务负责人',
+        status: 'expired',
+        decidedAt: '2026-05-22T10:05:00.000Z',
+        nextAction: '邀请已撤回，可重新邀请',
+      }),
+    ]);
+    expect(policy.aiRoleDirectory).toEqual([
+      expect.objectContaining({
+        memberId: 'member-ai',
+        name: 'AI 专家同事',
+        aiMode: '协作',
+        canRespondWhenMentioned: true,
+        canProactivelySuggest: true,
+        canActWithoutMention: false,
+      }),
+    ]);
+    expect(policy.permissionMatrix).toEqual([
+      expect.objectContaining({
+        memberId: 'member-owner',
+        name: '销售负责人',
+        canInviteMembers: true,
+        canManageAiRoles: true,
+        canApproveHighRiskActions: true,
+        canRecommendCrossChannelContent: true,
+      }),
+      expect.objectContaining({
+        memberId: 'member-product',
+        name: '产品经理',
+        canInviteMembers: false,
+        canManageAiRoles: false,
+        canApproveHighRiskActions: false,
+        canRecommendCrossChannelContent: false,
+      }),
+      expect.objectContaining({
+        memberId: 'member-ai',
+        name: 'AI 专家同事',
+        canProposeKnowledge: true,
+        canApproveKnowledge: false,
+        canRecommendCrossChannelContent: false,
+      }),
+    ]);
+  });
+
   it('allows low-risk AI recommendations but blocks high-risk external actions before approval', () => {
     const policy = buildChannelGovernancePolicy(workspace, packet);
 
