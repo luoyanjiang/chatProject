@@ -53,6 +53,12 @@ import {
   type ExternalScannerOperationsOverview,
 } from './domain/externalScannerOperations';
 import {
+  buildChannelNavigationGroups,
+  channelNavigationGroups as channelNavigationGroupDefinitions,
+  resolveChannelNavigationGroup,
+  type ChannelNavigationGroupKey,
+} from './domain/channelNavigation';
+import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
 } from './domain/externalSourceGovernance';
@@ -241,8 +247,15 @@ const primaryNavItems = primaryWorkspaceItems.map((item) => ({
   icon: primaryNavIconByKey[item.key],
 }));
 
+const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeof MessageSquareText> = {
+  domain: Network,
+  management: Cog,
+  project: GitBranch,
+};
+
 const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   actions: '行动建议',
+  channelManagement: '频道管理',
   channels: '频道',
   diff: 'Daily Diff',
   knowledge: '知识素材',
@@ -349,6 +362,14 @@ function App() {
   );
   const [activeChannelTab, setActiveChannelTab] = useState<ChannelWorkspaceTabKey>(
     resolveChannelTabFromView(initialSnapshot.uiState.activeView),
+  );
+  const [activeChannelNavigationGroup, setActiveChannelNavigationGroup] = useState<ChannelNavigationGroupKey>(
+    initialSnapshot.uiState.activeView === 'channelManagement'
+      ? 'management'
+      : resolveChannelNavigationGroup(
+          initialSnapshot.channels.find((channel) => channel.id === initialSnapshot.uiState.selectedChannelId) ??
+            initialSnapshot.channels[0],
+        ),
   );
   const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
   const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
@@ -467,6 +488,15 @@ function App() {
           : snapshot.ideas.some((idea) => idea.id === current)
             ? current
             : snapshot.ideas[0]?.id ?? current,
+      );
+      setActiveChannelNavigationGroup(
+        snapshot.uiState.activeView === 'channelManagement'
+          ? 'management'
+          : resolveChannelNavigationGroup(
+              snapshot.channels.find((channel) => channel.id === snapshot.uiState.selectedChannelId) ??
+                snapshot.channels[0] ??
+                initialSnapshot.channels[0],
+            ),
       );
 
       if (options.initialLoad) {
@@ -625,11 +655,20 @@ function App() {
   const selectedIdea = ideaRows.find((idea) => idea.id === selectedIdeaId) ?? ideaRows[0] ?? initialSnapshot.ideas[0];
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelPrimaryWorkspace = activePrimaryWorkspace === 'channels';
+  const isChannelManagementView = activeView === 'channelManagement';
   const activeChannelTabForView =
     activeView === 'channels' ? activeChannelTab : resolveChannelTabFromView(activeView, activeChannelTab);
   const activeChannelModuleLabel =
     channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
-  const priorityChannelOptions = buildChannelScopeOptions(channelRows, userChannelPreferences, { limit: 5 });
+  const channelNavigationBuckets = buildChannelNavigationGroups(channelRows);
+  const channelNavigationGroup = isChannelManagementView ? 'management' : activeChannelNavigationGroup;
+  const channelNavigationOptions =
+    channelNavigationGroup === 'management'
+      ? []
+      : buildChannelScopeOptions(channelNavigationBuckets[channelNavigationGroup], userChannelPreferences);
+  const activeChannelNavigationDefinition =
+    channelNavigationGroupDefinitions.find((group) => group.key === channelNavigationGroup) ??
+    channelNavigationGroupDefinitions[0];
   const organizationScopedIdeas = filterRowsByOrganizationScope(ideaRows, organizationScope, userChannelPreferences);
   const selectedChannelScope = createSourceChannelOrganizationScope(selectedChannel.id);
   const channelScopedIdeas = filterRowsByOrganizationScope(ideaRows, selectedChannelScope, userChannelPreferences);
@@ -650,7 +689,9 @@ function App() {
   );
   const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
   const activeWorkspaceLabel =
-    activePrimaryWorkspace === 'channels'
+    isChannelManagementView
+      ? '频道管理'
+      : activePrimaryWorkspace === 'channels'
       ? activeChannelModuleLabel
       : primaryWorkspaceItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
         workspaceFallbackLabelByView[activeView] ??
@@ -961,6 +1002,14 @@ function App() {
       return;
     }
 
+    if (view === 'channelManagement') {
+      setIsAiEventPanelOpen(false);
+      setIsAiEventPanelDismissed(true);
+      setActiveChannelNavigationGroup('management');
+      setActiveView(view);
+      return;
+    }
+
     if (isChannelModuleView(view)) {
       const nextScope =
         options.organizationScope ??
@@ -990,12 +1039,38 @@ function App() {
   };
 
   const handleChannelSelect = (channelId: string) => {
+    const channel = channelRows.find((item) => item.id === channelId);
+
+    if (channel) {
+      setActiveChannelNavigationGroup(resolveChannelNavigationGroup(channel));
+    }
+
     setSelectedChannelId(channelId);
     setActiveView('channels');
     setActiveChannelTab('discussion');
     setActiveChannelSmartLink('summary');
     focusChannelScope(channelId);
     markChannelVisited(channelId);
+  };
+
+  const handleChannelNavigationGroupSelect = (group: ChannelNavigationGroupKey) => {
+    setActiveChannelNavigationGroup(group);
+
+    if (group === 'management') {
+      openWorkspaceView('channelManagement');
+      return;
+    }
+
+    const groupedChannels = channelNavigationBuckets[group];
+    const currentChannel = groupedChannels.find((channel) => channel.id === selectedChannel.id);
+    const nextChannel = currentChannel ?? groupedChannels[0];
+
+    if (nextChannel) {
+      handleChannelSelect(nextChannel.id);
+      return;
+    }
+
+    setActiveView('channels');
   };
 
   const handleChannelTabSelect = (tab: ChannelWorkspaceTabKey) => {
@@ -1034,6 +1109,7 @@ function App() {
     }
 
     setActiveView('channels');
+    setActiveChannelNavigationGroup(resolveChannelNavigationGroup(selectedChannel));
     setActiveChannelTab('discussion');
     setActiveChannelSmartLink('summary');
     focusChannelScope(selectedChannel.id);
@@ -1886,9 +1962,36 @@ function App() {
 
         {activePrimaryWorkspace === 'channels' && (
           <section className="sidebar-section">
-            <div className="section-label">优先频道</div>
+            <div className="section-label">频道分组</div>
+            <div className="channel-group-stack" aria-label="频道二级导航">
+              {channelNavigationGroupDefinitions.map((group) => {
+                const Icon = channelNavigationIconByKey[group.key];
+                const count = group.key === 'management' ? channelRows.length : channelNavigationBuckets[group.key].length;
+
+                return (
+                  <button
+                    className={channelNavigationGroup === group.key ? 'channel-group-chip active' : 'channel-group-chip'}
+                    key={group.key}
+                    onClick={() => handleChannelNavigationGroupSelect(group.key)}
+                    title={group.description}
+                    type="button"
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    <span>{group.label}</span>
+                    <small>{group.key === 'management' ? '维护' : `${count} 个`}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {activePrimaryWorkspace === 'channels' && channelNavigationGroup !== 'management' && (
+          <section className="sidebar-section channel-list-section">
+            <div className="section-label">{activeChannelNavigationDefinition.label}</div>
             <div className="channel-stack">
-              {priorityChannelOptions.map(({ channel, preference }) => (
+              {channelNavigationOptions.length === 0 && <p className="sidebar-note">当前分组还没有频道。</p>}
+              {channelNavigationOptions.map(({ channel, preference }) => (
                 <div className="channel-menu-row" key={channel.id}>
                   <button
                     className={selectedChannelId === channel.id ? 'channel-chip selected' : 'channel-chip'}
@@ -1921,6 +2024,13 @@ function App() {
             </div>
           </section>
         )}
+
+        {activePrimaryWorkspace === 'channels' && channelNavigationGroup === 'management' && (
+          <section className="sidebar-section">
+            <div className="section-label">管理入口</div>
+            <p className="sidebar-note">系统管理人员在这里维护频道目录、默认权限和频道生命周期。</p>
+          </section>
+        )}
       </aside>
 
       <main className="workspace">
@@ -1936,11 +2046,21 @@ function App() {
           }}
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
         />
-        {activePrimaryWorkspace === 'channels' && (
+        {activePrimaryWorkspace === 'channels' && !isChannelManagementView && (
           <ChannelWorkspaceTabs
             activeTab={activeChannelTabForView}
             smartLinks={channelWorkspace.smartLinks}
             onSelectTab={handleChannelTabSelect}
+          />
+        )}
+        {activeView === 'channelManagement' && (
+          <ChannelManagementView
+            channels={channelRows}
+            members={channelMemberRows}
+            userChannelPreferences={userChannelPreferences}
+            onJoinChannel={handleJoinChannel}
+            onOpenChannel={handleChannelSelect}
+            onToggleFollowChannel={handleToggleFollowChannel}
           />
         )}
         {activeView === 'channels' && (
@@ -2218,22 +2338,45 @@ function Header({
 }) {
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
+  const isChannelManagementView = activeView === 'channelManagement';
   const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
-  const thirdContextLabel = usesIdeaContext ? '当前对象' : isChannelWorkspace ? '当前频道' : '范围规则';
-  const thirdContextValue = usesIdeaContext ? selectedIdea.title : isChannelWorkspace ? selectedChannel.name : '全局配置';
+  const thirdContextLabel = usesIdeaContext
+    ? '当前对象'
+    : isChannelManagementView
+      ? '管理对象'
+      : isChannelWorkspace
+        ? '当前频道'
+        : '范围规则';
+  const thirdContextValue = usesIdeaContext
+    ? selectedIdea.title
+    : isChannelManagementView
+      ? '全部频道'
+      : isChannelWorkspace
+        ? selectedChannel.name
+        : '全局配置';
   const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
   const primaryContextValue = isChannelWorkspace
-    ? selectedChannel.name
+    ? isChannelManagementView
+      ? '频道管理'
+      : selectedChannel.name
     : activeView === 'settings'
       ? '全局配置'
       : '后台运营';
+  const secondaryContextLabel = isChannelManagementView ? '维护范围' : isChannelWorkspace ? 'AI 模式' : '当前模块';
+  const secondaryContextValue = isChannelManagementView
+    ? '频道目录'
+    : isChannelWorkspace
+      ? selectedChannel.aiMode
+      : activeWorkspaceLabel;
 
   return (
     <header className="topbar">
       <div>
         <h1>{isChannelWorkspace ? 'AI 原生组织频道工作台' : 'AI 原生机会孵化台'}</h1>
         <p>
-          {isChannelWorkspace
+          {isChannelManagementView
+            ? '系统管理人员维护领域频道、项目频道、成员关系和频道默认治理规则。'
+            : isChannelWorkspace
             ? '先选频道，再在频道内完成讨论、洞察、Idea、立项包、项目交接和复盘学习。'
             : activeView === 'settings'
               ? '配置连接器、AI 角色、权限边界和数据源。'
@@ -2246,7 +2389,7 @@ function Header({
           <span>AI 事件</span>
           {aiEventCount > 0 && <strong>{aiEventCount}</strong>}
         </button>
-        {isChannelWorkspace && (
+        {isChannelWorkspace && !isChannelManagementView && (
           <button className="primary-action" onClick={onPrepareProject} type="button">
             准备立项
             <ArrowRight size={16} aria-hidden="true" />
@@ -2255,10 +2398,7 @@ function Header({
       </div>
       <div className="context-strip">
         <ContextStat label={primaryContextLabel} value={primaryContextValue} />
-        <ContextStat
-          label={isChannelWorkspace ? 'AI 模式' : '当前模块'}
-          value={isChannelWorkspace ? selectedChannel.aiMode : activeWorkspaceLabel}
-        />
+        <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
         <ContextStat label={thirdContextLabel} value={thirdContextValue} />
       </div>
     </header>
@@ -4878,6 +5018,110 @@ function SettingsView({
             <strong>跨频道引用</strong>
             <span>允许 AI 发现关联，但推荐内容必须符合权限并经过当前频道管理员确认。</span>
           </article>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ChannelManagementView({
+  channels,
+  members,
+  userChannelPreferences,
+  onJoinChannel,
+  onOpenChannel,
+  onToggleFollowChannel,
+}: {
+  channels: Channel[];
+  members: ChannelMember[];
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  onJoinChannel: (channelId: string) => void;
+  onOpenChannel: (channelId: string) => void;
+  onToggleFollowChannel: (channelId: string) => void;
+}) {
+  const groups = buildChannelNavigationGroups(channels);
+  const groupLabelByKey = new Map(channelNavigationGroupDefinitions.map((group) => [group.key, group.label]));
+  const joinedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined).length;
+  const followedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed).length;
+
+  return (
+    <section className="content-grid two-column channel-management-view">
+      <div className="panel">
+        <PanelHeader icon={Cog} title="频道管理" detail="系统管理员维护入口" />
+        <StructuredList
+          items={[
+            ['频道总数', `${channels.length} 个`],
+            ['领域频道', `${groups.domain.length} 个`],
+            ['项目频道', `${groups.project.length} 个`],
+            ['已加入', `${joinedCount} 个`],
+            ['已关注', `${followedCount} 个`],
+          ]}
+        />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={ShieldCheck} title="维护规则" detail="默认治理边界" />
+        <div className="settings-grid">
+          <article>
+            <strong>领域频道</strong>
+            <span>承载业务、产品、技术等长期主题，优先沉淀稳定知识和机会线索。</span>
+          </article>
+          <article>
+            <strong>项目频道</strong>
+            <span>承接立项、上线、交接、复盘和方法论沉淀，项目结束后继续保留上下文。</span>
+          </article>
+          <article>
+            <strong>管理动作</strong>
+            <span>频道目录、成员、AI 角色、外部信息源和跨频道权限都需要可审计。</span>
+          </article>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={MessageSquareText} title="频道目录" detail="按频道生命周期维护" />
+        <div className="channel-management-list">
+          {channels.map((channel) => {
+            const preference = userChannelPreferences[channel.id] ?? createDefaultChannelPreference(channel.id);
+            const channelMembers = members.filter((member) => member.channelId === channel.id);
+            const adminCount = channelMembers.filter((member) => member.isAdmin).length;
+            const aiCount = channelMembers.filter((member) => member.kind === 'ai').length;
+            const group = resolveChannelNavigationGroup(channel);
+
+            return (
+              <article className="channel-management-row" key={channel.id}>
+                <div className="channel-management-main">
+                  <div className="channel-management-heading">
+                    <div>
+                      <h3>{channel.name}</h3>
+                      <p>{channel.summary}</p>
+                    </div>
+                    <Badge tone={group === 'project' ? 'accent' : 'positive'}>
+                      {groupLabelByKey.get(group) ?? channel.type}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>{channel.type}</span>
+                    <span>{channel.status}</span>
+                    <span>成员 {channelMembers.length || channel.members}</span>
+                    <span>管理员 {adminCount || '待指定'}</span>
+                    <span>AI {aiCount}</span>
+                    <span>{formatChannelPreferenceLabel(preference)}</span>
+                  </div>
+                </div>
+                <div className="workflow-actions channel-management-actions">
+                  <button className="secondary-action" onClick={() => onOpenChannel(channel.id)} type="button">
+                    打开频道
+                  </button>
+                  <button className="ghost-action" onClick={() => onToggleFollowChannel(channel.id)} type="button">
+                    {preference.isFollowed ? '取消关注' : '关注'}
+                  </button>
+                  <button className="ghost-action" onClick={() => onJoinChannel(channel.id)} type="button">
+                    {preference.isJoined ? '已加入' : '加入'}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>

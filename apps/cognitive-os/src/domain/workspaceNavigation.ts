@@ -2,6 +2,7 @@ import type { ChannelSmartLinkKey } from './types';
 
 export type WorkspaceViewKey =
   | 'channels'
+  | 'channelManagement'
   | 'diff'
   | 'radar'
   | 'actions'

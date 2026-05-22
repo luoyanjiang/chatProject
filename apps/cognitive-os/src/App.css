@@ -81,6 +81,7 @@
 }
 
 .nav-list,
+.channel-group-stack,
 .channel-stack,
 .message-stream,
 .data-list,
@@ -94,6 +95,7 @@
 .review-signal-list,
 .connector-config-grid,
 .connector-job-list,
+.channel-management-list,
 .gate-list,
 .pipeline-layout,
 .task-list,
@@ -104,6 +106,7 @@
 }
 
 .nav-item,
+.channel-group-chip,
 .channel-chip,
 .segment,
 .idea-tab,
@@ -117,6 +120,7 @@
 }
 
 .nav-item,
+.channel-group-chip,
 .channel-chip,
 .idea-tab {
   width: 100%;
@@ -136,6 +140,8 @@
 
 .nav-item:hover,
 .nav-item.active,
+.channel-group-chip:hover,
+.channel-group-chip.active,
 .channel-chip:hover,
 .channel-chip.selected,
 .idea-tab:hover,
@@ -156,6 +162,42 @@
 .section-label {
   margin-bottom: 10px;
   text-transform: uppercase;
+}
+
+.channel-group-chip {
+  min-height: 38px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+}
+
+.channel-group-chip span {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 740;
+}
+
+.channel-group-chip small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.channel-list-section .channel-stack {
+  max-height: min(48vh, 520px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.sidebar-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .channel-menu-row {
@@ -1050,6 +1092,51 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #f8fafc;
+}
+
+.channel-management-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.channel-management-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.channel-management-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.channel-management-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.channel-management-heading p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.channel-management-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .knowledge-packet {
@@ -2550,6 +2637,7 @@ button:focus-visible {
   .candidate-row,
   .learning-row,
   .artifact-row,
+  .channel-management-row,
   .connector-job-row,
   .gate-list,
   .structured-list div {
@@ -2570,9 +2658,10 @@ button:focus-visible {
 	  .workstream-heading,
 	  .task-card-header,
 	  .stage-gate-row,
-	  .handoff-row,
-	  .handoff-operation-step,
-	  .worker-command-bar {
+    .handoff-row,
+    .handoff-operation-step,
+	  .worker-command-bar,
+    .channel-management-row {
 	    align-items: stretch;
 	    flex-direction: column;
 	  }
@@ -2580,7 +2669,8 @@ button:focus-visible {
   .connector-job-heading,
   .work-order-heading,
   .connector-config-heading,
-  .connector-job-actions {
+  .connector-job-actions,
+  .channel-management-actions {
     align-items: flex-start;
     justify-content: flex-start;
   }

@@ -46,6 +46,7 @@ export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
   | 'channels'
+  | 'channelManagement'
   | 'diff'
   | 'radar'
   | 'actions'
@@ -186,6 +187,7 @@ const recordOr = <T>(value: unknown, fallback: Record<string, T>): Record<string
 
 const workspaceViews: CognitiveOsWorkspaceView[] = [
   'channels',
+  'channelManagement',
   'diff',
   'radar',
   'actions',

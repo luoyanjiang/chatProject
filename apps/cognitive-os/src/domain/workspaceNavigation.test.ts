@@ -24,6 +24,7 @@ describe('workspace navigation model', () => {
     expect(resolvePrimaryWorkspaceFromView('channels')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('package')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('pipeline')).toBe('channels');
+    expect(resolvePrimaryWorkspaceFromView('channelManagement')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('jobs')).toBe('jobs');
     expect(resolvePrimaryWorkspaceFromView('settings')).toBe('settings');
   });
