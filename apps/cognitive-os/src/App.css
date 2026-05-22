@@ -1237,6 +1237,24 @@
   background: #ffffff;
 }
 
+.channel-management-row.archived {
+  background: #f8fafc;
+}
+
+.channel-management-row.archived h3,
+.channel-management-row.archived p {
+  color: var(--text-muted);
+}
+
+.directory-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
 .channel-management-main {
   display: grid;
   gap: 10px;

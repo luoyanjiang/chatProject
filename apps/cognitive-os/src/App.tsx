@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity,
+  Archive,
   ArrowRight,
   Bot,
   BrainCircuit,
@@ -21,6 +22,7 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
@@ -64,6 +66,14 @@ import {
   type ChannelTreeExpansionState,
 } from './domain/channelNavigation';
 import { createChannelFromManagement, type ChannelCreationGroup } from './domain/channelCreation';
+import {
+  archiveChannel,
+  archiveInactiveChannels,
+  findInactiveChannelCandidates,
+  restoreChannel,
+  type ChannelInactivityCandidate,
+  type ChannelLifecycleActor,
+} from './domain/channelLifecycle';
 import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
@@ -570,6 +580,20 @@ function App() {
         }
       }
 
+      const archiveResult = archiveInactiveChannels({
+        auditEvents: snapshot.auditEvents,
+        channels: snapshot.channels,
+        messages: snapshot.channelMessages,
+        now: new Date().toISOString(),
+      });
+      if (archiveResult.archivedChannelIds.length > 0) {
+        snapshot = {
+          ...snapshot,
+          auditEvents: [...archiveResult.auditEvents, ...snapshot.auditEvents].slice(0, 8),
+          channels: archiveResult.channels,
+        };
+      }
+
       applySnapshotToState(snapshot, { initialLoad: true });
       setIsSnapshotLoaded(true);
     });
@@ -671,6 +695,16 @@ function App() {
   const activeChannelModuleLabel =
     channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
   const channelNavigationBuckets = buildChannelNavigationGroups(channelRows);
+  const channelArchiveCandidates = useMemo(
+    () =>
+      findInactiveChannelCandidates({
+        auditEvents,
+        channels: channelRows,
+        messages: channelMessageRows,
+        now: new Date().toISOString(),
+      }),
+    [auditEvents, channelMessageRows, channelRows],
+  );
   const channelNavigationGroup = isChannelManagementView ? 'management' : activeChannelNavigationGroup;
   const organizationScopedIdeas = filterRowsByOrganizationScope(ideaRows, organizationScope, userChannelPreferences);
   const selectedChannelScope = createSourceChannelOrganizationScope(selectedChannel.id);
@@ -1289,6 +1323,85 @@ function App() {
     setActiveChannelTab('discussion');
     setActiveChannelSmartLink('summary');
     setOrganizationScope(createSourceChannelOrganizationScope(result.channel.id));
+  };
+
+  const systemAdminLifecycleActor: ChannelLifecycleActor = {
+    id: 'system-admin',
+    name: '系统管理员',
+    role: 'system_admin',
+  };
+
+  const focusChannelManagementAfterArchive = (archivedChannelIds: string[], nextChannels: Channel[]) => {
+    if (!archivedChannelIds.includes(selectedChannelId)) {
+      return;
+    }
+
+    const nextChannel = nextChannels.find((channel) => channel.status !== 'Archived');
+    if (nextChannel) {
+      setSelectedChannelId(nextChannel.id);
+      setActiveChannelNavigationGroup(resolveChannelNavigationGroup(nextChannel));
+      setOrganizationScope(createSourceChannelOrganizationScope(nextChannel.id));
+    }
+    setActiveView('channelManagement');
+    setActiveChannelNavigationGroup('management');
+  };
+
+  const handleArchiveManagedChannel = (channelId: string) => {
+    const channel = channelRows.find((item) => item.id === channelId);
+    if (!channel || channel.status === 'Archived') {
+      return;
+    }
+
+    const result = archiveChannel({
+      actor: systemAdminLifecycleActor,
+      channel,
+      members: channelMemberRows,
+      now: new Date().toISOString(),
+    });
+    const nextChannels = channelRows.map((item) => (item.id === result.channel.id ? result.channel : item));
+    setChannelRows(nextChannels);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    focusChannelManagementAfterArchive([channelId], nextChannels);
+  };
+
+  const handleRestoreManagedChannel = (channelId: string) => {
+    const channel = channelRows.find((item) => item.id === channelId);
+    if (!channel || channel.status !== 'Archived') {
+      return;
+    }
+
+    const result = restoreChannel({
+      actor: systemAdminLifecycleActor,
+      channel,
+      members: channelMemberRows,
+      now: new Date().toISOString(),
+    });
+    setChannelRows((current) => current.map((item) => (item.id === result.channel.id ? result.channel : item)));
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    setActiveChannelNavigationGroup(resolveChannelNavigationGroup(result.channel));
+    setChannelTreeExpansion((current) => ({
+      ...current,
+      [resolveChannelNavigationGroup(result.channel)]: true,
+    }));
+  };
+
+  const handleArchiveInactiveManagedChannels = () => {
+    const result = archiveInactiveChannels({
+      auditEvents,
+      channels: channelRows,
+      messages: channelMessageRows,
+      now: new Date().toISOString(),
+    });
+
+    if (result.archivedChannelIds.length === 0) {
+      return;
+    }
+
+    setChannelRows(result.channels);
+    setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
+    focusChannelManagementAfterArchive(result.archivedChannelIds, result.channels);
+    setIsAiEventPanelOpen(false);
+    setIsAiEventPanelDismissed(true);
   };
 
   const handleCreateChannelExternalSource = () => {
@@ -2104,12 +2217,16 @@ function App() {
         )}
         {activeView === 'channelManagement' && (
           <ChannelManagementView
+            archiveCandidates={channelArchiveCandidates}
             channels={channelRows}
             members={channelMemberRows}
             userChannelPreferences={userChannelPreferences}
+            onArchiveChannel={handleArchiveManagedChannel}
+            onArchiveInactiveChannels={handleArchiveInactiveManagedChannels}
             onCreateChannel={handleCreateManagedChannel}
             onJoinChannel={handleJoinChannel}
             onOpenChannel={handleChannelSelect}
+            onRestoreChannel={handleRestoreManagedChannel}
             onToggleFollowChannel={handleToggleFollowChannel}
           />
         )}
@@ -5094,23 +5211,34 @@ function SettingsView({
   );
 }
 
+type ChannelDirectoryFilter = 'active' | 'archived' | 'inactive' | 'all';
+
 function ChannelManagementView({
+  archiveCandidates,
   channels,
   members,
   userChannelPreferences,
+  onArchiveChannel,
+  onArchiveInactiveChannels,
   onCreateChannel,
   onJoinChannel,
   onOpenChannel,
+  onRestoreChannel,
   onToggleFollowChannel,
 }: {
+  archiveCandidates: ChannelInactivityCandidate[];
   channels: Channel[];
   members: ChannelMember[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onArchiveChannel: (channelId: string) => void;
+  onArchiveInactiveChannels: () => void;
   onCreateChannel: (input: { group: ChannelCreationGroup; name: string; summary?: string }) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenChannel: (channelId: string) => void;
+  onRestoreChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
 }) {
+  const [directoryFilter, setDirectoryFilter] = useState<ChannelDirectoryFilter>('active');
   const [draftGroup, setDraftGroup] = useState<ChannelCreationGroup>('domain');
   const [draftName, setDraftName] = useState('');
   const [draftSummary, setDraftSummary] = useState('');
@@ -5118,6 +5246,26 @@ function ChannelManagementView({
   const groupLabelByKey = new Map(channelNavigationGroupDefinitions.map((group) => [group.key, group.label]));
   const joinedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined).length;
   const followedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed).length;
+  const archivedCount = channels.filter((channel) => channel.status === 'Archived').length;
+  const activeCount = channels.length - archivedCount;
+  const archiveCandidateByChannelId = new Map(
+    archiveCandidates.map((candidate) => [candidate.channel.id, candidate]),
+  );
+  const visibleChannels = channels.filter((channel) => {
+    if (directoryFilter === 'active') {
+      return channel.status !== 'Archived';
+    }
+
+    if (directoryFilter === 'archived') {
+      return channel.status === 'Archived';
+    }
+
+    if (directoryFilter === 'inactive') {
+      return archiveCandidateByChannelId.has(channel.id);
+    }
+
+    return true;
+  });
   const trimmedDraftName = draftName.trim();
   const canCreateChannel = trimmedDraftName.length > 0;
 
@@ -5144,8 +5292,11 @@ function ChannelManagementView({
         <StructuredList
           items={[
             ['频道总数', `${channels.length} 个`],
-            ['领域频道', `${groups.domain.length} 个`],
-            ['项目频道', `${groups.project.length} 个`],
+            ['活跃频道', `${activeCount} 个`],
+            ['归档频道', `${archivedCount} 个`],
+            ['待自动归档', `${archiveCandidates.length} 个`],
+            ['活跃领域频道', `${groups.domain.length} 个`],
+            ['活跃项目频道', `${groups.project.length} 个`],
             ['已加入', `${joinedCount} 个`],
             ['已关注', `${followedCount} 个`],
           ]}
@@ -5166,6 +5317,10 @@ function ChannelManagementView({
           <article>
             <strong>管理动作</strong>
             <span>频道目录、成员、AI 角色、外部信息源和跨频道权限都需要可审计。</span>
+          </article>
+          <article>
+            <strong>归档与恢复</strong>
+            <span>90 天无更新或发言的频道自动归档；系统管理员可恢复全部频道，频道管理员可恢复自己管理的频道。</span>
           </article>
         </div>
       </div>
@@ -5221,29 +5376,70 @@ function ChannelManagementView({
 
       <div className="panel wide">
         <PanelHeader icon={MessageSquareText} title="频道目录" detail="按频道生命周期维护" />
+        <div className="directory-toolbar">
+          <div className="adapter-selector" role="group" aria-label="频道目录筛选">
+            {[
+              { key: 'active', label: `活跃频道 ${activeCount}` },
+              { key: 'archived', label: `归档频道 ${archivedCount}` },
+              { key: 'inactive', label: `待自动归档 ${archiveCandidates.length}` },
+              { key: 'all', label: `全部 ${channels.length}` },
+            ].map((item) => (
+              <button
+                className={directoryFilter === item.key ? 'adapter-option active' : 'adapter-option'}
+                key={item.key}
+                onClick={() => setDirectoryFilter(item.key as ChannelDirectoryFilter)}
+                type="button"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <button
+            className="secondary-action"
+            disabled={archiveCandidates.length === 0}
+            onClick={onArchiveInactiveChannels}
+            type="button"
+          >
+            <Archive size={16} aria-hidden="true" />
+            自动归档检查
+          </button>
+        </div>
         <div className="channel-management-list">
-          {channels.map((channel) => {
+          {visibleChannels.length === 0 && (
+            <div className="empty-state">
+              <strong>当前没有匹配频道</strong>
+              <p>切换目录筛选后可以查看活跃、归档或待自动归档的频道。</p>
+            </div>
+          )}
+          {visibleChannels.map((channel) => {
             const preference = userChannelPreferences[channel.id] ?? createDefaultChannelPreference(channel.id);
             const channelMembers = members.filter((member) => member.channelId === channel.id);
             const adminCount = channelMembers.filter((member) => member.isAdmin).length;
             const aiCount = channelMembers.filter((member) => member.kind === 'ai').length;
             const group = resolveChannelNavigationGroup(channel);
+            const archiveCandidate = archiveCandidateByChannelId.get(channel.id);
+            const isArchived = channel.status === 'Archived';
 
             return (
-              <article className="channel-management-row" key={channel.id}>
+              <article className={isArchived ? 'channel-management-row archived' : 'channel-management-row'} key={channel.id}>
                 <div className="channel-management-main">
                   <div className="channel-management-heading">
                     <div>
                       <h3>{channel.name}</h3>
                       <p>{channel.summary}</p>
                     </div>
-                    <Badge tone={group === 'project' ? 'accent' : 'positive'}>
-                      {groupLabelByKey.get(group) ?? channel.type}
-                    </Badge>
+                    <div className="row-badges">
+                      <Badge tone={group === 'project' ? 'accent' : 'positive'}>
+                        {groupLabelByKey.get(group) ?? channel.type}
+                      </Badge>
+                      {isArchived && <Badge tone="neutral">已归档</Badge>}
+                      {archiveCandidate && <Badge tone="warn">{archiveCandidate.inactiveDays} 天未活跃</Badge>}
+                    </div>
                   </div>
                   <div className="connector-job-meta">
                     <span>{channel.type}</span>
                     <span>{channel.status}</span>
+                    {archiveCandidate && <span>最近活动 {archiveCandidate.lastActivityAt}</span>}
                     <span>成员 {channelMembers.length || channel.members}</span>
                     <span>管理员 {adminCount || '待指定'}</span>
                     <span>AI {aiCount}</span>
@@ -5251,7 +5447,7 @@ function ChannelManagementView({
                   </div>
                 </div>
                 <div className="workflow-actions channel-management-actions">
-                  <button className="secondary-action" onClick={() => onOpenChannel(channel.id)} type="button">
+                  <button className="secondary-action" disabled={isArchived} onClick={() => onOpenChannel(channel.id)} type="button">
                     打开频道
                   </button>
                   <button className="ghost-action" onClick={() => onToggleFollowChannel(channel.id)} type="button">
@@ -5260,6 +5456,17 @@ function ChannelManagementView({
                   <button className="ghost-action" onClick={() => onJoinChannel(channel.id)} type="button">
                     {preference.isJoined ? '已加入' : '加入'}
                   </button>
+                  {isArchived ? (
+                    <button className="secondary-action" onClick={() => onRestoreChannel(channel.id)} type="button">
+                      <RotateCcw size={16} aria-hidden="true" />
+                      恢复频道
+                    </button>
+                  ) : (
+                    <button className="ghost-action" onClick={() => onArchiveChannel(channel.id)} type="button">
+                      <Archive size={16} aria-hidden="true" />
+                      归档频道
+                    </button>
+                  )}
                 </div>
               </article>
             );

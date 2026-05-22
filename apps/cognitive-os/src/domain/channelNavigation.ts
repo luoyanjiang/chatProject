@@ -52,7 +52,7 @@ export function resolveChannelNavigationGroup(channel: Pick<Channel, 'name' | 't
 }
 
 export function buildChannelNavigationGroups(channels: Channel[]): ChannelNavigationGroups {
-  return channels.reduce<ChannelNavigationGroups>(
+  return channels.filter((channel) => channel.status !== 'Archived').reduce<ChannelNavigationGroups>(
     (groups, channel) => {
       groups[resolveChannelNavigationGroup(channel)].push(channel);
       return groups;

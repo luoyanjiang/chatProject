@@ -35,4 +35,19 @@ describe('channel navigation grouping', () => {
       project: false,
     });
   });
+
+  it('keeps archived channels out of the active navigation tree', () => {
+    const groups = buildChannelNavigationGroups([
+      ...channels,
+      {
+        ...channels[0],
+        id: 'channel-archived-b2c',
+        name: '归档 B2C',
+        status: 'Archived',
+      },
+    ]);
+
+    expect(groups.domain.map((channel) => channel.id)).not.toContain('channel-archived-b2c');
+    expect(groups.project.every((channel) => channel.status !== 'Archived')).toBe(true);
+  });
 });
