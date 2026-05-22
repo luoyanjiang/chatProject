@@ -3104,6 +3104,7 @@ function ChannelsView({
   const [aiRoleError, setAiRoleError] = useState<string | undefined>();
   const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
   const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
   const [aiRoleDraft, setAiRoleDraft] = useState('');
   const [aiModeDraft, setAiModeDraft] = useState<Channel['aiMode']>('协作');
@@ -3115,7 +3116,7 @@ function ChannelsView({
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
-  const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter);
+  const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
   const participantCount = memberRosterSummary.total;
   const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
   const canSend = draftMessage.trim().length > 0;
@@ -3492,6 +3493,16 @@ function ChannelsView({
             <h3>参与人</h3>
             <span>{participantCount}</span>
           </div>
+          <label className="member-search-field">
+            <Search size={13} aria-hidden="true" />
+            <input
+              aria-label="搜索参与人"
+              onChange={(event) => setMemberSearchQuery(event.target.value)}
+              placeholder="搜索姓名、角色、状态"
+              type="search"
+              value={memberSearchQuery}
+            />
+          </label>
           <div className="member-filter-bar" aria-label="参与人筛选">
             {[
               { count: memberRosterSummary.total, key: 'all' as const, label: '全部' },
@@ -3511,7 +3522,9 @@ function ChannelsView({
             ))}
           </div>
           <div className="member-list">
-            {visibleParticipants.length === 0 && <p className="empty-note">当前筛选下没有参与人。</p>}
+            {visibleParticipants.length === 0 && (
+              <p className="empty-note">{memberSearchQuery ? '没有匹配的参与人。' : '当前筛选下没有参与人。'}</p>
+            )}
             {visibleParticipants.map((member) => {
               const isPendingInvitation = member.invitationStatus === 'pending';
               const isBusy = memberActionTargetId === member.id;

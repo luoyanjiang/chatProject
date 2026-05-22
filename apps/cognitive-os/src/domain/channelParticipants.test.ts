@@ -409,6 +409,12 @@ describe('channel participant mutations', () => {
     });
     expect(filterChannelMembersForPanel(roster, 'ai').map((member) => member.kind)).toEqual(['ai', 'ai']);
     expect(filterChannelMembersForPanel(roster, 'pending')).toEqual([pendingInvite]);
+    expect(filterChannelMembersForPanel(roster, 'all', '运营')).toEqual([pendingInvite]);
+    expect(filterChannelMembersForPanel(roster, 'ai', '专家').map((member) => member.name)).toEqual(['AI 专家同事']);
+    expect(filterChannelMembersForPanel(roster, 'human', 'online').map((member) => member.name)).toEqual([
+      '销售负责人',
+      '客户成功',
+    ]);
   });
 
   it('explains member and AI governance capabilities for the member panel', () => {

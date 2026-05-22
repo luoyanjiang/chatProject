@@ -461,20 +461,38 @@ export function summarizeChannelMemberRoster(members: ChannelMember[]): ChannelM
 export function filterChannelMembersForPanel(
   members: ChannelMember[],
   filter: ChannelMemberPanelFilter,
+  searchQuery = '',
 ): ChannelMember[] {
-  if (filter === 'human') {
-    return members.filter((member) => member.kind === 'human');
+  const query = searchQuery.trim().toLocaleLowerCase();
+  const filteredByType =
+    filter === 'human'
+      ? members.filter((member) => member.kind === 'human')
+      : filter === 'ai'
+        ? members.filter((member) => member.kind === 'ai')
+        : filter === 'pending'
+          ? members.filter((member) => member.invitationStatus === 'pending')
+          : members;
+
+  if (!query) {
+    return filteredByType;
   }
 
-  if (filter === 'ai') {
-    return members.filter((member) => member.kind === 'ai');
-  }
+  return filteredByType.filter((member) => {
+    const searchableText = [
+      member.name,
+      member.role,
+      member.kind,
+      member.presence,
+      member.invitationStatus,
+      member.aiMode,
+      member.isAdmin ? '管理员' : undefined,
+    ]
+      .filter((value): value is string => Boolean(value))
+      .join(' ')
+      .toLocaleLowerCase();
 
-  if (filter === 'pending') {
-    return members.filter((member) => member.invitationStatus === 'pending');
-  }
-
-  return members;
+    return searchableText.includes(query);
+  });
 }
 
 export function buildChannelMemberRoleEditorModel(member: ChannelMember): ChannelMemberRoleEditorModel {
