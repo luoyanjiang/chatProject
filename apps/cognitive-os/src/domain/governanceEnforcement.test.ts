@@ -78,4 +78,46 @@ describe('governance enforcement', () => {
       requiredApproval: false,
     });
   });
+
+  it('requires channel admins for member and AI role governance operations', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+
+    expect(
+      evaluateGovernanceEnforcement({
+        operation: 'channel_member_invite',
+        actor: '销售负责人',
+        channelId: 'channel-sales',
+        channelMembers: snapshot.channelMembers,
+      }),
+    ).toMatchObject({
+      allowed: true,
+      actorRole: 'channel_admin',
+      requiredRole: 'channel_admin',
+    });
+    expect(
+      evaluateGovernanceEnforcement({
+        operation: 'channel_member_manage',
+        actor: '产品经理',
+        channelId: 'channel-sales',
+        channelMembers: snapshot.channelMembers,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      actorRole: 'channel_member',
+      requiredRole: 'channel_admin',
+      requiredApproval: true,
+    });
+    expect(
+      evaluateGovernanceEnforcement({
+        operation: 'channel_ai_role_manage',
+        actor: 'AI 专家同事',
+        channelId: 'channel-sales',
+        channelMembers: snapshot.channelMembers,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      actorRole: 'ai_expert_colleague',
+      requiredRole: 'channel_admin',
+    });
+  });
 });

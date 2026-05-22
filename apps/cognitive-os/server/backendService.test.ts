@@ -437,6 +437,57 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('returns unified governance decisions when non-admins try to invite or manage channel members', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-member-governance': snapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:10:00.000Z' });
+
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-governance/channels/channel-sales/invitations', {
+        actorId: 'member-product',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const managed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-governance/channels/channel-sales/members/member-cs',
+        {
+          actorId: 'member-product',
+          role: '运营协同负责人',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const invitePayload = await readJson<{
+      governanceDecision: { allowed: boolean; operation: string; requiredRole: string };
+    }>(invited);
+    const managePayload = await readJson<{
+      governanceDecision: { allowed: boolean; operation: string; requiredRole: string };
+    }>(managed);
+    const reloaded = await store.getSnapshot('ws-member-governance');
+
+    expect(invited.status).toBe(403);
+    expect(invitePayload.governanceDecision).toMatchObject({
+      allowed: false,
+      operation: 'channel_member_invite',
+      requiredRole: 'channel_admin',
+    });
+    expect(managed.status).toBe(403);
+    expect(managePayload.governanceDecision).toMatchObject({
+      allowed: false,
+      operation: 'channel_member_manage',
+      requiredRole: 'channel_admin',
+    });
+    expect(reloaded.channelMembers.find((member) => member.id === 'member-cs')?.role).toBe('客户场景专家');
+    expect(reloaded.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
+  });
+
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];

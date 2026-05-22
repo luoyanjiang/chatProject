@@ -525,8 +525,19 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
         }
 
-        if (!actor?.isAdmin) {
-          return jsonResponse({ error: 'Only channel admins can invite members.' }, 403);
+        const governanceDecision = evaluateGovernanceEnforcement({
+          actor: body.actorId,
+          channelId,
+          channelMembers: snapshot.channelMembers,
+          operation: 'channel_member_invite',
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
         }
 
         try {
@@ -638,8 +649,19 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
         }
 
-        if (!actor?.isAdmin) {
-          return jsonResponse({ error: 'Only channel admins can manage channel members.' }, 403);
+        const governanceDecision = evaluateGovernanceEnforcement({
+          actor: body.actorId,
+          channelId,
+          channelMembers: snapshot.channelMembers,
+          operation: 'channel_member_manage',
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
         }
 
         try {
