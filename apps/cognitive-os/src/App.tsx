@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -19,6 +19,7 @@ import {
   Network,
   PackageCheck,
   Pin,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -62,6 +63,7 @@ import {
   type ChannelNavigationGroupKey,
   type ChannelTreeExpansionState,
 } from './domain/channelNavigation';
+import { createChannelFromManagement, type ChannelCreationGroup } from './domain/channelCreation';
 import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
@@ -1233,6 +1235,62 @@ function App() {
     );
   };
 
+  const handleCreateManagedChannel = ({
+    group,
+    name,
+    summary,
+  }: {
+    group: ChannelCreationGroup;
+    name: string;
+    summary?: string;
+  }) => {
+    const actor =
+      channelWorkspace.admins[0] ??
+      channelMemberRows.find((member) => member.kind === 'human' && member.isAdmin) ??
+      channelMemberRows.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    const result = createChannelFromManagement({
+      actorId: actor.id,
+      actorName: actor.name,
+      existingChannels: channelRows,
+      group,
+      name,
+      now: new Date().toISOString(),
+      summary,
+    });
+    const navigationGroup = resolveChannelNavigationGroup(result.channel);
+
+    setChannelRows((current) =>
+      current.some((channel) => channel.id === result.channel.id) ? current : [...current, result.channel],
+    );
+    setChannelMemberRows((current) =>
+      current.some((member) => member.id === result.adminMember.id) ? current : [...current, result.adminMember],
+    );
+    setChannelMessageRows((current) =>
+      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
+    );
+    setUserChannelPreferences((current) => ({
+      ...current,
+      [result.preference.channelId]: result.preference,
+    }));
+    addAuditEvent(result.auditEvent, { openPanel: false });
+
+    setSelectedChannelId(result.channel.id);
+    setActiveChannelNavigationGroup(navigationGroup);
+    setChannelTreeExpansion((current) => ({
+      ...current,
+      [navigationGroup]: true,
+    }));
+    setActiveView('channels');
+    setActiveChannelTab('discussion');
+    setActiveChannelSmartLink('summary');
+    setOrganizationScope(createSourceChannelOrganizationScope(result.channel.id));
+  };
+
   const handleCreateChannelExternalSource = () => {
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
 
@@ -2049,6 +2107,7 @@ function App() {
             channels={channelRows}
             members={channelMemberRows}
             userChannelPreferences={userChannelPreferences}
+            onCreateChannel={handleCreateManagedChannel}
             onJoinChannel={handleJoinChannel}
             onOpenChannel={handleChannelSelect}
             onToggleFollowChannel={handleToggleFollowChannel}
@@ -5039,6 +5098,7 @@ function ChannelManagementView({
   channels,
   members,
   userChannelPreferences,
+  onCreateChannel,
   onJoinChannel,
   onOpenChannel,
   onToggleFollowChannel,
@@ -5046,14 +5106,36 @@ function ChannelManagementView({
   channels: Channel[];
   members: ChannelMember[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onCreateChannel: (input: { group: ChannelCreationGroup; name: string; summary?: string }) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenChannel: (channelId: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
 }) {
+  const [draftGroup, setDraftGroup] = useState<ChannelCreationGroup>('domain');
+  const [draftName, setDraftName] = useState('');
+  const [draftSummary, setDraftSummary] = useState('');
   const groups = buildChannelNavigationGroups(channels);
   const groupLabelByKey = new Map(channelNavigationGroupDefinitions.map((group) => [group.key, group.label]));
   const joinedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined).length;
   const followedCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed).length;
+  const trimmedDraftName = draftName.trim();
+  const canCreateChannel = trimmedDraftName.length > 0;
+
+  const handleCreateChannelSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!canCreateChannel) {
+      return;
+    }
+
+    onCreateChannel({
+      group: draftGroup,
+      name: trimmedDraftName,
+      summary: draftSummary.trim() || undefined,
+    });
+    setDraftName('');
+    setDraftSummary('');
+  };
 
   return (
     <section className="content-grid two-column channel-management-view">
@@ -5086,6 +5168,55 @@ function ChannelManagementView({
             <span>频道目录、成员、AI 角色、外部信息源和跨频道权限都需要可审计。</span>
           </article>
         </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Plus} title="创建频道" detail="领域或项目工作空间" />
+        <form className="channel-create-form" onSubmit={handleCreateChannelSubmit}>
+          <div className="adapter-selector" role="group" aria-label="频道类型">
+            <button
+              className={draftGroup === 'domain' ? 'adapter-option active' : 'adapter-option'}
+              onClick={() => setDraftGroup('domain')}
+              type="button"
+            >
+              领域频道
+            </button>
+            <button
+              className={draftGroup === 'project' ? 'adapter-option active' : 'adapter-option'}
+              onClick={() => setDraftGroup('project')}
+              type="button"
+            >
+              项目频道
+            </button>
+          </div>
+          <div className="channel-create-grid">
+            <label className="channel-create-field">
+              <span>频道名称</span>
+              <input
+                aria-label="频道名称"
+                onChange={(event) => setDraftName(event.target.value)}
+                placeholder={draftGroup === 'domain' ? '例如：数据治理' : '例如：定价专项'}
+                value={draftName}
+              />
+            </label>
+            <label className="channel-create-field">
+              <span>频道摘要</span>
+              <textarea
+                aria-label="频道摘要"
+                onChange={(event) => setDraftSummary(event.target.value)}
+                placeholder="可留空，系统会生成默认摘要"
+                rows={2}
+                value={draftSummary}
+              />
+            </label>
+          </div>
+          <div className="package-actions">
+            <button className="primary-action" disabled={!canCreateChannel} type="submit">
+              创建并打开
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </form>
       </div>
 
       <div className="panel wide">

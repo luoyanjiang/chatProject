@@ -865,6 +865,54 @@
   line-height: 1.5;
 }
 
+.channel-create-form {
+  display: grid;
+  gap: 14px;
+}
+
+.channel-create-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+  gap: 12px;
+}
+
+.channel-create-field {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.channel-create-field input,
+.channel-create-field textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.channel-create-field input {
+  min-height: 42px;
+  padding: 0 12px;
+}
+
+.channel-create-field textarea {
+  min-height: 42px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.channel-create-field input::placeholder,
+.channel-create-field textarea::placeholder {
+  color: var(--text-muted);
+}
+
 .channel-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 36%);
@@ -2696,6 +2744,7 @@ button:focus-visible {
   .connector-job-summary,
   .connector-config-grid,
   .connector-config-meta,
+  .channel-create-grid,
   .settings-grid,
   .learning-meta,
   .work-order-meta,

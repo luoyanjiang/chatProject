@@ -588,6 +588,7 @@ export interface AuditEvent {
     | 'agent_runtime.daily_summary'
     | 'agent_runtime.discussion_intervention'
     | 'channel.ai_intervened'
+    | 'channel.created'
     | 'channel.ai_role_added'
     | 'channel.member_invited'
     | 'channel_knowledge.approved'
