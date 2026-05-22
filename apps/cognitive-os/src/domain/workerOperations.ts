@@ -43,6 +43,7 @@ export interface WorkerOperationsOverview {
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
   failureSignals: WorkerOperationsFailureSignal[];
   governanceSummary: WorkerOperationsGovernanceSummary;
+  approvalHistory: WorkerOperationsApprovalHistoryEntry[];
 }
 
 export interface WorkerOperationsAuditTrace {
@@ -64,14 +65,26 @@ export interface WorkerOperationsGovernanceSummary {
 
 export interface WorkerOperationsApprovalRequest {
   id: string;
+  channelId?: string;
   createdAt: string;
   operation: string;
   requestedBy: string;
+  requestedActionLabel: string;
   requiredRole: string;
   sourceType: WorkflowOutboxItem['sourceType'];
   status: WorkflowOutboxItem['status'];
   summary: string;
+  targetId?: string;
+  targetType?: string;
   reason?: string;
+}
+
+export interface WorkerOperationsApprovalHistoryEntry extends WorkerOperationsApprovalRequest {
+  decision: 'approved' | 'rejected';
+  reviewedAt: string;
+  reviewedBy: string;
+  reviewedById?: string;
+  rejectionReason?: string;
 }
 
 const isPastOrNow = (isoString: string | undefined, now: string) =>
@@ -170,21 +183,52 @@ const buildGovernanceSummary = (
 const payloadText = (payload: Record<string, unknown>, key: string, fallback: string) =>
   typeof payload[key] === 'string' ? payload[key] : fallback;
 
+const payloadOptionalText = (payload: Record<string, unknown>, key: string) =>
+  typeof payload[key] === 'string' ? payload[key] : undefined;
+
+const buildApprovalBase = (item: WorkflowOutboxItem): WorkerOperationsApprovalRequest => ({
+  id: item.id,
+  channelId: payloadOptionalText(item.payload, 'channelId'),
+  createdAt: item.createdAt,
+  operation: payloadText(item.payload, 'operation', payloadText(item.payload, 'decision', item.kind)),
+  requestedBy: payloadText(item.payload, 'actor', payloadText(item.payload, 'approver', 'unknown')),
+  requestedActionLabel: payloadText(item.payload, 'requestedActionLabel', item.summary),
+  requiredRole: payloadText(item.payload, 'requiredRole', 'approval_operator'),
+  sourceType: item.sourceType,
+  status: item.status,
+  summary: item.summary,
+  targetId: payloadOptionalText(item.payload, 'targetId'),
+  targetType: payloadOptionalText(item.payload, 'targetType'),
+  reason: payloadText(item.payload, 'reason', item.blockedReason?.message ?? item.lastErrorMessage ?? ''),
+});
+
 const buildApprovalQueue = (workflowOutboxItems: WorkflowOutboxItem[]): WorkerOperationsApprovalRequest[] =>
   workflowOutboxItems
     .filter((item) => item.kind === 'human_approval' && item.status !== 'succeeded')
-    .map((item) => ({
-      id: item.id,
-      createdAt: item.createdAt,
-      operation: payloadText(item.payload, 'operation', payloadText(item.payload, 'decision', item.kind)),
-      requestedBy: payloadText(item.payload, 'actor', payloadText(item.payload, 'approver', 'unknown')),
-      requiredRole: payloadText(item.payload, 'requiredRole', 'approval_operator'),
-      sourceType: item.sourceType,
-      status: item.status,
-      summary: item.summary,
-      reason: payloadText(item.payload, 'reason', item.blockedReason?.message ?? item.lastErrorMessage ?? ''),
-    }))
+    .map(buildApprovalBase)
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, 8);
+
+const buildApprovalHistory = (workflowOutboxItems: WorkflowOutboxItem[]): WorkerOperationsApprovalHistoryEntry[] =>
+  workflowOutboxItems
+    .filter((item) => {
+      const decision = payloadOptionalText(item.payload, 'approvalDecision');
+      return item.kind === 'human_approval' && item.status === 'succeeded' && (decision === 'approved' || decision === 'rejected');
+    })
+    .map((item) => {
+      const decision: WorkerOperationsApprovalHistoryEntry['decision'] =
+        payloadText(item.payload, 'approvalDecision', 'approved') === 'rejected' ? 'rejected' : 'approved';
+
+      return {
+        ...buildApprovalBase(item),
+        decision,
+        reviewedAt: payloadText(item.payload, 'reviewedAt', item.completedAt ?? item.updatedAt),
+        reviewedBy: payloadText(item.payload, 'reviewedBy', 'unknown'),
+        reviewedById: payloadOptionalText(item.payload, 'reviewedById'),
+        rejectionReason: payloadOptionalText(item.payload, 'rejectionReason'),
+      };
+    })
+    .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))
     .slice(0, 8);
 
 export function buildWorkerOperationsOverview({
@@ -241,5 +285,6 @@ export function buildWorkerOperationsOverview({
     outboxSummary,
     failureSignals: buildFailureSignals(workflowOutboxItems, connectorJobs, agentRuntimeRuns),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
+    approvalHistory: buildApprovalHistory(workflowOutboxItems),
   };
 }

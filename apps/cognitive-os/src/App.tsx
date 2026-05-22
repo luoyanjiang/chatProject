@@ -2321,6 +2321,7 @@ function App() {
   const handleGovernanceApprovalDecision = async (
     outboxItemId: string,
     decision: GovernanceApprovalDecision,
+    rejectionReason?: string,
   ) => {
     const item = workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
 
@@ -2333,18 +2334,19 @@ function App() {
       return;
     }
 
-    const rejectionReason = decision === 'reject' ? '频道管理员拒绝该治理动作' : undefined;
+    const normalizedRejectionReason = rejectionReason?.trim();
+    if (decision === 'reject' && !normalizedRejectionReason) {
+      return;
+    }
 
     if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
       try {
         const response = await cognitiveOsCommandApi.decideGovernanceApproval(outboxItemId, {
           actorId: actor.id,
           decision,
-          rejectionReason,
+          rejectionReason: normalizedRejectionReason,
         });
         applySnapshotToState(response.snapshot);
-        setIsAiEventPanelOpen(true);
-        setIsAiEventPanelDismissed(false);
       } catch {
         return;
       }
@@ -2357,12 +2359,10 @@ function App() {
         decision,
         now: new Date().toISOString(),
         outboxItemId,
-        rejectionReason,
+        rejectionReason: normalizedRejectionReason,
         snapshot: buildCurrentSnapshot(),
       });
       applySnapshotToState(result.snapshot);
-      setIsAiEventPanelOpen(true);
-      setIsAiEventPanelDismissed(false);
     } catch {
       return;
     }
@@ -6114,7 +6114,11 @@ function ConnectorJobsView({
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxSummary: WorkflowOutboxSummary;
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
-  onDecideGovernanceApproval: (itemId: string, decision: GovernanceApprovalDecision) => void;
+  onDecideGovernanceApproval: (
+    itemId: string,
+    decision: GovernanceApprovalDecision,
+    rejectionReason?: string,
+  ) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
   onOpenPipeline: () => void;
@@ -6128,8 +6132,66 @@ function ConnectorJobsView({
   onToggleEnabled: (targetSystem: ProjectManagementTargetSystem) => void;
 }) {
   const hasJobs = summary.total > 0;
+  type ApprovalRecord =
+    | WorkerOperationsOverview['approvalQueue'][number]
+    | WorkerOperationsOverview['approvalHistory'][number];
+  const isApprovalHistoryRecord = (
+    approval: ApprovalRecord,
+  ): approval is WorkerOperationsOverview['approvalHistory'][number] => 'decision' in approval;
+  const [selectedApprovalId, setSelectedApprovalId] = useState<string | undefined>();
+  const [approvalReviewMode, setApprovalReviewMode] = useState<'inspect' | 'reject'>('inspect');
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectionError, setRejectionError] = useState<string | undefined>();
+  const approvalRecords = [...operationsOverview.approvalQueue, ...operationsOverview.approvalHistory];
+  const selectedApproval = approvalRecords.find((approval) => approval.id === selectedApprovalId);
+  const selectedApprovalHistory =
+    selectedApproval && isApprovalHistoryRecord(selectedApproval) ? selectedApproval : undefined;
+  const selectedApprovalOutboxItem = workflowOutboxItems.find((item) => item.id === selectedApprovalId);
+  const selectedApprovalPayload = selectedApprovalOutboxItem?.payload ?? {};
+  const selectedApprovalRequestPayload =
+    selectedApprovalPayload.requestPayload &&
+    typeof selectedApprovalPayload.requestPayload === 'object' &&
+    !Array.isArray(selectedApprovalPayload.requestPayload)
+      ? selectedApprovalPayload.requestPayload
+      : selectedApprovalPayload;
+  const selectedApprovalIsClosed = Boolean(selectedApprovalHistory);
+
+  const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
+    setSelectedApprovalId(approvalId);
+    setApprovalReviewMode(mode);
+    setRejectionReason('');
+    setRejectionError(undefined);
+  };
+
+  const closeApprovalDetail = () => {
+    setSelectedApprovalId(undefined);
+    setApprovalReviewMode('inspect');
+    setRejectionReason('');
+    setRejectionError(undefined);
+  };
+
+  const submitApprovalDecision = (decision: GovernanceApprovalDecision) => {
+    if (!selectedApproval) {
+      return;
+    }
+
+    const normalizedReason = rejectionReason.trim();
+    if (decision === 'reject' && !normalizedReason) {
+      setRejectionError('请输入拒绝原因。');
+      return;
+    }
+
+    void Promise.resolve(
+      onDecideGovernanceApproval(
+        selectedApproval.id,
+        decision,
+        decision === 'reject' ? normalizedReason : undefined,
+      ),
+    ).then(closeApprovalDetail);
+  };
 
   return (
+    <>
     <section className="content-grid two-column">
       <div className="panel wide">
         <PanelHeader
@@ -6414,18 +6476,63 @@ function ConnectorJobsView({
                 </div>
                 <div className="workflow-actions connector-job-actions">
                   <button
+                    className="secondary-action"
+                    onClick={() => openApprovalDetail(request.id)}
+                    type="button"
+                  >
+                    详情
+                  </button>
+                  <button
                     className="primary-action"
-                    onClick={() => onDecideGovernanceApproval(request.id, 'approve')}
+                    onClick={() => {
+                      openApprovalDetail(request.id);
+                      void Promise.resolve(onDecideGovernanceApproval(request.id, 'approve')).then(closeApprovalDetail);
+                    }}
                     type="button"
                   >
                     批准
                   </button>
                   <button
                     className="ghost-action"
-                    onClick={() => onDecideGovernanceApproval(request.id, 'reject')}
+                    onClick={() => openApprovalDetail(request.id, 'reject')}
                     type="button"
                   >
                     拒绝
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Clock} title="审批历史" detail={`${operationsOverview.approvalHistory.length} 条已处理`} />
+        {operationsOverview.approvalHistory.length === 0 ? (
+          <p className="body-copy">暂无已处理审批。批准或拒绝后会在这里保留处理人、处理时间和原因。</p>
+        ) : (
+          <div className="connector-job-list">
+            {operationsOverview.approvalHistory.map((approval) => (
+              <article className="connector-job-row" key={approval.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{approval.summary}</h3>
+                      <p>{approval.operation} · {approval.reviewedAt}</p>
+                    </div>
+                    <Badge tone={approval.decision === 'approved' ? 'positive' : 'warn'}>
+                      {approval.decision === 'approved' ? '已批准' : '已拒绝'}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>请求人 {approval.requestedBy}</span>
+                    <span>处理人 {approval.reviewedBy}</span>
+                    <span>原因 {approval.rejectionReason ?? approval.reason ?? '已确认执行'}</span>
+                  </div>
+                </div>
+                <div className="workflow-actions connector-job-actions">
+                  <button className="secondary-action" onClick={() => openApprovalDetail(approval.id)} type="button">
+                    详情
                   </button>
                 </div>
               </article>
@@ -6786,6 +6893,85 @@ function ConnectorJobsView({
         )}
       </div>
     </section>
+    {selectedApproval && (
+      <aside className="ai-event-drawer approval-detail-drawer" aria-label="审批详情">
+        <div className="rail-header">
+          <div className="rail-title">
+            <UserCheck size={20} aria-hidden="true" />
+            <div>
+              <strong>审批详情</strong>
+              <span>{selectedApprovalIsClosed ? '已处理审批' : '待频道管理员确认'}</span>
+            </div>
+          </div>
+          <button className="icon-button" onClick={closeApprovalDetail} type="button" aria-label="关闭审批详情">
+            <X size={17} aria-hidden="true" />
+          </button>
+        </div>
+
+        <section className="rail-section">
+          <h2>{selectedApproval.summary}</h2>
+          <StructuredList
+            items={[
+              ['请求人', selectedApproval.requestedBy],
+              ['要求角色', selectedApproval.requiredRole],
+              ['动作', selectedApproval.operation],
+              ['目标对象', `${selectedApproval.targetType ?? selectedApproval.sourceType}:${selectedApproval.targetId ?? selectedApproval.id}`],
+              ['创建时间', selectedApproval.createdAt],
+            ]}
+          />
+        </section>
+
+        {selectedApprovalHistory && (
+          <section className="rail-section">
+            <h2>处理结果</h2>
+            <StructuredList
+              items={[
+                ['结果', selectedApprovalHistory.decision === 'approved' ? '已批准' : '已拒绝'],
+                ['处理人', selectedApprovalHistory.reviewedBy],
+                ['处理时间', selectedApprovalHistory.reviewedAt],
+                ['拒绝原因', selectedApprovalHistory.rejectionReason ?? '无'],
+              ]}
+            />
+          </section>
+        )}
+
+        {!selectedApprovalIsClosed && (
+          <section className="rail-section">
+            <h2>{approvalReviewMode === 'reject' ? '拒绝审批' : '审批处理'}</h2>
+            <label className="approval-reject-field">
+              <span>拒绝原因</span>
+              <textarea
+                aria-label="拒绝原因"
+                onChange={(event) => {
+                  setRejectionReason(event.target.value);
+                  setRejectionError(undefined);
+                }}
+                placeholder="说明拒绝原因，便于请求人和 AI 后续学习"
+                rows={4}
+                value={rejectionReason}
+              />
+            </label>
+            {rejectionError && <p className="notice-text">{rejectionError}</p>}
+            <div className="workflow-actions approval-detail-actions">
+              <button className="primary-action" onClick={() => submitApprovalDecision('approve')} type="button">
+                批准并执行
+              </button>
+              <button className="ghost-action" onClick={() => submitApprovalDecision('reject')} type="button">
+                拒绝并关闭
+              </button>
+            </div>
+          </section>
+        )}
+
+        <section className="rail-section">
+          <h2>原始请求</h2>
+          <pre className="approval-payload-preview">
+            {JSON.stringify(selectedApprovalRequestPayload, null, 2)}
+          </pre>
+        </section>
+      </aside>
+    )}
+    </>
   );
 }
 

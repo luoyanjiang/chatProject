@@ -758,6 +758,8 @@ const quietAiEventPanelActions = new Set<AuditEvent['action']>([
   'channel.member_invitation_revoked',
   'channel.member_role_updated',
   'channel.member_removed',
+  'governance.approval_approved',
+  'governance.approval_rejected',
 ]);
 
 export function isAiEventPanelTriggerEvent(event: AuditEvent) {

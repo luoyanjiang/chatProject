@@ -185,9 +185,14 @@ export function applyGovernanceApprovalDecision({
   snapshot,
 }: ApplyGovernanceApprovalDecisionInput): ApplyGovernanceApprovalDecisionResult {
   const item = snapshot.workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
+  const normalizedRejectionReason = rejectionReason?.trim();
 
   if (!item || item.kind !== 'human_approval' || item.sourceType !== 'GovernanceDecision') {
     throw new Error('Governance approval request was not found.');
+  }
+
+  if (decision === 'reject' && !normalizedRejectionReason) {
+    throw new Error('Rejection reason is required.');
   }
 
   if (item.status === 'succeeded') {
@@ -205,7 +210,7 @@ export function applyGovernanceApprovalDecision({
     actor,
     decision,
     now,
-    rejectionReason,
+    rejectionReason: normalizedRejectionReason,
   });
   const closedItem = transitionWorkflowOutboxItem(reviewedItem, 'succeed', now);
   const approvalAuditEvent = buildApprovalAuditEvent({
@@ -213,7 +218,7 @@ export function applyGovernanceApprovalDecision({
     decision,
     item,
     now,
-    rejectionReason,
+    rejectionReason: normalizedRejectionReason,
   });
 
   if (decision === 'reject') {

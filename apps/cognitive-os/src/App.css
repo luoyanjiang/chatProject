@@ -2795,6 +2795,52 @@ meter {
   box-shadow: -16px 0 40px rgba(15, 23, 42, 0.12);
 }
 
+.approval-detail-drawer {
+  width: min(440px, calc(100vw - 24px));
+}
+
+.approval-reject-field {
+  display: grid;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.approval-reject-field textarea {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.approval-detail-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.approval-payload-preview {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .rail-header {
   display: flex;
   align-items: flex-start;

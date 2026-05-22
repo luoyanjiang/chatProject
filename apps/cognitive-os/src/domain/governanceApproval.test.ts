@@ -102,6 +102,45 @@ describe('governance approval decisions', () => {
     expect(result.auditEvents.map((event) => event.action)).toEqual(['governance.approval_rejected']);
   });
 
+  it('requires a rejection reason before closing a blocked governance request', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-22T10:01:00.000Z',
+    );
+
+    expect(() =>
+      applyGovernanceApprovalDecision({
+        actorId: 'member-sales-owner',
+        decision: 'reject',
+        now: '2026-05-22T10:05:00.000Z',
+        outboxItemId: approvalItem.id,
+        snapshot: {
+          ...snapshot,
+          workflowOutboxItems: [approvalItem],
+        },
+      }),
+    ).toThrow('Rejection reason is required.');
+  });
+
   it('executes a blocked channel member role update when approved', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
     const approvalItem = createGovernanceApprovalOutboxItem(

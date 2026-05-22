@@ -215,4 +215,62 @@ describe('worker operations overview', () => {
       }),
     ]);
   });
+
+  it('surfaces closed governance approvals as a review history', () => {
+    const governanceApproval = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-21T12:12:00.000Z',
+    );
+    const reviewedApproval = transitionWorkflowOutboxItem(
+      {
+        ...governanceApproval,
+        payload: {
+          ...governanceApproval.payload,
+          approvalDecision: 'rejected',
+          rejectionReason: '频道已有同职责负责人',
+          reviewedAt: '2026-05-21T12:18:00.000Z',
+          reviewedBy: '销售负责人',
+          reviewedById: 'member-sales-owner',
+        },
+      },
+      'succeed',
+      '2026-05-21T12:18:00.000Z',
+    );
+
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:19:00.000Z',
+      workflowOutboxItems: [reviewedApproval],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.approvalQueue).toEqual([]);
+    expect(overview.approvalHistory).toEqual([
+      expect.objectContaining({
+        id: reviewedApproval.id,
+        decision: 'rejected',
+        rejectionReason: '频道已有同职责负责人',
+        requestedBy: '产品经理',
+        reviewedAt: '2026-05-21T12:18:00.000Z',
+        reviewedBy: '销售负责人',
+        status: 'succeeded',
+        summary: '审批频道治理动作：邀请运营负责人加入频道',
+      }),
+    ]);
+  });
 });

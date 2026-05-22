@@ -1121,8 +1121,22 @@ describe('resolveAiEventPanelState', () => {
       summary: '邀请运营负责人加入 B2C',
       createdAt: new Date(0).toISOString(),
     };
+    const approvalEvent: AuditEvent = {
+      id: 'audit-governance-rejected',
+      action: 'governance.approval_rejected',
+      actor: '销售负责人',
+      targetId: 'member-ops',
+      targetType: 'ChannelMember',
+      summary: '拒绝邀请运营负责人加入 B2C',
+      createdAt: new Date(0).toISOString(),
+    };
 
     expect(resolveAiEventPanelState([memberEvent], false)).toMatchObject({
+      isVisible: false,
+      triggerCount: 0,
+      latestEvent: undefined,
+    });
+    expect(resolveAiEventPanelState([approvalEvent], false)).toMatchObject({
       isVisible: false,
       triggerCount: 0,
       latestEvent: undefined,
