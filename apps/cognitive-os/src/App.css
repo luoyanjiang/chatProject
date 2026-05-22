@@ -1359,6 +1359,76 @@
   color: #b91c1c;
 }
 
+.member-governance-profile {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid #d9e7ee;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.member-governance-heading,
+.member-governance-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.member-governance-heading span,
+.member-governance-chip-row span {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 740;
+  line-height: 1;
+}
+
+.member-governance-chip-row span.allowed {
+  border-color: #bde8df;
+  background: #edf8f6;
+  color: #0f766e;
+}
+
+.member-governance-profile p {
+  margin: 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.member-governance-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.member-governance-columns > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.member-governance-columns strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.member-governance-profile .member-governance-hint {
+  color: #0f766e;
+}
+
 .smart-link {
   min-width: 0;
   display: grid;

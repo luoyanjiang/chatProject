@@ -1,4 +1,4 @@
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from './types';
+import type { AuditEvent, Channel, ChannelGovernancePolicy, ChannelGovernanceRole, ChannelMember, ChannelMessage } from './types';
 
 export interface ChannelParticipantMutationInput {
   actorId: string;
@@ -57,6 +57,18 @@ export interface ChannelMemberRosterSummary {
   humans: number;
   pending: number;
   total: number;
+}
+
+export interface ChannelMemberGovernanceProfile {
+  allowedActions: string[];
+  approvalHint: string;
+  capabilitySummary: string;
+  governanceRole: ChannelGovernanceRole | 'invited_member';
+  memberId: string;
+  name: string;
+  participationMode?: Channel['aiMode'];
+  restrictedActions: string[];
+  statusLabel: string;
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -389,4 +401,105 @@ export function filterChannelMembersForPanel(
   }
 
   return members;
+}
+
+const permissionActionLabels = [
+  ['邀请成员', 'canInviteMembers'],
+  ['管理 AI 角色', 'canManageAiRoles'],
+  ['确认知识入库', 'canApproveKnowledge'],
+  ['审批高风险动作', 'canApproveHighRiskActions'],
+  ['提议知识候选', 'canProposeKnowledge'],
+  ['确认跨频道推荐', 'canRecommendCrossChannelContent'],
+] as const;
+
+const getInvitationStatusLabel = (member: ChannelMember) => {
+  if (member.invitationStatus === 'pending') {
+    return '待确认邀请';
+  }
+  if (member.invitationStatus === 'rejected') {
+    return '已拒绝邀请';
+  }
+  if (member.invitationStatus === 'expired') {
+    return '邀请已撤回';
+  }
+
+  return '已加入';
+};
+
+export function buildChannelMemberGovernanceProfile(
+  member: ChannelMember,
+  policy: ChannelGovernancePolicy,
+): ChannelMemberGovernanceProfile {
+  const statusLabel = getInvitationStatusLabel(member);
+  const adminNames = policy.admins.join('、') || '频道管理员';
+
+  if (
+    member.invitationStatus === 'pending' ||
+    member.invitationStatus === 'rejected' ||
+    member.invitationStatus === 'expired'
+  ) {
+    return {
+      allowedActions: [],
+      approvalHint: '接受邀请后才会出现在权限矩阵中；频道管理员可撤回邀请。',
+      capabilitySummary: `${member.name} 接受邀请前不能访问本频道内容。`,
+      governanceRole: 'invited_member',
+      memberId: member.id,
+      name: member.name,
+      restrictedActions: ['查看频道内容', '参与讨论', '执行治理动作'],
+      statusLabel,
+    };
+  }
+
+  const permissionRow = policy.permissionMatrix.find((row) => row.memberId === member.id);
+  const aiDirectoryItem = policy.aiRoleDirectory.find((role) => role.memberId === member.id);
+  const governanceRole =
+    permissionRow?.governanceRole ??
+    (member.kind === 'ai' ? (member.role.includes('主持') ? 'ai_facilitator' : 'ai_expert_colleague') : 'channel_member');
+
+  if (member.kind === 'ai') {
+    const participationMode = aiDirectoryItem?.aiMode ?? member.aiMode ?? policy.aiParticipation.mode;
+    const allowedActions = [
+      aiDirectoryItem?.canObserve !== false ? '观察频道信息' : undefined,
+      aiDirectoryItem?.canRespondWhenMentioned !== false ? '@ 请求时响应' : undefined,
+      aiDirectoryItem?.canProactivelySuggest ? '主动提出洞察' : undefined,
+      permissionRow?.canProposeKnowledge ? '提议知识候选' : undefined,
+    ].filter((action): action is string => Boolean(action));
+
+    return {
+      allowedActions,
+      approvalHint: `AI 角色的建议进入频道讨论，高风险动作仍需 ${adminNames} 确认。`,
+      capabilitySummary: `${member.name} 以${participationMode}模式参与，建议需留痕，高风险动作需管理员审批。`,
+      governanceRole,
+      memberId: member.id,
+      name: member.name,
+      participationMode,
+      restrictedActions: ['确认知识入库', '审批高风险动作', '外部系统写入'],
+      statusLabel,
+    };
+  }
+
+  const allowedActions = ['参与频道讨论'];
+  const restrictedActions: string[] = [];
+  permissionActionLabels.forEach(([label, key]) => {
+    if (permissionRow?.[key]) {
+      allowedActions.push(label);
+    } else {
+      restrictedActions.push(label);
+    }
+  });
+
+  const isAdmin = governanceRole === 'channel_admin';
+
+  return {
+    allowedActions,
+    approvalHint: isAdmin ? '该成员可作为审批链中的频道确认人。' : `成员变更、AI 角色、知识入库和跨频道推荐需要 ${adminNames} 确认。`,
+    capabilitySummary: isAdmin
+      ? `${member.name} 是频道管理员，可确认成员、AI 角色、知识推荐和高风险动作。`
+      : `${member.name} 可参与讨论和提出材料，治理动作需频道管理员确认。`,
+    governanceRole,
+    memberId: member.id,
+    name: member.name,
+    restrictedActions,
+    statusLabel,
+  };
 }

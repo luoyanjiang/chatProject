@@ -89,11 +89,13 @@ import {
 } from './domain/channelInsights';
 import {
   addAiRoleToChannel,
+  buildChannelMemberGovernanceProfile,
   decideChannelMemberInvitation,
   filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
   summarizeChannelMemberRoster,
+  type ChannelMemberGovernanceProfile,
   type ChannelMemberPanelFilter,
   updateChannelMemberRole,
 } from './domain/channelParticipants';
@@ -2973,6 +2975,46 @@ function canShowActiveMemberControls(member: ChannelMember) {
   );
 }
 
+function MemberGovernanceProfileCard({ profile }: { profile: ChannelMemberGovernanceProfile }) {
+  return (
+    <div className="member-governance-profile" aria-label={`${profile.name} 权限说明`}>
+      <div className="member-governance-heading">
+        <Badge tone={profile.governanceRole === 'channel_admin' ? 'positive' : profile.governanceRole.includes('ai') ? 'accent' : 'neutral'}>
+          {profile.statusLabel}
+        </Badge>
+        <span>{profile.governanceRole}</span>
+        {profile.participationMode && <span>{profile.participationMode}</span>}
+      </div>
+      <p>{profile.capabilitySummary}</p>
+      <div className="member-governance-columns">
+        <div>
+          <strong>允许</strong>
+          <div className="member-governance-chip-row">
+            {profile.allowedActions.length === 0 ? (
+              <span>暂无</span>
+            ) : (
+              profile.allowedActions.map((action) => (
+                <span className="allowed" key={action}>
+                  {action}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+        <div>
+          <strong>需确认</strong>
+          <div className="member-governance-chip-row">
+            {profile.restrictedActions.map((action) => (
+              <span key={action}>{action}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="member-governance-hint">{profile.approvalHint}</p>
+    </div>
+  );
+}
+
 function ChannelsView({
   activeTab,
   activeSmartLink,
@@ -3044,6 +3086,7 @@ function ChannelsView({
   const [aiRoleError, setAiRoleError] = useState<string | undefined>();
   const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
   const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
+  const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
@@ -3396,6 +3439,8 @@ function ChannelsView({
             {visibleParticipants.map((member) => {
               const isPendingInvitation = member.invitationStatus === 'pending';
               const isBusy = memberActionTargetId === member.id;
+              const governanceProfile = buildChannelMemberGovernanceProfile(member, governancePolicy);
+              const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
               const roleTarget = member.role === '运营协同负责人' ? '协作成员' : '运营协同负责人';
               const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
 
@@ -3405,6 +3450,19 @@ function ChannelsView({
                   <div className="member-detail">
                     <strong>{member.name}</strong>
                     <span>{formatChannelMemberMeta(member)}</span>
+                    <div className="member-controls">
+                      <button
+                        className="member-control-button"
+                        onClick={() =>
+                          setExpandedGovernanceMemberId((current) => (current === member.id ? undefined : member.id))
+                        }
+                        title="查看权限说明"
+                        type="button"
+                      >
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        权限
+                      </button>
+                    </div>
                     {isPendingInvitation && (
                       <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
                         <button
@@ -3467,6 +3525,7 @@ function ChannelsView({
                     )}
                     {isBusy && <p className="member-action-note">处理中...</p>}
                     {actionError && <p className="member-action-error">{actionError}</p>}
+                    {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
                   </div>
                   <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
                 </div>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   addAiRoleToChannel,
+  buildChannelMemberGovernanceProfile,
   decideChannelMemberInvitation,
   filterChannelMembersForPanel,
   inviteHumanMemberToChannel,
@@ -9,6 +10,7 @@ import {
   summarizeChannelMemberRoster,
   updateChannelMemberRole,
 } from './channelParticipants';
+import { buildChannelGovernancePolicy, buildChannelKnowledgePacket, buildChannelWorkspace } from './selectors';
 
 describe('channel participant mutations', () => {
   it('invites a human member with a channel activity message and audit event', () => {
@@ -321,5 +323,73 @@ describe('channel participant mutations', () => {
     });
     expect(filterChannelMembersForPanel(roster, 'ai').map((member) => member.kind)).toEqual(['ai', 'ai']);
     expect(filterChannelMembersForPanel(roster, 'pending')).toEqual([pendingInvite]);
+  });
+
+  it('explains member and AI governance capabilities for the member panel', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const pendingInvite = inviteHumanMemberToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel,
+      existingMembers: snapshot.channelMembers,
+      memberName: '运营负责人',
+      now: '2026-05-22T10:18:00.000Z',
+      role: '运营协同',
+    }).member;
+    const members = [...snapshot.channelMembers, pendingInvite];
+    const workspace = buildChannelWorkspace(
+      channel,
+      members,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+    );
+    const summary = {
+      channelId: channel.id,
+      consensus: [],
+      evidenceTrailCount: 0,
+      knowledgeCandidates: [],
+      openQuestions: [],
+      primaryTheme: 'ROI 证明材料',
+      relatedIdeas: [],
+      relationships: [],
+      scenarios: [],
+      tacitPatterns: [],
+      updatedAt: '2026-05-22T10:20:00.000Z',
+    };
+    const packet = buildChannelKnowledgePacket(
+      workspace,
+      summary,
+      [],
+      snapshot.knowledgeCandidates,
+      '2026-05-22T10:20:00.000Z',
+    );
+    const policy = buildChannelGovernancePolicy(workspace, packet);
+
+    expect(buildChannelMemberGovernanceProfile(workspace.admins[0], policy)).toMatchObject({
+      allowedActions: expect.arrayContaining(['邀请成员', '管理 AI 角色', '确认知识入库', '审批高风险动作']),
+      approvalHint: '该成员可作为审批链中的频道确认人。',
+      governanceRole: 'channel_admin',
+      statusLabel: '已加入',
+    });
+    expect(buildChannelMemberGovernanceProfile(workspace.aiParticipants[0], policy)).toMatchObject({
+      allowedActions: expect.arrayContaining(['观察频道信息', '@ 请求时响应', '主动提出洞察', '提议知识候选']),
+      restrictedActions: expect.arrayContaining(['确认知识入库', '审批高风险动作', '外部系统写入']),
+      governanceRole: 'ai_expert_colleague',
+      participationMode: '协作',
+    });
+    expect(buildChannelMemberGovernanceProfile(pendingInvite, policy)).toMatchObject({
+      allowedActions: [],
+      approvalHint: '接受邀请后才会出现在权限矩阵中；频道管理员可撤回邀请。',
+      governanceRole: 'invited_member',
+      statusLabel: '待确认邀请',
+    });
   });
 });
