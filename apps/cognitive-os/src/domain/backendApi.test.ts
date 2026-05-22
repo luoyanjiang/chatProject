@@ -340,6 +340,107 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('invites channel members and resolves invitations through backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const invitedSnapshot = {
+      ...snapshot,
+      channelMembers: [
+        {
+          id: 'member-channel-sales-human-4',
+          channelId: 'channel-sales',
+          name: '运营负责人',
+          kind: 'human' as const,
+          role: '运营协同',
+          presence: 'offline' as const,
+          invitationStatus: 'pending' as const,
+        },
+        ...snapshot.channelMembers,
+      ],
+    };
+    const acceptedSnapshot = {
+      ...invitedSnapshot,
+      channelMembers: invitedSnapshot.channelMembers.map((member) =>
+        member.id === 'member-channel-sales-human-4'
+          ? {
+              ...member,
+              invitationStatus: 'accepted' as const,
+              presence: 'online' as const,
+            }
+          : member,
+      ),
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-invite',
+      fetchFn: async (input, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body,
+        });
+
+        if (String(input).endsWith('/decision')) {
+          return jsonResponse({
+            snapshot: acceptedSnapshot,
+            member: acceptedSnapshot.channelMembers[0],
+            message: { id: 'message-invitation-accepted' },
+            auditEvent: { id: 'audit-invitation-accepted', action: 'channel.member_invitation_accepted' },
+          });
+        }
+
+        return jsonResponse({
+          snapshot: invitedSnapshot,
+          member: invitedSnapshot.channelMembers[0],
+          message: { id: 'message-member-invited' },
+          auditEvent: { id: 'audit-member-invited', action: 'channel.member_invited' },
+        });
+      },
+    });
+
+    const invited = await commandApi.inviteChannelMember('channel-sales', {
+      actorId: 'member-sales-owner',
+      memberName: '运营负责人',
+      role: '运营协同',
+    });
+    const accepted = await commandApi.decideChannelInvitation('channel-sales', 'member-channel-sales-human-4', {
+      actorId: 'member-channel-sales-human-4',
+      decision: 'accept',
+    });
+
+    expect(invited.member).toMatchObject({
+      id: 'member-channel-sales-human-4',
+      invitationStatus: 'pending',
+    });
+    expect(invited.snapshot.channelMembers[0]).toMatchObject({
+      id: 'member-channel-sales-human-4',
+      invitationStatus: 'pending',
+    });
+    expect(accepted.member).toMatchObject({
+      invitationStatus: 'accepted',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-invite/channels/channel-sales/invitations',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-invite/channels/channel-sales/invitations/member-channel-sales-human-4/decision',
+        method: 'POST',
+        body: {
+          actorId: 'member-channel-sales-human-4',
+          decision: 'accept',
+        },
+      },
+    ]);
+  });
+
   it('runs backend worker cycles through the backend worker endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
@@ -423,9 +524,24 @@ describe('cognitive os backend api client', () => {
             backendWorkerCycles: [],
             connectorJobs: [],
             workflowOutboxItems: [],
-            workflowOutboxWorkerRuns: [],
-          });
-        }
+          workflowOutboxWorkerRuns: [],
+          agentRuntimeRuns: [
+            {
+              id: 'agent-run-resource-api',
+              taskKind: 'daily_summary',
+              actor: 'AI 讨论主持',
+              status: 'succeeded',
+              startedAt: '2026-05-21T12:00:00.000Z',
+              completedAt: '2026-05-21T12:00:00.000Z',
+              channelId: 'channel-sales',
+              inputRefs: ['channel:channel-sales'],
+              outputRefs: ['message-agent-summary'],
+              riskLevel: 'L1',
+              approvalStatus: 'not_required',
+            },
+          ],
+        });
+      }
 
         return jsonResponse([]);
       },
@@ -444,6 +560,12 @@ describe('cognitive os backend api client', () => {
       connectorJobs: [],
       workflowOutboxItems: [],
       workflowOutboxWorkerRuns: [],
+      agentRuntimeRuns: [
+        expect.objectContaining({
+          id: 'agent-run-resource-api',
+          status: 'succeeded',
+        }),
+      ],
     });
     expect(requests).toEqual([
       {
@@ -559,6 +681,23 @@ describe('cognitive os backend api client', () => {
         if (url.endsWith('/resources/external_information_scan_runs')) {
           return jsonResponse(snapshot.externalInformationScanRuns);
         }
+        if (url.endsWith('/resources/agent_runtime_runs')) {
+          return jsonResponse([
+            {
+              id: 'agent-run-api-contract',
+              taskKind: 'daily_summary',
+              actor: 'AI 讨论主持',
+              status: 'succeeded',
+              startedAt: '2026-05-21T12:00:00.000Z',
+              completedAt: '2026-05-21T12:00:00.000Z',
+              channelId: 'channel-sales',
+              inputRefs: ['channel:channel-sales'],
+              outputRefs: ['message-agent-summary'],
+              riskLevel: 'L1',
+              approvalStatus: 'not_required',
+            },
+          ]);
+        }
         if (url.endsWith('/post-launch-reviews/idea-roi?targetSystem=plane')) {
           return jsonResponse({
             projectPackage: { packageId: 'pip-idea-roi', ideaId: 'idea-roi' },
@@ -578,6 +717,7 @@ describe('cognitive os backend api client', () => {
     const sources = await resourceApi.listExternalInformationSources();
     const jobs = await resourceApi.listExternalScannerJobs();
     const runs = await resourceApi.listExternalInformationScanRuns();
+    const agentRuns = await resourceApi.listAgentRuntimeRuns();
     const reviewBundle = await resourceApi.loadPostLaunchReview('idea-roi', 'plane');
 
     expect(health).toEqual({ ok: true, service: 'cognitive-os-backend' });
@@ -585,6 +725,10 @@ describe('cognitive os backend api client', () => {
     expect(sources).toHaveLength(snapshot.externalInformationSources.length);
     expect(jobs).toHaveLength(snapshot.externalScannerJobs.length);
     expect(runs).toHaveLength(snapshot.externalInformationScanRuns.length);
+    expect(agentRuns[0]).toMatchObject({
+      id: 'agent-run-api-contract',
+      taskKind: 'daily_summary',
+    });
     expect(reviewBundle.projectPackage).toMatchObject({ packageId: 'pip-idea-roi' });
     expect(requests).toEqual([
       { url: 'http://127.0.0.1:4180/api/health', method: 'GET' },
@@ -599,6 +743,10 @@ describe('cognitive os backend api client', () => {
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_information_scan_runs',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/agent_runtime_runs',
         method: 'GET',
       },
       {

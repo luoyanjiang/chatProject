@@ -670,6 +670,7 @@ export function createCognitiveOsBackendService(
         const snapshot = await store.getSnapshot(workerOperationsMatch[1]);
 
         return jsonResponse({
+          agentRuntimeRuns: snapshot.agentRuntimeRuns,
           backendWorkerCycles: snapshot.backendWorkerCycles,
           connectorJobs: Object.values(snapshot.connectorJobs),
           workflowOutboxItems: snapshot.workflowOutboxItems,

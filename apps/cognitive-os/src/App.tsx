@@ -909,6 +909,7 @@ function App() {
   const workflowOutboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
   const workerOperationsOverview = buildWorkerOperationsOverview({
     auditEvents,
+    agentRuntimeRuns,
     backendWorkerCycles,
     connectorJobs: connectorJobRecords.map((record) => record.job),
     now: new Date().toISOString(),
@@ -1248,11 +1249,27 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
-  const handleInviteChannelMember = ({ memberName, role }: ChannelInviteRequest) => {
+  const handleInviteChannelMember = async ({ memberName, role }: ChannelInviteRequest) => {
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
 
     if (!actor) {
       return '当前频道没有可执行邀请的频道管理员。';
+    }
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.inviteChannelMember(selectedChannel.id, {
+          actorId: actor.id,
+          memberName,
+          role,
+        });
+        applySnapshotToState(response.snapshot);
+        setIsAiEventPanelOpen(true);
+        setIsAiEventPanelDismissed(false);
+        return undefined;
+      } catch {
+        return '后端邀请失败，请确认当前用户具备频道管理员权限。';
+      }
     }
 
     try {
@@ -2452,6 +2469,7 @@ function App() {
         {activeView === 'jobs' && (
           <ConnectorJobsView
             apiMode={cognitiveOsApiMode}
+            agentRuntimeRuns={agentRuntimeRuns}
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
             definitions={connectorDefinitions}
@@ -2701,7 +2719,7 @@ function ChannelsView({
   workspace: ChannelWorkspace;
   onAddAiRole: () => void;
   onCreateExternalSource: () => void;
-  onInviteMember: (input: ChannelInviteRequest) => string | undefined;
+  onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
@@ -2714,6 +2732,7 @@ function ChannelsView({
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('协作成员');
   const [inviteError, setInviteError] = useState<string | undefined>();
+  const [isInviteSubmitting, setIsInviteSubmitting] = useState(false);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const participantCount = workspace.contextMetrics.participants;
@@ -2741,28 +2760,33 @@ function ChannelsView({
     }
   };
 
-  const handleInviteSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleInviteSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!canInvite) {
+    if (!canInvite || isInviteSubmitting) {
       setInviteError('请输入成员姓名。');
       return;
     }
 
-    const error = onInviteMember({
-      memberName: inviteName,
-      role: inviteRole,
-    });
+    setIsInviteSubmitting(true);
+    try {
+      const error = await onInviteMember({
+        memberName: inviteName,
+        role: inviteRole,
+      });
 
-    if (error) {
-      setInviteError(error);
-      return;
+      if (error) {
+        setInviteError(error);
+        return;
+      }
+
+      setInviteName('');
+      setInviteRole('协作成员');
+      setInviteError(undefined);
+      setIsInvitePanelOpen(false);
+    } finally {
+      setIsInviteSubmitting(false);
     }
-
-    setInviteName('');
-    setInviteRole('协作成员');
-    setInviteError(undefined);
-    setIsInvitePanelOpen(false);
   };
 
   return (
@@ -2833,8 +2857,8 @@ function ChannelsView({
                 </div>
                 {inviteError && <p className="invite-error">{inviteError}</p>}
                 <div className="package-actions">
-                  <button className="primary-action" disabled={!canInvite} type="submit">
-                    发送邀请
+	                  <button className="primary-action" disabled={!canInvite || isInviteSubmitting} type="submit">
+	                    {isInviteSubmitting ? '发送中' : '发送邀请'}
                     <UserPlus size={15} aria-hidden="true" />
                   </button>
                   <button
@@ -2907,7 +2931,11 @@ function ChannelsView({
                 <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
                 <div>
                   <strong>{member.name}</strong>
-                  <span>{member.isAdmin ? '管理员 · ' : ''}{member.role}</span>
+	                  <span>
+                      {member.isAdmin ? '管理员 · ' : ''}
+                      {member.role}
+                      {member.invitationStatus === 'pending' ? ' · 待确认' : ''}
+                    </span>
                 </div>
                 <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
               </div>
@@ -5588,6 +5616,7 @@ function ChannelManagementView({
 
 function ConnectorJobsView({
   apiMode,
+  agentRuntimeRuns,
   backendResourceCatalog,
   backendWorkerCycles,
   configs,
@@ -5614,6 +5643,7 @@ function ConnectorJobsView({
   onToggleEnabled,
 }: {
   apiMode: CognitiveOsApiMode;
+  agentRuntimeRuns: AgentRuntimeRun[];
   backendResourceCatalog: BackendResourceDescriptor[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
@@ -5778,6 +5808,60 @@ function ConnectorJobsView({
                     <span>失败 {cycle.connectorFailedCount}</span>
                     <span>完成 {cycle.completedAt}</span>
                     <span>范围 {cycle.workspaceResults.map((item) => item.workspaceId).join(' / ') || '无'}</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={Bot}
+          title="Agent Runtime Runs"
+          detail={`${operationsOverview.agentRuntimeSummary.total} 次运行`}
+        />
+        <div className="connector-job-summary">
+          <div>
+            <span>成功</span>
+            <strong>{operationsOverview.agentRuntimeSummary.succeeded}</strong>
+          </div>
+          <div>
+            <span>失败</span>
+            <strong>{operationsOverview.agentRuntimeSummary.failed}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>{operationsOverview.agentRuntimeSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{operationsOverview.agentRuntimeSummary.running}</strong>
+          </div>
+        </div>
+        {agentRuntimeRuns.length === 0 ? (
+          <p className="body-copy">暂无 Agent Runtime 记录。AI 摘要、讨论介入和 Idea 调研会在这里形成可回放流水。</p>
+        ) : (
+          <div className="worker-cycle-list">
+            {agentRuntimeRuns.slice(0, 4).map((run) => (
+              <article className="connector-job-row" key={run.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{run.taskKind}</h3>
+                      <p>{run.actor} · {run.startedAt}</p>
+                    </div>
+                    <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
+                    <span>输入 {run.inputRefs.length}</span>
+                    <span>输出 {run.outputRefs.length}</span>
+                    <span>风险 {run.riskLevel}</span>
+                    <span>审批 {run.approvalStatus}</span>
                   </div>
                 </div>
               </article>

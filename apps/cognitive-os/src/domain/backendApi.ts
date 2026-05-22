@@ -11,8 +11,10 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutb
 import type { AdminApprovalToken } from './identityAccess';
 import type {
   AuditEvent,
+  AgentRuntimeRun,
   BackendWorkerCycleRun,
   Channel,
+  ChannelMember,
   ChannelMessage,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -113,7 +115,15 @@ export interface CognitiveOsBackendConnectorJobRunResponse {
 export interface CognitiveOsBackendAgentRuntimeRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
+  agentRun: AgentRuntimeRun;
   createdMessages: ChannelMessage[];
+}
+
+export interface CognitiveOsBackendChannelInvitationResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  member: ChannelMember;
+  message: ChannelMessage;
 }
 
 export interface PlaneConnectorValidationRequest {
@@ -190,6 +200,22 @@ export interface CognitiveOsBackendCommandApi {
     ideaId?: string;
     kind: 'discussion_intervention' | 'daily_summary' | 'idea_research';
   }) => Promise<CognitiveOsBackendAgentRuntimeRunResponse>;
+  inviteChannelMember: (
+    channelId: string,
+    input: {
+      actorId: string;
+      memberName: string;
+      role?: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
+  decideChannelInvitation: (
+    channelId: string,
+    memberId: string,
+    input: {
+      actorId: string;
+      decision: 'accept' | 'reject';
+    },
+  ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
 }
 
 export interface CognitiveOsBackendWorkerOperations {
@@ -197,6 +223,7 @@ export interface CognitiveOsBackendWorkerOperations {
   connectorJobs: ProjectManagementConnectorJob[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  agentRuntimeRuns: AgentRuntimeRun[];
 }
 
 export interface CognitiveOsBackendResourceApi {
@@ -212,6 +239,7 @@ export interface CognitiveOsBackendResourceApi {
   listExternalInformationSources: () => Promise<ExternalInformationSource[]>;
   listExternalScannerJobs: () => Promise<ExternalScannerJob[]>;
   listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
+  listAgentRuntimeRuns: () => Promise<AgentRuntimeRun[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
   mintAdminApprovalToken: (request: AdminApprovalTokenMintRequest) => Promise<AdminApprovalToken>;
   loadPostLaunchReview: (
@@ -275,6 +303,19 @@ const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(bas
 
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/invitations`;
+
+const channelInvitationDecisionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  memberId: string,
+) =>
+  `${channelInvitationPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(memberId)}/decision`;
 
 const postLaunchReviewPath = (
   baseUrl: string,
@@ -486,6 +527,32 @@ export function createCognitiveOsBackendCommandApi(
         snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
       };
     },
+    inviteChannelMember: async (channelId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelInvitationPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    decideChannelInvitation: async (channelId, memberId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelInvitationDecisionPath(options.baseUrl, workspaceId, channelId, memberId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
   };
 }
 
@@ -513,6 +580,7 @@ export function createCognitiveOsBackendResourceApi(
     listExternalScannerJobs: () => load<ExternalScannerJob[]>('/resources/external_scanner_jobs'),
     listExternalInformationScanRuns: () =>
       load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
+    listAgentRuntimeRuns: () => load<AgentRuntimeRun[]>('/resources/agent_runtime_runs'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
     mintAdminApprovalToken: async (request) =>
       readJson<AdminApprovalToken>(

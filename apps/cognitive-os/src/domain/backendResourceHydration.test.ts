@@ -57,6 +57,21 @@ describe('backend resource hydration', () => {
         ],
         workflowOutboxItems: [],
         workflowOutboxWorkerRuns: [],
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-resource-api',
+            taskKind: 'daily_summary',
+            actor: 'AI 讨论主持',
+            status: 'succeeded',
+            startedAt: '2026-05-21T12:05:00.000Z',
+            completedAt: '2026-05-21T12:05:00.000Z',
+            channelId: 'channel-sales',
+            inputRefs: ['channel:channel-sales'],
+            outputRefs: ['message-resource-api'],
+            riskLevel: 'L1',
+            approvalStatus: 'not_required',
+          },
+        ],
       },
     });
 
@@ -69,6 +84,10 @@ describe('backend resource hydration', () => {
     expect(hydrated.connectorJobs['job-resource-api']).toMatchObject({
       id: 'job-resource-api',
       status: 'queued',
+    });
+    expect(hydrated.agentRuntimeRuns[0]).toMatchObject({
+      id: 'agent-run-resource-api',
+      taskKind: 'daily_summary',
     });
   });
 

@@ -1044,6 +1044,14 @@ describe('cognitive os backend service', () => {
       status: 'succeeded',
       taskKind: 'daily_summary',
     });
+
+    const operations = await service.handle(jsonRequest('/api/workspaces/ws-agent/worker-operations'));
+    const operationsPayload = await readJson<{ agentRuntimeRuns: Array<{ id: string; status: string }> }>(operations);
+
+    expect(operationsPayload.agentRuntimeRuns[0]).toMatchObject({
+      id: payload.snapshot.agentRuntimeRuns[0].id,
+      status: 'succeeded',
+    });
   });
 
   it('serves identity access context and mints channel admin approval tokens', async () => {

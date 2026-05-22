@@ -83,6 +83,36 @@ describe('worker operations overview', () => {
       now: '2026-05-21T12:08:00.000Z',
       workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [],
+      agentRuntimeRuns: [
+        {
+          id: 'agent-run-daily-summary',
+          actor: 'AI 讨论主持',
+          approvalStatus: 'not_required',
+          auditEventId: 'audit-agent-summary',
+          channelId: 'channel-sales',
+          completedAt: '2026-05-21T12:07:00.000Z',
+          inputRefs: ['channel:channel-sales'],
+          outputRefs: ['message-agent-summary'],
+          riskLevel: 'L1',
+          startedAt: '2026-05-21T12:07:00.000Z',
+          status: 'succeeded',
+          taskKind: 'daily_summary',
+        },
+        {
+          id: 'agent-run-failed-research',
+          actor: 'AI 调研员',
+          approvalStatus: 'not_required',
+          completedAt: '2026-05-21T12:08:00.000Z',
+          error: 'Idea not found',
+          ideaId: 'idea-missing',
+          inputRefs: ['idea:idea-missing'],
+          outputRefs: [],
+          riskLevel: 'L2',
+          startedAt: '2026-05-21T12:08:00.000Z',
+          status: 'failed',
+          taskKind: 'idea_research',
+        },
+      ],
       auditEvents: [
         {
           id: 'audit-action-approved',
@@ -103,8 +133,19 @@ describe('worker operations overview', () => {
     expect(overview.connectorSummary.retryable).toBe(1);
     expect(overview.nextRetryAt).toBe('2026-05-21T12:07:00.000Z');
     expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
+    expect(overview.agentRuntimeSummary).toMatchObject({
+      total: 2,
+      succeeded: 1,
+      failed: 1,
+      latestRunId: 'agent-run-failed-research',
+    });
     expect(overview.failureSignals.map((signal) => signal.label)).toEqual(
-      expect.arrayContaining(['human_approval · dead_letter', 'human_approval · failed', 'generic · failed']),
+      expect.arrayContaining([
+        'human_approval · dead_letter',
+        'human_approval · failed',
+        'generic · failed',
+        'idea_research · failed',
+      ]),
     );
     expect(overview.governanceSummary).toMatchObject({
       approvalRequiredCount: 3,
