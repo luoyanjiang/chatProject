@@ -126,6 +126,13 @@ export interface CognitiveOsBackendChannelInvitationResponse {
   message: ChannelMessage;
 }
 
+export interface CognitiveOsBackendGovernanceApprovalDecisionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvents: AuditEvent[];
+  outboxItem: WorkflowOutboxItem;
+  message?: ChannelMessage;
+}
+
 export interface PlaneConnectorValidationRequest {
   apiKey?: string;
   baseUrl?: string;
@@ -231,6 +238,14 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
+  decideGovernanceApproval: (
+    outboxItemId: string,
+    input: {
+      actorId: string;
+      decision: 'approve' | 'reject';
+      rejectionReason?: string;
+    },
+  ) => Promise<CognitiveOsBackendGovernanceApprovalDecisionResponse>;
 }
 
 export interface CognitiveOsBackendWorkerOperations {
@@ -336,6 +351,11 @@ const channelMemberPath = (baseUrl: string, workspaceId: string, channelId: stri
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
   )}/members/${encodeURIComponent(memberId)}`;
+
+const governanceApprovalDecisionPath = (baseUrl: string, workspaceId: string, outboxItemId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/governance-approvals/${encodeURIComponent(outboxItemId)}/decision`;
 
 const postLaunchReviewPath = (
   baseUrl: string,
@@ -590,6 +610,21 @@ export function createCognitiveOsBackendCommandApi(
       const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelMemberPath(options.baseUrl, workspaceId, channelId, memberId), {
           method: 'DELETE',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    decideGovernanceApproval: async (outboxItemId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendGovernanceApprovalDecisionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(governanceApprovalDecisionPath(options.baseUrl, workspaceId, outboxItemId), {
+          method: 'POST',
           ...writeJson(input),
         }),
       );

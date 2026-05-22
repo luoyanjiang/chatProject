@@ -141,6 +141,8 @@ const highRiskAuditActions = new Set<AuditEvent['action']>([
   'project.approved',
   'handoff.sent',
   'connector.accepted',
+  'governance.approval_approved',
+  'governance.approval_rejected',
   'work_order.started',
   'learning.synced',
 ]);

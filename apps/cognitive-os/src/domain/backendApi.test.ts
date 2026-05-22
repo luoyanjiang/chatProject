@@ -463,6 +463,62 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('decides governance approval requests through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-approval',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          outboxItem: {
+            id: 'outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+            kind: 'human_approval',
+            status: 'succeeded',
+            payload: {
+              approvalDecision: 'approved',
+              reviewedBy: '销售负责人',
+            },
+          },
+          auditEvents: [{ id: 'audit-governance-approved', action: 'governance.approval_approved' }],
+        });
+      },
+    });
+
+    const response = await commandApi.decideGovernanceApproval(
+      'outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+      {
+        actorId: 'member-sales-owner',
+        decision: 'approve',
+      },
+    );
+
+    expect(response.outboxItem).toMatchObject({
+      status: 'succeeded',
+      payload: {
+        approvalDecision: 'approved',
+      },
+    });
+    expect(response.snapshot.channels.length).toBe(snapshot.channels.length);
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-approval/governance-approvals/outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales/decision',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+      },
+    ]);
+  });
+
   it('runs backend worker cycles through the backend worker endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({

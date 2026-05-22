@@ -47,6 +47,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision', summary: 'Approve or reject queued governance approval requests.' },
         ],
       },
       {

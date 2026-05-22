@@ -52,6 +52,7 @@ import {
   updateChannelMemberRole,
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
+import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
   runGenericProjectManagementAdapter,
@@ -783,6 +784,51 @@ export function createCognitiveOsBackendService(
           );
         } catch (error) {
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel member operation failed.' }, 400);
+        }
+      }
+
+      const governanceApprovalDecisionMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/governance-approvals\/([^/]+)\/decision$/,
+      );
+      if (governanceApprovalDecisionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          decision?: unknown;
+          rejectionReason?: string;
+        }>(request);
+
+        if (!body?.actorId || (body.decision !== 'approve' && body.decision !== 'reject')) {
+          return jsonResponse({ error: 'actorId and a valid decision are required.' }, 400);
+        }
+
+        const [workspaceId, outboxItemId] = [
+          governanceApprovalDecisionMatch[1],
+          decodeURIComponent(governanceApprovalDecisionMatch[2]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+
+        try {
+          const result = applyGovernanceApprovalDecision({
+            actorId: body.actorId,
+            decision: body.decision,
+            now: now(),
+            outboxItemId,
+            rejectionReason: body.rejectionReason,
+            snapshot,
+          });
+          const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
+
+          return jsonResponse({
+            auditEvents: result.auditEvents,
+            message: result.message,
+            outboxItem: result.outboxItem,
+            snapshot: updatedSnapshot,
+          });
+        } catch (error) {
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Governance approval decision failed.' },
+            400,
+          );
         }
       }
 

@@ -119,6 +119,15 @@ describe('worker operations overview', () => {
       ],
       auditEvents: [
         {
+          id: 'audit-governance-approved',
+          action: 'governance.approval_approved',
+          actor: 'channel-admin',
+          targetId: 'member-cs',
+          targetType: 'ChannelMember',
+          summary: '频道管理员批准频道成员治理动作',
+          createdAt: '2026-05-21T12:06:30.000Z',
+        },
+        {
           id: 'audit-action-approved',
           action: 'action.approved',
           actor: 'channel-admin',
@@ -153,14 +162,14 @@ describe('worker operations overview', () => {
     );
     expect(overview.governanceSummary).toMatchObject({
       approvalRequiredCount: 3,
-      auditTraceCount: 1,
+      auditTraceCount: 2,
       protectedResources: ['channel_members', 'actions', 'knowledge_candidates', 'workflow_outbox_items', 'audit_events'],
     });
     expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
-      id: 'audit-action-approved',
-      action: 'action.approved',
+      id: 'audit-governance-approved',
+      action: 'governance.approval_approved',
       actor: 'channel-admin',
-      targetLabel: `ActionItem:${action.id}`,
+      targetLabel: 'ChannelMember:member-cs',
       relatedRisk: 'high',
     });
   });

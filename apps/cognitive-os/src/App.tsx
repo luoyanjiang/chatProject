@@ -99,6 +99,10 @@ import {
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
+  applyGovernanceApprovalDecision,
+  type GovernanceApprovalDecision,
+} from './domain/governanceApproval';
+import {
   buildChannelScopeOptions,
   channelWorkspaceTabs,
   createAllOrganizationScope,
@@ -271,6 +275,9 @@ const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
   'Member name is required.': '请输入成员姓名。',
 };
+
+const getRecordText = (record: Record<string, unknown>, key: string) =>
+  typeof record[key] === 'string' ? record[key] : undefined;
 
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   channels: MessageSquareText,
@@ -2263,6 +2270,104 @@ function App() {
     appendBackendWorkerCycle(cycle);
   };
 
+  const buildCurrentSnapshot = (): CognitiveOsSnapshot => ({
+    schemaVersion: initialSnapshot.schemaVersion,
+    persistedAt: new Date().toISOString(),
+    uiState: {
+      activeView,
+      selectedChannelId,
+      selectedIdeaId,
+      activeChannelSmartLink,
+      handoffTargetSystem,
+    },
+    channels: channelRows,
+    channelMembers: channelMemberRows,
+    channelMessages: channelMessageRows,
+    topics: topicRows,
+    cognitiveDiffs: cognitiveDiffRows,
+    externalInformationSources: externalInformationSourceRows,
+    externalScannerJobs: externalScannerJobRows,
+    externalInformationScanRuns: externalInformationScanRunRows,
+    actions,
+    ideas: ideaRows,
+    knowledgeCandidates,
+    userChannelPreferences,
+    projectStatuses,
+    handoffStatuses,
+    workOrderOverrides,
+    learningEntryOverrides,
+    promotedReviewActionIds,
+    channelKnowledgePacketStatuses,
+    channelIdeaCandidateStatuses,
+    ideaResearchDossierStatuses,
+    connectorConfigs,
+    connectorJobs,
+    connectorRequests,
+    backendWorkerCycles,
+    agentRuntimeRuns,
+    workflowOutboxItems,
+    workflowOutboxWorkerRuns,
+    auditEvents,
+  });
+
+  const resolveGovernanceApprovalActor = (item: WorkflowOutboxItem) => {
+    const channelId = getRecordText(item.payload, 'channelId');
+    return (
+      channelMemberRows.find((member) => member.channelId === channelId && member.isAdmin) ??
+      channelMemberRows.find((member) => member.channelId === channelId && member.kind === 'human')
+    );
+  };
+
+  const handleGovernanceApprovalDecision = async (
+    outboxItemId: string,
+    decision: GovernanceApprovalDecision,
+  ) => {
+    const item = workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
+
+    if (!item) {
+      return;
+    }
+
+    const actor = resolveGovernanceApprovalActor(item);
+    if (!actor) {
+      return;
+    }
+
+    const rejectionReason = decision === 'reject' ? '频道管理员拒绝该治理动作' : undefined;
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.decideGovernanceApproval(outboxItemId, {
+          actorId: actor.id,
+          decision,
+          rejectionReason,
+        });
+        applySnapshotToState(response.snapshot);
+        setIsAiEventPanelOpen(true);
+        setIsAiEventPanelDismissed(false);
+      } catch {
+        return;
+      }
+      return;
+    }
+
+    try {
+      const result = applyGovernanceApprovalDecision({
+        actorId: actor.id,
+        decision,
+        now: new Date().toISOString(),
+        outboxItemId,
+        rejectionReason,
+        snapshot: buildCurrentSnapshot(),
+      });
+      applySnapshotToState(result.snapshot);
+      setIsAiEventPanelOpen(true);
+      setIsAiEventPanelDismissed(false);
+    } catch {
+      return;
+    }
+  };
+
   return (
     <div className="app-shell">
       <aside className="sidebar" aria-label="主导航">
@@ -2620,6 +2725,7 @@ function App() {
             workflowOutboxSummary={workflowOutboxSummary}
             workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
             backendResourceCatalog={backendResourceCatalog}
+            onDecideGovernanceApproval={handleGovernanceApprovalDecision}
             onFailJob={handleFailConnectorJob}
             onMarkConfigured={handleMarkConnectorConfigured}
             onOpenPipeline={() => openWorkspaceView('pipeline')}
@@ -5980,6 +6086,7 @@ function ConnectorJobsView({
   workflowOutboxItems,
   workflowOutboxSummary,
   workflowOutboxWorkerRuns,
+  onDecideGovernanceApproval,
   onFailJob,
   onMarkConfigured,
   onOpenPipeline,
@@ -6007,6 +6114,7 @@ function ConnectorJobsView({
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxSummary: WorkflowOutboxSummary;
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  onDecideGovernanceApproval: (itemId: string, decision: GovernanceApprovalDecision) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
   onOpenPipeline: () => void;
@@ -6303,6 +6411,22 @@ function ConnectorJobsView({
                     <span>要求角色 {request.requiredRole}</span>
                     <span>原因 {request.reason || '等待管理员确认'}</span>
                   </div>
+                </div>
+                <div className="workflow-actions connector-job-actions">
+                  <button
+                    className="primary-action"
+                    onClick={() => onDecideGovernanceApproval(request.id, 'approve')}
+                    type="button"
+                  >
+                    批准
+                  </button>
+                  <button
+                    className="ghost-action"
+                    onClick={() => onDecideGovernanceApproval(request.id, 'reject')}
+                    type="button"
+                  >
+                    拒绝
+                  </button>
                 </div>
               </article>
             ))}

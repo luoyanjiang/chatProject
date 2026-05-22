@@ -1,0 +1,244 @@
+import {
+  inviteHumanMemberToChannel,
+  removeChannelMemberFromChannel,
+  updateChannelMemberRole,
+  type ChannelParticipantMutationResult,
+} from './channelParticipants';
+import type { CognitiveOsSnapshot } from './mockApi';
+import type { AuditEvent, ChannelMember, ChannelMessage } from './types';
+import { transitionWorkflowOutboxItem, type WorkflowOutboxItem } from './workflowOutbox';
+
+export type GovernanceApprovalDecision = 'approve' | 'reject';
+
+export interface ApplyGovernanceApprovalDecisionInput {
+  actorId: string;
+  decision: GovernanceApprovalDecision;
+  now: string;
+  outboxItemId: string;
+  rejectionReason?: string;
+  snapshot: CognitiveOsSnapshot;
+}
+
+export interface ApplyGovernanceApprovalDecisionResult {
+  auditEvents: AuditEvent[];
+  message?: ChannelMessage;
+  snapshot: CognitiveOsSnapshot;
+  outboxItem: WorkflowOutboxItem;
+}
+
+const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const payloadText = (payload: Record<string, unknown>, key: string) =>
+  typeof payload[key] === 'string' ? payload[key] : undefined;
+
+const payloadRecord = (payload: Record<string, unknown>, key: string) =>
+  payload[key] && typeof payload[key] === 'object' && !Array.isArray(payload[key])
+    ? (payload[key] as Record<string, unknown>)
+    : {};
+
+const pushAuditEvents = (current: AuditEvent[], events: AuditEvent[]) =>
+  [...events, ...current.filter((event) => events.every((nextEvent) => nextEvent.id !== event.id))].slice(0, 50);
+
+const replaceOutboxItem = (items: WorkflowOutboxItem[], nextItem: WorkflowOutboxItem) =>
+  items.map((item) => (item.id === nextItem.id ? nextItem : item));
+
+const appendReviewPayload = (
+  item: WorkflowOutboxItem,
+  input: {
+    actor: ChannelMember;
+    decision: GovernanceApprovalDecision;
+    now: string;
+    rejectionReason?: string;
+  },
+) => ({
+  ...item,
+  payload: {
+    ...item.payload,
+    approvalDecision: input.decision === 'approve' ? 'approved' : 'rejected',
+    reviewedAt: input.now,
+    reviewedBy: input.actor.name,
+    reviewedById: input.actor.id,
+    ...(input.rejectionReason ? { rejectionReason: input.rejectionReason } : {}),
+  },
+});
+
+const buildApprovalAuditEvent = ({
+  actor,
+  decision,
+  item,
+  now,
+  rejectionReason,
+}: {
+  actor: ChannelMember;
+  decision: GovernanceApprovalDecision;
+  item: WorkflowOutboxItem;
+  now: string;
+  rejectionReason?: string;
+}): AuditEvent => {
+  const targetId = payloadText(item.payload, 'targetId') ?? item.sourceId;
+  const targetType = payloadText(item.payload, 'targetType') ?? 'ChannelMember';
+  const actionLabel = decision === 'approve' ? '批准' : '拒绝';
+
+  return {
+    id: `audit-${item.id}-${decision}-${compactTimestamp(now)}`,
+    action: decision === 'approve' ? 'governance.approval_approved' : 'governance.approval_rejected',
+    actor: actor.name,
+    targetId,
+    targetType: targetType === 'ChannelMember' ? 'ChannelMember' : 'Channel',
+    summary:
+      decision === 'approve'
+        ? `${actor.name} ${actionLabel}${item.summary}`
+        : `${actor.name} ${actionLabel}${item.summary}${rejectionReason ? `：${rejectionReason}` : ''}`,
+    createdAt: now,
+  };
+};
+
+const applyParticipantMutation = (
+  snapshot: CognitiveOsSnapshot,
+  result: ChannelParticipantMutationResult,
+  mode: 'upsert' | 'remove',
+): CognitiveOsSnapshot => ({
+  ...snapshot,
+  channels: snapshot.channels.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
+  channelMembers:
+    mode === 'remove'
+      ? snapshot.channelMembers.filter((member) => member.id !== result.member.id)
+      : [result.member, ...snapshot.channelMembers.filter((member) => member.id !== result.member.id)],
+  channelMessages: [result.message, ...snapshot.channelMessages.filter((message) => message.id !== result.message.id)],
+});
+
+const executeApprovedGovernanceRequest = (
+  snapshot: CognitiveOsSnapshot,
+  item: WorkflowOutboxItem,
+  actor: ChannelMember,
+  now: string,
+) => {
+  const channelId = payloadText(item.payload, 'channelId');
+  const operation = payloadText(item.payload, 'operation');
+  const requestPayload = payloadRecord(item.payload, 'requestPayload');
+  const channel = snapshot.channels.find((candidate) => candidate.id === channelId);
+
+  if (!channel) {
+    throw new Error('Approval channel was not found.');
+  }
+
+  if (operation === 'channel_member_invite') {
+    return {
+      mode: 'upsert' as const,
+      result: inviteHumanMemberToChannel({
+        actorId: actor.id,
+        actorName: actor.name,
+        channel,
+        existingMembers: snapshot.channelMembers,
+        memberName: payloadText(requestPayload, 'memberName'),
+        now,
+        role: payloadText(requestPayload, 'role'),
+      }),
+    };
+  }
+
+  if (operation === 'channel_member_manage') {
+    const memberId = payloadText(requestPayload, 'memberId') ?? payloadText(item.payload, 'targetId');
+    const member = snapshot.channelMembers.find(
+      (candidate) => candidate.id === memberId && candidate.channelId === channel.id,
+    );
+
+    if (!member) {
+      throw new Error('Approval target member was not found.');
+    }
+
+    if (requestPayload.method === 'DELETE') {
+      return {
+        mode: 'remove' as const,
+        result: removeChannelMemberFromChannel({
+          actorId: actor.id,
+          actorName: actor.name,
+          channel,
+          member,
+          now,
+        }),
+      };
+    }
+
+    return {
+      mode: 'upsert' as const,
+      result: updateChannelMemberRole({
+        actorId: actor.id,
+        actorName: actor.name,
+        channel,
+        member,
+        now,
+        role: payloadText(requestPayload, 'role') ?? member.role,
+      }),
+    };
+  }
+
+  throw new Error(`Unsupported governance operation ${operation ?? 'unknown'}.`);
+};
+
+export function applyGovernanceApprovalDecision({
+  actorId,
+  decision,
+  now,
+  outboxItemId,
+  rejectionReason,
+  snapshot,
+}: ApplyGovernanceApprovalDecisionInput): ApplyGovernanceApprovalDecisionResult {
+  const item = snapshot.workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
+
+  if (!item || item.kind !== 'human_approval' || item.sourceType !== 'GovernanceDecision') {
+    throw new Error('Governance approval request was not found.');
+  }
+
+  if (item.status === 'succeeded') {
+    throw new Error('Governance approval request is already closed.');
+  }
+
+  const channelId = payloadText(item.payload, 'channelId');
+  const actor = snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
+
+  if (!actor?.isAdmin) {
+    throw new Error('Only channel admins can decide governance approval requests.');
+  }
+
+  const reviewedItem = appendReviewPayload(item, {
+    actor,
+    decision,
+    now,
+    rejectionReason,
+  });
+  const closedItem = transitionWorkflowOutboxItem(reviewedItem, 'succeed', now);
+  const approvalAuditEvent = buildApprovalAuditEvent({
+    actor,
+    decision,
+    item,
+    now,
+    rejectionReason,
+  });
+
+  if (decision === 'reject') {
+    return {
+      auditEvents: [approvalAuditEvent],
+      outboxItem: closedItem,
+      snapshot: {
+        ...snapshot,
+        workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+        auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent]),
+      },
+    };
+  }
+
+  const mutation = executeApprovedGovernanceRequest(snapshot, item, actor, now);
+  const snapshotWithMutation = applyParticipantMutation(snapshot, mutation.result, mutation.mode);
+
+  return {
+    auditEvents: [approvalAuditEvent, mutation.result.auditEvent],
+    message: mutation.result.message,
+    outboxItem: closedItem,
+    snapshot: {
+      ...snapshotWithMutation,
+      workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+      auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent, mutation.result.auditEvent]),
+    },
+  };
+}

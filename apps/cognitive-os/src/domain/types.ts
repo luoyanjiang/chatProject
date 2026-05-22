@@ -645,6 +645,8 @@ export interface AuditEvent {
     | 'channel.member_invitation_revoked'
     | 'channel.member_role_updated'
     | 'channel.member_removed'
+    | 'governance.approval_approved'
+    | 'governance.approval_rejected'
     | 'channel_knowledge.approved'
     | 'channel_knowledge.rejected'
     | 'external_source.created'
