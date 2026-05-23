@@ -59,3 +59,50 @@ Smoke flows:
 - Vite still warns that the main JS chunk is larger than 500 kB. This is not a regression, but future work should split settings/operations and heavy workflow panels.
 - `learning-impact` currently persists the updated idea/opportunity/signal state through resource mutation batches; a later production backend should make this command transactional in the database.
 - `operations/innovation` returns the innovation summary and innovation-related failure signals. The main UI still primarily hydrates from `worker-operations`; a future backend-mode pass can switch the operations view to the narrower endpoint where appropriate.
+
+## Follow-up Progress: Knowledge Callback Loop
+
+Additional commits after the first overnight handoff:
+
+- `6a9c2c2 Hydrate backend innovation operations`
+- `32c3a28 Split frontend vendor chunks`
+- `0622e05 Add knowledge platform callback command`
+- `a519af0 Show knowledge callback inbox`
+- `6049d8c Close knowledge callback approval loop`
+- `8f17ca0 Add knowledge callback demo trigger`
+- `3fb7989 Add knowledge callback relay service`
+
+What changed:
+
+- Frontend backend mode now hydrates `GET /api/workspaces/:workspaceId/operations/innovation` and labels whether the operations view is using backend read model or local projection.
+- Vite vendor chunking now separates React and icon dependencies; the previous >500 kB build warning is gone.
+- Knowledge platform callbacks now have a full command boundary:
+  - `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback`
+  - writes `KnowledgeInteractionRecord`
+  - generates permission-scoped `Signal`
+  - links related `Opportunity`
+  - queues conflict callbacks into human approval outbox
+  - persists all changes through resource mutation batches
+- Knowledge Assets page now shows a "知识平台回调收件箱" and a "接收示例回调" button for local acceptance testing.
+- Governance approval can now approve/reject `KnowledgeInteractionRecord` approval requests, and writes the reviewed interaction back to normalized resources.
+- Added independent relay service:
+  - `npm run knowledge-callback`
+  - `server/knowledgePlatformCallbackService.ts`
+  - documented in `docs/cognitive-os-backend-service.md`
+
+Latest verification:
+
+- `npm test`: 47 files, 294 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed without the prior large chunk warning.
+- `git diff --check`: passed.
+- Browser smoke:
+  - `/tmp/cognitive-os-knowledge-callback-inbox.png`
+  - `/tmp/cognitive-os-knowledge-callback-demo.png`
+
+Suggested next tasks:
+
+- Add a real knowledge platform connector adapter with auth, retry policy and signature validation.
+- Add backend idempotent replay test for duplicate `knowledge-platform-callback` payloads.
+- Extend the approval detail drawer with knowledge-specific fields: ontology refs, source refs, generated signal, and affected Opportunity.
+- Add a post-approval effect for approved knowledge conflicts: mark generated risk Signal as triaged and unblock quality gate when the conflict is resolved.
