@@ -708,6 +708,26 @@ describe('cognitive os backend api client', () => {
             resource: body,
           });
         }
+        if (url.endsWith('/resource-mutations/run-batch')) {
+          return jsonResponse({
+            receipt: {
+              id: body.id,
+              idempotencyKey: body.idempotencyKey,
+              operation: body.operation,
+              status: 'succeeded',
+              startedAt: body.startedAt,
+              completedAt: body.startedAt,
+              succeededCount: body.steps.length,
+              failedCount: 0,
+              skippedCount: 0,
+              steps: body.steps.map((step: { id: string }) => ({
+                completedAt: body.startedAt,
+                id: step.id,
+                status: 'succeeded',
+              })),
+            },
+          });
+        }
         if (url.endsWith('/resources/channel_members')) {
           return jsonResponse(snapshot.channelMembers);
         }
@@ -745,6 +765,23 @@ describe('cognitive os backend api client', () => {
       updatedAt: '2026-05-21T12:10:00.000Z',
       retryable: false,
     });
+    const receipt = await resourceApi.runResourceMutationBatch({
+      id: 'resource-batch-api-client',
+      idempotencyKey: 'resource-batch:api-client',
+      operation: 'API client batch',
+      startedAt: '2026-05-21T12:11:00.000Z',
+      steps: [
+        {
+          id: 'patch-channel',
+          operation: 'patch',
+          tableName: 'channels',
+          resourceId: 'channel-sales',
+          patch: {
+            summary: '批次 API 更新频道摘要。',
+          },
+        },
+      ],
+    });
 
     expect(channel).toMatchObject({ id: 'channel-sales' });
     expect(members.every((item) => item.channelId === 'channel-sales')).toBe(true);
@@ -757,6 +794,11 @@ describe('cognitive os backend api client', () => {
     expect(connectorJob).toMatchObject({
       id: 'job-api-client',
       status: 'queued',
+    });
+    expect(receipt).toMatchObject({
+      id: 'resource-batch-api-client',
+      status: 'succeeded',
+      succeededCount: 1,
     });
     expect(requests).toEqual([
       {
@@ -797,6 +839,27 @@ describe('cognitive os backend api client', () => {
           queuedAt: '2026-05-21T12:10:00.000Z',
           updatedAt: '2026-05-21T12:10:00.000Z',
           retryable: false,
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resource-mutations/run-batch',
+        method: 'POST',
+        body: {
+          id: 'resource-batch-api-client',
+          idempotencyKey: 'resource-batch:api-client',
+          operation: 'API client batch',
+          startedAt: '2026-05-21T12:11:00.000Z',
+          steps: [
+            {
+              id: 'patch-channel',
+              operation: 'patch',
+              tableName: 'channels',
+              resourceId: 'channel-sales',
+              patch: {
+                summary: '批次 API 更新频道摘要。',
+              },
+            },
+          ],
         },
       },
     ]);

@@ -305,6 +305,163 @@ describe('cognitive os backend service', () => {
     expect(blockedPayload.error).toContain('read-only');
   });
 
+  it('runs normalized resource mutation batches with auditable receipts', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-batch': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:09:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-batch/resource-mutations/run-batch', {
+        id: 'resource-batch-channel-update',
+        idempotencyKey: 'resource-batch:channel-update:channel-sales',
+        operation: '更新频道摘要',
+        startedAt: '2026-05-21T12:09:00.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: '后端批次资源 API 已可持久化频道摘要。',
+            },
+          },
+          {
+            id: 'upsert-audit',
+            operation: 'upsert',
+            tableName: 'audit_events',
+            resourceId: 'audit-resource-batch-channel-update',
+            row: {
+              id: 'audit-resource-batch-channel-update',
+              action: 'channel.restored',
+              actor: 'system-admin',
+              targetId: 'channel-sales',
+              targetType: 'Channel',
+              summary: '后端批次资源 API 写入频道摘要。',
+              createdAt: '2026-05-21T12:09:00.000Z',
+            },
+          },
+        ],
+      }),
+    );
+    const payload = await readJson<{
+      receipt: {
+        status: string;
+        succeededCount: number;
+        steps: Array<{ id: string; status: string }>;
+      };
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-resource-batch');
+
+    expect(response.status).toBe(200);
+    expect(payload.receipt).toMatchObject({
+      status: 'succeeded',
+      succeededCount: 2,
+      steps: [
+        expect.objectContaining({ id: 'patch-channel-summary', status: 'succeeded' }),
+        expect.objectContaining({ id: 'upsert-audit', status: 'succeeded' }),
+      ],
+    });
+    expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
+      summary: '后端批次资源 API 已可持久化频道摘要。',
+    });
+    expect(reloaded.auditEvents.find((event) => event.id === 'audit-resource-batch-channel-update')).toMatchObject({
+      summary: '后端批次资源 API 写入频道摘要。',
+    });
+  });
+
+  it('returns partial receipts when backend resource mutation batches fail', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-batch-failed': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:11:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-batch-failed/resource-mutations/run-batch', {
+        id: 'resource-batch-partial',
+        idempotencyKey: 'resource-batch:partial:channel-sales',
+        operation: '测试部分失败',
+        startedAt: '2026-05-21T12:11:00.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: '这个步骤已写入，但后续只读资源会失败。',
+            },
+          },
+          {
+            id: 'write-generated-package',
+            operation: 'upsert',
+            tableName: 'project_initiation_packages',
+            resourceId: 'pip-idea-roi',
+            row: {
+              packageId: 'pip-idea-roi',
+              status: 'approved',
+            },
+          },
+          {
+            id: 'upsert-audit',
+            operation: 'upsert',
+            tableName: 'audit_events',
+            resourceId: 'audit-should-be-skipped',
+            row: {
+              id: 'audit-should-be-skipped',
+              action: 'channel.restored',
+              actor: 'system-admin',
+              targetId: 'channel-sales',
+              targetType: 'Channel',
+              summary: '这个审计事件应被跳过。',
+              createdAt: '2026-05-21T12:11:00.000Z',
+            },
+          },
+        ],
+      }),
+    );
+    const payload = await readJson<{
+      error: string;
+      receipt: {
+        status: string;
+        succeededCount: number;
+        failedCount: number;
+        skippedCount: number;
+        steps: Array<{ id: string; status: string; errorMessage?: string }>;
+      };
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-resource-batch-failed');
+
+    expect(response.status).toBe(409);
+    expect(payload.error).toContain('后端资源批次写入失败');
+    expect(payload.receipt).toMatchObject({
+      status: 'partial',
+      succeededCount: 1,
+      failedCount: 1,
+      skippedCount: 1,
+      steps: [
+        expect.objectContaining({ id: 'patch-channel-summary', status: 'succeeded' }),
+        expect.objectContaining({
+          id: 'write-generated-package',
+          status: 'failed',
+          errorMessage: expect.stringContaining('read-only'),
+        }),
+        expect.objectContaining({ id: 'upsert-audit', status: 'skipped' }),
+      ],
+    });
+    expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
+      summary: '这个步骤已写入，但后续只读资源会失败。',
+    });
+    expect(reloaded.auditEvents.some((event) => event.id === 'audit-should-be-skipped')).toBe(false);
+  });
+
   it('invites and resolves channel members through backend invitation endpoints', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

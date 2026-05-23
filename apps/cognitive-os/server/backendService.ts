@@ -6,6 +6,12 @@ import {
   verifyAdminApprovalToken,
 } from '../src/domain/identityAccess';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
+import {
+  BackendResourceMutationBatchError,
+  runBackendResourceMutationBatch,
+  type BackendResourceMutationApi,
+  type BackendResourceMutationStep,
+} from '../src/domain/backendResourceMutations';
 import type {
   AuditEvent,
   Channel,
@@ -210,6 +216,110 @@ const upsertResourceRow = (
       row: unknown,
     ) => Promise<unknown>
   )(workspaceId, tableName, row);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const buildResourceMutationApi = (
+  repository: SnapshotResourceRepository,
+  workspaceId: string,
+): BackendResourceMutationApi => ({
+  patchResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string, patch: Partial<Row>) => {
+    const existing = await repository.get(workspaceId, tableName, resourceId);
+
+    if (!existing) {
+      throw new Error(`${resourceId} was not found.`);
+    }
+
+    const row = { ...(existing as object), ...(patch as object) };
+    const bodyResourceId = getResourceLikeId(row);
+    if (bodyResourceId && bodyResourceId !== resourceId) {
+      throw new Error(`Resource id ${bodyResourceId} does not match path id ${resourceId}.`);
+    }
+
+    return upsertResourceRow(repository, workspaceId, tableName, row) as Promise<Row>;
+  },
+  upsertResource: async <Row = unknown>(tableName: ResourceTableName, row: Row, resourceId?: string) => {
+    const bodyResourceId = getResourceLikeId(row);
+    const resolvedResourceId = resourceId ?? bodyResourceId;
+
+    if (!resolvedResourceId) {
+      throw new Error('Resource id is required.');
+    }
+
+    if (bodyResourceId && bodyResourceId !== resolvedResourceId) {
+      throw new Error(`Resource id ${bodyResourceId} does not match path id ${resolvedResourceId}.`);
+    }
+
+    return upsertResourceRow(repository, workspaceId, tableName, {
+      ...(row as object),
+      ...(!bodyResourceId ? { id: resolvedResourceId } : {}),
+    }) as Promise<Row>;
+  },
+});
+
+const parseResourceMutationBatchSteps = (
+  rawSteps: unknown,
+): { steps: BackendResourceMutationStep[]; error?: undefined } | { steps?: undefined; error: string } => {
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+    return { error: 'Resource mutation batch steps are required.' };
+  }
+
+  const steps: BackendResourceMutationStep[] = [];
+
+  for (const [index, step] of rawSteps.entries()) {
+    if (!isRecord(step)) {
+      return { error: `Resource mutation batch step ${index + 1} must be an object.` };
+    }
+
+    const { id, operation, resourceId, tableName } = step;
+    if (typeof id !== 'string' || !id) {
+      return { error: `Resource mutation batch step ${index + 1} id is required.` };
+    }
+    if (operation !== 'patch' && operation !== 'upsert') {
+      return { error: `Resource mutation batch step ${id} operation must be patch or upsert.` };
+    }
+    if (typeof tableName !== 'string' || !isResourceTableName(tableName)) {
+      return { error: `Resource mutation batch step ${id} table is not defined.` };
+    }
+    if (resourceId !== undefined && typeof resourceId !== 'string') {
+      return { error: `Resource mutation batch step ${id} resourceId must be a string.` };
+    }
+
+    if (operation === 'patch') {
+      if (!resourceId) {
+        return { error: `Resource mutation batch step ${id} resourceId is required for patch.` };
+      }
+      if (!isRecord(step.patch)) {
+        return { error: `Resource mutation batch step ${id} patch body is required.` };
+      }
+      const patch = step.patch;
+
+      steps.push({
+        id,
+        operation,
+        resourceId,
+        tableName,
+        run: (api) => api.patchResource(tableName, resourceId, patch),
+      });
+      continue;
+    }
+
+    if (!isRecord(step.row)) {
+      return { error: `Resource mutation batch step ${id} row body is required.` };
+    }
+
+    steps.push({
+      id,
+      operation,
+      resourceId,
+      tableName,
+      run: (api) => api.upsertResource(tableName, step.row, resourceId),
+    });
+  }
+
+  return { steps };
+};
 
 const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
   const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
@@ -484,6 +594,59 @@ export function createCognitiveOsBackendService(
         const snapshot = await store.getSnapshot(resourcesMatch[1]);
 
         return jsonResponse(buildBackendResourceCatalog(snapshot));
+      }
+
+      const resourceMutationBatchMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/resource-mutations\/run-batch$/,
+      );
+      if (resourceMutationBatchMatch && request.method === 'POST') {
+        const workspaceId = resourceMutationBatchMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body)) {
+          return jsonResponse({ error: 'Resource mutation batch body is required.' }, 400);
+        }
+
+        const { id, idempotencyKey, operation, startedAt } = body;
+        if (typeof id !== 'string' || !id) {
+          return jsonResponse({ error: 'Resource mutation batch id is required.' }, 400);
+        }
+        if (typeof idempotencyKey !== 'string' || !idempotencyKey) {
+          return jsonResponse({ error: 'Resource mutation batch idempotencyKey is required.' }, 400);
+        }
+        if (typeof operation !== 'string' || !operation) {
+          return jsonResponse({ error: 'Resource mutation batch operation is required.' }, 400);
+        }
+        if (startedAt !== undefined && typeof startedAt !== 'string') {
+          return jsonResponse({ error: 'Resource mutation batch startedAt must be a string.' }, 400);
+        }
+
+        const parsedSteps = parseResourceMutationBatchSteps(body.steps);
+        if (parsedSteps.error || !parsedSteps.steps) {
+          return jsonResponse({ error: parsedSteps.error }, 400);
+        }
+        const steps = parsedSteps.steps;
+
+        try {
+          const receipt = await runBackendResourceMutationBatch(
+            buildResourceMutationApi(resourceRepository, workspaceId),
+            {
+              id,
+              idempotencyKey,
+              operation,
+              startedAt,
+              steps,
+            },
+          );
+
+          return jsonResponse({ receipt });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Resource mutation batch failed.' }, 400);
+        }
       }
 
       const genericResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/resources\/([^/]+)(?:\/([^/]+))?$/);

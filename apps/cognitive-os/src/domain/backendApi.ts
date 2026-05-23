@@ -9,6 +9,7 @@ import {
 import type { WorkflowEffect } from './workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type {
   AuditEvent,
   AgentRuntimeRun,
@@ -330,6 +331,30 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                             ? AuditEvent
                                             : unknown;
 
+export type CognitiveOsBackendResourceMutationBatchStep =
+  | {
+      id: string;
+      operation: 'patch';
+      patch: Record<string, unknown>;
+      resourceId: string;
+      tableName: CognitiveOsBackendResourceTableName;
+    }
+  | {
+      id: string;
+      operation: 'upsert';
+      resourceId?: string;
+      row: Record<string, unknown>;
+      tableName: CognitiveOsBackendResourceTableName;
+    };
+
+export interface CognitiveOsBackendResourceMutationBatchRequest {
+  id: string;
+  idempotencyKey: string;
+  operation: string;
+  startedAt?: string;
+  steps: CognitiveOsBackendResourceMutationBatchStep[];
+}
+
 export interface CognitiveOsBackendResourceApi {
   getHealth: () => Promise<CognitiveOsBackendHealth>;
   getApiContract: () => Promise<CognitiveOsApiContract>;
@@ -364,6 +389,9 @@ export interface CognitiveOsBackendResourceApi {
     resourceId: string,
     patch: Partial<Row>,
   ) => Promise<Row>;
+  runResourceMutationBatch: (
+    request: CognitiveOsBackendResourceMutationBatchRequest,
+  ) => Promise<BackendResourceMutationBatchReceipt>;
   mintAdminApprovalToken: (request: AdminApprovalTokenMintRequest) => Promise<AdminApprovalToken>;
   loadPostLaunchReview: (
     ideaId: string,
@@ -426,6 +454,9 @@ const genericResourcePath = (
     workspaceId,
     `/resources/${encodeURIComponent(tableName)}${resourceId ? `/${encodeURIComponent(resourceId)}` : ''}`,
   );
+
+const resourceMutationBatchPath = (baseUrl: string, workspaceId: string) =>
+  workspaceResourcePath(baseUrl, workspaceId, '/resource-mutations/run-batch');
 
 const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
@@ -803,6 +834,13 @@ export function createCognitiveOsBackendResourceApi(
       resourceId: string,
       patch: Partial<Row>,
     ) => mutateResource<Row>(tableName, 'PATCH', patch, resourceId),
+    runResourceMutationBatch: async (request) =>
+      readJson<{ receipt: BackendResourceMutationBatchReceipt }>(
+        await fetchFn(resourceMutationBatchPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ).then((payload) => payload.receipt),
     mintAdminApprovalToken: async (request) =>
       readJson<AdminApprovalToken>(
         await fetchFn(adminApprovalTokenPath(options.baseUrl, workspaceId), {
