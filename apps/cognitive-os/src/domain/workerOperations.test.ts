@@ -14,7 +14,7 @@ import {
   createGovernanceApprovalOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
-import { buildWorkerOperationsOverview } from './workerOperations';
+import { buildWorkerOperationsOverview, mergeInnovationOperationsReadModel } from './workerOperations';
 
 describe('worker operations overview', () => {
   it('summarizes backend cycles, connector jobs, retryable outbox failures, and dead letters', () => {
@@ -304,6 +304,100 @@ describe('worker operations overview', () => {
         }),
       ]),
     );
+  });
+
+  it('overlays backend innovation operations without dropping infrastructure failures', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const failedOutbox = transitionWorkflowOutboxItem(
+      createActionApprovalOutboxItem(snapshot.actions[0], 'channel-admin', 'approve', '2026-05-21T12:01:00.000Z'),
+      'fail',
+      '2026-05-21T12:02:00.000Z',
+      '外部审批归档失败',
+    );
+    const localOverview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      knowledgeInteractions: [
+        {
+          id: 'local-knowledge-failure',
+          direction: 'knowledge_to_cognitive_os',
+          status: 'failed',
+          summary: '本地投影中的知识失败',
+          ontologyRefs: [],
+          sourceRefs: [],
+          createdAt: '2026-05-21T12:00:00.000Z',
+          updatedAt: '2026-05-21T12:00:00.000Z',
+        },
+      ],
+      now: '2026-05-21T12:08:00.000Z',
+      signals: [
+        {
+          ...snapshot.signals[0],
+          id: 'local-restricted-signal',
+          heat: 92,
+          recommendedAction: 'request_human_review',
+          sensitivity: 'restricted',
+        },
+      ],
+      workflowOutboxItems: [failedOutbox],
+      workflowOutboxWorkerRuns: [],
+    });
+    const merged = mergeInnovationOperationsReadModel(localOverview, {
+      failureSignals: [
+        {
+          affectedObjectLabel: '后端机会对象',
+          id: 'backend-knowledge-failure',
+          label: 'knowledge platform · failed',
+          ownerRole: '知识库联络人',
+          reason: '后端 read model 中的知识失败',
+          retryable: true,
+          severity: 'critical',
+          source: 'knowledge_platform',
+        },
+      ],
+      summary: {
+        agentTraces: {
+          approvalRequired: 1,
+          highRisk: 1,
+          total: 2,
+        },
+        knowledgeInteractions: {
+          failed: 1,
+          pending: 0,
+          synced: 0,
+          total: 1,
+        },
+        opportunities: {
+          archivedOrDismissed: 0,
+          inProject: 0,
+          readyForProject: 1,
+          reviewing: 0,
+          total: 3,
+        },
+        signals: {
+          highHeat: 2,
+          pendingHumanReview: 1,
+          restricted: 1,
+          total: 5,
+        },
+      },
+    });
+
+    expect(merged.innovationSummary.signals.total).toBe(5);
+    expect(merged.failureSignals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: failedOutbox.id,
+          source: 'workflow_outbox',
+        }),
+        expect.objectContaining({
+          id: 'backend-knowledge-failure',
+          source: 'knowledge_platform',
+        }),
+      ]),
+    );
+    expect(merged.failureSignals.some((signal) => signal.id === 'local-knowledge-failure')).toBe(false);
+    expect(merged.failureSignals.some((signal) => signal.id === 'local-restricted-signal')).toBe(false);
   });
 
   it('surfaces closed governance approvals as a review history', () => {

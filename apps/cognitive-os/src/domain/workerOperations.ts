@@ -119,6 +119,11 @@ export interface InnovationOperationsSummary {
   };
 }
 
+export interface InnovationOperationsReadModel {
+  failureSignals: WorkerOperationsFailureSignal[];
+  summary: InnovationOperationsSummary;
+}
+
 export interface WorkerOperationsAuditTrace {
   id: string;
   action: AuditEvent['action'];
@@ -587,5 +592,28 @@ export function buildWorkerOperationsOverview({
       opportunities,
       signals,
     }),
+  };
+}
+
+const innovationFailureSignalSources = new Set<WorkerOperationsFailureSignal['source']>([
+  'innovation_signal',
+  'knowledge_platform',
+]);
+
+export function mergeInnovationOperationsReadModel(
+  overview: WorkerOperationsOverview,
+  readModel?: InnovationOperationsReadModel,
+): WorkerOperationsOverview {
+  if (!readModel) {
+    return overview;
+  }
+
+  return {
+    ...overview,
+    failureSignals: [
+      ...overview.failureSignals.filter((signal) => !innovationFailureSignalSources.has(signal.source)),
+      ...readModel.failureSignals,
+    ],
+    innovationSummary: readModel.summary,
   };
 }

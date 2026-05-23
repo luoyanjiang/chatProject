@@ -227,7 +227,7 @@ describe('backend resource hydration', () => {
       ],
     };
     const requestedTables: CognitiveOsBackendResourceTableName[] = [];
-    const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listWorkerOperations'> = {
+    const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listInnovationOperations' | 'listWorkerOperations'> = {
       listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) => {
         requestedTables.push(tableName);
         const resourcesByTable: Partial<Record<CognitiveOsBackendResourceTableName, unknown[]>> = {
@@ -258,6 +258,46 @@ describe('backend resource hydration', () => {
         workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
         backendResourceMutationReceipts: [resourceMutationReceipt],
       }),
+      listInnovationOperations: async () => ({
+        failureSignals: [
+          {
+            affectedObjectLabel: 'ROI 证明机会',
+            id: 'knowledge-interaction-failed',
+            label: 'knowledge platform · failed',
+            ownerRole: '知识库联络人',
+            reason: '知识平台本体冲突回调处理失败',
+            retryable: true,
+            severity: 'critical',
+            source: 'knowledge_platform',
+          },
+        ],
+        summary: {
+          agentTraces: {
+            approvalRequired: 0,
+            highRisk: 0,
+            total: 0,
+          },
+          knowledgeInteractions: {
+            failed: 1,
+            pending: 0,
+            synced: 0,
+            total: 1,
+          },
+          opportunities: {
+            archivedOrDismissed: 0,
+            inProject: 0,
+            readyForProject: 0,
+            reviewing: 1,
+            total: 1,
+          },
+          signals: {
+            highHeat: 1,
+            pendingHumanReview: 1,
+            restricted: 1,
+            total: snapshot.signals.length,
+          },
+        },
+      }),
     };
 
     const resources = await loadBackendResourceHydrationInput(api);
@@ -273,6 +313,11 @@ describe('backend resource hydration', () => {
     expect(
       (resources as { backendResourceMutationReceipts?: unknown[] }).backendResourceMutationReceipts,
     ).toEqual([resourceMutationReceipt]);
+    expect(resources.innovationOperations?.failureSignals[0]).toMatchObject({
+      id: 'knowledge-interaction-failed',
+      ownerRole: '知识库联络人',
+    });
+    expect(resources.innovationOperations?.summary.signals.total).toBe(snapshot.signals.length);
     expect(requestedTables).toEqual([
       'channels',
       'channel_members',

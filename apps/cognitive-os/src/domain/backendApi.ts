@@ -10,6 +10,7 @@ import type { WorkflowEffect } from './workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { InnovationOperationsReadModel } from './workerOperations';
 import type {
   AuditEvent,
   AgentRuntimeRun,
@@ -285,6 +286,8 @@ export interface CognitiveOsBackendWorkerOperations {
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
 }
 
+export type CognitiveOsBackendInnovationOperations = InnovationOperationsReadModel;
+
 export type CognitiveOsBackendResourceMutationBatchResult = BackendResourceMutationBatchReceipt & {
   idempotentReplay?: boolean;
 };
@@ -425,6 +428,7 @@ export interface CognitiveOsBackendResourceApi {
   listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
   listAgentRuntimeRuns: () => Promise<AgentRuntimeRun[]>;
   listAgentTraces: () => Promise<AgentTrace[]>;
+  listInnovationOperations: () => Promise<CognitiveOsBackendInnovationOperations>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
   listResources: <TableName extends CognitiveOsBackendResourceTableName>(
     tableName: TableName,
@@ -901,6 +905,7 @@ export function createCognitiveOsBackendResourceApi(
       load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
     listAgentRuntimeRuns: () => load<AgentRuntimeRun[]>('/resources/agent_runtime_runs'),
     listAgentTraces: () => load<AgentTrace[]>('/resources/agent_traces'),
+    listInnovationOperations: () => load<CognitiveOsBackendInnovationOperations>('/operations/innovation'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
     listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) =>
       readJson<Array<CognitiveOsBackendResourceRow<TableName>>>(

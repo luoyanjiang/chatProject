@@ -1,4 +1,5 @@
 import type {
+  CognitiveOsBackendInnovationOperations,
   CognitiveOsBackendResourceApi,
   CognitiveOsBackendResourceTableName,
   CognitiveOsBackendWorkerOperations,
@@ -44,10 +45,14 @@ export interface BackendResourceHydrationInput {
   signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
+  innovationOperations?: CognitiveOsBackendInnovationOperations;
   workerOperations?: CognitiveOsBackendWorkerOperations;
 }
 
-type BackendResourceHydrationApi = Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listWorkerOperations'>;
+type BackendResourceHydrationApi = Pick<
+  CognitiveOsBackendResourceApi,
+  'listInnovationOperations' | 'listResources' | 'listWorkerOperations'
+>;
 
 const resourceStartupTables = [
   'channels',
@@ -114,9 +119,10 @@ const buildConnectorConfigMap = (
 export async function loadBackendResourceHydrationInput(
   api: BackendResourceHydrationApi,
 ): Promise<BackendResourceHydrationInput> {
-  const [resourceRows, workerOperations] = await Promise.all([
+  const [resourceRows, workerOperations, innovationOperations] = await Promise.all([
     Promise.all(resourceStartupTables.map((tableName) => api.listResources(tableName))),
     api.listWorkerOperations(),
+    api.listInnovationOperations(),
   ]);
   const [
     channels,
@@ -168,6 +174,7 @@ export async function loadBackendResourceHydrationInput(
     opportunities,
     signals,
     backendResourceMutationReceipts,
+    innovationOperations,
     workerOperations,
   };
 }

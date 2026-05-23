@@ -666,6 +666,48 @@ describe('cognitive os backend api client', () => {
             backendResourceMutationReceipts: [],
           });
         }
+        if (String(input).endsWith('/operations/innovation')) {
+          return jsonResponse({
+            failureSignals: [
+              {
+                affectedObjectLabel: 'ROI 证明机会',
+                id: 'knowledge-interaction-failed',
+                label: 'knowledge platform · failed',
+                ownerRole: '知识库联络人',
+                reason: '知识平台本体冲突回调处理失败',
+                retryable: true,
+                severity: 'critical',
+                source: 'knowledge_platform',
+              },
+            ],
+            summary: {
+              agentTraces: {
+                approvalRequired: 0,
+                highRisk: 0,
+                total: 1,
+              },
+              knowledgeInteractions: {
+                failed: 1,
+                pending: 0,
+                synced: 0,
+                total: 1,
+              },
+              opportunities: {
+                archivedOrDismissed: 0,
+                inProject: 0,
+                readyForProject: 0,
+                reviewing: 1,
+                total: 1,
+              },
+              signals: {
+                highHeat: 1,
+                pendingHumanReview: 1,
+                restricted: 1,
+                total: 3,
+              },
+            },
+          });
+        }
 
         return jsonResponse([]);
       },
@@ -675,6 +717,7 @@ describe('cognitive os backend api client', () => {
     const ideas = await resourceApi.listIdeas('channel-sales');
     const projectPackages = await resourceApi.listProjectPackages('channel-sales');
     const workerOperations = await resourceApi.listWorkerOperations();
+    const innovationOperations = await resourceApi.listInnovationOperations();
 
     expect(channels.map((channel) => channel.id)).toContain('channel-sales');
     expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
@@ -692,6 +735,19 @@ describe('cognitive os backend api client', () => {
       ],
       backendResourceMutationReceipts: [],
     });
+    expect(innovationOperations).toMatchObject({
+      failureSignals: [
+        expect.objectContaining({
+          id: 'knowledge-interaction-failed',
+          ownerRole: '知识库联络人',
+        }),
+      ],
+      summary: {
+        signals: expect.objectContaining({
+          total: 3,
+        }),
+      },
+    });
     expect(requests).toEqual([
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels',
@@ -707,6 +763,10 @@ describe('cognitive os backend api client', () => {
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/operations/innovation',
         method: 'GET',
       },
     ]);

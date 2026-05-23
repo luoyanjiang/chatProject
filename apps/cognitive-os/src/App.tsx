@@ -120,6 +120,8 @@ import {
 } from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
+  mergeInnovationOperationsReadModel,
+  type InnovationOperationsReadModel,
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
@@ -579,6 +581,9 @@ function App() {
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
+  const [backendInnovationOperations, setBackendInnovationOperations] = useState<
+    InnovationOperationsReadModel | undefined
+  >();
   const [projectApprovalGrants, setProjectApprovalGrants] = useState<Record<string, AdminApprovalToken>>({});
   const [projectApprovalGrantMessages, setProjectApprovalGrantMessages] = useState<Record<string, string>>({});
   const [backendPostLaunchReviewBundles, setBackendPostLaunchReviewBundles] = useState<
@@ -676,12 +681,16 @@ function App() {
       let snapshot = loadedSnapshot;
       if (cognitiveOsResourceApi) {
         try {
-          snapshot = hydrateSnapshotWithBackendResources(
-            snapshot,
-            await loadBackendResourceHydrationInput(cognitiveOsResourceApi),
-          );
+          const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
+          snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
+          if (isMounted) {
+            setBackendInnovationOperations(backendResources.innovationOperations);
+          }
         } catch {
           snapshot = loadedSnapshot;
+          if (isMounted) {
+            setBackendInnovationOperations(undefined);
+          }
         }
 
         const [healthResult, contractResult] = await Promise.allSettled([
@@ -1101,6 +1110,10 @@ function App() {
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
   });
+  const effectiveWorkerOperationsOverview = mergeInnovationOperationsReadModel(
+    workerOperationsOverview,
+    backendInnovationOperations,
+  );
   const externalScannerOperationsOverview = buildExternalScannerOperationsOverview({
     jobs: externalScannerJobRows,
     now: new Date().toISOString(),
@@ -3367,8 +3380,9 @@ function App() {
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
             definitions={connectorDefinitions}
-            operationsOverview={workerOperationsOverview}
+            operationsOverview={effectiveWorkerOperationsOverview}
             externalScannerOperations={externalScannerOperationsOverview}
+            innovationOperationsSource={backendInnovationOperations ? 'backend' : 'local'}
             readinessByTarget={connectorReadinessByTarget}
             records={visibleConnectorJobRecords}
             statusFilter={connectorJobStatusFilter}
@@ -7567,6 +7581,7 @@ function ConnectorJobsView({
   configs,
   definitions,
   externalScannerOperations,
+  innovationOperationsSource,
   operationsOverview,
   readinessByTarget,
   records,
@@ -7597,6 +7612,7 @@ function ConnectorJobsView({
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   definitions: ProjectManagementConnectorDefinition[];
   externalScannerOperations: ExternalScannerOperationsOverview;
+  innovationOperationsSource: 'backend' | 'local';
   operationsOverview: WorkerOperationsOverview;
   readinessByTarget: Record<ProjectManagementTargetSystem, ProjectManagementConnectorReadiness>;
   records: ConnectorJobRecord[];
@@ -7852,6 +7868,7 @@ function ConnectorJobsView({
           </div>
         </div>
         <div className="connector-job-meta">
+          <span>创新数据源 {innovationOperationsSource === 'backend' ? '后端 read model' : '本地投影'}</span>
           <span>待人审 Signal {operationsOverview.innovationSummary.signals.pendingHumanReview}</span>
           <span>可立项机会 {operationsOverview.innovationSummary.opportunities.readyForProject}</span>
           <span>项目中 {operationsOverview.innovationSummary.opportunities.inProject}</span>
