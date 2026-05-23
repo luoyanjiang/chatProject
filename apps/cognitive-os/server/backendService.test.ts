@@ -26,6 +26,7 @@ import {
   type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
+import { MemoryResourceDatabaseAdapter } from './resourceDatabaseAdapter';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const openedServers: Array<{ close: () => Promise<void> }> = [];
@@ -336,6 +337,55 @@ describe('cognitive os backend service', () => {
     expect(calls).toContain('list:channels');
     expect(calls).toContain('upsert:channels');
     expect(calls).toContain('upsert:backend_resource_mutation_receipts');
+  });
+
+  it('serves normalized resource routes from the memory resource database adapter', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:13:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-memory-resource-db', snapshot);
+    const service = createCognitiveOsBackendService({
+      store: new MemoryWorkspaceStore(),
+      now: () => '2026-05-21T12:13:00.000Z',
+      resourceRepository,
+    });
+
+    const channelsResponse = await service.handle(jsonRequest('/api/workspaces/ws-memory-resource-db/channels'));
+    const mutationResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-memory-resource-db/resource-mutations/run-batch', {
+        id: 'resource-batch-memory-db',
+        idempotencyKey: 'resource-batch:memory-db',
+        operation: 'Memory DB 资源写入',
+        startedAt: '2026-05-21T12:13:00.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: 'MemoryResourceDatabaseAdapter 已经承接后端资源写入。',
+            },
+          },
+        ],
+      }),
+    );
+    const channel = await resourceRepository.get('ws-memory-resource-db', 'channels', 'channel-sales');
+    const receipts = await resourceRepository.list('ws-memory-resource-db', 'backend_resource_mutation_receipts');
+
+    expect((await readJson<Array<{ id: string }>>(channelsResponse)).map((item) => item.id)).toContain(
+      'channel-sales',
+    );
+    expect(mutationResponse.status).toBe(200);
+    expect(channel).toMatchObject({
+      id: 'channel-sales',
+      summary: 'MemoryResourceDatabaseAdapter 已经承接后端资源写入。',
+    });
+    expect(receipts[0]).toMatchObject({
+      id: 'resource-batch-memory-db',
+      status: 'succeeded',
+    });
   });
 
   it('writes native resources through normalized resource endpoints and rejects generated read models', async () => {
