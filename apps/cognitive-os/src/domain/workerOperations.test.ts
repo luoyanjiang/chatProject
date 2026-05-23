@@ -308,4 +308,79 @@ describe('worker operations overview', () => {
       relatedRisk: 'high',
     });
   });
+
+  it('summarizes backend resource mutation batch receipts for operations triage', () => {
+    const overview = buildWorkerOperationsOverview({
+      backendResourceMutationReceipts: [
+        {
+          id: 'resource-batch-partial',
+          idempotencyKey: 'resource-batch:partial',
+          operation: '创建频道资源包',
+          status: 'partial',
+          startedAt: '2026-05-21T12:20:00.000Z',
+          completedAt: '2026-05-21T12:20:00.000Z',
+          succeededCount: 1,
+          failedCount: 1,
+          skippedCount: 1,
+          steps: [
+            {
+              id: 'upsert-channel',
+              operation: 'upsert',
+              resourceId: 'channel-growth',
+              tableName: 'channels',
+              status: 'succeeded',
+              completedAt: '2026-05-21T12:20:00.000Z',
+            },
+            {
+              id: 'upsert-member',
+              operation: 'upsert',
+              resourceId: 'member-growth-admin',
+              tableName: 'channel_members',
+              status: 'failed',
+              completedAt: '2026-05-21T12:20:00.000Z',
+              errorMessage: 'HTTP 409',
+            },
+          ],
+        },
+        {
+          id: 'resource-batch-succeeded',
+          idempotencyKey: 'resource-batch:succeeded',
+          operation: '更新频道摘要',
+          status: 'succeeded',
+          startedAt: '2026-05-21T12:10:00.000Z',
+          completedAt: '2026-05-21T12:10:00.000Z',
+          succeededCount: 2,
+          failedCount: 0,
+          skippedCount: 0,
+          steps: [],
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:21:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.health).toBe('attention');
+    expect(overview.resourceMutationSummary).toMatchObject({
+      total: 2,
+      succeeded: 1,
+      partial: 1,
+      failed: 0,
+      latestReceiptId: 'resource-batch-partial',
+    });
+    expect(overview.recentResourceMutationReceipts.map((receipt) => receipt.id)).toEqual([
+      'resource-batch-partial',
+      'resource-batch-succeeded',
+    ]);
+    expect(overview.failureSignals).toEqual([
+      expect.objectContaining({
+        id: 'resource-batch-partial',
+        label: '创建频道资源包 · partial',
+        source: 'backend_resource',
+        reason: '失败 1，跳过 1；首个失败步骤 upsert-member（channel_members:member-growth-admin）- HTTP 409',
+      }),
+    ]);
+  });
 });

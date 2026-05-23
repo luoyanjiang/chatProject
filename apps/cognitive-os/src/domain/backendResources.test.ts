@@ -96,6 +96,29 @@ describe('backend resource boundary', () => {
         ],
         workflowOutboxItems: workerBatch.items,
         workflowOutboxWorkerRuns: [workerBatch.run],
+        backendResourceMutationReceipts: [
+          {
+            id: 'resource-batch-channel-update',
+            idempotencyKey: 'resource-batch:channel-update:channel-sales',
+            operation: '更新频道摘要',
+            status: 'succeeded' as const,
+            startedAt: '2026-05-21T08:08:00.000Z',
+            completedAt: '2026-05-21T08:08:00.000Z',
+            succeededCount: 2,
+            failedCount: 0,
+            skippedCount: 0,
+            steps: [
+              {
+                id: 'patch-channel-summary',
+                operation: 'patch' as const,
+                resourceId: 'channel-sales',
+                tableName: 'channels' as const,
+                status: 'succeeded' as const,
+                completedAt: '2026-05-21T08:08:00.000Z',
+              },
+            ],
+          },
+        ],
       },
       packet,
       channelObjectIndexes,
@@ -139,6 +162,11 @@ describe('backend resource boundary', () => {
     expect(resources.agentRuntimeRuns[0]).toMatchObject({
       id: 'agent-run-daily-summary-channel-sales',
       taskKind: 'daily_summary',
+    });
+    expect(resources.backendResourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-channel-update',
+      status: 'succeeded',
+      succeededCount: 2,
     });
     expect(resources.auditEvents).toEqual(snapshot.auditEvents);
   });
@@ -247,6 +275,12 @@ describe('backend resource boundary', () => {
     expect(byKey.get('agent_runtime_runs')).toMatchObject({
       aggregateRoot: 'AgentRuntimeRun',
       collectionName: 'agent_runtime_runs',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
+    expect(byKey.get('backend_resource_mutation_receipts')).toMatchObject({
+      aggregateRoot: 'BackendResourceMutationBatchReceipt',
+      collectionName: 'backend_resource_mutation_receipts',
       count: 1,
       writeModel: 'append_only_audit',
     });

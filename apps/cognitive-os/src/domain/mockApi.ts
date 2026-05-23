@@ -11,6 +11,7 @@ import {
 import { buildExternalInformationScanRun, buildExternalScannerJob } from './channelInsights';
 import { buildKnowledgeCandidates } from './selectors';
 import type { UserChannelPreference } from './workspaceNavigation';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
@@ -96,6 +97,7 @@ export interface CognitiveOsSnapshot {
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
   backendWorkerCycles: BackendWorkerCycleRun[];
+  backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
@@ -299,6 +301,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorJobs: {},
     connectorRequests: {},
     backendWorkerCycles: [],
+    backendResourceMutationReceipts: [],
     agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
@@ -362,6 +365,10 @@ export function normalizeCognitiveOsSnapshot(
     connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
     connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
+    backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(
+      input.backendResourceMutationReceipts,
+      base.backendResourceMutationReceipts,
+    ),
     agentRuntimeRuns: arrayOr<AgentRuntimeRun>(input.agentRuntimeRuns, base.agentRuntimeRuns),
     workflowOutboxItems: arrayOr<WorkflowOutboxItem>(input.workflowOutboxItems, base.workflowOutboxItems),
     workflowOutboxWorkerRuns: arrayOr<WorkflowOutboxWorkerRun>(

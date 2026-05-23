@@ -3,6 +3,7 @@ import type {
   CognitiveOsBackendResourceTableName,
   CognitiveOsBackendWorkerOperations,
 } from './backendApi';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
   ActionItem,
@@ -34,6 +35,7 @@ export interface BackendResourceHydrationInput {
   ideas?: IdeaRecord[];
   knowledgeCandidates?: KnowledgeCandidate[];
   agentRuntimeRuns?: AgentRuntimeRun[];
+  backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   workerOperations?: CognitiveOsBackendWorkerOperations;
 }
 
@@ -51,6 +53,7 @@ const resourceStartupTables = [
   'external_information_scan_runs',
   'connector_configs',
   'connector_requests',
+  'backend_resource_mutation_receipts',
 ] as const satisfies CognitiveOsBackendResourceTableName[];
 
 const connectorKeyFromRequest = (request: ProjectManagementConnectorRequest) => {
@@ -116,6 +119,7 @@ export async function loadBackendResourceHydrationInput(
     externalInformationScanRuns,
     connectorConfigs,
     connectorRequests,
+    backendResourceMutationReceipts,
   ] = resourceRows as [
     Channel[],
     ChannelMember[],
@@ -128,6 +132,7 @@ export async function loadBackendResourceHydrationInput(
     ExternalInformationScanRun[],
     ProjectManagementConnectorConfig[],
     ProjectManagementConnectorRequest[],
+    BackendResourceMutationBatchReceipt[],
   ];
 
   return {
@@ -142,6 +147,7 @@ export async function loadBackendResourceHydrationInput(
     externalScannerJobs,
     ideas,
     knowledgeCandidates,
+    backendResourceMutationReceipts,
     workerOperations,
   };
 }
@@ -174,5 +180,9 @@ export function hydrateSnapshotWithBackendResources(
     workflowOutboxItems: resources.workerOperations?.workflowOutboxItems ?? snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns:
       resources.workerOperations?.workflowOutboxWorkerRuns ?? snapshot.workflowOutboxWorkerRuns,
+    backendResourceMutationReceipts:
+      resources.backendResourceMutationReceipts ??
+      resources.workerOperations?.backendResourceMutationReceipts ??
+      snapshot.backendResourceMutationReceipts,
   };
 }

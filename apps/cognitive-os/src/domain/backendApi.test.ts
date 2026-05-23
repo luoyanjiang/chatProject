@@ -616,24 +616,25 @@ describe('cognitive os backend api client', () => {
             backendWorkerCycles: [],
             connectorJobs: [],
             workflowOutboxItems: [],
-          workflowOutboxWorkerRuns: [],
-          agentRuntimeRuns: [
-            {
-              id: 'agent-run-resource-api',
-              taskKind: 'daily_summary',
-              actor: 'AI 讨论主持',
-              status: 'succeeded',
-              startedAt: '2026-05-21T12:00:00.000Z',
-              completedAt: '2026-05-21T12:00:00.000Z',
-              channelId: 'channel-sales',
-              inputRefs: ['channel:channel-sales'],
-              outputRefs: ['message-agent-summary'],
-              riskLevel: 'L1',
-              approvalStatus: 'not_required',
-            },
-          ],
-        });
-      }
+            workflowOutboxWorkerRuns: [],
+            agentRuntimeRuns: [
+              {
+                id: 'agent-run-resource-api',
+                taskKind: 'daily_summary',
+                actor: 'AI 讨论主持',
+                status: 'succeeded',
+                startedAt: '2026-05-21T12:00:00.000Z',
+                completedAt: '2026-05-21T12:00:00.000Z',
+                channelId: 'channel-sales',
+                inputRefs: ['channel:channel-sales'],
+                outputRefs: ['message-agent-summary'],
+                riskLevel: 'L1',
+                approvalStatus: 'not_required',
+              },
+            ],
+            backendResourceMutationReceipts: [],
+          });
+        }
 
         return jsonResponse([]);
       },
@@ -658,6 +659,7 @@ describe('cognitive os backend api client', () => {
           status: 'succeeded',
         }),
       ],
+      backendResourceMutationReceipts: [],
     });
     expect(requests).toEqual([
       {

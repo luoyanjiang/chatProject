@@ -1,4 +1,5 @@
 import { summarizeProjectManagementConnectorJobs } from './selectors';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import { isWorkflowOutboxItemRetryable, summarizeWorkflowOutboxItems } from './workflowOutbox';
 import type {
@@ -28,6 +29,14 @@ export interface AgentRuntimeOperationsSummary {
   latestRunId?: string;
 }
 
+export interface ResourceMutationOperationsSummary {
+  total: number;
+  succeeded: number;
+  partial: number;
+  failed: number;
+  latestReceiptId?: string;
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -40,6 +49,8 @@ export interface WorkerOperationsOverview {
   latestOutboxRun?: WorkflowOutboxWorkerRun;
   connectorSummary: ProjectManagementConnectorJobSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
+  resourceMutationSummary: ResourceMutationOperationsSummary;
+  recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
   failureSignals: WorkerOperationsFailureSignal[];
   governanceSummary: WorkerOperationsGovernanceSummary;
@@ -104,6 +115,7 @@ const buildFailureSignals = (
   connectorJobs: ProjectManagementConnectorJob[],
   agentRuntimeRuns: AgentRuntimeRun[],
   auditEvents: AuditEvent[],
+  backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[],
 ): WorkerOperationsFailureSignal[] => {
   const outboxSignals = workflowOutboxItems
     .filter((item) => item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter')
@@ -139,8 +151,31 @@ const buildFailureSignals = (
       source: 'backend_resource' as const,
       reason: event.summary,
     }));
+  const backendResourceReceiptSignals = backendResourceMutationReceipts
+    .filter((receipt) => receipt.status === 'partial' || receipt.status === 'failed')
+    .map((receipt) => {
+      const firstFailedStep = receipt.steps.find((step) => step.status === 'failed');
+      const firstFailedStepLabel = firstFailedStep
+        ? `；首个失败步骤 ${firstFailedStep.id}（${firstFailedStep.tableName}:${firstFailedStep.resourceId ?? 'unknown'}）- ${
+            firstFailedStep.errorMessage ?? '未知错误'
+          }`
+        : '';
 
-  return [...outboxSignals, ...connectorSignals, ...agentSignals, ...backendResourceSignals].slice(0, 8);
+      return {
+        id: receipt.id,
+        label: `${receipt.operation} · ${receipt.status}`,
+        source: 'backend_resource' as const,
+        reason: `失败 ${receipt.failedCount}，跳过 ${receipt.skippedCount}${firstFailedStepLabel}`,
+      };
+    });
+
+  return [
+    ...outboxSignals,
+    ...connectorSignals,
+    ...agentSignals,
+    ...backendResourceSignals,
+    ...backendResourceReceiptSignals,
+  ].slice(0, 8);
 };
 
 const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntimeOperationsSummary => {
@@ -155,6 +190,23 @@ const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntimeOperati
     blocked: runs.filter((run) => run.status === 'blocked').length,
     running: runs.filter((run) => run.status === 'running' || run.status === 'queued').length,
     latestRunId: latestRun?.id,
+  };
+};
+
+const sortResourceMutationReceipts = (receipts: BackendResourceMutationBatchReceipt[]) =>
+  [...receipts].sort((left, right) => right.completedAt.localeCompare(left.completedAt));
+
+const summarizeResourceMutationReceipts = (
+  receipts: BackendResourceMutationBatchReceipt[],
+): ResourceMutationOperationsSummary => {
+  const latestReceipt = sortResourceMutationReceipts(receipts)[0];
+
+  return {
+    total: receipts.length,
+    succeeded: receipts.filter((receipt) => receipt.status === 'succeeded').length,
+    partial: receipts.filter((receipt) => receipt.status === 'partial').length,
+    failed: receipts.filter((receipt) => receipt.status === 'failed').length,
+    latestReceiptId: latestReceipt?.id,
   };
 };
 
@@ -244,6 +296,7 @@ const buildApprovalHistory = (workflowOutboxItems: WorkflowOutboxItem[]): Worker
 export function buildWorkerOperationsOverview({
   auditEvents = [],
   agentRuntimeRuns = [],
+  backendResourceMutationReceipts = [],
   backendWorkerCycles,
   connectorJobs,
   now,
@@ -252,6 +305,7 @@ export function buildWorkerOperationsOverview({
 }: {
   auditEvents?: AuditEvent[];
   agentRuntimeRuns?: AgentRuntimeRun[];
+  backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
   now: string;
@@ -261,9 +315,12 @@ export function buildWorkerOperationsOverview({
   const outboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
+  const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
+  const recentResourceMutationReceipts = sortResourceMutationReceipts(backendResourceMutationReceipts).slice(0, 6);
   const dueOutboxRetryCount = workflowOutboxItems.filter((item) => isOutboxRetryDue(item, now)).length;
   const dueConnectorRetryCount = connectorJobs.filter((job) => isConnectorRetryDue(job, now)).length;
   const backendResourceFailureCount = auditEvents.filter((event) => event.action === 'backend_resource.mutation_failed').length;
+  const failedResourceMutationReceiptCount = resourceMutationSummary.partial + resourceMutationSummary.failed;
   const manualInterventionCount = outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked;
   const dueRetryCount = dueOutboxRetryCount + dueConnectorRetryCount;
   const hasFailedWork =
@@ -271,7 +328,8 @@ export function buildWorkerOperationsOverview({
     connectorSummary.failed > 0 ||
     connectorSummary.retryable > 0 ||
     agentRuntimeSummary.failed > 0 ||
-    backendResourceFailureCount > 0;
+    backendResourceFailureCount > 0 ||
+    failedResourceMutationReceiptCount > 0;
   const health: WorkerOperationsHealth =
     manualInterventionCount > 0
       ? 'critical'
@@ -294,8 +352,16 @@ export function buildWorkerOperationsOverview({
     latestOutboxRun: workflowOutboxWorkerRuns[0],
     connectorSummary,
     agentRuntimeSummary,
+    resourceMutationSummary,
+    recentResourceMutationReceipts,
     outboxSummary,
-    failureSignals: buildFailureSignals(workflowOutboxItems, connectorJobs, agentRuntimeRuns, auditEvents),
+    failureSignals: buildFailureSignals(
+      workflowOutboxItems,
+      connectorJobs,
+      agentRuntimeRuns,
+      auditEvents,
+      backendResourceMutationReceipts,
+    ),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
     approvalHistory: buildApprovalHistory(workflowOutboxItems),
   };

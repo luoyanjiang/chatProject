@@ -62,6 +62,7 @@ import {
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
   type BackendResourceMutationApi,
+  type BackendResourceMutationBatchReceipt,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
 import { persistWorkspaceSnapshot } from './domain/workspacePersistence';
@@ -319,6 +320,21 @@ const channelInviteErrorMessageByCode: Record<string, string> = {
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
 
+const isBackendResourceMutationBatchReceipt = (value: unknown): value is BackendResourceMutationBatchReceipt => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === 'string' &&
+    typeof record.idempotencyKey === 'string' &&
+    typeof record.operation === 'string' &&
+    typeof record.status === 'string' &&
+    Array.isArray(record.steps)
+  );
+};
+
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   channels: MessageSquareText,
   settings: Cog,
@@ -388,6 +404,12 @@ const externalScannerHealthTone: Record<ExternalScannerOperationsOverview['healt
   critical: 'warn',
   healthy: 'positive',
 };
+const resourceMutationReceiptTone: Record<BackendResourceMutationBatchReceipt['status'], 'positive' | 'accent' | 'warn'> =
+  {
+    failed: 'warn',
+    partial: 'warn',
+    succeeded: 'positive',
+  };
 const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
   blocked: 'warn',
   awaiting_human: 'warn',
@@ -516,6 +538,9 @@ function App() {
   const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
     initialSnapshot.backendWorkerCycles,
   );
+  const [backendResourceMutationReceipts, setBackendResourceMutationReceipts] = useState<
+    BackendResourceMutationBatchReceipt[]
+  >(initialSnapshot.backendResourceMutationReceipts);
   const [agentRuntimeRuns, setAgentRuntimeRuns] = useState<AgentRuntimeRun[]>(initialSnapshot.agentRuntimeRuns);
   const [workflowOutboxItems, setWorkflowOutboxItems] = useState<WorkflowOutboxItem[]>(
     initialSnapshot.workflowOutboxItems,
@@ -563,6 +588,7 @@ function App() {
       setConnectorJobs(snapshot.connectorJobs);
       setConnectorRequests(snapshot.connectorRequests);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
+      setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
@@ -696,11 +722,12 @@ function App() {
       promotedReviewActionIds,
       channelKnowledgePacketStatuses,
       channelIdeaCandidateStatuses,
-	      ideaResearchDossierStatuses,
-	      connectorConfigs,
-	      connectorJobs,
+      ideaResearchDossierStatuses,
+      connectorConfigs,
+      connectorJobs,
       connectorRequests,
       backendWorkerCycles,
+      backendResourceMutationReceipts,
       agentRuntimeRuns,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
@@ -724,6 +751,7 @@ function App() {
     connectorJobs,
     connectorRequests,
     backendWorkerCycles,
+    backendResourceMutationReceipts,
     externalScannerJobRows,
     externalInformationScanRunRows,
     externalInformationSourceRows,
@@ -980,6 +1008,7 @@ function App() {
   const workerOperationsOverview = buildWorkerOperationsOverview({
     auditEvents,
     agentRuntimeRuns,
+    backendResourceMutationReceipts,
     backendWorkerCycles,
     connectorJobs: connectorJobRecords.map((record) => record.job),
     now: new Date().toISOString(),
@@ -1023,10 +1052,11 @@ function App() {
       ideaResearchDossierStatuses,
       connectorConfigs,
       connectorJobs,
-	      connectorRequests,
-	      backendWorkerCycles,
+      connectorRequests,
+      backendWorkerCycles,
+      backendResourceMutationReceipts,
       agentRuntimeRuns,
-	      workflowOutboxItems,
+      workflowOutboxItems,
       workflowOutboxWorkerRuns,
       auditEvents,
     },
@@ -1253,19 +1283,29 @@ function App() {
       return;
     }
 
-    void mutation(cognitiveOsResourceApi).catch((error: unknown) => {
-      const auditEvent = createBackendResourceMutationFailureAuditEvent({
-        actor: 'Cognitive OS Client',
-        createdAt: new Date().toISOString(),
-        error,
-        operation: options.operation,
-        resourceId: options.resourceId,
-        resourceTable: options.resourceTable,
-      });
+    void mutation(cognitiveOsResourceApi)
+      .then((result) => {
+        if (!isBackendResourceMutationBatchReceipt(result)) {
+          return;
+        }
 
-      addAuditEvent(auditEvent, { openPanel: true });
-      void cognitiveOsApi.appendAuditEvent(auditEvent).catch(() => undefined);
-    });
+        setBackendResourceMutationReceipts((current) =>
+          [result, ...current.filter((receipt) => receipt.id !== result.id)].slice(0, 30),
+        );
+      })
+      .catch((error: unknown) => {
+        const auditEvent = createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation: options.operation,
+          resourceId: options.resourceId,
+          resourceTable: options.resourceTable,
+        });
+
+        addAuditEvent(auditEvent, { openPanel: true });
+        void cognitiveOsApi.appendAuditEvent(auditEvent).catch(() => undefined);
+      });
   };
 
   const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
@@ -2589,6 +2629,7 @@ function App() {
     connectorJobs,
     connectorRequests,
     backendWorkerCycles,
+    backendResourceMutationReceipts,
     agentRuntimeRuns,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -7134,6 +7175,68 @@ function ConnectorJobsView({
                 </div>
               </article>
             ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={DatabaseZap}
+          title="资源写入批次"
+          detail={`${operationsOverview.resourceMutationSummary.total} 个批次`}
+        />
+        <div className="connector-job-summary">
+          <div>
+            <span>成功</span>
+            <strong>{operationsOverview.resourceMutationSummary.succeeded}</strong>
+          </div>
+          <div>
+            <span>部分成功</span>
+            <strong>{operationsOverview.resourceMutationSummary.partial}</strong>
+          </div>
+          <div>
+            <span>失败</span>
+            <strong>{operationsOverview.resourceMutationSummary.failed}</strong>
+          </div>
+          <div>
+            <span>最近回执</span>
+            <strong>{operationsOverview.resourceMutationSummary.latestReceiptId ?? '无'}</strong>
+          </div>
+        </div>
+        {operationsOverview.recentResourceMutationReceipts.length === 0 ? (
+          <p className="body-copy">暂无资源写入批次回执。频道、成员、信息源和 connector 的资源化写入会在这里留下批次审计。</p>
+        ) : (
+          <div className="worker-cycle-list">
+            {operationsOverview.recentResourceMutationReceipts.map((receipt) => {
+              const failedStep = receipt.steps.find((step) => step.status === 'failed');
+
+              return (
+                <article className="connector-job-row" key={receipt.id}>
+                  <div className="connector-job-main">
+                    <div className="connector-job-heading">
+                      <div>
+                        <h3>{receipt.operation}</h3>
+                        <p>{receipt.id} · {receipt.completedAt}</p>
+                      </div>
+                      <Badge tone={resourceMutationReceiptTone[receipt.status]}>{receipt.status}</Badge>
+                    </div>
+                    <div className="connector-job-meta">
+                      <span>成功 {receipt.succeededCount}</span>
+                      <span>失败 {receipt.failedCount}</span>
+                      <span>跳过 {receipt.skippedCount}</span>
+                      <span>步骤 {receipt.steps.length}</span>
+                      {failedStep ? (
+                        <span>
+                          首错 {failedStep.id} · {failedStep.errorMessage ?? '未知错误'}
+                        </span>
+                      ) : (
+                        <span>{receipt.idempotencyKey}</span>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

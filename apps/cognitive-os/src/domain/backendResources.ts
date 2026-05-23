@@ -1,4 +1,5 @@
 import type { CognitiveOsSnapshot } from './mockApi';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
 import type {
   ActionItem,
@@ -80,6 +81,7 @@ export interface BackendResourceProjection {
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   auditEvents: AuditEvent[];
 }
@@ -109,6 +111,7 @@ export function projectBackendResources(
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
     backendWorkerCycles: snapshot.backendWorkerCycles,
+    backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     auditEvents: snapshot.auditEvents,
   };
@@ -370,6 +373,19 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'append_only_audit',
       persistenceNote: 'Agent run 是 AI 每次参与、调研、总结和工具调用的事实记录，保留输入、输出、审计事件和审批状态。',
+    },
+    {
+      key: 'backend_resource_mutation_receipts',
+      aggregateRoot: 'BackendResourceMutationBatchReceipt',
+      collectionName: 'backend_resource_mutation_receipts',
+      count: resources.backendResourceMutationReceipts.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/backend_resource_mutation_receipts',
+        detail: '/api/workspaces/:workspaceId/resources/backend_resource_mutation_receipts/:receiptId',
+        create: '/api/workspaces/:workspaceId/resource-mutations/run-batch',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '资源批次写入 receipt 记录幂等键、每个资源步骤状态、部分失败和跳过步骤，供后台运营追踪。',
     },
     {
       key: 'audit_events',

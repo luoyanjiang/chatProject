@@ -261,6 +261,7 @@ export interface CognitiveOsBackendWorkerOperations {
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   agentRuntimeRuns: AgentRuntimeRun[];
+  backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
 }
 
 export type CognitiveOsBackendResourceTableName =
@@ -280,6 +281,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'workflow_outbox_items'
   | 'workflow_outbox_worker_runs'
   | 'backend_worker_cycles'
+  | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
   | 'connector_configs'
   | 'connector_requests'
@@ -319,17 +321,19 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                 ? WorkflowOutboxWorkerRun
                                 : TableName extends 'backend_worker_cycles'
                                   ? BackendWorkerCycleRun
-                                  : TableName extends 'agent_runtime_runs'
-                                    ? AgentRuntimeRun
-                                    : TableName extends 'connector_configs'
-                                      ? ProjectManagementConnectorConfig
-                                      : TableName extends 'connector_requests'
-                                        ? ProjectManagementConnectorRequest
-                                        : TableName extends 'connector_jobs'
-                                          ? ProjectManagementConnectorJob
-                                          : TableName extends 'audit_events'
-                                            ? AuditEvent
-                                            : unknown;
+                                  : TableName extends 'backend_resource_mutation_receipts'
+                                    ? BackendResourceMutationBatchReceipt
+                                    : TableName extends 'agent_runtime_runs'
+                                      ? AgentRuntimeRun
+                                      : TableName extends 'connector_configs'
+                                        ? ProjectManagementConnectorConfig
+                                        : TableName extends 'connector_requests'
+                                          ? ProjectManagementConnectorRequest
+                                          : TableName extends 'connector_jobs'
+                                            ? ProjectManagementConnectorJob
+                                            : TableName extends 'audit_events'
+                                              ? AuditEvent
+                                              : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

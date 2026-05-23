@@ -356,6 +356,10 @@ describe('cognitive os backend service', () => {
       };
     }>(response);
     const reloaded = await store.getSnapshot('ws-resource-batch');
+    const receiptList = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-batch/resources/backend_resource_mutation_receipts'),
+    );
+    const workerOperations = await service.handle(jsonRequest('/api/workspaces/ws-resource-batch/worker-operations'));
 
     expect(response.status).toBe(200);
     expect(payload.receipt).toMatchObject({
@@ -371,6 +375,29 @@ describe('cognitive os backend service', () => {
     });
     expect(reloaded.auditEvents.find((event) => event.id === 'audit-resource-batch-channel-update')).toMatchObject({
       summary: '后端批次资源 API 写入频道摘要。',
+    });
+    expect(reloaded.backendResourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-channel-update',
+      status: 'succeeded',
+      succeededCount: 2,
+    });
+    expect(
+      await readJson<Array<{ id: string; status: string }>>(receiptList),
+    ).toEqual([
+      expect.objectContaining({
+        id: 'resource-batch-channel-update',
+        status: 'succeeded',
+      }),
+    ]);
+    expect(
+      await readJson<{ backendResourceMutationReceipts: Array<{ id: string; status: string }> }>(workerOperations),
+    ).toMatchObject({
+      backendResourceMutationReceipts: [
+        {
+          id: 'resource-batch-channel-update',
+          status: 'succeeded',
+        },
+      ],
     });
   });
 
@@ -438,6 +465,9 @@ describe('cognitive os backend service', () => {
       };
     }>(response);
     const reloaded = await store.getSnapshot('ws-resource-batch-failed');
+    const receiptList = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-batch-failed/resources/backend_resource_mutation_receipts'),
+    );
 
     expect(response.status).toBe(409);
     expect(payload.error).toContain('后端资源批次写入失败');
@@ -460,6 +490,18 @@ describe('cognitive os backend service', () => {
       summary: '这个步骤已写入，但后续只读资源会失败。',
     });
     expect(reloaded.auditEvents.some((event) => event.id === 'audit-should-be-skipped')).toBe(false);
+    expect(reloaded.backendResourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-partial',
+      status: 'partial',
+      failedCount: 1,
+      skippedCount: 1,
+    });
+    expect(await readJson<Array<{ id: string; status: string }>>(receiptList)).toEqual([
+      expect.objectContaining({
+        id: 'resource-batch-partial',
+        status: 'partial',
+      }),
+    ]);
   });
 
   it('invites and resolves channel members through backend invitation endpoints', async () => {

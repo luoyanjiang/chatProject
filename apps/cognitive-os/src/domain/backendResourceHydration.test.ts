@@ -39,6 +39,27 @@ describe('backend resource hydration', () => {
       buildProjectManagementAdapterPayload(handoff, 'generic'),
     );
     const connectorJob = buildProjectManagementConnectorJob(connectorRequest);
+    const resourceMutationReceipt = {
+      id: 'resource-batch-receipt-hydrated',
+      idempotencyKey: 'resource-batch:hydrated',
+      operation: 'startup hydration batch',
+      status: 'succeeded' as const,
+      startedAt: '2026-05-21T12:04:00.000Z',
+      completedAt: '2026-05-21T12:04:01.000Z',
+      succeededCount: 1,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'patch-channel',
+          operation: 'patch' as const,
+          tableName: 'channels' as const,
+          resourceId: 'channel-sales',
+          status: 'succeeded' as const,
+          completedAt: '2026-05-21T12:04:01.000Z',
+        },
+      ],
+    };
     const nextMessages = [
       {
         ...snapshot.channelMessages[0],
@@ -95,6 +116,7 @@ describe('backend resource hydration', () => {
             approvalStatus: 'not_required',
           },
         ],
+        backendResourceMutationReceipts: [resourceMutationReceipt],
       },
     });
 
@@ -122,6 +144,7 @@ describe('backend resource hydration', () => {
       id: 'agent-run-resource-api',
       taskKind: 'daily_summary',
     });
+    expect(hydrated.backendResourceMutationReceipts).toEqual([resourceMutationReceipt]);
   });
 
   it('hydrates external scanner resources returned by the backend resource API', () => {
@@ -164,6 +187,36 @@ describe('backend resource hydration', () => {
 
   it('loads normalized backend resources for startup hydration through resource APIs', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceMutationReceipt = {
+      id: 'resource-batch-receipt-startup',
+      idempotencyKey: 'resource-batch:startup',
+      operation: 'startup resource table load',
+      status: 'partial' as const,
+      startedAt: '2026-05-21T12:01:00.000Z',
+      completedAt: '2026-05-21T12:01:01.000Z',
+      succeededCount: 1,
+      failedCount: 1,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-channel',
+          operation: 'upsert' as const,
+          tableName: 'channels' as const,
+          resourceId: 'channel-sales',
+          status: 'succeeded' as const,
+          completedAt: '2026-05-21T12:01:00.500Z',
+        },
+        {
+          id: 'patch-missing',
+          operation: 'patch' as const,
+          tableName: 'ideas' as const,
+          resourceId: 'idea-missing',
+          status: 'failed' as const,
+          completedAt: '2026-05-21T12:01:01.000Z',
+          errorMessage: 'Resource not found.',
+        },
+      ],
+    };
     const requestedTables: CognitiveOsBackendResourceTableName[] = [];
     const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listWorkerOperations'> = {
       listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) => {
@@ -175,6 +228,7 @@ describe('backend resource hydration', () => {
           channels: snapshot.channels,
           connector_configs: Object.values(snapshot.connectorConfigs),
           connector_requests: Object.values(snapshot.connectorRequests),
+          backend_resource_mutation_receipts: [resourceMutationReceipt],
           external_information_scan_runs: snapshot.externalInformationScanRuns,
           external_information_sources: snapshot.externalInformationSources,
           external_scanner_jobs: snapshot.externalScannerJobs,
@@ -190,6 +244,7 @@ describe('backend resource hydration', () => {
         connectorJobs: Object.values(snapshot.connectorJobs),
         workflowOutboxItems: snapshot.workflowOutboxItems,
         workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+        backendResourceMutationReceipts: [resourceMutationReceipt],
       }),
     };
 
@@ -200,6 +255,9 @@ describe('backend resource hydration', () => {
     expect(resources.actions).toEqual(snapshot.actions);
     expect(resources.knowledgeCandidates).toEqual(snapshot.knowledgeCandidates);
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
+    expect(
+      (resources as { backendResourceMutationReceipts?: unknown[] }).backendResourceMutationReceipts,
+    ).toEqual([resourceMutationReceipt]);
     expect(requestedTables).toEqual([
       'channels',
       'channel_members',
@@ -212,6 +270,7 @@ describe('backend resource hydration', () => {
       'external_information_scan_runs',
       'connector_configs',
       'connector_requests',
+      'backend_resource_mutation_receipts',
     ]);
   });
 });

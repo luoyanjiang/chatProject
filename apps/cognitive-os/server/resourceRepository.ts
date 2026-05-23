@@ -1,6 +1,7 @@
 import { buildChannelObjectIndexes } from '../src/domain/channelObjects';
 import { projectBackendResources } from '../src/domain/backendResources';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
+import type { BackendResourceMutationBatchReceipt } from '../src/domain/backendResourceMutations';
 import type {
   ActionItem,
   AgentRuntimeRun,
@@ -42,6 +43,7 @@ export const resourceTableNames = [
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
   'backend_worker_cycles',
+  'backend_resource_mutation_receipts',
   'agent_runtime_runs',
   'connector_configs',
   'connector_requests',
@@ -68,6 +70,7 @@ export type ResourceRowByTable = {
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
   backend_worker_cycles: BackendWorkerCycleRun;
+  backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
@@ -178,6 +181,10 @@ export function buildResourceDatabaseFromSnapshot({
       actions: toTable('actions', resources.actions),
       audit_events: toTable('audit_events', resources.auditEvents),
       backend_worker_cycles: toTable('backend_worker_cycles', resources.backendWorkerCycles),
+      backend_resource_mutation_receipts: toTable(
+        'backend_resource_mutation_receipts',
+        resources.backendResourceMutationReceipts,
+      ),
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
       channels: toTable('channels', resources.channels),
@@ -221,6 +228,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: BackendWorkerCycleRun[]) => ({
       ...snapshot,
       backendWorkerCycles: rows,
+    }),
+  },
+  backend_resource_mutation_receipts: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.backendResourceMutationReceipts,
+    set: (snapshot: CognitiveOsSnapshot, rows: BackendResourceMutationBatchReceipt[]) => ({
+      ...snapshot,
+      backendResourceMutationReceipts: rows,
     }),
   },
   agent_runtime_runs: {

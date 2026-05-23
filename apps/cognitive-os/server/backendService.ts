@@ -10,6 +10,7 @@ import {
   BackendResourceMutationBatchError,
   runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
+  type BackendResourceMutationBatchReceipt,
   type BackendResourceMutationStep,
 } from '../src/domain/backendResourceMutations';
 import type {
@@ -257,6 +258,12 @@ const buildResourceMutationApi = (
     }) as Promise<Row>;
   },
 });
+
+const persistResourceMutationReceipt = (
+  repository: SnapshotResourceRepository,
+  workspaceId: string,
+  receipt: BackendResourceMutationBatchReceipt,
+) => repository.upsert(workspaceId, 'backend_resource_mutation_receipts', receipt);
 
 const parseResourceMutationBatchSteps = (
   rawSteps: unknown,
@@ -641,9 +648,12 @@ export function createCognitiveOsBackendService(
             },
           );
 
+          await persistResourceMutationReceipt(resourceRepository, workspaceId, receipt);
+
           return jsonResponse({ receipt });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
             return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
           }
 
@@ -1107,6 +1117,7 @@ export function createCognitiveOsBackendService(
 
         return jsonResponse({
           agentRuntimeRuns: snapshot.agentRuntimeRuns,
+          backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
           backendWorkerCycles: snapshot.backendWorkerCycles,
           connectorJobs: Object.values(snapshot.connectorJobs),
           workflowOutboxItems: snapshot.workflowOutboxItems,
