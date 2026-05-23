@@ -294,6 +294,8 @@ const buildResourceMutationApi = (
   repository: CognitiveOsResourceRepository,
   workspaceId: string,
 ): BackendResourceMutationApi => ({
+  deleteResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string) =>
+    repository.delete(workspaceId, tableName, resourceId) as Promise<Row | undefined>,
   patchResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string, patch: Partial<Row>) => {
     const existing = await repository.get(workspaceId, tableName, resourceId);
 

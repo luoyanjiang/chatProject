@@ -59,16 +59,22 @@ describe('resource database adapter', () => {
       ...snapshot.channels[0],
       summary: 'Memory resource database 已经接管资源写入。',
     });
+    const deletedMember = await repository.delete('ws-repository-port', 'channel_members', 'member-product');
     const detail = await repository.get('ws-repository-port', 'channels', snapshot.channels[0].id);
+    const removedDetail = await repository.get('ws-repository-port', 'channel_members', 'member-product');
     const channels = await repository.list('ws-repository-port', 'channels');
+    const members = await repository.list('ws-repository-port', 'channel_members');
     const database = await repository.loadDatabase('ws-repository-port');
 
     expect(updated).toMatchObject({
       id: snapshot.channels[0].id,
       summary: 'Memory resource database 已经接管资源写入。',
     });
+    expect(deletedMember).toMatchObject({ id: 'member-product' });
     expect(detail).toMatchObject(updated);
+    expect(removedDetail).toBeUndefined();
     expect(channels[0]).toMatchObject(updated);
+    expect(members.some((member) => member.id === 'member-product')).toBe(false);
     expect(database.updatedAt).toBe('2026-05-21T16:10:00.000Z');
     expect(repository.buildDailyPartitionKey()).toBe('2026-05-21');
     await expect(

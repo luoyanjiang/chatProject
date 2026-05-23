@@ -19,14 +19,21 @@ import type {
   ProjectManagementConnectorRequest,
 } from './types';
 
-export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'patchResource' | 'upsertResource'> &
+export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'deleteResource' | 'patchResource' | 'upsertResource'> &
   Partial<Pick<CognitiveOsBackendResourceApi, 'runResourceMutationBatch'>>;
 
-export type BackendResourceMutationStepOperation = 'patch' | 'upsert';
+export type BackendResourceMutationStepOperation = 'delete' | 'patch' | 'upsert';
 export type BackendResourceMutationStepStatus = 'succeeded' | 'failed' | 'skipped';
 export type BackendResourceMutationBatchStatus = 'succeeded' | 'failed' | 'partial';
 
 export type BackendResourceMutationStep =
+  | {
+      id: string;
+      operation: 'delete';
+      resourceId: string;
+      tableName: CognitiveOsBackendResourceTableName;
+      run: (api: BackendResourceMutationApi) => Promise<unknown>;
+    }
   | {
       id: string;
       operation: 'patch';
@@ -116,7 +123,14 @@ const serializeBackendResourceMutationBatch = (
   operation: input.operation,
   startedAt: input.startedAt,
   steps: input.steps.map((step) =>
-    step.operation === 'patch'
+    step.operation === 'delete'
+      ? {
+          id: step.id,
+          operation: step.operation,
+          resourceId: step.resourceId,
+          tableName: step.tableName,
+        }
+      : step.operation === 'patch'
       ? {
           id: step.id,
           operation: step.operation,
@@ -218,6 +232,18 @@ const createUpsertResourceStep = <Row>(
   row,
   tableName,
   run: (api) => api.upsertResource(tableName, row, resourceId),
+});
+
+export const createDeleteResourceStep = (
+  id: string,
+  tableName: CognitiveOsBackendResourceTableName,
+  resourceId: string,
+): BackendResourceMutationStep => ({
+  id,
+  operation: 'delete',
+  resourceId,
+  tableName,
+  run: (api) => api.deleteResource(tableName, resourceId),
 });
 
 const createPatchResourceStep = <Row>(

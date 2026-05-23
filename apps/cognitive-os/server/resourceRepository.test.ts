@@ -50,6 +50,7 @@ describe('resource repository', () => {
       ...channels[0],
       summary: '已升级为真实资源集合的频道。',
     });
+    const deletedMember = await repository.delete('ws-resources', 'channel_members', 'member-product');
     const detail = await repository.get('ws-resources', 'channels', channels[0].id);
     const snapshot = await store.getSnapshot('ws-resources');
 
@@ -57,8 +58,10 @@ describe('resource repository', () => {
       id: channels[0].id,
       summary: '已升级为真实资源集合的频道。',
     });
+    expect(deletedMember).toMatchObject({ id: 'member-product' });
     expect(detail).toMatchObject(updated);
     expect(snapshot.channels[0].summary).toBe('已升级为真实资源集合的频道。');
+    expect(snapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
   });
 
   it('upserts connector runtime resources while keeping generated read models read-only', async () => {

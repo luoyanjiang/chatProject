@@ -294,6 +294,14 @@ describe('cognitive os backend service', () => {
         calls.push(`list:${tableName}`);
         return baseRepository.list(workspaceId, tableName);
       },
+      delete: async <TableName extends ResourceTableName>(
+        workspaceId: string,
+        tableName: TableName,
+        resourceId: string,
+      ) => {
+        calls.push(`delete:${tableName}`);
+        return baseRepository.delete(workspaceId, tableName, resourceId);
+      },
       loadDatabase: async (workspaceId: string) => {
         calls.push('loadDatabase');
         return baseRepository.loadDatabase(workspaceId);
@@ -415,8 +423,14 @@ describe('cognitive os backend service', () => {
         { method: 'PATCH' },
       ),
     );
+    const deleted = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-write/resources/channel_members/member-product', undefined, {
+        method: 'DELETE',
+      }),
+    );
     const patchedPayload = await readJson<{ resource: { id: string; summary: string } }>(patched);
     const blockedPayload = await readJson<{ error: string }>(blocked);
+    const deletedPayload = await readJson<{ resource: { id: string } }>(deleted);
     const reloaded = await store.getSnapshot('ws-resource-write');
 
     expect(patched.status).toBe(200);
@@ -427,6 +441,9 @@ describe('cognitive os backend service', () => {
     expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
       summary: '服务端资源 API 已可持久化频道摘要。',
     });
+    expect(deleted.status).toBe(200);
+    expect(deletedPayload.resource.id).toBe('member-product');
+    expect(reloaded.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
     expect(blocked.status).toBe(409);
     expect(blockedPayload.error).toContain('read-only');
   });
@@ -975,6 +992,73 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channelMembers.find((member) => member.id === 'member-product')).toMatchObject({
       role: originalMember?.role,
     });
+  });
+
+  it('persists channel member removals through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-member-removal-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-member-removal-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const removed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-removal-resource/channels/channel-sales/members/member-product',
+        {
+          actorId: 'member-sales-owner',
+        },
+        { method: 'DELETE' },
+      ),
+    );
+    const removedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { id: string };
+      message: { id: string; content: string };
+      receipt?: { id: string; status: string; steps: Array<{ operation: string; tableName: string }> };
+    }>(removed);
+    const resourceChannel = await resourceRepository.get('ws-member-removal-resource', 'channels', 'channel-sales');
+    const resourceMembers = await resourceRepository.list('ws-member-removal-resource', 'channel_members');
+    const resourceMessages = await resourceRepository.list('ws-member-removal-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-member-removal-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-member-removal-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-member-removal-resource');
+
+    expect(removed.status).toBe(200);
+    expect(removedPayload.member.id).toBe('member-product');
+    expect(removedPayload.message.content).toBe('销售负责人 将 产品经理 移出了 B2C 频道。');
+    expect(removedPayload.auditEvent.action).toBe('channel.member_removed');
+    expect(removedPayload.receipt).toMatchObject({
+      id: 'resource-batch-channel-member-removal-member-product-2026-05-21T12-10-00-000Z',
+      status: 'succeeded',
+    });
+    expect(removedPayload.receipt?.steps.map((step) => `${step.operation}:${step.tableName}`)).toContain(
+      'delete:channel_members',
+    );
+    expect(resourceChannel?.members).toBe(channel.members - 1);
+    expect(resourceMembers.some((member) => member.id === 'member-product')).toBe(false);
+    expect(resourceMessages.some((message) => message.id === removedPayload.message.id)).toBe(true);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.member_removed');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-channel-member-removal-member-product-2026-05-21T12-10-00-000Z',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(true);
+    expect(legacySnapshot.channels.find((item) => item.id === 'channel-sales')?.members).toBe(channel.members);
   });
 
   it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {

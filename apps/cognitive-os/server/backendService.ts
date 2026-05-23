@@ -224,6 +224,20 @@ const upsertResourceRow = (
     ) => Promise<unknown>
   )(workspaceId, tableName, row);
 
+const deleteResourceRow = (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+  tableName: ResourceTableName,
+  resourceId: string,
+) =>
+  (
+    repository.delete as (
+      workspaceId: string,
+      tableName: ResourceTableName,
+      resourceId: string,
+    ) => Promise<unknown>
+  )(workspaceId, tableName, resourceId);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -231,6 +245,8 @@ const buildResourceMutationApi = (
   repository: CognitiveOsResourceRepository,
   workspaceId: string,
 ): BackendResourceMutationApi => ({
+  deleteResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string) =>
+    deleteResourceRow(repository, workspaceId, tableName, resourceId) as Promise<Row | undefined>,
   patchResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string, patch: Partial<Row>) => {
     const existing = await repository.get(workspaceId, tableName, resourceId);
 
@@ -277,6 +293,18 @@ const createUpsertResourceMutationStep = (
   row,
   tableName,
   run: (api) => api.upsertResource(tableName, row, resourceId),
+});
+
+const createDeleteResourceMutationStep = (
+  id: string,
+  tableName: ResourceTableName,
+  resourceId: string,
+): BackendResourceMutationStep => ({
+  id,
+  operation: 'delete',
+  resourceId,
+  tableName,
+  run: (api) => api.deleteResource(tableName, resourceId),
 });
 
 const loadGovernanceApprovalDecisionSnapshot = async (
@@ -464,6 +492,54 @@ const persistChannelMemberRoleUpdateResources = async ({
   return receipt;
 };
 
+const persistChannelMemberRemovalResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ChannelParticipantMutationResult;
+  workspaceId: string;
+}) => {
+  const batchTimestamp = compactResourceBatchId(result.message.createdAt);
+  const batchId = `resource-batch-channel-member-removal-${result.member.id}-${batchTimestamp}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:channel-member-removal:${workspaceId}:${result.member.id}:${result.message.id}`,
+    operation: '移出频道成员',
+    startedAt: result.message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-removal-channel-${result.channel.id}`,
+        'channels',
+        result.channel,
+        result.channel.id,
+      ),
+      createDeleteResourceMutationStep(
+        `delete-channel-member-removal-member-${result.member.id}`,
+        'channel_members',
+        result.member.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-removal-message-${result.message.id}`,
+        'channel_messages',
+        result.message,
+        result.message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-removal-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
   result,
@@ -610,14 +686,29 @@ const parseResourceMutationBatchSteps = (
     if (typeof id !== 'string' || !id) {
       return { error: `Resource mutation batch step ${index + 1} id is required.` };
     }
-    if (operation !== 'patch' && operation !== 'upsert') {
-      return { error: `Resource mutation batch step ${id} operation must be patch or upsert.` };
+    if (operation !== 'delete' && operation !== 'patch' && operation !== 'upsert') {
+      return { error: `Resource mutation batch step ${id} operation must be delete, patch, or upsert.` };
     }
     if (typeof tableName !== 'string' || !isResourceTableName(tableName)) {
       return { error: `Resource mutation batch step ${id} table is not defined.` };
     }
     if (resourceId !== undefined && typeof resourceId !== 'string') {
       return { error: `Resource mutation batch step ${id} resourceId must be a string.` };
+    }
+
+    if (operation === 'delete') {
+      if (!resourceId) {
+        return { error: `Resource mutation batch step ${id} resourceId is required for delete.` };
+      }
+
+      steps.push({
+        id,
+        operation,
+        resourceId,
+        tableName,
+        run: (api) => api.deleteResource(tableName, resourceId),
+      });
+      continue;
     }
 
     if (operation === 'patch') {
@@ -687,31 +778,6 @@ const persistWorkflowCommandResult = async <Patch extends Partial<CognitiveOsSna
     auditEvent: result.auditEvent,
     effects: result.effects,
     outboxItems: result.outboxItems,
-  };
-};
-
-const persistChannelMemberRemoval = async (
-  store: WorkspaceStore,
-  workspaceId: string,
-  snapshot: CognitiveOsSnapshot,
-  result: ChannelParticipantMutationResult,
-) => {
-  const updatedSnapshot = await store.putSnapshot(workspaceId, {
-    ...snapshot,
-    channels: snapshot.channels.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
-    channelMembers: snapshot.channelMembers.filter((member) => member.id !== result.member.id),
-    channelMessages: [
-      result.message,
-      ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
-    ],
-    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-  });
-
-  return {
-    snapshot: updatedSnapshot,
-    auditEvent: result.auditEvent,
-    member: result.member,
-    message: result.message,
   };
 };
 
@@ -992,6 +1058,28 @@ export function createCognitiveOsBackendService(
         }
 
         return jsonResponse(await resourceRepository.list(workspaceId, tableName));
+      }
+      if (genericResourceMatch && request.method === 'DELETE') {
+        const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
+
+        if (!isResourceTableName(tableName)) {
+          return jsonResponse({ error: `Resource table ${tableName} is not defined.` }, 404);
+        }
+
+        if (!rawResourceId) {
+          return jsonResponse({ error: 'Resource id is required.' }, 400);
+        }
+
+        const resourceId = decodeURIComponent(rawResourceId);
+        try {
+          const resource = await deleteResourceRow(resourceRepository, workspaceId, tableName, resourceId);
+
+          return resource ? jsonResponse({ resource }) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Resource delete failed.';
+
+          return jsonResponse({ error: message }, message.includes('read-only') ? 409 : 400);
+        }
       }
       if (genericResourceMatch && ['PATCH', 'POST', 'PUT'].includes(request.method)) {
         const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
@@ -1346,20 +1434,37 @@ export function createCognitiveOsBackendService(
             });
           }
 
-          return jsonResponse(
-            await persistChannelMemberRemoval(
-              store,
-              workspaceId,
-              snapshot,
-              removeChannelMemberFromChannel({
-                actorId: actor.id,
-                actorName: actor.name,
-                channel,
-                member,
-                now: now(),
-              }),
-            ),
-          );
+          const result = removeChannelMemberFromChannel({
+            actorId: actor.id,
+            actorName: actor.name,
+            channel,
+            member,
+            now: now(),
+          });
+          const receipt = await persistChannelMemberRemovalResources({
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            member: result.member,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channels: snapshot.channels.map((currentChannel) =>
+                currentChannel.id === result.channel.id ? result.channel : currentChannel,
+              ),
+              channelMembers: snapshot.channelMembers.filter((currentMember) => currentMember.id !== result.member.id),
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+            },
+          });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
             await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);

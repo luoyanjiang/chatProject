@@ -1,7 +1,7 @@
 import { buildBackendApiContract } from '../src/domain/backendResources';
 
 export interface CognitiveOsApiContractEndpoint {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method: 'DELETE' | 'GET' | 'POST' | 'PUT' | 'PATCH';
   path: string;
   summary: string;
 }
@@ -34,6 +34,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'Create a mutable normalized resource row.' },
           { method: 'PUT', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Replace a mutable normalized resource row.' },
           { method: 'PATCH', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Patch a mutable normalized resource row.' },
+          { method: 'DELETE', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Delete a mutable normalized resource row.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/resource-mutations/run-batch', summary: 'Run an auditable normalized resource mutation batch.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation read model.' },
         ],

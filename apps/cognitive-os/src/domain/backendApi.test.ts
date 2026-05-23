@@ -734,6 +734,11 @@ describe('cognitive os backend api client', () => {
         if (url.endsWith('/resources/channel_members')) {
           return jsonResponse(snapshot.channelMembers);
         }
+        if (url.endsWith('/resources/channel_members/member-product') && init?.method === 'DELETE') {
+          return jsonResponse({
+            resource: snapshot.channelMembers.find((member) => member.id === 'member-product'),
+          });
+        }
         if (url.endsWith('/resources/channel_members/member-product')) {
           return jsonResponse(snapshot.channelMembers.find((member) => member.id === 'member-product'));
         }
@@ -752,6 +757,7 @@ describe('cognitive os backend api client', () => {
     const members = await resourceApi.listChannelMembers('channel-sales');
     const allMembers = await resourceApi.listResources('channel_members');
     const member = await resourceApi.getResource('channel_members', 'member-product');
+    const deletedMember = await resourceApi.deleteResource('channel_members', 'member-product');
     const patchedChannel = await resourceApi.patchResource('channels', 'channel-sales', {
       summary: '资源 API 更新后的频道摘要。',
     });
@@ -790,6 +796,7 @@ describe('cognitive os backend api client', () => {
     expect(members.every((item) => item.channelId === 'channel-sales')).toBe(true);
     expect(allMembers.map((item) => item.id)).toContain('member-product');
     expect(member).toMatchObject({ id: 'member-product' });
+    expect(deletedMember).toMatchObject({ id: 'member-product' });
     expect(patchedChannel).toMatchObject({
       id: 'channel-sales',
       summary: '资源 API 更新后的频道摘要。',
@@ -820,6 +827,10 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channel_members/member-product',
         method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channel_members/member-product',
+        method: 'DELETE',
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/resources/channels/channel-sales',

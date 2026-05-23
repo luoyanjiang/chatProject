@@ -342,6 +342,12 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
       id: string;
+      operation: 'delete';
+      resourceId: string;
+      tableName: CognitiveOsBackendResourceTableName;
+    }
+  | {
+      id: string;
       operation: 'patch';
       patch: Record<string, unknown>;
       resourceId: string;
@@ -397,6 +403,10 @@ export interface CognitiveOsBackendResourceApi {
     resourceId: string,
     patch: Partial<Row>,
   ) => Promise<Row>;
+  deleteResource: <Row = unknown>(
+    tableName: CognitiveOsBackendResourceTableName,
+    resourceId: string,
+  ) => Promise<Row | undefined>;
   runResourceMutationBatch: (
     request: CognitiveOsBackendResourceMutationBatchRequest,
   ) => Promise<CognitiveOsBackendResourceMutationBatchResult>;
@@ -842,6 +852,15 @@ export function createCognitiveOsBackendResourceApi(
       resourceId: string,
       patch: Partial<Row>,
     ) => mutateResource<Row>(tableName, 'PATCH', patch, resourceId),
+    deleteResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      resourceId: string,
+    ) =>
+      readJson<{ resource?: Row }>(
+        await fetchFn(genericResourcePath(options.baseUrl, workspaceId, tableName, resourceId), {
+          method: 'DELETE',
+        }),
+      ).then((payload) => payload.resource),
     runResourceMutationBatch: async (request) =>
       readJson<{ receipt: BackendResourceMutationBatchReceipt; idempotentReplay?: boolean }>(
         await fetchFn(resourceMutationBatchPath(options.baseUrl, workspaceId), {

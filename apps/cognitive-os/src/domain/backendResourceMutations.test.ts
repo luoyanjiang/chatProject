@@ -32,12 +32,16 @@ import type {
 
 const createRecordingApi = () => {
   const calls: Array<{
-    method: 'patch' | 'upsert';
+    method: 'delete' | 'patch' | 'upsert';
     resourceId?: string;
     row?: unknown;
     tableName: CognitiveOsBackendResourceTableName;
   }> = [];
   const api: BackendResourceMutationApi = {
+    deleteResource: async <Row = unknown>(tableName: CognitiveOsBackendResourceTableName, resourceId: string) => {
+      calls.push({ method: 'delete', tableName, resourceId });
+      return { id: resourceId } as Row;
+    },
     patchResource: async <Row = unknown>(tableName: CognitiveOsBackendResourceTableName, resourceId: string, patch: Partial<Row>) => {
       calls.push({ method: 'patch', tableName, resourceId, row: patch });
       return {
@@ -56,13 +60,17 @@ const createRecordingApi = () => {
 
 const createBatchEndpointRecordingApi = () => {
   const fallbackCalls: Array<{
-    method: 'patch' | 'upsert';
+    method: 'delete' | 'patch' | 'upsert';
     resourceId?: string;
     row?: unknown;
     tableName: CognitiveOsBackendResourceTableName;
   }> = [];
   const batchRequests: CognitiveOsBackendResourceMutationBatchRequest[] = [];
   const api: BackendResourceMutationApi = {
+    deleteResource: async <Row = unknown>(tableName: CognitiveOsBackendResourceTableName, resourceId: string) => {
+      fallbackCalls.push({ method: 'delete', tableName, resourceId });
+      return { id: resourceId } as Row;
+    },
     patchResource: async <Row = unknown>(
       tableName: CognitiveOsBackendResourceTableName,
       resourceId: string,
@@ -227,6 +235,48 @@ describe('backend resource mutations', () => {
       },
     });
     expect(calls.map((call) => call.tableName)).toEqual(['channels']);
+  });
+
+  it('runs delete steps inside auditable resource mutation batches', async () => {
+    const { api, calls } = createRecordingApi();
+
+    const receipt = await runBackendResourceMutationBatch(api, {
+      id: 'resource-batch-member-removal',
+      idempotencyKey: 'resource-batch:member-removal:member-product',
+      operation: '移出频道成员',
+      startedAt: '2026-05-21T12:10:00.000Z',
+      steps: [
+        {
+          id: 'delete-member',
+          operation: 'delete',
+          resourceId: 'member-product',
+          tableName: 'channel_members',
+          run: (resourceApi) => resourceApi.deleteResource('channel_members', 'member-product'),
+        },
+      ],
+    });
+
+    expect(calls).toEqual([
+      {
+        method: 'delete',
+        resourceId: 'member-product',
+        tableName: 'channel_members',
+      },
+    ]);
+    expect(receipt).toMatchObject({
+      id: 'resource-batch-member-removal',
+      status: 'succeeded',
+      succeededCount: 1,
+      steps: [
+        expect.objectContaining({
+          id: 'delete-member',
+          operation: 'delete',
+          resourceId: 'member-product',
+          status: 'succeeded',
+          tableName: 'channel_members',
+        }),
+      ],
+    });
   });
 
   it('persists channel creation output as normalized resources', async () => {
