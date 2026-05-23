@@ -20,6 +20,7 @@ import type {
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerResultPacket,
+  ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
@@ -611,6 +612,41 @@ const loadWorkOrderLearningSyncSnapshot = async (
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const mergeRowsByExistingRecordId = <Row extends { id: string }>(
+  current: Record<string, Row>,
+  rows: Row[],
+): Record<string, Row> => ({
+  ...current,
+  ...Object.fromEntries(
+    rows.map((row) => [
+      Object.entries(current).find(([, currentRow]) => currentRow.id === row.id)?.[0] ?? row.id,
+      row,
+    ]),
+  ),
+});
+
+const loadConnectorJobRunSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, connectorJobs, connectorRequests, ideas] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'connector_jobs'),
+    repository.list(workspaceId, 'connector_requests'),
+    repository.list(workspaceId, 'ideas'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    connectorRequests: mergeRowsByExistingRecordId(snapshot.connectorRequests, connectorRequests),
+    ideas,
+  };
+};
 
 const persistChannelInvitationResources = async ({
   repository,
@@ -1295,6 +1331,66 @@ const persistWorkOrderLearningSyncResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-learning-sync-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistConnectorJobRunResources = async ({
+  connectorReceipt,
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  connectorReceipt: ProjectManagementConnectorReceipt;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyConnectorJobResultToSnapshot>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousIdeasById = new Map(snapshot.ideas.map((idea) => [idea.id, idea]));
+  const changedIdeas = result.snapshot.ideas.filter((idea) =>
+    hasResourceChanged(previousIdeasById.get(idea.id), idea),
+  );
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-connector-job-run-${result.job.id}`,
+    idempotencyKey: [
+      'resource-batch:connector-job-run',
+      workspaceId,
+      result.job.id,
+      connectorReceipt.status,
+      connectorReceipt.externalProjectId ?? connectorReceipt.errorCode ?? result.job.updatedAt,
+    ].join(':'),
+    operation:
+      connectorReceipt.status === 'accepted'
+        ? '记录项目管理 connector 成功回执'
+        : '记录项目管理 connector 失败回执',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-connector-job-run-job-${result.job.id}`,
+        'connector_jobs',
+        result.job,
+        result.job.id,
+      ),
+      ...changedIdeas.map((idea) =>
+        createUpsertResourceMutationStep(
+          `upsert-connector-job-run-idea-${idea.id}`,
+          'ideas',
+          idea,
+          idea.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-connector-job-run-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -3290,7 +3386,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{ workspaceId?: string; actor?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
         const actor = body?.actor ?? 'backend-connector-worker';
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadConnectorJobRunSnapshot(resourceRepository, store, workspaceId);
         const jobEntry = findConnectorJobEntry(snapshot.connectorJobs, connectorRunMatch[1]);
 
         if (!jobEntry) {
@@ -3318,9 +3414,32 @@ export function createCognitiveOsBackendService(
           receipt,
           snapshot,
         });
-        const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
 
-        return jsonResponse({ snapshot: updatedSnapshot, job: result.job, receipt, auditEvent: result.auditEvent });
+        try {
+          const resourceReceipt = await persistConnectorJobRunResources({
+            connectorReceipt: receipt,
+            repository: resourceRepository,
+            result,
+            snapshot,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            snapshot: result.snapshot,
+            job: result.job,
+            receipt,
+            auditEvent: result.auditEvent,
+            resourceReceipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Connector job run failed.' }, 400);
+        }
       }
 
       if (request.method === 'OPTIONS') {

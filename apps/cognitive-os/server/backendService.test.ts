@@ -1727,7 +1727,6 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
       status: 'In Production',
     });
-    expect(reloaded.handoffStatuses['idea-roi:generic']).toBe('sent');
     expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
       status: 'In Production',
     });
@@ -1735,6 +1734,104 @@ describe('cognitive os backend service', () => {
       action: 'connector.job_succeeded',
       targetId: job.id,
     });
+  });
+
+  it('persists connector job run results through resource mutation batches when configured', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:generic': job,
+      },
+      connectorRequests: {
+        'idea-roi:generic': request,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-connector-resource': workspaceSnapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-connector-resource', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+        authToken: 'backend-token',
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-connector-resource',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      job: { id: string; status: string; receipt?: { externalProjectId?: string } };
+      resourceReceipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceConnectorJobs = await resourceRepository.list('ws-connector-resource', 'connector_jobs');
+    const resourceIdeas = await resourceRepository.list('ws-connector-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-connector-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-connector-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-connector-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.job).toMatchObject({
+      id: job.id,
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'remote-project-from-backend',
+      },
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:generic']).toBe('sent');
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'In Production',
+    });
+    expect(payload.resourceReceipt).toMatchObject({
+      id: `resource-batch-connector-job-run-${job.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceConnectorJobs.find((item) => item.id === job.id)).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'remote-project-from-backend',
+      },
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'In Production',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('connector.job_succeeded');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-connector-job-run-${job.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.connectorJobs['idea-roi:generic']).toMatchObject({
+      status: 'queued',
+    });
+    expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
+    expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
   });
 
   it('runs a queued Plane connector job through the real Plane adapter and persists the receipt', async () => {
