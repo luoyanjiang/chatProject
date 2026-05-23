@@ -1,0 +1,111 @@
+# 05 Validation Lab 调研论证
+
+## 1. 模块目标
+
+Validation Lab 负责让 AI 对 Idea 做结构化调研论证，帮助人判断是否放弃、继续观察、先实验或进入立项。
+
+## 2. 调研输入
+
+```text
+Idea 定义
+来源 Opportunity
+证据图
+假设账本
+知识平台引用
+知识缺口
+外部扫描结果
+历史案例
+频道讨论
+业务指标
+```
+
+## 3. 调研论证包结构
+
+```ts
+interface ValidationDossier {
+  id: string;
+  ideaId: string;
+  status: 'drafting' | 'ready_for_human_review' | 'completed' | 'rejected';
+  facts: string[];
+  evidenceBackedClaims: string[];
+  aiInferences: string[];
+  openQuestions: string[];
+  counterEvidence: string[];
+  riskRegister: string[];
+  knowledgeRefs: string[];
+  ontologyRefs: string[];
+  externalSignals: string[];
+  experimentSuggestions: string[];
+  recommendation: 'go_project' | 'run_experiment' | 'keep_researching' | 'no_go';
+  confidence: number;
+}
+```
+
+## 4. 页面设计
+
+Validation Lab 使用结构化评估板，而不是长文报告。
+
+板块：
+
+- Idea 定义
+- 支持证据
+- 反证与风险
+- 知识平台引用
+- 外部信号
+- 关键假设
+- 最小实验
+- Go / No-Go 建议
+
+每个板块都可展开证据来源。
+
+## 5. ExperimentCard
+
+```ts
+interface ExperimentCard {
+  id: string;
+  ideaId: string;
+  hypothesisId: string;
+  title: string;
+  method: 'interview' | 'prototype' | 'data_analysis' | 'landing_page' | 'manual_service' | 'ab_test';
+  expectedCost: 'low' | 'medium' | 'high';
+  successMetric: string;
+  passCondition: string;
+  failCondition: string;
+  ownerRole: string;
+  estimatedDurationDays: number;
+}
+```
+
+## 6. AI 行为
+
+AI 在调研时需要调用：
+
+```text
+知识平台：历史案例、本体节点、知识缺口、可复用模式
+外部扫描：市场变化、竞品、法规、行业信号
+内部上下文：频道讨论、项目复盘、业务指标
+```
+
+AI 必须显式标记：
+
+```text
+哪些是事实
+哪些是引用
+哪些是推断
+哪些是不确定
+哪些需要实验
+```
+
+## 7. 治理规则
+
+- 调研论证完成必须由人类确认。
+- 高风险 Idea 必须至少有反方审查员评估。
+- 缺少知识平台引用时，质量门不能直接进入 Ready for Project。
+- AI 调研引用外部信息必须保留来源和时间。
+
+## 8. 验收标准
+
+- Idea 可以启动 Validation Lab。
+- 调研包能展示事实、证据判断、AI 推断、待验证假设和反证。
+- 能生成最小实验卡。
+- 人类确认后 Idea 才能进入立项准备。

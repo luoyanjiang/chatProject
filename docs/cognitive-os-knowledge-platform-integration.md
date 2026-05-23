@@ -1,0 +1,184 @@
+# Cognitive OS 与知识管理/本体平台双向集成设计
+
+## 1. 集成边界
+
+知识管理/本体平台是独立系统，负责可靠知识抽取、长期知识沉淀、领域本体、概念关系、知识版本和检索增强。
+
+Cognitive OS 不重复建设这些能力，只负责：
+
+- 捕获创新过程上下文。
+- 组织证据链、假设、决策、调研和复盘。
+- 生成 AI 友好的知识同步单元。
+- 调用知识平台获取本体、案例、约束和知识缺口。
+- 记录每次知识交互的来源、权限、结果和审计。
+
+## 2. Cognitive OS 调用知识平台
+
+### 2.1 `searchKnowledgeContext`
+
+用于 Idea、Opportunity、频道 Daily Diff 查询相关知识。
+
+输入：
+
+```json
+{
+  "workspaceId": "default",
+  "sourceObjectType": "Idea",
+  "sourceObjectId": "idea-roi",
+  "query": "预算审批链条和 ROI 证明材料",
+  "channelId": "channel-sales",
+  "permissionScope": "channel-sales",
+  "intent": "evidence_support"
+}
+```
+
+输出：
+
+```json
+{
+  "knowledgeItems": [],
+  "cases": [],
+  "patterns": [],
+  "risks": [],
+  "confidence": 0.82
+}
+```
+
+### 2.2 `resolveOntologyRefs`
+
+把频道主题、Idea、指标、任务映射到本体节点。
+
+典型用途：
+
+- 立项包生成时确定业务领域、产品能力、服务流程。
+- 生产 pipeline 拆解时选择模板。
+- 复盘时把经验挂回正确本体节点。
+
+### 2.3 `detectKnowledgeGaps`
+
+发现当前 Idea 或 Opportunity 缺少哪些可靠知识。
+
+输出应支持：
+
+```text
+缺少客户场景知识
+缺少指标口径
+缺少历史失败案例
+缺少合规约束
+缺少产品能力定义
+```
+
+### 2.4 `recommendReusablePatterns`
+
+根据机会、Idea、项目类型返回可复用模式、模板和历史方案。
+
+用于：
+
+- AI 调研论证。
+- 立项包拆解。
+- 项目任务模板生成。
+- 复盘行动建议。
+
+### 2.5 `syncKnowledgeIntake`
+
+同步 Cognitive OS 产出的知识对象。
+
+对象类型：
+
+```text
+ChannelKnowledgePacket
+KnowledgeCandidate
+IdeaResearchDossier
+ProjectInitiationPackage
+DecisionLog
+ExperimentResult
+WorkOrderLearningEntry
+PostLaunchReviewSession
+```
+
+## 3. 知识平台回调 Cognitive OS
+
+### 3.1 `knowledgeUpdated`
+
+知识条目或本体节点更新后，通知相关频道、Opportunity、Idea 或项目。
+
+产品表现：
+
+- 频道出现“相关知识已更新”提示。
+- Idea 详情页出现“知识依据已变化”风险提醒。
+- 已立项项目可触发复查行动项。
+
+### 3.2 `similarCaseFound`
+
+知识平台发现相似项目、历史案例或失败模式。
+
+产品表现：
+
+- Opportunity 雷达增加相似案例。
+- Idea 论证页补充历史证据。
+- 反方审查员可以自动生成风险提醒。
+
+### 3.3 `ontologyConflictDetected`
+
+当前 Idea、指标或项目拆解与已有本体定义冲突。
+
+产品表现：
+
+- Validation Lab 显示冲突原因。
+- 立项质量门增加 blocker。
+- 频道管理员或业务负责人确认后继续。
+
+### 3.4 `knowledgeGapConfirmed`
+
+知识平台确认某个知识缺口真实存在。
+
+产品表现：
+
+- 创建调研任务或外部扫描任务。
+- 标记 Idea 的知识支撑度不足。
+- 允许把知识缺口作为新的 Opportunity。
+
+### 3.5 `patternRecommended`
+
+知识平台推荐可复用业务模式、服务蓝图或项目模板。
+
+产品表现：
+
+- 立项包拆解时自动引用模板。
+- Production Pipeline 生成更贴合业务领域的 workstream。
+- 复盘时对比模板预期与实际结果。
+
+## 4. KnowledgeInteractionRecord
+
+Cognitive OS 应记录每次知识平台交互：
+
+```ts
+interface KnowledgeInteractionRecord {
+  id: string;
+  workspaceId: string;
+  direction: 'outbound_query' | 'outbound_sync' | 'inbound_callback';
+  operation: string;
+  sourceObjectType: string;
+  sourceObjectId: string;
+  channelId?: string;
+  ideaId?: string;
+  permissionScope: string;
+  requestedBy: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+  confidence?: number;
+  linkedKnowledgeIds: string[];
+  ontologyRefs: string[];
+  errorMessage?: string;
+  createdAt: string;
+  completedAt?: string;
+}
+```
+
+## 5. 治理原则
+
+- Cognitive OS 只能查询用户有权限访问的知识。
+- 知识平台返回的内容必须带权限标签和敏感等级。
+- 跨频道推荐默认只展示脱敏摘要。
+- 正式知识同步需要频道管理员或知识管理员确认。
+- 知识平台回调不能直接改业务状态，只能生成推荐、警报、行动项或质量门 blocker。
+- 所有交互必须进入 audit、outbox 或 worker run，便于追溯和重放。

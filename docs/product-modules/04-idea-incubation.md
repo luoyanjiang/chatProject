@@ -1,0 +1,119 @@
+# 04 Idea Incubation Idea 孵化
+
+## 1. 模块目标
+
+Idea Incubation 负责把 Opportunity 转换为可论证的 Idea，并通过证据、假设、反证、反馈和实验建议让 Idea 逐步变靠谱。
+
+## 2. Idea 页面结构
+
+```text
+顶部：Idea 标题、状态、Owner、来源 Opportunity、成熟度
+左侧：生命周期与关键动作
+中间：讨论、AI 调研、实验记录
+右侧：证据图、假设账本、知识引用、反证和风险
+```
+
+## 3. HypothesisLedger 假设账本
+
+```ts
+interface HypothesisRecord {
+  id: string;
+  ideaId: string;
+  statement: string;
+  type: 'customer' | 'business' | 'product' | 'technical' | 'data' | 'go-to-market' | 'risk';
+  status: 'untested' | 'supported' | 'weakened' | 'disproved' | 'needs_experiment';
+  evidenceRefs: string[];
+  counterEvidenceRefs: string[];
+  ownerRole?: string;
+  lastReviewedAt?: string;
+}
+```
+
+## 4. EvidenceGraph 证据图
+
+证据来源：
+
+```text
+频道消息
+外部扫描信号
+知识平台条目
+历史项目案例
+业务指标
+用户/客户反馈
+复盘学习
+AI 调研引用
+```
+
+证据图应支持：
+
+- 查看证据类型
+- 查看证据强度
+- 查看支持或反驳哪个假设
+- 查看权限和敏感等级
+- 追溯到原始上下文
+
+## 5. Idea 成熟度评分
+
+6 个维度：
+
+| 维度 | 说明 |
+| --- | --- |
+| 证据强度 | 是否有足够内部、外部、数据和历史证据 |
+| 问题清晰度 | 对象、场景、痛点和边界是否明确 |
+| 知识支撑度 | 知识平台是否有相关本体、案例和模式 |
+| 反证充分度 | 是否看过失败案例、限制条件和替代解释 |
+| 实验可行性 | 是否能低成本验证关键假设 |
+| 业务价值 | 收益、战略匹配、影响范围和时效性 |
+
+输出：
+
+```text
+Need Framing
+Need Evidence
+Run Experiment First
+Ready for Validation
+Ready for Project
+Do Not Proceed
+```
+
+## 6. 交互
+
+```text
+指定 Owner
+补充证据
+标记反证
+新增假设
+请求 AI 调研
+生成实验卡
+生成立项包
+驳回或归档
+```
+
+频道成员反馈：
+
+```text
+赞：认为值得推进
+踩：认为不成立
+疑问：需要补充证据
+证据：补充材料或链接
+风险：补充反例或限制条件
+```
+
+## 7. AI 行为
+
+AI 必须把输出分成：
+
+- 已知事实
+- 证据支持判断
+- AI 推断
+- 待验证假设
+- 反证或不确定性
+
+AI 不允许仅凭总结直接把 Idea 标记为 Ready for Project。
+
+## 8. 验收标准
+
+- Idea 能展示来源 Opportunity 和证据图。
+- 用户能维护假设账本。
+- 表情反馈能影响 AI 的推荐优先级。
+- 成熟度评分能解释每个维度的依据和缺口。
