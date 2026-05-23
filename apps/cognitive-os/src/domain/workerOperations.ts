@@ -34,6 +34,7 @@ export interface ResourceMutationOperationsSummary {
   succeeded: number;
   partial: number;
   failed: number;
+  idempotentReplays: number;
   latestReceiptId?: string;
 }
 
@@ -206,6 +207,7 @@ const summarizeResourceMutationReceipts = (
     succeeded: receipts.filter((receipt) => receipt.status === 'succeeded').length,
     partial: receipts.filter((receipt) => receipt.status === 'partial').length,
     failed: receipts.filter((receipt) => receipt.status === 'failed').length,
+    idempotentReplays: receipts.reduce((sum, receipt) => sum + (receipt.replayCount ?? 0), 0),
     latestReceiptId: latestReceipt?.id,
   };
 };

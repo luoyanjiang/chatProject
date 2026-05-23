@@ -61,6 +61,10 @@ export interface BackendResourceMutationBatchReceipt {
   status: BackendResourceMutationBatchStatus;
   startedAt: string;
   completedAt: string;
+  replayCount?: number;
+  lastReplayedAt?: string;
+  lastReplayBatchId?: string;
+  replayedBatchIds?: string[];
   succeededCount: number;
   failedCount: number;
   skippedCount: number;

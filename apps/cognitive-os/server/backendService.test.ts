@@ -468,6 +468,10 @@ describe('cognitive os backend service', () => {
       idempotencyKey: 'resource-batch:channel-update:idempotent',
       operation: '首次频道摘要更新',
       status: 'succeeded',
+      replayCount: 1,
+      lastReplayedAt: '2026-05-21T12:10:00.000Z',
+      lastReplayBatchId: 'resource-batch-second-channel-update',
+      replayedBatchIds: ['resource-batch-second-channel-update'],
     });
     expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
       summary: '第一次幂等批次写入的摘要。',
@@ -476,6 +480,8 @@ describe('cognitive os backend service', () => {
     expect(reloaded.backendResourceMutationReceipts[0]).toMatchObject({
       id: 'resource-batch-first-channel-update',
       idempotencyKey: 'resource-batch:channel-update:idempotent',
+      replayCount: 1,
+      lastReplayBatchId: 'resource-batch-second-channel-update',
     });
   });
 

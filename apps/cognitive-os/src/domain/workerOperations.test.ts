@@ -349,6 +349,9 @@ describe('worker operations overview', () => {
           status: 'succeeded',
           startedAt: '2026-05-21T12:10:00.000Z',
           completedAt: '2026-05-21T12:10:00.000Z',
+          replayCount: 3,
+          lastReplayedAt: '2026-05-21T12:19:00.000Z',
+          lastReplayBatchId: 'resource-batch-succeeded-replay',
           succeededCount: 2,
           failedCount: 0,
           skippedCount: 0,
@@ -368,6 +371,7 @@ describe('worker operations overview', () => {
       succeeded: 1,
       partial: 1,
       failed: 0,
+      idempotentReplays: 3,
       latestReceiptId: 'resource-batch-partial',
     });
     expect(overview.recentResourceMutationReceipts.map((receipt) => receipt.id)).toEqual([

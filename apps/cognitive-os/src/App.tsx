@@ -7199,6 +7199,10 @@ function ConnectorJobsView({
             <strong>{operationsOverview.resourceMutationSummary.failed}</strong>
           </div>
           <div>
+            <span>重复命中</span>
+            <strong>{operationsOverview.resourceMutationSummary.idempotentReplays}</strong>
+          </div>
+          <div>
             <span>最近回执</span>
             <strong>{operationsOverview.resourceMutationSummary.latestReceiptId ?? '无'}</strong>
           </div>
@@ -7224,11 +7228,14 @@ function ConnectorJobsView({
                       <span>成功 {receipt.succeededCount}</span>
                       <span>失败 {receipt.failedCount}</span>
                       <span>跳过 {receipt.skippedCount}</span>
+                      <span>重复 {receipt.replayCount ?? 0}</span>
                       <span>步骤 {receipt.steps.length}</span>
                       {failedStep ? (
                         <span>
                           首错 {failedStep.id} · {failedStep.errorMessage ?? '未知错误'}
                         </span>
+                      ) : receipt.lastReplayedAt ? (
+                        <span>最近重复 {receipt.lastReplayedAt}</span>
                       ) : (
                         <span>{receipt.idempotencyKey}</span>
                       )}
