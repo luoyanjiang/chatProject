@@ -164,6 +164,10 @@ import {
   type OpportunityLifecycleTargetView,
 } from './domain/opportunityLifecycle';
 import {
+  buildKnowledgeInteractionInbox,
+  type KnowledgeInteractionInboxRow,
+} from './domain/knowledgeInteractionInbox';
+import {
   buildOpportunityRadarRows,
   createIdeaFromOpportunity,
   transitionOpportunityForRadar,
@@ -860,6 +864,16 @@ function App() {
     selectedChannelScope,
     userChannelPreferences,
   );
+  const scopedKnowledgeInteractionRecords = isChannelPrimaryWorkspace
+    ? knowledgeInteractionRecords.filter((record) => record.channelId === selectedChannel.id)
+    : knowledgeInteractionRecords;
+  const knowledgeInteractionInboxRows = buildKnowledgeInteractionInbox({
+    channels: channelRows,
+    interactions: scopedKnowledgeInteractionRecords,
+    opportunities: opportunityRows,
+    outboxItems: workflowOutboxItems,
+    signals: signalRows,
+  });
   const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
   const opportunityRadarRows = buildOpportunityRadarRows({
     channels: channelRows,
@@ -3254,6 +3268,7 @@ function App() {
           <KnowledgeSyncView
             candidates={isChannelPrimaryWorkspace ? channelScopedKnowledgeCandidates : organizationScopedKnowledgeCandidates}
             channels={channelRows}
+            knowledgeInteractions={knowledgeInteractionInboxRows}
             learningEntries={workOrderLearningEntries}
             learningSummary={workOrderLearningSummary}
             organizationScope={isChannelPrimaryWorkspace ? selectedChannelScope : organizationScope}
@@ -6133,6 +6148,7 @@ function IdeaWorkspacePanel({
 function KnowledgeSyncView({
   candidates,
   channels,
+  knowledgeInteractions,
   learningEntries,
   learningSummary,
   organizationScope,
@@ -6147,6 +6163,7 @@ function KnowledgeSyncView({
 }: {
   candidates: KnowledgeCandidate[];
   channels: Channel[];
+  knowledgeInteractions: KnowledgeInteractionInboxRow[];
   learningEntries: WorkOrderLearningEntry[];
   learningSummary: WorkOrderLearningSummary;
   organizationScope: OrganizationScope;
@@ -6161,6 +6178,7 @@ function KnowledgeSyncView({
 }) {
   const temporaryCount = candidates.filter((candidate) => candidate.targetZone === '临时区').length;
   const candidateCount = candidates.filter((candidate) => candidate.targetZone === '候选区').length;
+  const pendingCallbackApprovalCount = knowledgeInteractions.filter((interaction) => interaction.pendingApproval).length;
   const channelNameById = new Map(channels.map((channel) => [channel.id, channel.name]));
 
   return (
@@ -6199,10 +6217,55 @@ function KnowledgeSyncView({
             <span>已同步</span>
             <strong>{learningSummary.synced}</strong>
           </div>
+          <div>
+            <span>回调审批</span>
+            <strong>{pendingCallbackApprovalCount}</strong>
+          </div>
         </div>
         <p className="body-copy">
           低风险认知变化自动同步到临时区；Idea、模式、假设和执行经验进入候选区或专题知识区，等待管理员确认。
         </p>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={DatabaseZap} title="知识平台回调收件箱" detail={`${knowledgeInteractions.length} 条`} />
+        {knowledgeInteractions.length === 0 && (
+          <p className="notice-text">知识管理/本体平台回传知识缺口、相似案例或本体冲突后，会在这里形成可审计记录。</p>
+        )}
+        <div className="learning-list">
+          {knowledgeInteractions.map((interaction) => (
+            <article className="learning-row" key={interaction.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge
+                    tone={
+                      interaction.severity === 'critical'
+                        ? 'warn'
+                        : interaction.severity === 'positive'
+                          ? 'positive'
+                          : interaction.severity === 'attention'
+                            ? 'accent'
+                            : 'neutral'
+                    }
+                  >
+                    {interaction.callbackKind}
+                  </Badge>
+                  <Badge>{interaction.status}</Badge>
+                  <Badge>{interaction.channelLabel}</Badge>
+                  {interaction.pendingApproval && <Badge tone="warn">待审批</Badge>}
+                </div>
+                <h3>{interaction.summary}</h3>
+                <div className="learning-meta">
+                  <span>机会 {interaction.opportunityLabel}</span>
+                  <span>信号 {interaction.signalCount}</span>
+                  <span>本体 {interaction.ontologyRefs.length}</span>
+                  <span>来源 {interaction.sourceRefs.length}</span>
+                  <span>{interaction.knowledgeBaseLabel}</span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
       </div>
 
       <div className="panel wide">
