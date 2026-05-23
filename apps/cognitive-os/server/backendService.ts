@@ -265,6 +265,20 @@ const buildResourceMutationApi = (
   },
 });
 
+const createUpsertResourceMutationStep = (
+  id: string,
+  tableName: ResourceTableName,
+  row: unknown,
+  resourceId: string,
+): BackendResourceMutationStep => ({
+  id,
+  operation: 'upsert',
+  resourceId,
+  row,
+  tableName,
+  run: (api) => api.upsertResource(tableName, row, resourceId),
+});
+
 const persistResourceMutationReceipt = (
   repository: CognitiveOsResourceRepository,
   workspaceId: string,
@@ -1682,19 +1696,55 @@ export function createCognitiveOsBackendService(
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
         const body = await readJsonBody<{ workspaceId?: string; triggeredBy?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
-        const snapshot = await store.getSnapshot(workspaceId);
-        const result = runWorkflowOutboxWorkerBatch(snapshot.workflowOutboxItems, {
+        const workflowOutboxItems = await resourceRepository.list(workspaceId, 'workflow_outbox_items');
+        const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
           now: now(),
           triggeredBy: body?.triggeredBy ?? 'backend-worker',
         });
+        const batchId = `resource-batch-workflow-outbox-${result.run.id}-${workspaceId}`;
 
-        await store.putSnapshot(workspaceId, {
-          ...snapshot,
-          workflowOutboxItems: result.items,
-          workflowOutboxWorkerRuns: [result.run, ...snapshot.workflowOutboxWorkerRuns].slice(0, 50),
-        });
+        try {
+          const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(resourceRepository, workspaceId), {
+            id: batchId,
+            idempotencyKey: `resource-batch:workflow-outbox:${workspaceId}:${result.run.id}`,
+            operation: '运行 workflow outbox 批次',
+            startedAt: result.run.startedAt,
+            steps: [
+              ...result.items.map((item) =>
+                createUpsertResourceMutationStep(
+                  `upsert-workflow-outbox-item-${item.id}`,
+                  'workflow_outbox_items',
+                  item,
+                  item.id,
+                ),
+              ),
+              createUpsertResourceMutationStep(
+                `upsert-workflow-outbox-worker-run-${result.run.id}`,
+                'workflow_outbox_worker_runs',
+                result.run,
+                result.run.id,
+              ),
+            ],
+          });
 
-        return jsonResponse(result);
+          await persistResourceMutationReceipt(resourceRepository, workspaceId, receipt);
+
+          return jsonResponse({
+            ...result,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt, ...result }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Workflow outbox resource batch failed.', ...result },
+            400,
+          );
+        }
       }
 
       if (pathname === '/api/backend-worker/cycles' && request.method === 'GET') {

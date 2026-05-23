@@ -1031,6 +1031,70 @@ describe('cognitive os backend service', () => {
     expect(reloaded.workflowOutboxWorkerRuns).toHaveLength(1);
   });
 
+  it('runs workflow outbox batches through the resource repository when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const queued = createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T12:01:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-outbox-resource-batch': snapshot,
+      },
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-outbox-resource-batch', snapshot);
+    await resourceRepository.upsert('ws-outbox-resource-batch', 'workflow_outbox_items', queued);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        triggeredBy: 'manual-resource-outbox-worker',
+        workspaceId: 'ws-outbox-resource-batch',
+      }),
+    );
+    const payload = await readJson<{
+      receipt?: { id: string; status: string };
+      run: { id: string; processedCount: number; succeededCount: number };
+    }>(response);
+    const resourceOutboxItems = await resourceRepository.list('ws-outbox-resource-batch', 'workflow_outbox_items');
+    const resourceWorkerRuns = await resourceRepository.list('ws-outbox-resource-batch', 'workflow_outbox_worker_runs');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-outbox-resource-batch',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-outbox-resource-batch');
+
+    expect(response.status).toBe(200);
+    expect(payload.run).toMatchObject({
+      processedCount: 1,
+      succeededCount: 1,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-workflow-outbox-${payload.run.id}-ws-outbox-resource-batch`,
+      status: 'succeeded',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === queued.id)).toMatchObject({
+      status: 'succeeded',
+      completedAt: '2026-05-21T12:05:00.000Z',
+    });
+    expect(resourceWorkerRuns[0]).toMatchObject({
+      id: payload.run.id,
+      triggeredBy: 'manual-resource-outbox-worker',
+    });
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-workflow-outbox-${payload.run.id}-ws-outbox-resource-batch`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.workflowOutboxItems).toEqual([]);
+    expect(legacySnapshot.workflowOutboxWorkerRuns).toEqual([]);
+  });
+
   it('runs the backend worker cycle across selected workspaces', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
