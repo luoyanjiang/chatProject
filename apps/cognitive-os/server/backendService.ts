@@ -80,7 +80,12 @@ import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } from './agentRuntime';
 import { buildCognitiveOsApiContract } from './apiContract';
 import { buildPostLaunchReviewBundle } from './learningLoopService';
-import { SnapshotResourceRepository, resourceTableNames, type ResourceTableName } from './resourceRepository';
+import {
+  SnapshotResourceRepository,
+  resourceTableNames,
+  type CognitiveOsResourceRepository,
+  type ResourceTableName,
+} from './resourceRepository';
 import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
 export interface CognitiveOsBackendServiceOptions {
@@ -88,6 +93,7 @@ export interface CognitiveOsBackendServiceOptions {
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   now?: () => string;
+  resourceRepository?: CognitiveOsResourceRepository;
 }
 
 export interface CognitiveOsBackendService {
@@ -205,7 +211,7 @@ const getResourceLikeId = (row: unknown) => {
 };
 
 const upsertResourceRow = (
-  repository: SnapshotResourceRepository,
+  repository: CognitiveOsResourceRepository,
   workspaceId: string,
   tableName: ResourceTableName,
   row: unknown,
@@ -222,7 +228,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 const buildResourceMutationApi = (
-  repository: SnapshotResourceRepository,
+  repository: CognitiveOsResourceRepository,
   workspaceId: string,
 ): BackendResourceMutationApi => ({
   patchResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string, patch: Partial<Row>) => {
@@ -260,13 +266,13 @@ const buildResourceMutationApi = (
 });
 
 const persistResourceMutationReceipt = (
-  repository: SnapshotResourceRepository,
+  repository: CognitiveOsResourceRepository,
   workspaceId: string,
   receipt: BackendResourceMutationBatchReceipt,
 ) => repository.upsert(workspaceId, 'backend_resource_mutation_receipts', receipt);
 
 const findResourceMutationReceiptByIdempotencyKey = async (
-  repository: SnapshotResourceRepository,
+  repository: CognitiveOsResourceRepository,
   workspaceId: string,
   idempotencyKey: string,
 ) =>
@@ -283,7 +289,7 @@ const recordResourceMutationReceiptReplay = async ({
 }: {
   batchId: string;
   now: string;
-  repository: SnapshotResourceRepository;
+  repository: CognitiveOsResourceRepository;
   receipt: BackendResourceMutationBatchReceipt;
   workspaceId: string;
 }) => {
@@ -599,7 +605,7 @@ export function createCognitiveOsBackendService(
 ): CognitiveOsBackendService {
   const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
   const now = options.now ?? (() => new Date().toISOString());
-  const resourceRepository = new SnapshotResourceRepository(store, { now });
+  const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
 
   return {
     handle: async (request) => {

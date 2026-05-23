@@ -20,6 +20,12 @@ import {
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
 import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
 import { createCognitiveOsBackendService } from './backendService';
+import {
+  SnapshotResourceRepository,
+  type CognitiveOsResourceRepository,
+  type ResourceRowByTable,
+  type ResourceTableName,
+} from './resourceRepository';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const openedServers: Array<{ close: () => Promise<void> }> = [];
@@ -260,6 +266,76 @@ describe('cognitive os backend service', () => {
         connectorJobs: [],
       },
     );
+  });
+
+  it('uses an injected resource repository port for normalized resource operations', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-port': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+    const baseRepository = new SnapshotResourceRepository(store, {
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+    const calls: string[] = [];
+    const recordingRepository: CognitiveOsResourceRepository = {
+      buildDailyPartitionKey: () => baseRepository.buildDailyPartitionKey(),
+      get: async <TableName extends ResourceTableName>(
+        workspaceId: string,
+        tableName: TableName,
+        resourceId: string,
+      ) => {
+        calls.push(`get:${tableName}`);
+        return baseRepository.get(workspaceId, tableName, resourceId);
+      },
+      list: async <TableName extends ResourceTableName>(workspaceId: string, tableName: TableName) => {
+        calls.push(`list:${tableName}`);
+        return baseRepository.list(workspaceId, tableName);
+      },
+      loadDatabase: async (workspaceId: string) => {
+        calls.push('loadDatabase');
+        return baseRepository.loadDatabase(workspaceId);
+      },
+      upsert: async <TableName extends ResourceTableName>(
+        workspaceId: string,
+        tableName: TableName,
+        row: ResourceRowByTable[TableName],
+      ) => {
+        calls.push(`upsert:${tableName}`);
+        return baseRepository.upsert(workspaceId, tableName, row);
+      },
+    };
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-05-21T12:12:00.000Z',
+      resourceRepository: recordingRepository,
+    });
+
+    await service.handle(jsonRequest('/api/workspaces/ws-resource-port/channels'));
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-port/resource-mutations/run-batch', {
+        id: 'resource-batch-port-test',
+        idempotencyKey: 'resource-batch:port-test',
+        operation: '测试资源仓储端口',
+        startedAt: '2026-05-21T12:12:00.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: '资源路由已通过注入仓储执行。',
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(calls).toContain('list:channels');
+    expect(calls).toContain('upsert:channels');
+    expect(calls).toContain('upsert:backend_resource_mutation_receipts');
   });
 
   it('writes native resources through normalized resource endpoints and rejects generated read models', async () => {

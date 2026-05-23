@@ -100,6 +100,25 @@ export interface SnapshotResourceRepositoryOptions {
   now?: () => string;
 }
 
+export interface CognitiveOsResourceRepository {
+  loadDatabase: (workspaceId: string) => Promise<CognitiveOsResourceDatabase>;
+  list: <TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+  ) => Promise<ResourceRowByTable[TableName][]>;
+  get: <TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ) => Promise<ResourceRowByTable[TableName] | undefined>;
+  upsert: <TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    row: ResourceRowByTable[TableName],
+  ) => Promise<ResourceRowByTable[TableName]>;
+  buildDailyPartitionKey: () => string;
+}
+
 const compactDate = (value: string) => value.slice(0, 10);
 
 const getResourceId = (row: unknown) => {
@@ -327,7 +346,7 @@ type NativeCollectionName = keyof typeof nativeCollectionAccessors;
 const isNativeCollectionName = (value: ResourceTableName): value is NativeCollectionName =>
   value in nativeCollectionAccessors;
 
-export class SnapshotResourceRepository {
+export class SnapshotResourceRepository implements CognitiveOsResourceRepository {
   private readonly store: WorkspaceStore;
   private readonly now: () => string;
 
