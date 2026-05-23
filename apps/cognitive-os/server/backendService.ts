@@ -327,6 +327,8 @@ const loadChannelParticipantMutationSnapshot = async (
 
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
+const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
 const persistChannelInvitationResources = async ({
   repository,
   result,
@@ -407,6 +409,49 @@ const persistChannelInvitationDecisionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-invitation-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMemberRoleUpdateResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ChannelParticipantMutationResult;
+  workspaceId: string;
+}) => {
+  const batchTimestamp = compactResourceBatchId(result.message.createdAt);
+  const batchId = `resource-batch-channel-member-role-${result.member.id}-${batchTimestamp}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:channel-member-role:${workspaceId}:${result.member.id}:${result.message.id}`,
+    operation: result.member.kind === 'ai' ? '调整频道 AI 角色' : '调整频道成员角色',
+    startedAt: result.message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-role-member-${result.member.id}`,
+        'channel_members',
+        result.member,
+        result.member.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-role-message-${result.message.id}`,
+        'channel_messages',
+        result.message,
+        result.message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-member-role-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -642,34 +687,6 @@ const persistWorkflowCommandResult = async <Patch extends Partial<CognitiveOsSna
     auditEvent: result.auditEvent,
     effects: result.effects,
     outboxItems: result.outboxItems,
-  };
-};
-
-const persistChannelParticipantMutation = async (
-  store: WorkspaceStore,
-  workspaceId: string,
-  snapshot: CognitiveOsSnapshot,
-  result: ChannelParticipantMutationResult,
-) => {
-  const updatedSnapshot = await store.putSnapshot(workspaceId, {
-    ...snapshot,
-    channels: snapshot.channels.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
-    channelMembers: [
-      result.member,
-      ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
-    ],
-    channelMessages: [
-      result.message,
-      ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
-    ],
-    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-  });
-
-  return {
-    snapshot: updatedSnapshot,
-    auditEvent: result.auditEvent,
-    member: result.member,
-    message: result.message,
   };
 };
 
@@ -1229,7 +1246,7 @@ export function createCognitiveOsBackendService(
           channelMemberDetailMutationMatch[2],
           decodeURIComponent(channelMemberDetailMutationMatch[3]),
         ];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
         const member = snapshot.channelMembers.find((item) => item.id === memberId && item.channelId === channelId);
         const actor = snapshot.channelMembers.find((item) => item.id === body.actorId && item.channelId === channelId);
@@ -1284,31 +1301,49 @@ export function createCognitiveOsBackendService(
               return jsonResponse({ error: 'role is required.' }, 400);
             }
 
-            return jsonResponse(
-              await persistChannelParticipantMutation(
-                store,
-                workspaceId,
-                snapshot,
-                member.kind === 'ai'
-                  ? updateChannelAiRole({
-                      actorId: actor.id,
-                      actorName: actor.name,
-                      aiMode: body.aiMode,
-                      channel,
-                      member,
-                      now: now(),
-                      role: body.role,
-                    })
-                  : updateChannelMemberRole({
-                      actorId: actor.id,
-                      actorName: actor.name,
-                      channel,
-                      member,
-                      now: now(),
-                      role: body.role,
-                    }),
-              ),
-            );
+            const result =
+              member.kind === 'ai'
+                ? updateChannelAiRole({
+                    actorId: actor.id,
+                    actorName: actor.name,
+                    aiMode: body.aiMode,
+                    channel,
+                    member,
+                    now: now(),
+                    role: body.role,
+                  })
+                : updateChannelMemberRole({
+                    actorId: actor.id,
+                    actorName: actor.name,
+                    channel,
+                    member,
+                    now: now(),
+                    role: body.role,
+                  });
+            const receipt = await persistChannelMemberRoleUpdateResources({
+              repository: resourceRepository,
+              result,
+              workspaceId,
+            });
+
+            return jsonResponse({
+              auditEvent: result.auditEvent,
+              member: result.member,
+              message: result.message,
+              receipt,
+              snapshot: {
+                ...snapshot,
+                auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+                channelMembers: [
+                  result.member,
+                  ...snapshot.channelMembers.filter((currentMember) => currentMember.id !== result.member.id),
+                ],
+                channelMessages: [
+                  result.message,
+                  ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+                ],
+              },
+            });
           }
 
           return jsonResponse(
@@ -1326,6 +1361,12 @@ export function createCognitiveOsBackendService(
             ),
           );
         } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel member operation failed.' }, 400);
         }
       }

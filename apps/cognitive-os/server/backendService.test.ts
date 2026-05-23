@@ -908,6 +908,75 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channelMembers.some((member) => member.id === invitedPayload.member.id)).toBe(false);
   });
 
+  it('persists channel member role updates through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const originalMember = snapshot.channelMembers.find((member) => member.id === 'member-product');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-member-role-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-member-role-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+
+    const roleUpdated = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-member-role-resource/channels/channel-sales/members/member-product',
+        {
+          actorId: 'member-sales-owner',
+          role: '运营协同负责人',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const roleUpdatedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { id: string; role: string };
+      message: { id: string; content: string };
+      receipt?: { id: string; status: string };
+    }>(roleUpdated);
+    const resourceMembers = await resourceRepository.list('ws-member-role-resource', 'channel_members');
+    const resourceMessages = await resourceRepository.list('ws-member-role-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-member-role-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-member-role-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-member-role-resource');
+
+    expect(roleUpdated.status).toBe(200);
+    expect(roleUpdatedPayload.member).toMatchObject({
+      id: 'member-product',
+      role: '运营协同负责人',
+    });
+    expect(roleUpdatedPayload.message.content).toBe('销售负责人 将 产品经理 的频道角色调整为“运营协同负责人”。');
+    expect(roleUpdatedPayload.auditEvent.action).toBe('channel.member_role_updated');
+    expect(roleUpdatedPayload.receipt).toMatchObject({
+      id: 'resource-batch-channel-member-role-member-product-2026-05-21T12-09-00-000Z',
+      status: 'succeeded',
+    });
+    expect(resourceMembers.find((member) => member.id === 'member-product')).toMatchObject({
+      role: '运营协同负责人',
+    });
+    expect(resourceMessages.some((message) => message.id === roleUpdatedPayload.message.id)).toBe(true);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.member_role_updated');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-channel-member-role-member-product-2026-05-21T12-09-00-000Z',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.channelMembers.find((member) => member.id === 'member-product')).toMatchObject({
+      role: originalMember?.role,
+    });
+  });
+
   it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
