@@ -1,7 +1,11 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import { createCognitiveOsBackendService } from './backendService';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
+import { MemoryResourceDatabaseAdapter, SnapshotSeededResourceDatabaseRepository } from './resourceDatabaseAdapter';
+import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
+
+export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db';
 
 export interface CognitiveOsNodeServerOptions {
   port?: number;
@@ -15,6 +19,9 @@ export interface CognitiveOsNodeServerOptions {
   workerIntervalMs?: number;
   workerTriggeredBy?: string;
   workspaceStoreFile?: string;
+  resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
+  resourceRepository?: CognitiveOsResourceRepository;
+  resourceRepositoryMode?: CognitiveOsNodeResourceRepositoryMode;
 }
 
 export interface CognitiveOsServerRuntime {
@@ -36,6 +43,9 @@ const readRequestBody = async (request: IncomingMessage): Promise<Buffer> =>
     request.on('error', reject);
   });
 
+const resolveResourceRepositoryMode = (value?: string): CognitiveOsNodeResourceRepositoryMode =>
+  value === 'memory-resource-db' ? value : 'snapshot';
+
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 4180);
   const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
@@ -52,11 +62,23 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workspaceSlug: options.planeWorkspaceSlug ?? process.env.PLANE_WORKSPACE_SLUG,
     apiKey: options.planeApiKey ?? process.env.PLANE_API_KEY,
   };
+  const resourceRepositoryMode = resolveResourceRepositoryMode(
+    options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
+  );
+  const resourceRepository =
+    options.resourceRepository ??
+    (resourceRepositoryMode === 'memory-resource-db'
+      ? new SnapshotSeededResourceDatabaseRepository({
+          adapter: options.resourceDatabaseAdapter ?? new MemoryResourceDatabaseAdapter({ now }),
+          store,
+        })
+      : undefined);
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
     planeConnector,
     now,
+    resourceRepository,
   });
   const workerIntervalMs =
     options.workerIntervalMs ?? Number(process.env.BACKEND_WORKER_INTERVAL_MS ?? 0);

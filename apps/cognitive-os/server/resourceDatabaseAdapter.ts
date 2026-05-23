@@ -9,6 +9,7 @@ import {
   type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
+import type { WorkspaceStore } from './workspaceStore';
 
 export interface ResourceDatabaseMigration {
   id: '001_resource_tables';
@@ -126,5 +127,68 @@ export class MemoryResourceDatabaseAdapter implements CognitiveOsResourceReposit
 
   buildDailyPartitionKey() {
     return compactResourceDate(this.now());
+  }
+}
+
+const isUnseededWorkspaceError = (error: unknown, workspaceId: string) =>
+  error instanceof Error && error.message === `Resource database workspace ${workspaceId} has not been seeded.`;
+
+export interface SnapshotSeededResourceDatabaseRepositoryOptions {
+  adapter?: MemoryResourceDatabaseAdapter;
+  store: WorkspaceStore;
+}
+
+export class SnapshotSeededResourceDatabaseRepository implements CognitiveOsResourceRepository {
+  private readonly adapter: MemoryResourceDatabaseAdapter;
+  private readonly store: WorkspaceStore;
+
+  constructor(options: SnapshotSeededResourceDatabaseRepositoryOptions) {
+    this.adapter = options.adapter ?? new MemoryResourceDatabaseAdapter();
+    this.store = options.store;
+  }
+
+  async loadDatabase(workspaceId: string): Promise<CognitiveOsResourceDatabase> {
+    try {
+      return await this.adapter.loadDatabase(workspaceId);
+    } catch (error) {
+      if (!isUnseededWorkspaceError(error, workspaceId)) {
+        throw error;
+      }
+
+      return this.adapter.seedWorkspace(workspaceId, await this.store.getSnapshot(workspaceId));
+    }
+  }
+
+  async list<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+  ): Promise<ResourceRowByTable[TableName][]> {
+    await this.loadDatabase(workspaceId);
+
+    return this.adapter.list(workspaceId, tableName);
+  }
+
+  async get<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ): Promise<ResourceRowByTable[TableName] | undefined> {
+    await this.loadDatabase(workspaceId);
+
+    return this.adapter.get(workspaceId, tableName, id);
+  }
+
+  async upsert<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    row: ResourceRowByTable[TableName],
+  ): Promise<ResourceRowByTable[TableName]> {
+    await this.loadDatabase(workspaceId);
+
+    return this.adapter.upsert(workspaceId, tableName, row);
+  }
+
+  buildDailyPartitionKey() {
+    return this.adapter.buildDailyPartitionKey();
   }
 }
