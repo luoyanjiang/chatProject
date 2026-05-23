@@ -12,6 +12,7 @@
 - 执行 Backend Worker cycle，统一扫描 workspace outbox 与 connector jobs，并持久化 worker run。
 - 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、失败重试和 dead-letter。
 - 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
+- 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint。
 - 可选使用文件型 workspace store，把原型状态持久化到本地 JSON 文件，便于后端服务重启后继续工作。
 
 ## 启动
@@ -59,6 +60,7 @@ npm run dev
 | `server/backendService.ts` | fetch-style API handler，方便测试和 Node server 复用 |
 | `server/nodeServer.ts` | Node HTTP 入口 |
 | `server/connectors/genericProjectManagementAdapter.ts` | 第一个真实 Generic HTTP 项目管理 adapter |
+| `server/knowledgePlatformCallbackService.ts` | 独立知识平台回调 relay，可单独部署或由知识系统调用 |
 
 `server/workspaceStore.ts` 现在包含两个 repository：
 
@@ -81,6 +83,8 @@ POST /api/workspaces/:workspaceId/commands/project-submit
 POST /api/workspaces/:workspaceId/commands/project-approve
 POST /api/workspaces/:workspaceId/commands/work-order-transition
 POST /api/workspaces/:workspaceId/commands/learning-sync
+POST /api/workspaces/:workspaceId/commands/learning-impact
+POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 GET  /api/workflow-outbox?workspaceId=:workspaceId
 GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId
 POST /api/workflow-outbox/run-batch
@@ -165,6 +169,23 @@ POST /api/connector-jobs/:jobId/run
   "actor": "knowledge-admin"
 }
 ```
+
+知识平台回调 relay 可在 `apps/cognitive-os` 下运行：
+
+```bash
+npm run knowledge-callback
+```
+
+可选环境变量：
+
+```text
+COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
+COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_KNOWLEDGE_ACTOR="Knowledge OS"
+COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON='{"id":"callback-gap-roi","kind":"knowledgeGapConfirmed","channelId":"channel-sales","summary":"知识库确认 ROI 证明仍缺少行业样本。","ontologyRefs":["ontology:roi-proof"],"sourceRefs":["idea:idea-roi"],"occurredAt":"2026-05-24T08:00:00.000Z"}'
+```
+
+不提供 `COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON` 时，relay 会生成一个默认 `knowledgeGapConfirmed` 回调，便于联调。
 
 `POST /api/workflow-outbox/run-batch` body：
 
