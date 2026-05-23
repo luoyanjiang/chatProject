@@ -63,6 +63,7 @@ import {
   persistInactiveChannelArchiveResources,
   type BackendResourceMutationApi,
 } from './domain/backendResourceMutations';
+import { persistWorkspaceSnapshot } from './domain/workspacePersistence';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
   buildExternalScannerOperationsOverview,
@@ -699,7 +700,7 @@ function App() {
       auditEvents,
     };
 
-    void cognitiveOsApi.saveSnapshot(snapshot);
+    void persistWorkspaceSnapshot(cognitiveOsApi, cognitiveOsApiMode, snapshot);
   }, [
     actions,
     agentRuntimeRuns,
