@@ -1,3 +1,5 @@
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import {
   buildResourceDatabaseFromSnapshot,
@@ -23,9 +25,9 @@ export interface ResourceDatabaseAdapterState {
 }
 
 export class MemoryResourceDatabaseAdapter implements CognitiveOsResourceRepository {
-  private readonly now: () => string;
-  private readonly migrations: ResourceDatabaseMigration[] = [];
-  private readonly databases = new Map<string, CognitiveOsResourceDatabase>();
+  protected readonly now: () => string;
+  protected readonly migrations: ResourceDatabaseMigration[] = [];
+  protected readonly databases = new Map<string, CognitiveOsResourceDatabase>();
 
   constructor(options: { now?: () => string } = {}) {
     this.now = options.now ?? (() => new Date().toISOString());
@@ -127,6 +129,157 @@ export class MemoryResourceDatabaseAdapter implements CognitiveOsResourceReposit
 
   buildDailyPartitionKey() {
     return compactResourceDate(this.now());
+  }
+}
+
+export interface FileResourceDatabaseAdapterOptions {
+  filePath: string;
+  now?: () => string;
+}
+
+interface FileResourceDatabaseAdapterStore {
+  schemaVersion: 'cognitive-os.resource-database-store.v1';
+  persistedAt: string;
+  appliedMigrations: ResourceDatabaseMigration[];
+  workspaces: Record<string, CognitiveOsResourceDatabase>;
+}
+
+export class FileResourceDatabaseAdapter extends MemoryResourceDatabaseAdapter {
+  private readonly filePath: string;
+  private loaded = false;
+
+  constructor(options: FileResourceDatabaseAdapterOptions) {
+    super({ now: options.now });
+    this.filePath = options.filePath;
+  }
+
+  async migrate(): Promise<ResourceDatabaseMigration[]> {
+    await this.ensureLoaded();
+    const migrationCount = this.migrations.length;
+    const migrations = await super.migrate();
+
+    if (this.migrations.length !== migrationCount) {
+      await this.writeState();
+    }
+
+    return migrations;
+  }
+
+  async seedWorkspace(workspaceId: string, snapshot: CognitiveOsSnapshot): Promise<CognitiveOsResourceDatabase> {
+    await this.ensureLoaded();
+    const database = await super.seedWorkspace(workspaceId, snapshot);
+    await this.writeState();
+
+    return database;
+  }
+
+  async loadDatabase(workspaceId: string): Promise<CognitiveOsResourceDatabase> {
+    await this.ensureLoaded();
+
+    return super.loadDatabase(workspaceId);
+  }
+
+  async list<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+  ): Promise<ResourceRowByTable[TableName][]> {
+    await this.ensureLoaded();
+
+    return super.list(workspaceId, tableName);
+  }
+
+  async get<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ): Promise<ResourceRowByTable[TableName] | undefined> {
+    await this.ensureLoaded();
+
+    return super.get(workspaceId, tableName, id);
+  }
+
+  async upsert<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    row: ResourceRowByTable[TableName],
+  ): Promise<ResourceRowByTable[TableName]> {
+    await this.ensureLoaded();
+    const updated = await super.upsert(workspaceId, tableName, row);
+    await this.writeState();
+
+    return updated;
+  }
+
+  async describe(): Promise<ResourceDatabaseAdapterState> {
+    await this.ensureLoaded();
+
+    return super.describe();
+  }
+
+  private emptyState(): FileResourceDatabaseAdapterStore {
+    return {
+      schemaVersion: 'cognitive-os.resource-database-store.v1',
+      persistedAt: this.now(),
+      appliedMigrations: [],
+      workspaces: {},
+    };
+  }
+
+  private async ensureLoaded() {
+    if (this.loaded) {
+      return;
+    }
+
+    const state = await this.readState();
+    this.migrations.splice(0, this.migrations.length, ...state.appliedMigrations);
+    this.databases.clear();
+    Object.entries(state.workspaces).forEach(([workspaceId, database]) => {
+      this.databases.set(workspaceId, database);
+    });
+    this.loaded = true;
+  }
+
+  private async readState(): Promise<FileResourceDatabaseAdapterStore> {
+    try {
+      const value = JSON.parse(await readFile(this.filePath, 'utf8')) as Partial<FileResourceDatabaseAdapterStore>;
+
+      return {
+        schemaVersion: 'cognitive-os.resource-database-store.v1',
+        persistedAt: typeof value.persistedAt === 'string' ? value.persistedAt : this.now(),
+        appliedMigrations: Array.isArray(value.appliedMigrations)
+          ? value.appliedMigrations.filter(
+              (migration): migration is ResourceDatabaseMigration =>
+                migration?.id === '001_resource_tables' &&
+                typeof migration.appliedAt === 'string' &&
+                typeof migration.description === 'string',
+            )
+          : [],
+        workspaces:
+          value.workspaces && typeof value.workspaces === 'object' && !Array.isArray(value.workspaces)
+            ? (value.workspaces as Record<string, CognitiveOsResourceDatabase>)
+            : {},
+      };
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+        return this.emptyState();
+      }
+
+      throw error;
+    }
+  }
+
+  private async writeState() {
+    await mkdir(dirname(this.filePath), { recursive: true });
+    const state: FileResourceDatabaseAdapterStore = {
+      schemaVersion: 'cognitive-os.resource-database-store.v1',
+      persistedAt: this.now(),
+      appliedMigrations: this.migrations,
+      workspaces: Object.fromEntries(this.databases),
+    };
+    const temporaryPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+
+    await writeFile(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+    await rename(temporaryPath, this.filePath);
   }
 }
 

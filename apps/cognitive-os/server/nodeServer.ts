@@ -1,7 +1,11 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import { createCognitiveOsBackendService } from './backendService';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
-import { MemoryResourceDatabaseAdapter, SnapshotSeededResourceDatabaseRepository } from './resourceDatabaseAdapter';
+import {
+  FileResourceDatabaseAdapter,
+  MemoryResourceDatabaseAdapter,
+  SnapshotSeededResourceDatabaseRepository,
+} from './resourceDatabaseAdapter';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
@@ -19,6 +23,7 @@ export interface CognitiveOsNodeServerOptions {
   workerIntervalMs?: number;
   workerTriggeredBy?: string;
   workspaceStoreFile?: string;
+  resourceDatabaseFile?: string;
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
   resourceRepository?: CognitiveOsResourceRepository;
   resourceRepositoryMode?: CognitiveOsNodeResourceRepositoryMode;
@@ -65,11 +70,16 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
+  const resourceDatabaseFile = options.resourceDatabaseFile ?? process.env.RESOURCE_DATABASE_FILE;
   const resourceRepository =
     options.resourceRepository ??
     (resourceRepositoryMode === 'memory-resource-db'
       ? new SnapshotSeededResourceDatabaseRepository({
-          adapter: options.resourceDatabaseAdapter ?? new MemoryResourceDatabaseAdapter({ now }),
+          adapter:
+            options.resourceDatabaseAdapter ??
+            (resourceDatabaseFile
+              ? new FileResourceDatabaseAdapter({ filePath: resourceDatabaseFile, now })
+              : new MemoryResourceDatabaseAdapter({ now })),
           store,
         })
       : undefined);

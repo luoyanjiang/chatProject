@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
 import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
@@ -5,6 +8,7 @@ import { startCognitiveOsServer, type CognitiveOsServerRuntime } from './nodeSer
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const runtimes: CognitiveOsServerRuntime[] = [];
+const temporaryDirectories: string[] = [];
 
 const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 500) => {
   const startedAt = Date.now();
@@ -24,7 +28,15 @@ const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 500) => {
 
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.close()));
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { force: true, recursive: true })));
 });
+
+const createTemporaryResourceDatabaseFile = async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cognitive-os-node-resource-db-'));
+  temporaryDirectories.push(directory);
+
+  return join(directory, 'resources.json');
+};
 
 describe('cognitive os node server', () => {
   it('can run the backend worker on an interval', async () => {
@@ -126,5 +138,76 @@ describe('cognitive os node server', () => {
 
     const snapshotAfterMutation = await store.getSnapshot('ws-resource-db');
     expect(snapshotAfterMutation.channels.find((item) => item.id === channel.id)?.name).toBe(channel.name);
+  });
+
+  it('persists resource database runtime state across node server restarts', async () => {
+    const resourceDatabaseFile = await createTemporaryResourceDatabaseFile();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-file': snapshot,
+      },
+      now: () => '2026-05-21T12:00:00.000Z',
+    });
+
+    const firstRuntime = await startCognitiveOsServer({
+      port: 0,
+      store,
+      resourceDatabaseFile,
+      resourceRepositoryMode: 'memory-resource-db',
+      now: () => '2026-05-21T12:05:00.000Z',
+    });
+    const firstBaseUrl = `http://127.0.0.1:${firstRuntime.port}`;
+    const mutationResponse = await fetch(
+      `${firstBaseUrl}/api/workspaces/ws-resource-file/resource-mutations/run-batch`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: 'resource-file-runtime-channel-update',
+          idempotencyKey: 'resource-file-runtime:channel-sales:update',
+          operation: 'node_runtime_resource_database_file_update',
+          startedAt: '2026-05-21T12:05:00.000Z',
+          steps: [
+            {
+              id: 'patch-channel-summary',
+              operation: 'patch',
+              tableName: 'channels',
+              resourceId: channel.id,
+              patch: {
+                summary: '文件资源数据库在服务重启后仍保留频道变更。',
+              },
+            },
+          ],
+        }),
+      },
+    );
+    expect(mutationResponse.status).toBe(200);
+    await firstRuntime.close();
+
+    const secondRuntime = await startCognitiveOsServer({
+      port: 0,
+      store,
+      resourceDatabaseFile,
+      resourceRepositoryMode: 'memory-resource-db',
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    runtimes.push(secondRuntime);
+
+    const detailResponse = await fetch(
+      `http://127.0.0.1:${secondRuntime.port}/api/workspaces/ws-resource-file/resources/channels/${channel.id}`,
+    );
+    const updatedChannel = (await detailResponse.json()) as { id: string; summary: string };
+    const snapshotAfterRestart = await store.getSnapshot('ws-resource-file');
+
+    expect(detailResponse.status).toBe(200);
+    expect(updatedChannel).toMatchObject({
+      id: channel.id,
+      summary: '文件资源数据库在服务重启后仍保留频道变更。',
+    });
+    expect(snapshotAfterRestart.channels.find((item) => item.id === channel.id)?.summary).toBe(channel.summary);
   });
 });
