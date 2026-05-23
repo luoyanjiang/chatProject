@@ -489,13 +489,14 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'knowledge',
-      resources: ['knowledge_candidates', 'channel_knowledge_packets'],
+      resources: ['knowledge_candidates', 'channel_knowledge_packets', 'knowledge_interaction_records'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/knowledge-candidates',
         'POST /api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId/review',
+        'GET /api/workspaces/:workspaceId/knowledge-interactions',
         'POST /api/knowledge/intake',
       ],
-      notes: ['知识同步必须携带权限、证据链、向量提示和幂等键。'],
+      notes: ['知识同步必须携带权限、证据链、向量提示和幂等键，知识库回调只生成 Signal、阻塞或建议动作。'],
     },
     {
       capability: 'opportunity-lifecycle',
