@@ -40,8 +40,6 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyWorkOrderLearningSync,
-  type WorkflowEffect,
-  type WorkflowCommandResult,
 } from '../src/domain/workflowCommands';
 import {
   buildChannelIdeaCandidate,
@@ -138,13 +136,6 @@ const readJsonBody = async <T>(request: Request): Promise<T | undefined> => {
 
 const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string }) =>
   pathWorkspaceId ?? body?.workspaceId ?? defaultWorkspaceId;
-
-interface BackendWorkflowCommandResponse {
-  snapshot: CognitiveOsSnapshot;
-  auditEvent: AuditEvent;
-  effects: WorkflowEffect[];
-  outboxItems: WorkflowOutboxItem[];
-}
 
 const decisionValues = new Set(['approve', 'reject']);
 const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
@@ -534,6 +525,31 @@ const loadIdeaResearchCompletionSnapshot = async (
     auditEvents,
     ideas,
     knowledgeCandidates,
+  };
+};
+
+const loadProjectPackageCommandSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, ideas, projectPackages, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    ideas,
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workflowOutboxItems,
   };
 };
 
@@ -1116,6 +1132,77 @@ const persistIdeaResearchCompletionResources = async ({
   return receipt;
 };
 
+const persistProjectPackageCommandResources = async ({
+  command,
+  ideaId,
+  projectPackage,
+  repository,
+  result,
+  targetSystem,
+  workspaceId,
+}: {
+  command: 'approve' | 'submit';
+  ideaId: string;
+  projectPackage: ProjectInitiationPackage;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyProjectPackageApproval> | ReturnType<typeof applyProjectPackageSubmission>;
+  targetSystem?: ProjectManagementTargetSystem;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in project package command result.`);
+  }
+
+  const updatedProjectPackage: ProjectInitiationPackage = {
+    ...projectPackage,
+    status: result.patch.projectStatuses[ideaId] ?? projectPackage.status,
+  };
+  const commandSuffix =
+    command === 'approve'
+      ? `project-approve-${projectPackage.packageId}-${targetSystem ?? 'generic'}`
+      : `project-submit-${projectPackage.packageId}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-${commandSuffix}`,
+    idempotencyKey: `resource-batch:${commandSuffix}:${workspaceId}`,
+    operation: command === 'approve' ? '批准立项包并创建交接任务' : '提交立项包审批',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-${commandSuffix}-package-${projectPackage.packageId}`,
+        'project_initiation_packages',
+        updatedProjectPackage,
+        projectPackage.packageId,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-${commandSuffix}-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-${commandSuffix}-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-${commandSuffix}-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistProductionWorkOrderTransitionResources = async ({
   repository,
   result,
@@ -1436,28 +1523,6 @@ const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnap
   return {
     ...workflowPatch,
     ...(workflowPatch.ideaRows ? { ideas: workflowPatch.ideaRows } : {}),
-  };
-};
-
-const persistWorkflowCommandResult = async <Patch extends Partial<CognitiveOsSnapshot>>(
-  store: WorkspaceStore,
-  workspaceId: string,
-  snapshot: CognitiveOsSnapshot,
-  result: WorkflowCommandResult<Patch>,
-): Promise<BackendWorkflowCommandResponse> => {
-  const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
-  const updatedSnapshot = await store.putSnapshot(workspaceId, {
-    ...snapshot,
-    ...snapshotPatch,
-    workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-    auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-  });
-
-  return {
-    snapshot: updatedSnapshot,
-    auditEvent: result.auditEvent,
-    effects: result.effects,
-    outboxItems: result.outboxItems,
   };
 };
 
@@ -2756,7 +2821,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = projectSubmitMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadProjectPackageCommandSnapshot(resourceRepository, store, workspaceId);
         const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
         const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
 
@@ -2764,21 +2829,48 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const result = applyProjectPackageSubmission({
+          actor: body.actor ?? 'project-owner',
+          idea,
+          ideaRows: snapshot.ideas,
+          projectPackage,
+          projectStatuses: snapshot.projectStatuses,
+          qualityGate: evaluateProjectQualityGate(idea),
+        });
+
+        try {
+          const receipt = await persistProjectPackageCommandResources({
+            command: 'submit',
+            ideaId: body.ideaId,
+            projectPackage,
+            repository: resourceRepository,
+            result,
             workspaceId,
-            snapshot,
-            applyProjectPackageSubmission({
-              actor: body.actor ?? 'project-owner',
-              idea,
-              ideaRows: snapshot.ideas,
-              projectPackage,
-              projectStatuses: snapshot.projectStatuses,
-              qualityGate: evaluateProjectQualityGate(idea),
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Project submission failed.' }, 400);
+        }
       }
 
       const projectApproveMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/project-approve$/);
@@ -2795,7 +2887,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = projectApproveMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadProjectPackageCommandSnapshot(resourceRepository, store, workspaceId);
         const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
         const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
 
@@ -2825,21 +2917,50 @@ export function createCognitiveOsBackendService(
           );
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const result = applyProjectPackageApproval({
+          actor,
+          idea,
+          ideaRows: snapshot.ideas,
+          projectPackage,
+          projectStatuses: snapshot.projectStatuses,
+          targetSystem,
+        });
+
+        try {
+          const receipt = await persistProjectPackageCommandResources({
+            command: 'approve',
+            ideaId: body.ideaId,
+            projectPackage,
+            repository: resourceRepository,
+            result,
+            targetSystem,
             workspaceId,
-            snapshot,
-            applyProjectPackageApproval({
-              actor,
-              idea,
-              ideaRows: snapshot.ideas,
-              projectPackage,
-              projectStatuses: snapshot.projectStatuses,
-              targetSystem: isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic',
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Project approval failed.' }, 400);
+        }
       }
 
       const workOrderTransitionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/work-order-transition$/);

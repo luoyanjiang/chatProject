@@ -6,6 +6,7 @@ import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
+  buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from '../src/domain/selectors';
 import type {
@@ -230,6 +231,16 @@ const buildWorkOrderLearningEntriesFromSnapshot = (snapshot: CognitiveOsSnapshot
   return [...entriesById.values()];
 };
 
+const buildProjectInitiationPackagesFromSnapshot = (snapshot: CognitiveOsSnapshot): ProjectInitiationPackage[] =>
+  snapshot.ideas.map((idea) => {
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    return {
+      ...projectPackage,
+      status: snapshot.projectStatuses[idea.id] ?? projectPackage.status,
+    };
+  });
+
 export function buildResourceDatabaseFromSnapshot({
   now,
   snapshot,
@@ -279,7 +290,7 @@ export function buildResourceDatabaseFromSnapshot({
       project_handoff_payloads: toTable('project_handoff_payloads', resources.projectHandoffPayloads),
       project_initiation_packages: toTable(
         'project_initiation_packages',
-        resources.projectInitiationPackages,
+        buildProjectInitiationPackagesFromSnapshot(snapshot),
         'packageId',
       ),
       workflow_outbox_items: toTable('workflow_outbox_items', resources.workflowOutboxItems),
@@ -376,6 +387,16 @@ const nativeCollectionAccessors = {
   ideas: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.ideas,
     set: (snapshot: CognitiveOsSnapshot, rows: IdeaRecord[]) => ({ ...snapshot, ideas: rows }),
+  },
+  project_initiation_packages: {
+    get: buildProjectInitiationPackagesFromSnapshot,
+    set: (snapshot: CognitiveOsSnapshot, rows: ProjectInitiationPackage[]) => ({
+      ...snapshot,
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        ...Object.fromEntries(rows.map((row) => [row.ideaId, row.status])),
+      },
+    }),
   },
   knowledge_candidates: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.knowledgeCandidates,

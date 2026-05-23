@@ -78,9 +78,9 @@ describe('resource database adapter', () => {
     expect(database.updatedAt).toBe('2026-05-21T16:10:00.000Z');
     expect(repository.buildDailyPartitionKey()).toBe('2026-05-21');
     await expect(
-      repository.upsert('ws-repository-port', 'project_initiation_packages', {
-        ...database.tables.project_initiation_packages.rows['pip-idea-roi'],
-        status: 'approved',
+      repository.upsert('ws-repository-port', 'project_handoff_payloads', {
+        ...database.tables.project_handoff_payloads.rows['handoff-pipeline-pip-idea-roi'],
+        status: 'sent',
       }),
     ).rejects.toThrow('read-only');
   });

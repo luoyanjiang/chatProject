@@ -416,9 +416,9 @@ describe('cognitive os backend service', () => {
     );
     const blocked = await service.handle(
       jsonRequest(
-        '/api/workspaces/ws-resource-write/resources/project_initiation_packages/pip-idea-roi',
+        '/api/workspaces/ws-resource-write/resources/project_handoff_payloads/handoff-pipeline-pip-idea-roi',
         {
-          status: 'approved',
+          status: 'sent',
         },
         { method: 'PATCH' },
       ),
@@ -654,13 +654,13 @@ describe('cognitive os backend service', () => {
             },
           },
           {
-            id: 'write-generated-package',
+            id: 'write-generated-handoff',
             operation: 'upsert',
-            tableName: 'project_initiation_packages',
-            resourceId: 'pip-idea-roi',
+            tableName: 'project_handoff_payloads',
+            resourceId: 'handoff-pipeline-pip-idea-roi',
             row: {
-              packageId: 'pip-idea-roi',
-              status: 'approved',
+              id: 'handoff-pipeline-pip-idea-roi',
+              title: '这个只读交接载荷应失败。',
             },
           },
           {
@@ -706,7 +706,7 @@ describe('cognitive os backend service', () => {
       steps: [
         expect.objectContaining({ id: 'patch-channel-summary', status: 'succeeded' }),
         expect.objectContaining({
-          id: 'write-generated-package',
+          id: 'write-generated-handoff',
           status: 'failed',
           errorMessage: expect.stringContaining('read-only'),
         }),
@@ -2235,6 +2235,104 @@ describe('cognitive os backend service', () => {
     expect(tokenResponse.status).toBe(200);
     expect(approved.status).toBe(200);
     expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
+  });
+
+  it('persists project submission and approval through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const packageId = `pip-${idea.id}`;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:45:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:45:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:45:00.000Z',
+    });
+
+    const submitted = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-resource/commands/project-submit', {
+        ideaId: idea.id,
+        actor: 'project-owner',
+      }),
+    );
+    const submittedPayload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(submitted);
+    const approved = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-resource/commands/project-approve', {
+        ideaId: idea.id,
+        actor: 'project-admin',
+        targetSystem: 'generic',
+      }),
+    );
+    const approvedPayload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(approved);
+    const resourceIdeas = await resourceRepository.list('ws-project-resource', 'ideas');
+    const resourceProjectPackages = await resourceRepository.list(
+      'ws-project-resource',
+      'project_initiation_packages',
+    );
+    const resourceOutboxItems = await resourceRepository.list('ws-project-resource', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-project-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-project-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-project-resource');
+
+    expect(submitted.status).toBe(200);
+    expect(submittedPayload.snapshot.projectStatuses[idea.id]).toBe('pending_approval');
+    expect(submittedPayload.receipt).toMatchObject({
+      id: `resource-batch-project-submit-${packageId}`,
+      status: 'succeeded',
+    });
+    expect(approved.status).toBe(200);
+    expect(approvedPayload.snapshot.projectStatuses[idea.id]).toBe('approved');
+    expect(approvedPayload.outboxItems[0]).toMatchObject({
+      kind: 'project_handoff',
+      sourceId: packageId,
+    });
+    expect(approvedPayload.receipt).toMatchObject({
+      id: `resource-batch-project-approve-${packageId}-generic`,
+      status: 'succeeded',
+    });
+    expect(resourceProjectPackages.find((item) => item.packageId === packageId)).toMatchObject({
+      status: 'approved',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'Approved Project',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === approvedPayload.outboxItems[0].id)).toMatchObject({
+      kind: 'project_handoff',
+      sourceId: packageId,
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['project.submitted_for_approval', 'project.approved']),
+    );
+    expect(resourceMutationReceipts.map((receipt) => receipt.id)).toEqual(
+      expect.arrayContaining([
+        `resource-batch-project-submit-${packageId}`,
+        `resource-batch-project-approve-${packageId}-generic`,
+      ]),
+    );
+    expect(legacySnapshot.projectStatuses[idea.id]).toBeUndefined();
+    expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
+    expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === approvedPayload.outboxItems[0].id)).toBeUndefined();
+    expect(legacySnapshot.auditEvents.some((event) => event.id === approvedPayload.auditEvent.id)).toBe(false);
   });
 
   it('starts production work orders through a backend command endpoint and queues agent execution', async () => {
