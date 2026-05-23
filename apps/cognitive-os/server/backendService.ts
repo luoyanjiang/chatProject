@@ -298,6 +298,7 @@ const parseResourceMutationBatchSteps = (
       steps.push({
         id,
         operation,
+        patch,
         resourceId,
         tableName,
         run: (api) => api.patchResource(tableName, resourceId, patch),
@@ -313,6 +314,7 @@ const parseResourceMutationBatchSteps = (
       id,
       operation,
       resourceId,
+      row: step.row,
       tableName,
       run: (api) => api.upsertResource(tableName, step.row, resourceId),
     });

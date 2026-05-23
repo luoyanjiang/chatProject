@@ -1,4 +1,8 @@
-import type { CognitiveOsBackendResourceApi, CognitiveOsBackendResourceTableName } from './backendApi';
+import type {
+  CognitiveOsBackendResourceApi,
+  CognitiveOsBackendResourceMutationBatchRequest,
+  CognitiveOsBackendResourceTableName,
+} from './backendApi';
 import type { ChannelCreationResult } from './channelCreation';
 import type {
   ChannelLifecycleMutationResult,
@@ -15,19 +19,30 @@ import type {
   ProjectManagementConnectorRequest,
 } from './types';
 
-export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'patchResource' | 'upsertResource'>;
+export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'patchResource' | 'upsertResource'> &
+  Partial<Pick<CognitiveOsBackendResourceApi, 'runResourceMutationBatch'>>;
 
 export type BackendResourceMutationStepOperation = 'patch' | 'upsert';
 export type BackendResourceMutationStepStatus = 'succeeded' | 'failed' | 'skipped';
 export type BackendResourceMutationBatchStatus = 'succeeded' | 'failed' | 'partial';
 
-export interface BackendResourceMutationStep {
-  id: string;
-  operation: BackendResourceMutationStepOperation;
-  resourceId?: string;
-  tableName: CognitiveOsBackendResourceTableName;
-  run: (api: BackendResourceMutationApi) => Promise<unknown>;
-}
+export type BackendResourceMutationStep =
+  | {
+      id: string;
+      operation: 'patch';
+      patch: unknown;
+      resourceId: string;
+      tableName: CognitiveOsBackendResourceTableName;
+      run: (api: BackendResourceMutationApi) => Promise<unknown>;
+    }
+  | {
+      id: string;
+      operation: 'upsert';
+      resourceId?: string;
+      row: unknown;
+      tableName: CognitiveOsBackendResourceTableName;
+      run: (api: BackendResourceMutationApi) => Promise<unknown>;
+    };
 
 export interface BackendResourceMutationStepReceipt {
   id: string;
@@ -89,10 +104,40 @@ export class BackendResourceMutationBatchError extends Error {
   }
 }
 
+const serializeBackendResourceMutationBatch = (
+  input: BackendResourceMutationBatchInput,
+): CognitiveOsBackendResourceMutationBatchRequest => ({
+  id: input.id,
+  idempotencyKey: input.idempotencyKey,
+  operation: input.operation,
+  startedAt: input.startedAt,
+  steps: input.steps.map((step) =>
+    step.operation === 'patch'
+      ? {
+          id: step.id,
+          operation: step.operation,
+          patch: step.patch as Record<string, unknown>,
+          resourceId: step.resourceId,
+          tableName: step.tableName,
+        }
+      : {
+          id: step.id,
+          operation: step.operation,
+          resourceId: step.resourceId,
+          row: step.row as Record<string, unknown>,
+          tableName: step.tableName,
+        },
+  ),
+});
+
 export async function runBackendResourceMutationBatch(
   api: BackendResourceMutationApi,
   input: BackendResourceMutationBatchInput,
 ): Promise<BackendResourceMutationBatchReceipt> {
+  if (api.runResourceMutationBatch) {
+    return api.runResourceMutationBatch(serializeBackendResourceMutationBatch(input));
+  }
+
   const startedAt = input.startedAt ?? new Date().toISOString();
   const stepReceipts: BackendResourceMutationStepReceipt[] = [];
   let shouldSkipRemainingSteps = false;
@@ -166,6 +211,7 @@ const createUpsertResourceStep = <Row>(
   id,
   operation: 'upsert',
   resourceId,
+  row,
   tableName,
   run: (api) => api.upsertResource(tableName, row, resourceId),
 });
@@ -178,6 +224,7 @@ const createPatchResourceStep = <Row>(
 ): BackendResourceMutationStep => ({
   id,
   operation: 'patch',
+  patch,
   resourceId,
   tableName,
   run: (api) => api.patchResource(tableName, resourceId, patch),

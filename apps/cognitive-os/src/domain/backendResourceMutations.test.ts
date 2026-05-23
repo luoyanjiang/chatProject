@@ -25,7 +25,10 @@ import {
   runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
-import type { CognitiveOsBackendResourceTableName } from './backendApi';
+import type {
+  CognitiveOsBackendResourceMutationBatchRequest,
+  CognitiveOsBackendResourceTableName,
+} from './backendApi';
 
 const createRecordingApi = () => {
   const calls: Array<{
@@ -51,6 +54,58 @@ const createRecordingApi = () => {
   return { api, calls };
 };
 
+const createBatchEndpointRecordingApi = () => {
+  const fallbackCalls: Array<{
+    method: 'patch' | 'upsert';
+    resourceId?: string;
+    row?: unknown;
+    tableName: CognitiveOsBackendResourceTableName;
+  }> = [];
+  const batchRequests: CognitiveOsBackendResourceMutationBatchRequest[] = [];
+  const api: BackendResourceMutationApi = {
+    patchResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      resourceId: string,
+      patch: Partial<Row>,
+    ) => {
+      fallbackCalls.push({ method: 'patch', tableName, resourceId, row: patch });
+      return { id: resourceId, ...patch } as Row;
+    },
+    upsertResource: async <Row = unknown>(
+      tableName: CognitiveOsBackendResourceTableName,
+      row: Row,
+      resourceId?: string,
+    ) => {
+      fallbackCalls.push({ method: 'upsert', tableName, resourceId, row });
+      return row;
+    },
+    runResourceMutationBatch: async (request) => {
+      batchRequests.push(request);
+      return {
+        id: request.id,
+        idempotencyKey: request.idempotencyKey,
+        operation: request.operation,
+        status: 'succeeded',
+        startedAt: request.startedAt ?? '2026-05-21T12:10:00.000Z',
+        completedAt: request.startedAt ?? '2026-05-21T12:10:00.000Z',
+        succeededCount: request.steps.length,
+        failedCount: 0,
+        skippedCount: 0,
+        steps: request.steps.map((step) => ({
+          id: step.id,
+          operation: step.operation,
+          resourceId: step.resourceId,
+          tableName: step.tableName,
+          status: 'succeeded',
+          completedAt: request.startedAt ?? '2026-05-21T12:10:00.000Z',
+        })),
+      };
+    },
+  };
+
+  return { api, batchRequests, fallbackCalls };
+};
+
 describe('backend resource mutations', () => {
   it('returns an auditable receipt for successful resource mutation batches', async () => {
     const { api, calls } = createRecordingApi();
@@ -65,6 +120,7 @@ describe('backend resource mutations', () => {
           id: 'upsert-channel',
           operation: 'upsert',
           resourceId: 'channel-growth',
+          row: { id: 'channel-growth' },
           tableName: 'channels',
           run: (resourceApi) => resourceApi.upsertResource('channels', { id: 'channel-growth' }, 'channel-growth'),
         },
@@ -72,6 +128,7 @@ describe('backend resource mutations', () => {
           id: 'upsert-audit',
           operation: 'upsert',
           resourceId: 'audit-channel-growth',
+          row: { id: 'audit-channel-growth' },
           tableName: 'audit_events',
           run: (resourceApi) =>
             resourceApi.upsertResource('audit_events', { id: 'audit-channel-growth' }, 'audit-channel-growth'),
@@ -125,6 +182,7 @@ describe('backend resource mutations', () => {
             id: 'upsert-channel',
             operation: 'upsert',
             resourceId: 'channel-growth',
+            row: { id: 'channel-growth' },
             tableName: 'channels',
             run: (resourceApi) => resourceApi.upsertResource('channels', { id: 'channel-growth' }, 'channel-growth'),
           },
@@ -132,6 +190,7 @@ describe('backend resource mutations', () => {
             id: 'upsert-member',
             operation: 'upsert',
             resourceId: 'member-growth-admin',
+            row: { id: 'member-growth-admin' },
             tableName: 'channel_members',
             run: async () => {
               throw new Error('HTTP 409');
@@ -141,6 +200,7 @@ describe('backend resource mutations', () => {
             id: 'upsert-message',
             operation: 'upsert',
             resourceId: 'message-growth-created',
+            row: { id: 'message-growth-created' },
             tableName: 'channel_messages',
             run: (resourceApi) =>
               resourceApi.upsertResource('channel_messages', { id: 'message-growth-created' }, 'message-growth-created'),
@@ -209,6 +269,68 @@ describe('backend resource mutations', () => {
       `upsert:channel_members:${result.adminMember.id}`,
       `upsert:channel_messages:${result.message.id}`,
       `upsert:audit_events:${result.auditEvent.id}`,
+    ]);
+  });
+
+  it('uses the backend resource mutation batch endpoint when the API supports it', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const result = createChannelFromManagement({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingChannels: snapshot.channels,
+      group: 'domain',
+      name: '增长实验',
+      now: '2026-05-21T12:10:00.000Z',
+    });
+    const { api, batchRequests, fallbackCalls } = createBatchEndpointRecordingApi();
+
+    const receipt = await persistChannelCreationResources(api, result, {
+      startedAt: '2026-05-21T12:10:00.000Z',
+    });
+
+    expect(fallbackCalls).toEqual([]);
+    expect(receipt).toMatchObject({
+      id: `resource-batch-channel-creation-${result.channel.id}`,
+      status: 'succeeded',
+      succeededCount: 4,
+    });
+    expect(batchRequests).toEqual([
+      {
+        id: `resource-batch-channel-creation-${result.channel.id}`,
+        idempotencyKey: `resource-batch:channel-creation:${result.channel.id}`,
+        operation: '创建频道资源包',
+        startedAt: '2026-05-21T12:10:00.000Z',
+        steps: [
+          {
+            id: `upsert-channel-${result.channel.id}`,
+            operation: 'upsert',
+            resourceId: result.channel.id,
+            row: result.channel,
+            tableName: 'channels',
+          },
+          {
+            id: `upsert-channel-member-${result.adminMember.id}`,
+            operation: 'upsert',
+            resourceId: result.adminMember.id,
+            row: result.adminMember,
+            tableName: 'channel_members',
+          },
+          {
+            id: `upsert-channel-message-${result.message.id}`,
+            operation: 'upsert',
+            resourceId: result.message.id,
+            row: result.message,
+            tableName: 'channel_messages',
+          },
+          {
+            id: `upsert-audit-event-${result.auditEvent.id}`,
+            operation: 'upsert',
+            resourceId: result.auditEvent.id,
+            row: result.auditEvent,
+            tableName: 'audit_events',
+          },
+        ],
+      },
     ]);
   });
 
