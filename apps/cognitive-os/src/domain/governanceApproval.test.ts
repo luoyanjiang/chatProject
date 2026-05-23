@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { applyGovernanceApprovalDecision } from './governanceApproval';
-import { createGovernanceApprovalOutboxItem } from './workflowOutbox';
+import { createGovernanceApprovalOutboxItem, createKnowledgeCallbackReviewOutboxItem } from './workflowOutbox';
+import type { KnowledgeInteractionRecord, Signal } from './types';
 
 describe('governance approval decisions', () => {
   it('executes a blocked channel invitation when a channel admin approves it', () => {
@@ -100,6 +101,86 @@ describe('governance approval decisions', () => {
       reviewedBy: '销售负责人',
     });
     expect(result.auditEvents.map((event) => event.action)).toEqual(['governance.approval_rejected']);
+  });
+
+  it('approves a knowledge callback review request and marks the interaction approved', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const interactionRecord: KnowledgeInteractionRecord = {
+      id: 'knowledge-interaction-callback-conflict-budget-approval',
+      direction: 'knowledge_to_cognitive_os',
+      status: 'received',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      channelId: 'channel-sales',
+      opportunityId: 'opp-budget-roi',
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+      createdAt: '2026-05-22T10:01:00.000Z',
+      updatedAt: '2026-05-22T10:01:00.000Z',
+    };
+    const signal: Signal = {
+      id: 'signal-knowledge-callback-callback-conflict-budget-approval',
+      title: interactionRecord.summary,
+      summary: interactionRecord.summary,
+      signalType: 'risk',
+      sourceRef: {
+        type: 'knowledge_callback',
+        id: 'callback-conflict-budget-approval',
+      },
+      channelIds: ['channel-sales'],
+      evidenceRefs: interactionRecord.sourceRefs,
+      ontologyRefs: interactionRecord.ontologyRefs,
+      confidence: 0.86,
+      heat: 0.82,
+      status: 'new',
+      recommendedAction: 'request_human_review',
+      sensitivity: 'internal',
+      permission: {
+        visibility: 'channel_members',
+        sourceChannelId: 'channel-sales',
+        requiresSourceChannelAdminConfirmation: true,
+        requiresTargetChannelAdminConfirmation: true,
+      },
+      tags: ['ontologyConflictDetected'],
+      relatedIdeaIds: [],
+      createdAt: interactionRecord.createdAt,
+      updatedAt: interactionRecord.updatedAt,
+    };
+    const approvalItem = createKnowledgeCallbackReviewOutboxItem(
+      interactionRecord,
+      signal,
+      '2026-05-22T10:01:00.000Z',
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        knowledgeInteractionRecords: [interactionRecord],
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    expect(result.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
+      id: interactionRecord.id,
+      status: 'approved',
+      updatedAt: '2026-05-22T10:05:00.000Z',
+    });
+    expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
+      status: 'succeeded',
+      payload: expect.objectContaining({
+        approvalDecision: 'approved',
+        reviewedBy: '销售负责人',
+      }),
+    });
+    expect(result.auditEvents[0]).toMatchObject({
+      action: 'governance.approval_approved',
+      targetId: interactionRecord.id,
+      targetType: 'KnowledgeInteractionRecord',
+    });
   });
 
   it('requires a rejection reason before closing a blocked governance request', () => {

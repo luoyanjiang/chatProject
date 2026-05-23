@@ -342,12 +342,21 @@ const loadGovernanceApprovalDecisionSnapshot = async (
   store: WorkspaceStore,
   workspaceId: string,
 ): Promise<CognitiveOsSnapshot> => {
-  const [snapshot, auditEvents, channelMembers, channelMessages, channels, workflowOutboxItems] = await Promise.all([
+  const [
+    snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    knowledgeInteractionRecords,
+    workflowOutboxItems,
+  ] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'audit_events'),
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'knowledge_interaction_records'),
     repository.list(workspaceId, 'workflow_outbox_items'),
   ]);
 
@@ -357,6 +366,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    knowledgeInteractionRecords,
     workflowOutboxItems,
   };
 };
@@ -1688,6 +1698,9 @@ const persistGovernanceApprovalDecisionResources = async ({
   workspaceId: string;
 }) => {
   const previousChannelsById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
+  const previousKnowledgeInteractionsById = new Map(
+    snapshot.knowledgeInteractionRecords.map((record) => [record.id, record]),
+  );
   const previousMembersById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
   const channelId =
     typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
@@ -1696,6 +1709,11 @@ const persistGovernanceApprovalDecisionResources = async ({
     const previous = previousMembersById.get(member.id);
 
     return !previous || hasResourceChanged(previous, member);
+  });
+  const changedKnowledgeInteractions = result.snapshot.knowledgeInteractionRecords.filter((record) => {
+    const previous = previousKnowledgeInteractionsById.get(record.id);
+
+    return !previous || hasResourceChanged(previous, record);
   });
   const batchId = `resource-batch-governance-approval-${result.outboxItem.id}`;
   const steps: BackendResourceMutationStep[] = [
@@ -1721,6 +1739,14 @@ const persistGovernanceApprovalDecisionResources = async ({
         'channel_members',
         member,
         member.id,
+      ),
+    ),
+    ...changedKnowledgeInteractions.map((record) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-knowledge-interaction-${record.id}`,
+        'knowledge_interaction_records',
+        record,
+        record.id,
       ),
     ),
     ...(result.message

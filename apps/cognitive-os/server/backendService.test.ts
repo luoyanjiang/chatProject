@@ -18,7 +18,12 @@ import {
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
-import { createActionApprovalOutboxItem, createGovernanceApprovalOutboxItem } from '../src/domain/workflowOutbox';
+import {
+  createActionApprovalOutboxItem,
+  createGovernanceApprovalOutboxItem,
+  createKnowledgeCallbackReviewOutboxItem,
+} from '../src/domain/workflowOutbox';
+import type { KnowledgeInteractionRecord, Signal } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   SnapshotResourceRepository,
@@ -1523,6 +1528,119 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
     expect(legacySnapshot.workflowOutboxItems).toEqual([]);
+  });
+
+  it('persists knowledge callback approval decisions through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const interactionRecord: KnowledgeInteractionRecord = {
+      id: 'knowledge-interaction-callback-conflict-budget-approval',
+      direction: 'knowledge_to_cognitive_os',
+      status: 'received',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      channelId: 'channel-sales',
+      opportunityId: 'opp-budget-roi',
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+      createdAt: '2026-05-21T12:01:00.000Z',
+      updatedAt: '2026-05-21T12:01:00.000Z',
+    };
+    const signal: Signal = {
+      id: 'signal-knowledge-callback-callback-conflict-budget-approval',
+      title: interactionRecord.summary,
+      summary: interactionRecord.summary,
+      signalType: 'risk',
+      sourceRef: {
+        type: 'knowledge_callback',
+        id: 'callback-conflict-budget-approval',
+      },
+      channelIds: ['channel-sales'],
+      evidenceRefs: interactionRecord.sourceRefs,
+      ontologyRefs: interactionRecord.ontologyRefs,
+      confidence: 0.86,
+      heat: 0.82,
+      status: 'new',
+      recommendedAction: 'request_human_review',
+      sensitivity: 'internal',
+      permission: {
+        visibility: 'channel_members',
+        sourceChannelId: 'channel-sales',
+        requiresSourceChannelAdminConfirmation: true,
+        requiresTargetChannelAdminConfirmation: true,
+      },
+      tags: ['ontologyConflictDetected'],
+      relatedIdeaIds: [],
+      createdAt: interactionRecord.createdAt,
+      updatedAt: interactionRecord.updatedAt,
+    };
+    const approvalItem = createKnowledgeCallbackReviewOutboxItem(
+      interactionRecord,
+      signal,
+      '2026-05-21T12:01:00.000Z',
+    );
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-knowledge-approval-resource': {
+          ...snapshot,
+          knowledgeInteractionRecords: [interactionRecord],
+        },
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-approval-resource', {
+      ...snapshot,
+      knowledgeInteractionRecords: [interactionRecord],
+    });
+    await resourceRepository.upsert('ws-knowledge-approval-resource', 'workflow_outbox_items', approvalItem);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-knowledge-approval-resource/governance-approvals/${encodeURIComponent(
+          approvalItem.id,
+        )}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: Array<{ action: string; targetType: string }>;
+      outboxItem: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceInteractions = await resourceRepository.list(
+      'ws-knowledge-approval-resource',
+      'knowledge_interaction_records',
+    );
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-knowledge-approval-resource',
+      'workflow_outbox_items',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
+      id: interactionRecord.id,
+      status: 'approved',
+    });
+    expect(payload.auditEvents[0]).toMatchObject({
+      action: 'governance.approval_approved',
+      targetType: 'KnowledgeInteractionRecord',
+    });
+    expect(resourceInteractions.find((record) => record.id === interactionRecord.id)).toMatchObject({
+      status: 'approved',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
+      status: 'succeeded',
+    });
   });
 
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {

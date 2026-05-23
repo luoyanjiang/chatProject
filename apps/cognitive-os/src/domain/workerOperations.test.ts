@@ -12,8 +12,10 @@ import {
 import {
   createActionApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
+  createKnowledgeCallbackReviewOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
+import type { KnowledgeInteractionRecord, Signal } from './types';
 import { buildWorkerOperationsOverview, mergeInnovationOperationsReadModel } from './workerOperations';
 
 describe('worker operations overview', () => {
@@ -194,12 +196,58 @@ describe('worker operations overview', () => {
       },
       '2026-05-21T12:12:00.000Z',
     );
+    const interactionRecord: KnowledgeInteractionRecord = {
+      id: 'knowledge-interaction-callback-conflict-budget-approval',
+      direction: 'knowledge_to_cognitive_os',
+      status: 'received',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      channelId: 'channel-sales',
+      opportunityId: 'opp-budget-roi',
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+      createdAt: '2026-05-21T12:10:00.000Z',
+      updatedAt: '2026-05-21T12:10:00.000Z',
+    };
+    const signal: Signal = {
+      id: 'signal-knowledge-callback-callback-conflict-budget-approval',
+      title: interactionRecord.summary,
+      summary: interactionRecord.summary,
+      signalType: 'risk',
+      sourceRef: {
+        type: 'knowledge_callback',
+        id: 'callback-conflict-budget-approval',
+      },
+      channelIds: ['channel-sales'],
+      evidenceRefs: interactionRecord.sourceRefs,
+      ontologyRefs: interactionRecord.ontologyRefs,
+      confidence: 0.86,
+      heat: 0.82,
+      status: 'new',
+      recommendedAction: 'request_human_review',
+      sensitivity: 'internal',
+      permission: {
+        visibility: 'channel_members',
+        sourceChannelId: 'channel-sales',
+        requiresSourceChannelAdminConfirmation: true,
+        requiresTargetChannelAdminConfirmation: true,
+      },
+      tags: ['ontologyConflictDetected'],
+      relatedIdeaIds: [],
+      createdAt: interactionRecord.createdAt,
+      updatedAt: interactionRecord.updatedAt,
+    };
+    const knowledgeApproval = createKnowledgeCallbackReviewOutboxItem(
+      interactionRecord,
+      signal,
+      '2026-05-21T12:11:00.000Z',
+    );
 
     const overview = buildWorkerOperationsOverview({
       backendWorkerCycles: [],
       connectorJobs: [],
       now: '2026-05-21T12:13:00.000Z',
-      workflowOutboxItems: [governanceApproval],
+      workflowOutboxItems: [governanceApproval, knowledgeApproval],
       workflowOutboxWorkerRuns: [],
     });
 
@@ -213,6 +261,15 @@ describe('worker operations overview', () => {
         sourceType: 'GovernanceDecision',
         status: 'queued',
         summary: '审批频道治理动作：邀请运营负责人加入频道',
+      }),
+      expect.objectContaining({
+        id: knowledgeApproval.id,
+        operation: 'knowledge_callback_review',
+        requestedBy: 'Knowledge OS',
+        requiredRole: 'channel_admin',
+        sourceType: 'KnowledgeInteractionRecord',
+        targetId: interactionRecord.id,
+        targetType: 'KnowledgeInteractionRecord',
       }),
     ]);
   });

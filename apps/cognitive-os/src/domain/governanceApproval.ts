@@ -78,6 +78,12 @@ const buildApprovalAuditEvent = ({
 }): AuditEvent => {
   const targetId = payloadText(item.payload, 'targetId') ?? item.sourceId;
   const targetType = payloadText(item.payload, 'targetType') ?? 'ChannelMember';
+  const auditTargetType =
+    item.sourceType === 'KnowledgeInteractionRecord'
+      ? 'KnowledgeInteractionRecord'
+      : targetType === 'ChannelMember'
+        ? 'ChannelMember'
+        : 'Channel';
   const actionLabel = decision === 'approve' ? '批准' : '拒绝';
 
   return {
@@ -85,12 +91,43 @@ const buildApprovalAuditEvent = ({
     action: decision === 'approve' ? 'governance.approval_approved' : 'governance.approval_rejected',
     actor: actor.name,
     targetId,
-    targetType: targetType === 'ChannelMember' ? 'ChannelMember' : 'Channel',
+    targetType: auditTargetType,
     summary:
       decision === 'approve'
         ? `${actor.name} ${actionLabel}${item.summary}`
         : `${actor.name} ${actionLabel}${item.summary}${rejectionReason ? `：${rejectionReason}` : ''}`,
     createdAt: now,
+  };
+};
+
+const supportedApprovalSourceTypes = new Set<WorkflowOutboxItem['sourceType']>([
+  'GovernanceDecision',
+  'KnowledgeInteractionRecord',
+]);
+
+const applyKnowledgeInteractionReview = (
+  snapshot: CognitiveOsSnapshot,
+  item: WorkflowOutboxItem,
+  decision: GovernanceApprovalDecision,
+  now: string,
+): CognitiveOsSnapshot => {
+  const interaction = snapshot.knowledgeInteractionRecords.find((record) => record.id === item.sourceId);
+
+  if (!interaction) {
+    throw new Error('Knowledge interaction approval target was not found.');
+  }
+
+  return {
+    ...snapshot,
+    knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords.map((record) =>
+      record.id === interaction.id
+        ? {
+            ...record,
+            status: decision === 'approve' ? 'approved' : 'rejected',
+            updatedAt: now,
+          }
+        : record,
+    ),
   };
 };
 
@@ -225,7 +262,7 @@ export function applyGovernanceApprovalDecision({
   const item = snapshot.workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
   const normalizedRejectionReason = rejectionReason?.trim();
 
-  if (!item || item.kind !== 'human_approval' || item.sourceType !== 'GovernanceDecision') {
+  if (!item || item.kind !== 'human_approval' || !supportedApprovalSourceTypes.has(item.sourceType)) {
     throw new Error('Governance approval request was not found.');
   }
 
@@ -258,6 +295,20 @@ export function applyGovernanceApprovalDecision({
     now,
     rejectionReason: normalizedRejectionReason,
   });
+
+  if (item.sourceType === 'KnowledgeInteractionRecord') {
+    const snapshotWithKnowledgeReview = applyKnowledgeInteractionReview(snapshot, item, decision, now);
+
+    return {
+      auditEvents: [approvalAuditEvent],
+      outboxItem: closedItem,
+      snapshot: {
+        ...snapshotWithKnowledgeReview,
+        workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+        auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent]),
+      },
+    };
+  }
 
   if (decision === 'reject') {
     return {
