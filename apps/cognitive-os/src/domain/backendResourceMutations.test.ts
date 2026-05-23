@@ -22,6 +22,7 @@ import {
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
+  runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
 import type { CognitiveOsBackendResourceTableName } from './backendApi';
@@ -51,6 +52,123 @@ const createRecordingApi = () => {
 };
 
 describe('backend resource mutations', () => {
+  it('returns an auditable receipt for successful resource mutation batches', async () => {
+    const { api, calls } = createRecordingApi();
+
+    const receipt = await runBackendResourceMutationBatch(api, {
+      id: 'resource-batch-channel-create',
+      idempotencyKey: 'resource-batch:channel-create:channel-growth',
+      operation: '创建频道资源包',
+      startedAt: '2026-05-21T12:10:00.000Z',
+      steps: [
+        {
+          id: 'upsert-channel',
+          operation: 'upsert',
+          resourceId: 'channel-growth',
+          tableName: 'channels',
+          run: (resourceApi) => resourceApi.upsertResource('channels', { id: 'channel-growth' }, 'channel-growth'),
+        },
+        {
+          id: 'upsert-audit',
+          operation: 'upsert',
+          resourceId: 'audit-channel-growth',
+          tableName: 'audit_events',
+          run: (resourceApi) =>
+            resourceApi.upsertResource('audit_events', { id: 'audit-channel-growth' }, 'audit-channel-growth'),
+        },
+      ],
+    });
+
+    expect(receipt).toEqual({
+      id: 'resource-batch-channel-create',
+      idempotencyKey: 'resource-batch:channel-create:channel-growth',
+      operation: '创建频道资源包',
+      status: 'succeeded',
+      startedAt: '2026-05-21T12:10:00.000Z',
+      completedAt: '2026-05-21T12:10:00.000Z',
+      succeededCount: 2,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-channel',
+          operation: 'upsert',
+          resourceId: 'channel-growth',
+          tableName: 'channels',
+          status: 'succeeded',
+          completedAt: '2026-05-21T12:10:00.000Z',
+        },
+        {
+          id: 'upsert-audit',
+          operation: 'upsert',
+          resourceId: 'audit-channel-growth',
+          tableName: 'audit_events',
+          status: 'succeeded',
+          completedAt: '2026-05-21T12:10:00.000Z',
+        },
+      ],
+    });
+    expect(calls.map((call) => call.tableName)).toEqual(['channels', 'audit_events']);
+  });
+
+  it('throws a typed error with a partial receipt when a resource mutation batch fails', async () => {
+    const { api, calls } = createRecordingApi();
+
+    await expect(
+      runBackendResourceMutationBatch(api, {
+        id: 'resource-batch-channel-create',
+        idempotencyKey: 'resource-batch:channel-create:channel-growth',
+        operation: '创建频道资源包',
+        startedAt: '2026-05-21T12:10:00.000Z',
+        steps: [
+          {
+            id: 'upsert-channel',
+            operation: 'upsert',
+            resourceId: 'channel-growth',
+            tableName: 'channels',
+            run: (resourceApi) => resourceApi.upsertResource('channels', { id: 'channel-growth' }, 'channel-growth'),
+          },
+          {
+            id: 'upsert-member',
+            operation: 'upsert',
+            resourceId: 'member-growth-admin',
+            tableName: 'channel_members',
+            run: async () => {
+              throw new Error('HTTP 409');
+            },
+          },
+          {
+            id: 'upsert-message',
+            operation: 'upsert',
+            resourceId: 'message-growth-created',
+            tableName: 'channel_messages',
+            run: (resourceApi) =>
+              resourceApi.upsertResource('channel_messages', { id: 'message-growth-created' }, 'message-growth-created'),
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      name: 'BackendResourceMutationBatchError',
+      receipt: {
+        id: 'resource-batch-channel-create',
+        status: 'partial',
+        succeededCount: 1,
+        failedCount: 1,
+        skippedCount: 1,
+        steps: [
+          expect.objectContaining({ id: 'upsert-channel', status: 'succeeded' }),
+          expect.objectContaining({
+            errorMessage: 'HTTP 409',
+            id: 'upsert-member',
+            status: 'failed',
+          }),
+          expect.objectContaining({ id: 'upsert-message', status: 'skipped' }),
+        ],
+      },
+    });
+    expect(calls.map((call) => call.tableName)).toEqual(['channels']);
+  });
+
   it('persists channel creation output as normalized resources', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const result = createChannelFromManagement({
@@ -63,7 +181,9 @@ describe('backend resource mutations', () => {
     });
     const { api, calls } = createRecordingApi();
 
-    await persistChannelCreationResources(api, result);
+    const receipt = await persistChannelCreationResources(api, result, {
+      startedAt: '2026-05-21T12:10:00.000Z',
+    });
 
     expect(calls.map((call) => call.tableName)).toEqual([
       'channels',
@@ -75,6 +195,21 @@ describe('backend resource mutations', () => {
     expect(calls[1]).toMatchObject({ method: 'upsert', row: result.adminMember });
     expect(calls[2]).toMatchObject({ method: 'upsert', row: result.message });
     expect(calls[3]).toMatchObject({ method: 'upsert', row: result.auditEvent });
+    expect(receipt).toMatchObject({
+      id: `resource-batch-channel-creation-${result.channel.id}`,
+      idempotencyKey: `resource-batch:channel-creation:${result.channel.id}`,
+      operation: '创建频道资源包',
+      status: 'succeeded',
+      succeededCount: 4,
+      failedCount: 0,
+      skippedCount: 0,
+    });
+    expect(receipt.steps.map((step) => `${step.operation}:${step.tableName}:${step.resourceId}`)).toEqual([
+      `upsert:channels:${result.channel.id}`,
+      `upsert:channel_members:${result.adminMember.id}`,
+      `upsert:channel_messages:${result.message.id}`,
+      `upsert:audit_events:${result.auditEvent.id}`,
+    ]);
   });
 
   it('persists channel lifecycle mutations and inactive archive batches', async () => {

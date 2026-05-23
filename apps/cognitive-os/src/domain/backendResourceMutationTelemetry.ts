@@ -1,3 +1,4 @@
+import { BackendResourceMutationBatchError } from './backendResourceMutations';
 import type { AuditEvent } from './types';
 
 export interface BackendResourceMutationFailureInput {
@@ -19,7 +20,23 @@ const sanitizeIdPart = (value: string) =>
     .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'unknown';
 
+const summarizeBackendResourceMutationBatchError = (error: BackendResourceMutationBatchError) => {
+  const { receipt } = error;
+  const firstFailedStep = receipt.steps.find((step) => step.status === 'failed');
+  const failedStepLabel = firstFailedStep
+    ? `；首个失败步骤 ${firstFailedStep.id}（${firstFailedStep.tableName}:${firstFailedStep.resourceId ?? 'unknown'}）- ${
+        firstFailedStep.errorMessage ?? fallbackErrorMessage
+      }`
+    : '';
+
+  return `批次 ${receipt.status}：成功 ${receipt.succeededCount}，失败 ${receipt.failedCount}，跳过 ${receipt.skippedCount}${failedStepLabel}`;
+};
+
 export function summarizeBackendResourceMutationError(error: unknown): string {
+  if (error instanceof BackendResourceMutationBatchError) {
+    return summarizeBackendResourceMutationBatchError(error);
+  }
+
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
   }
