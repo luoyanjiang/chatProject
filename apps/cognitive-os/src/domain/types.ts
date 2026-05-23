@@ -867,6 +867,64 @@ export interface AuditEvent {
 
 export type AgentRuntimeTaskKind = 'discussion_intervention' | 'daily_summary' | 'idea_research';
 export type AgentRuntimeRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+export type AgentRoleParticipationMode = Channel['aiMode'];
+
+export interface AgentRoleTemplate {
+  id: string;
+  name: string;
+  responsibility: string;
+  defaultMode: AgentRoleParticipationMode;
+  allowedTaskKinds: AgentRuntimeTaskKind[];
+  maxRiskLevel: RiskLevel;
+  primaryOutput: string;
+  handoffTargets: string[];
+  autonomyBoundary: string;
+}
+
+export interface AgentTraceToolCall {
+  toolName: string;
+  status: 'planned' | 'succeeded' | 'failed' | 'blocked';
+  latencyMs?: number;
+}
+
+export interface AgentTrace {
+  id: string;
+  runId: string;
+  roleTemplateId: string;
+  agentRole: string;
+  triggerType: AgentRuntimeTaskKind;
+  triggerObjectId: string;
+  channelId?: string;
+  ideaId?: string;
+  inputRefs: string[];
+  toolCalls: AgentTraceToolCall[];
+  outputRefs: string[];
+  riskLevel: RiskLevel;
+  approvalStatus: AgentRuntimeRun['approvalStatus'];
+  status: AgentRuntimeRunStatus;
+  startedAt: string;
+  completedAt?: string;
+  policy: {
+    participationMode: AgentRoleParticipationMode;
+    maxRiskLevel: RiskLevel;
+    requiresApproval: boolean;
+    evidenceRequired: boolean;
+  };
+  handoffMetadata: {
+    targetRole?: string;
+    nextAction: string;
+    outputSummary: string;
+  };
+}
+
+export interface AgentTraceProjection {
+  total: number;
+  byRole: Record<string, number>;
+  highRiskCount: number;
+  approvalRequiredCount: number;
+  latestTraceId?: string;
+  traces: AgentTrace[];
+}
 
 export interface AgentRuntimeRun {
   id: string;

@@ -40,6 +40,8 @@ AI 角色编排负责让多个 AI 角色在频道、Idea、调研、立项和复
 ```ts
 interface AgentTrace {
   id: string;
+  runId: string;
+  roleTemplateId: string;
   agentRole: string;
   triggerType: string;
   triggerObjectId: string;
@@ -50,6 +52,17 @@ interface AgentTrace {
   outputRefs: string[];
   riskLevel: 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
   approvalStatus: 'not_required' | 'pending' | 'approved' | 'rejected';
+  policy: {
+    participationMode: '观察' | '响应' | '协作' | '主持';
+    maxRiskLevel: 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+    requiresApproval: boolean;
+    evidenceRequired: boolean;
+  };
+  handoffMetadata: {
+    targetRole?: string;
+    nextAction: string;
+    outputSummary: string;
+  };
   createdAt: string;
 }
 ```
@@ -103,3 +116,4 @@ interface AgentTrace {
 - AI 动作能记录 AgentTrace。
 - 高风险 AI 动作进入审批队列。
 - 多 AI 同时触发时只有一个主输出。
+- 后台运营能看到 AgentTrace 数量、高风险 trace、需审批 trace、角色模板和下一步交接动作。

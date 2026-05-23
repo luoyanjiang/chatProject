@@ -191,6 +191,12 @@ Acceptance:
 - AI role actions show trigger, input refs, tool calls, output refs, risk and approval status.
 - High-risk agent actions enter governance approval.
 
+Implementation status:
+
+- [x] Added seven default AI role templates with mode, risk boundary, allowed task kinds and handoff targets.
+- [x] Added `AgentTraceProjection` that derives tool calls, policies, approvals and next handoff action from runtime runs.
+- [x] 后台运营 Agent Runtime 区域展示 AgentTrace、高风险、需审批、角色模板和下一步动作.
+
 ## Batch 9: Governance and Operations Expansion
 
 Priority: P2

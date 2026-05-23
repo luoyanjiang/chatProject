@@ -176,6 +176,8 @@ import {
   type ProjectHandoffOperationStepStatus,
 } from './domain/handoffOperations';
 import {
+  buildAgentRoleTemplates,
+  buildAgentTraceProjection,
   buildAiEventPanelContext,
   buildChannelIdeaCandidate,
   buildChannelWorkspace,
@@ -241,6 +243,8 @@ import type {
 import type {
   ActionItem,
   AgentRuntimeRun,
+  AgentRoleTemplate,
+  AgentTraceProjection,
   AiEventPanelContext,
   AuditEvent,
   BackendWorkerCycleRun,
@@ -1068,6 +1072,11 @@ function App() {
   }));
   const connectorJobSummary = summarizeProjectManagementConnectorJobs(connectorJobRecords.map((record) => record.job));
   const workflowOutboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
+  const agentRoleTemplates = useMemo(() => buildAgentRoleTemplates(), []);
+  const agentTraceProjection = useMemo(
+    () => buildAgentTraceProjection(agentRuntimeRuns, channelMemberRows),
+    [agentRuntimeRuns, channelMemberRows],
+  );
   const workerOperationsOverview = buildWorkerOperationsOverview({
     auditEvents,
     agentRuntimeRuns,
@@ -3293,7 +3302,9 @@ function App() {
         {activeView === 'jobs' && (
           <ConnectorJobsView
             apiMode={cognitiveOsApiMode}
+            agentRoleTemplates={agentRoleTemplates}
             agentRuntimeRuns={agentRuntimeRuns}
+            agentTraceProjection={agentTraceProjection}
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
             definitions={connectorDefinitions}
@@ -7476,7 +7487,9 @@ function ChannelManagementView({
 
 function ConnectorJobsView({
   apiMode,
+  agentRoleTemplates,
   agentRuntimeRuns,
+  agentTraceProjection,
   backendResourceCatalog,
   backendWorkerCycles,
   configs,
@@ -7504,7 +7517,9 @@ function ConnectorJobsView({
   onToggleEnabled,
 }: {
   apiMode: CognitiveOsApiMode;
+  agentRoleTemplates: AgentRoleTemplate[];
   agentRuntimeRuns: AgentRuntimeRun[];
+  agentTraceProjection: AgentTraceProjection;
   backendResourceCatalog: BackendResourceDescriptor[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
@@ -7764,32 +7779,52 @@ function ConnectorJobsView({
             <strong>{operationsOverview.agentRuntimeSummary.running}</strong>
           </div>
         </div>
+        <div className="connector-job-meta">
+          <span>AgentTrace {agentTraceProjection.total}</span>
+          <span>高风险 {agentTraceProjection.highRiskCount}</span>
+          <span>需审批 {agentTraceProjection.approvalRequiredCount}</span>
+          <span>角色模板 {agentRoleTemplates.length}</span>
+          <span>最新 {agentTraceProjection.latestTraceId ?? '无'}</span>
+        </div>
+        <div className="connector-config-meta">
+          {agentRoleTemplates.slice(0, 7).map((template) => (
+            <span key={template.id}>
+              {template.name} · {template.defaultMode} · ≤{template.maxRiskLevel}
+            </span>
+          ))}
+        </div>
         {agentRuntimeRuns.length === 0 ? (
           <p className="body-copy">暂无 Agent Runtime 记录。AI 摘要、讨论介入和 Idea 调研会在这里形成可回放流水。</p>
         ) : (
           <div className="worker-cycle-list">
-            {agentRuntimeRuns.slice(0, 4).map((run) => (
-              <article className="connector-job-row" key={run.id}>
-                <div className="connector-job-main">
-                  <div className="connector-job-heading">
-                    <div>
-                      <h3>{run.taskKind}</h3>
-                      <p>{run.actor} · {run.startedAt}</p>
+            {agentRuntimeRuns.slice(0, 4).map((run) => {
+              const trace = agentTraceProjection.traces.find((item) => item.runId === run.id);
+
+              return (
+                <article className="connector-job-row" key={run.id}>
+                  <div className="connector-job-main">
+                    <div className="connector-job-heading">
+                      <div>
+                        <h3>{trace?.agentRole ?? run.taskKind}</h3>
+                        <p>{run.actor} · {run.startedAt}</p>
+                      </div>
+                      <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                        {run.status}
+                      </Badge>
                     </div>
-                    <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
-                      {run.status}
-                    </Badge>
+                    <div className="connector-job-meta">
+                      <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
+                      <span>输入 {run.inputRefs.length}</span>
+                      <span>输出 {run.outputRefs.length}</span>
+                      <span>工具 {trace?.toolCalls.length ?? 0}</span>
+                      <span>风险 {run.riskLevel}</span>
+                      <span>审批 {trace?.policy.requiresApproval ? '需要' : run.approvalStatus}</span>
+                      <span>{trace?.handoffMetadata.nextAction ?? '等待下一步'}</span>
+                    </div>
                   </div>
-                  <div className="connector-job-meta">
-                    <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
-                    <span>输入 {run.inputRefs.length}</span>
-                    <span>输出 {run.outputRefs.length}</span>
-                    <span>风险 {run.riskLevel}</span>
-                    <span>审批 {run.approvalStatus}</span>
-                  </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
