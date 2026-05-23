@@ -19,6 +19,7 @@ import type {
   ProductionWorkOrder,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
+  WorkOrderLearningEntry,
 } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 
@@ -61,6 +62,7 @@ export interface BackendResourceDerivatives {
   externalScannerJobs?: ExternalScannerJob[];
   externalInformationScanRuns?: ExternalInformationScanRun[];
   productionWorkOrders?: ProductionWorkOrder[];
+  workOrderLearningEntries?: WorkOrderLearningEntry[];
 }
 
 export interface BackendResourceProjection {
@@ -78,6 +80,7 @@ export interface BackendResourceProjection {
   externalScannerJobs: ExternalScannerJob[];
   externalInformationScanRuns: ExternalInformationScanRun[];
   productionWorkOrders: ProductionWorkOrder[];
+  workOrderLearningEntries: WorkOrderLearningEntry[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   backendWorkerCycles: BackendWorkerCycleRun[];
@@ -108,6 +111,7 @@ export function projectBackendResources(
     externalScannerJobs: derivatives.externalScannerJobs ?? snapshot.externalScannerJobs,
     externalInformationScanRuns: derivatives.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
     productionWorkOrders: derivatives.productionWorkOrders ?? Object.values(snapshot.workOrderOverrides),
+    workOrderLearningEntries: derivatives.workOrderLearningEntries ?? Object.values(snapshot.learningEntryOverrides),
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
     backendWorkerCycles: snapshot.backendWorkerCycles,
@@ -323,6 +327,20 @@ export function buildBackendResourceCatalog(
       persistenceNote: '生产工单状态变化由 workflow command 控制，启动时进入 agent runtime outbox。',
     },
     {
+      key: 'work_order_learning_entries',
+      aggregateRoot: 'WorkOrderLearningEntry',
+      collectionName: 'work_order_learning_entries',
+      parentKey: 'production_work_orders',
+      count: resources.workOrderLearningEntries.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/work-order-learning-entries',
+        detail: '/api/workspaces/:workspaceId/work-order-learning-entries/:learningEntryId',
+        update: '/api/workspaces/:workspaceId/work-order-learning-entries/:learningEntryId/sync',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '工单学习条目记录执行复盘后的知识同步状态，并通过知识库 intake outbox 幂等发送。',
+    },
+    {
       key: 'workflow_outbox_items',
       aggregateRoot: 'WorkflowOutboxItem',
       collectionName: 'workflow_outbox_items',
@@ -447,10 +465,11 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'production',
-      resources: ['actions', 'production_work_orders'],
+      resources: ['actions', 'production_work_orders', 'work_order_learning_entries'],
       endpoints: [
         'PATCH /api/workspaces/:workspaceId/actions/:actionId/decision',
         'PATCH /api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition',
+        'POST /api/workspaces/:workspaceId/commands/learning-sync',
       ],
       notes: ['高风险动作和生产工单通过 workflow command 写入，不允许 UI 直接改数据库状态。'],
     },

@@ -13,6 +13,7 @@ import {
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildProjectInitiationPackage,
+  buildWorkOrderLearningEntries,
 } from './selectors';
 import type { AgentRuntimeRun } from './types';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
@@ -42,6 +43,7 @@ describe('backend resource boundary', () => {
         status: 'approved',
       }),
     );
+    const learningEntries = buildWorkOrderLearningEntries(workOrders);
     const channelObjectIndexes = buildChannelObjectIndexes(snapshot, 'generic');
     const approvalOutboxItem = createActionApprovalOutboxItem(
       snapshot.actions.find((action) => action.id === 'action-3') ?? snapshot.actions[0],
@@ -122,16 +124,18 @@ describe('backend resource boundary', () => {
       },
       packet,
       channelObjectIndexes,
+      learningEntries,
       workOrders,
     };
   };
 
   it('projects snapshot and derived objects into backend collections', () => {
-    const { snapshot, packet, channelObjectIndexes, workOrders } = buildDerivedResources();
+    const { snapshot, packet, channelObjectIndexes, learningEntries, workOrders } = buildDerivedResources();
 
     const resources = projectBackendResources(snapshot, {
       channelKnowledgePackets: [packet],
       channelObjectIndexes,
+      workOrderLearningEntries: learningEntries,
       productionWorkOrders: workOrders,
     });
 
@@ -147,6 +151,7 @@ describe('backend resource boundary', () => {
     expect(resources.actions.map((action) => action.id)).toContain('action-3');
     expect(resources.channelKnowledgePackets).toEqual([packet]);
     expect(resources.productionWorkOrders).toEqual(workOrders);
+    expect(resources.workOrderLearningEntries).toEqual(learningEntries);
     expect(resources.workflowOutboxItems[0]).toMatchObject({
       kind: 'human_approval',
       status: 'succeeded',
@@ -172,11 +177,12 @@ describe('backend resource boundary', () => {
   });
 
   it('describes REST resource endpoints and counts for backend replacement', () => {
-    const { snapshot, packet, channelObjectIndexes, workOrders } = buildDerivedResources();
+    const { snapshot, packet, channelObjectIndexes, learningEntries, workOrders } = buildDerivedResources();
 
     const catalog = buildBackendResourceCatalog(snapshot, {
       channelKnowledgePackets: [packet],
       channelObjectIndexes,
+      workOrderLearningEntries: learningEntries,
       productionWorkOrders: workOrders,
     });
     const byKey = new Map(catalog.map((resource) => [resource.key, resource]));
@@ -254,6 +260,12 @@ describe('backend resource boundary', () => {
       aggregateRoot: 'ProductionWorkOrder',
       parentKey: 'production_pipelines',
       count: workOrders.length,
+    });
+    expect(byKey.get('work_order_learning_entries')).toMatchObject({
+      aggregateRoot: 'WorkOrderLearningEntry',
+      parentKey: 'production_work_orders',
+      count: learningEntries.length,
+      writeModel: 'command_controlled',
     });
     expect(byKey.get('workflow_outbox_items')).toMatchObject({
       aggregateRoot: 'WorkflowOutboxItem',

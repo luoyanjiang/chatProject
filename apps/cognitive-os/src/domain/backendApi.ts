@@ -284,6 +284,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'external_scanner_jobs'
   | 'external_information_scan_runs'
   | 'production_work_orders'
+  | 'work_order_learning_entries'
   | 'workflow_outbox_items'
   | 'workflow_outbox_worker_runs'
   | 'backend_worker_cycles'
@@ -323,25 +324,27 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                             ? ExternalInformationScanRun
                             : TableName extends 'production_work_orders'
                               ? ProductionWorkOrder
-                              : TableName extends 'workflow_outbox_items'
-                                ? WorkflowOutboxItem
-                                : TableName extends 'workflow_outbox_worker_runs'
-                                  ? WorkflowOutboxWorkerRun
-                                  : TableName extends 'backend_worker_cycles'
-                                    ? BackendWorkerCycleRun
-                                    : TableName extends 'backend_resource_mutation_receipts'
-                                      ? BackendResourceMutationBatchReceipt
-                                      : TableName extends 'agent_runtime_runs'
-                                        ? AgentRuntimeRun
-                                        : TableName extends 'connector_configs'
-                                          ? ProjectManagementConnectorConfig
-                                          : TableName extends 'connector_requests'
-                                            ? ProjectManagementConnectorRequest
-                                            : TableName extends 'connector_jobs'
-                                              ? ProjectManagementConnectorJob
-                                              : TableName extends 'audit_events'
-                                                ? AuditEvent
-                                                : unknown;
+                              : TableName extends 'work_order_learning_entries'
+                                ? WorkOrderLearningEntry
+                                : TableName extends 'workflow_outbox_items'
+                                  ? WorkflowOutboxItem
+                                  : TableName extends 'workflow_outbox_worker_runs'
+                                    ? WorkflowOutboxWorkerRun
+                                    : TableName extends 'backend_worker_cycles'
+                                      ? BackendWorkerCycleRun
+                                      : TableName extends 'backend_resource_mutation_receipts'
+                                        ? BackendResourceMutationBatchReceipt
+                                        : TableName extends 'agent_runtime_runs'
+                                          ? AgentRuntimeRun
+                                          : TableName extends 'connector_configs'
+                                            ? ProjectManagementConnectorConfig
+                                            : TableName extends 'connector_requests'
+                                              ? ProjectManagementConnectorRequest
+                                              : TableName extends 'connector_jobs'
+                                                ? ProjectManagementConnectorJob
+                                                : TableName extends 'audit_events'
+                                                  ? AuditEvent
+                                                  : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

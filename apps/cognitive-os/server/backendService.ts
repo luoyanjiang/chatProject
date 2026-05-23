@@ -562,6 +562,36 @@ const loadProductionWorkOrderTransitionSnapshot = async (
   };
 };
 
+const loadWorkOrderLearningSyncSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, ideas, learningEntries, productionWorkOrders, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+    repository.list(workspaceId, 'production_work_orders'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    ideas,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+    workflowOutboxItems,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -1127,6 +1157,57 @@ const persistProductionWorkOrderTransitionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-work-order-transition-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistWorkOrderLearningSyncResources = async ({
+  learningEntryId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  learningEntryId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyWorkOrderLearningSync>;
+  workspaceId: string;
+}) => {
+  const learningEntry = result.patch.learningEntryOverrides[learningEntryId];
+
+  if (!learningEntry) {
+    throw new Error(`Learning entry ${learningEntryId} was not found in sync result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-learning-sync-${learningEntryId}`,
+    idempotencyKey: `resource-batch:learning-sync:${workspaceId}:${learningEntryId}`,
+    operation: '同步工单复盘知识',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-learning-sync-entry-${learningEntry.id}`,
+        'work_order_learning_entries',
+        learningEntry,
+        learningEntry.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-learning-sync-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-learning-sync-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2842,7 +2923,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = learningSyncMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadWorkOrderLearningSyncSnapshot(resourceRepository, store, workspaceId);
         const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
 
         if (!workOrders) {
@@ -2858,18 +2939,43 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Learning entry ${body.learningEntryId} was not found.` }, 404);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const result = applyWorkOrderLearningSync({
+          actor: body.actor ?? 'knowledge-admin',
+          learningEntry,
+          learningEntryOverrides: snapshot.learningEntryOverrides,
+        });
+
+        try {
+          const receipt = await persistWorkOrderLearningSyncResources({
+            learningEntryId: body.learningEntryId,
+            repository: resourceRepository,
+            result,
             workspaceId,
-            snapshot,
-            applyWorkOrderLearningSync({
-              actor: body.actor ?? 'knowledge-admin',
-              learningEntry,
-              learningEntryOverrides: snapshot.learningEntryOverrides,
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Learning sync failed.' }, 400);
+        }
       }
 
       if (pathname === '/api/workflow-outbox' && request.method === 'GET') {

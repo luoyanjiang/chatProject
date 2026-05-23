@@ -2901,4 +2901,100 @@ describe('cognitive os backend service', () => {
       targetId: learningEntry.id,
     });
   });
+
+  it('persists work order learning sync through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+    const runningWorkOrder = transitionProductionWorkOrder(readyWorkOrder!, 'start', 'ai-worker').item;
+    const completedWorkOrder = transitionProductionWorkOrder(runningWorkOrder, 'complete', 'ai-worker').item;
+    const learningEntry = buildWorkOrderLearningEntries([completedWorkOrder])[0];
+    const workspaceSnapshot = {
+      ...snapshot,
+      projectStatuses: {
+        [idea.id]: 'approved' as const,
+      },
+      workOrderOverrides: {
+        [completedWorkOrder.id]: completedWorkOrder,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-learning-resource': workspaceSnapshot,
+      },
+      now: () => '2026-05-21T13:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T13:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-learning-resource', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T13:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-resource/commands/learning-sync', {
+        ideaId: idea.id,
+        learningEntryId: learningEntry.id,
+        actor: 'knowledge-admin',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceLearningEntries = await resourceRepository.list(
+      'ws-learning-resource',
+      'work_order_learning_entries',
+    );
+    const resourceOutboxItems = await resourceRepository.list('ws-learning-resource', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-learning-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-learning-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-learning-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.learningEntryOverrides[learningEntry.id]).toMatchObject({
+      syncStatus: 'synced',
+    });
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: learningEntry.id,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'learning.synced',
+      targetId: learningEntry.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-learning-sync-${learningEntry.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceLearningEntries.find((item) => item.id === learningEntry.id)).toMatchObject({
+      syncStatus: 'synced',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: learningEntry.id,
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('learning.synced');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-learning-sync-${learningEntry.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.learningEntryOverrides[learningEntry.id]).toBeUndefined();
+    expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toBeUndefined();
+    expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
 });

@@ -6,6 +6,7 @@ import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
+  buildWorkOrderLearningEntries,
 } from '../src/domain/selectors';
 import type {
   ActionItem,
@@ -28,6 +29,7 @@ import type {
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
+  WorkOrderLearningEntry,
 } from '../src/domain/types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 import type { WorkspaceStore } from './workspaceStore';
@@ -47,6 +49,7 @@ export const resourceTableNames = [
   'external_scanner_jobs',
   'external_information_scan_runs',
   'production_work_orders',
+  'work_order_learning_entries',
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
   'backend_worker_cycles',
@@ -75,6 +78,7 @@ export type ResourceRowByTable = {
   external_scanner_jobs: ExternalScannerJob;
   external_information_scan_runs: ExternalInformationScanRun;
   production_work_orders: ProductionWorkOrder;
+  work_order_learning_entries: WorkOrderLearningEntry;
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
   backend_worker_cycles: BackendWorkerCycleRun;
@@ -210,6 +214,22 @@ const buildChannelKnowledgePacketsFromSnapshot = (snapshot: CognitiveOsSnapshot)
     };
   });
 
+const buildWorkOrderLearningEntriesFromSnapshot = (snapshot: CognitiveOsSnapshot): WorkOrderLearningEntry[] => {
+  const generatedEntries = buildWorkOrderLearningEntries(Object.values(snapshot.workOrderOverrides)).map(
+    (entry) => snapshot.learningEntryOverrides[entry.id] ?? entry,
+  );
+  const entriesById = new Map<string, WorkOrderLearningEntry>();
+
+  for (const entry of generatedEntries) {
+    entriesById.set(entry.id, entry);
+  }
+  for (const entry of Object.values(snapshot.learningEntryOverrides)) {
+    entriesById.set(entry.id, entry);
+  }
+
+  return [...entriesById.values()];
+};
+
 export function buildResourceDatabaseFromSnapshot({
   now,
   snapshot,
@@ -223,6 +243,7 @@ export function buildResourceDatabaseFromSnapshot({
   const resources = projectBackendResources(snapshot, {
     channelObjectIndexes,
     channelKnowledgePackets: buildChannelKnowledgePacketsFromSnapshot(snapshot),
+    workOrderLearningEntries: buildWorkOrderLearningEntriesFromSnapshot(snapshot),
   });
 
   return {
@@ -254,6 +275,7 @@ export function buildResourceDatabaseFromSnapshot({
       channel_knowledge_packets: toTable('channel_knowledge_packets', resources.channelKnowledgePackets),
       post_launch_review_sessions: toTable('post_launch_review_sessions', resources.postLaunchReviewSessions),
       production_work_orders: toTable('production_work_orders', resources.productionWorkOrders),
+      work_order_learning_entries: toTable('work_order_learning_entries', resources.workOrderLearningEntries),
       project_handoff_payloads: toTable('project_handoff_payloads', resources.projectHandoffPayloads),
       project_initiation_packages: toTable(
         'project_initiation_packages',
@@ -374,6 +396,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: ProductionWorkOrder[]) => ({
       ...snapshot,
       workOrderOverrides: preserveRecordKeyById(snapshot.workOrderOverrides, rows),
+    }),
+  },
+  work_order_learning_entries: {
+    get: buildWorkOrderLearningEntriesFromSnapshot,
+    set: (snapshot: CognitiveOsSnapshot, rows: WorkOrderLearningEntry[]) => ({
+      ...snapshot,
+      learningEntryOverrides: preserveRecordKeyById(snapshot.learningEntryOverrides, rows),
     }),
   },
   workflow_outbox_items: {
