@@ -2331,6 +2331,77 @@ describe('cognitive os backend service', () => {
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
   });
 
+  it('persists channel idea candidate reviews through resource mutation batches when configured', async () => {
+    const { candidate, channel, snapshot } = buildChannelCommandFixtures();
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-idea-candidate-resource': snapshot,
+      },
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-idea-candidate-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-candidate-resource/commands/channel-idea-candidate-review', {
+        channelId: channel.id,
+        decision: 'accept',
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-idea-candidate-resource', 'ideas');
+    const resourceKnowledgeCandidates = await resourceRepository.list(
+      'ws-idea-candidate-resource',
+      'knowledge_candidates',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-idea-candidate-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-idea-candidate-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-idea-candidate-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.channelIdeaCandidateStatuses[candidate.id]).toBe('accepted_for_research');
+    expect(payload.snapshot.ideas.find((item) => item.id === candidate.idea.id)).toMatchObject({
+      status: 'Researching',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'idea_candidate.accepted',
+      targetId: candidate.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-idea-candidate-review-${candidate.id}-accept`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === candidate.idea.id)).toMatchObject({
+      status: 'Researching',
+    });
+    expect(resourceKnowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toMatchObject({
+      reviewStatus: 'pending_human_review',
+      type: 'IdeaRecord',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('idea_candidate.accepted');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-idea-candidate-review-${candidate.id}-accept`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.ideas.find((item) => item.id === candidate.idea.id)).toBeUndefined();
+    expect(legacySnapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeUndefined();
+  });
+
   it('runs agent runtime tasks through the backend and persists generated messages', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

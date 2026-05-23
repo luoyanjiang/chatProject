@@ -441,6 +441,35 @@ const loadAgentRuntimeSnapshot = async (
   };
 };
 
+const loadChannelIdeaCandidateReviewSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, channelMembers, channelMessages, channels, ideas, knowledgeCandidates] =
+    await Promise.all([
+      store.getSnapshot(workspaceId),
+      repository.list(workspaceId, 'actions'),
+      repository.list(workspaceId, 'audit_events'),
+      repository.list(workspaceId, 'channel_members'),
+      repository.list(workspaceId, 'channel_messages'),
+      repository.list(workspaceId, 'channels'),
+      repository.list(workspaceId, 'ideas'),
+      repository.list(workspaceId, 'knowledge_candidates'),
+    ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    ideas,
+    knowledgeCandidates,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -795,6 +824,67 @@ const persistAgentRuntimeResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-agent-runtime-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelIdeaCandidateReviewResources = async ({
+  candidateId,
+  decision,
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  candidateId: string;
+  decision: 'accept' | 'reject';
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyChannelIdeaCandidateReview>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousIdeasById = new Map(snapshot.ideas.map((idea) => [idea.id, idea]));
+  const previousKnowledgeCandidatesById = new Map(
+    snapshot.knowledgeCandidates.map((candidate) => [candidate.id, candidate]),
+  );
+  const changedIdeas = result.patch.ideaRows.filter((idea) =>
+    hasResourceChanged(previousIdeasById.get(idea.id), idea),
+  );
+  const changedKnowledgeCandidates = result.patch.knowledgeCandidates.filter((candidate) =>
+    hasResourceChanged(previousKnowledgeCandidatesById.get(candidate.id), candidate),
+  );
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-idea-candidate-review-${candidateId}-${decision}`,
+    idempotencyKey: `resource-batch:channel-idea-candidate-review:${workspaceId}:${candidateId}:${decision}`,
+    operation: decision === 'accept' ? '确认频道 Idea 候选' : '驳回频道 Idea 候选',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      ...changedIdeas.map((idea) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-idea-candidate-review-idea-${idea.id}`,
+          'ideas',
+          idea,
+          idea.id,
+        ),
+      ),
+      ...changedKnowledgeCandidates.map((candidate) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-idea-candidate-review-knowledge-${candidate.id}`,
+          'knowledge_candidates',
+          candidate,
+          candidate.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-idea-candidate-review-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2179,7 +2269,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = channelIdeaReviewMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadChannelIdeaCandidateReviewSnapshot(resourceRepository, store, workspaceId);
         const context = buildChannelCommandContext(snapshot, body.channelId);
 
         if (!context) {
@@ -2198,21 +2288,50 @@ export function createCognitiveOsBackendService(
           return governanceForbiddenResponse(governanceDecision);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
-            workspaceId,
+        const result = applyChannelIdeaCandidateReview({
+          actor,
+          candidate: context.candidate,
+          channelIdeaCandidateStatuses: snapshot.channelIdeaCandidateStatuses,
+          decision: body.decision,
+          ideaRows: snapshot.ideas,
+          knowledgeCandidates: snapshot.knowledgeCandidates,
+        });
+
+        try {
+          const receipt = await persistChannelIdeaCandidateReviewResources({
+            candidateId: context.candidate.id,
+            decision: body.decision,
+            repository: resourceRepository,
+            result,
             snapshot,
-            applyChannelIdeaCandidateReview({
-              actor,
-              candidate: context.candidate,
-              channelIdeaCandidateStatuses: snapshot.channelIdeaCandidateStatuses,
-              decision: body.decision,
-              ideaRows: snapshot.ideas,
-              knowledgeCandidates: snapshot.knowledgeCandidates,
-            }),
-          ),
-        );
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({
+            error: error instanceof Error ? error.message : 'Channel idea candidate review failed.',
+          }, 400);
+        }
       }
 
       const ideaResearchCompleteMatch = pathname.match(
