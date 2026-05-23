@@ -373,6 +373,28 @@ const loadExternalScannerResultSnapshot = async (
   };
 };
 
+const loadActionDecisionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, channelMembers, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    channelMembers,
+    workflowOutboxItems,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -620,6 +642,59 @@ const persistExternalScannerResultResources = async ({
         'external_information_scan_runs',
         scanRun,
         scanRun.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistActionDecisionResources = async ({
+  actionId,
+  decision,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  decision: 'approve' | 'reject';
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyActionDecision>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+
+  if (!action) {
+    throw new Error(`Action ${actionId} was not found in action decision result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-action-decision-${actionId}-${decision}`,
+    idempotencyKey: `resource-batch:action-decision:${workspaceId}:${actionId}:${decision}`,
+    operation: decision === 'approve' ? '批准高风险行动' : '驳回高风险行动',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-action-decision-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-action-decision-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
       ),
     ],
   });
@@ -1877,7 +1952,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = actionDecisionMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadActionDecisionSnapshot(resourceRepository, store, workspaceId);
         const action = snapshot.actions.find((item) => item.id === body.actionId);
 
         if (!action) {
@@ -1896,19 +1971,45 @@ export function createCognitiveOsBackendService(
           return governanceForbiddenResponse(governanceDecision);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const result = applyActionDecision({
+          action,
+          actions: snapshot.actions,
+          actor,
+          decision: body.decision,
+        });
+
+        try {
+          const receipt = await persistActionDecisionResources({
+            actionId: body.actionId,
+            decision: body.decision,
+            repository: resourceRepository,
+            result,
             workspaceId,
-            snapshot,
-            applyActionDecision({
-              action,
-              actions: snapshot.actions,
-              actor,
-              decision: body.decision,
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Action decision failed.' }, 400);
+        }
       }
 
       const channelKnowledgeReviewMatch = pathname.match(

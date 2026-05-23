@@ -2020,6 +2020,79 @@ describe('cognitive os backend service', () => {
     expect(secondPayload.snapshot.workflowOutboxItems).toHaveLength(1);
   });
 
+  it('persists high-risk action decisions through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-action-decision-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-action-decision-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-decision-resource/commands/action-decision', {
+        actionId: 'action-3',
+        decision: 'approve',
+        actor: 'channel-admin',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      outboxItems: Array<{ id: string; idempotencyKey: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-action-decision-resource', 'actions');
+    const resourceOutboxItems = await resourceRepository.list('ws-action-decision-resource', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-action-decision-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-action-decision-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-action-decision-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === 'action-3')).toMatchObject({
+      status: 'Approved',
+    });
+    expect(payload.outboxItems).toEqual([
+      expect.objectContaining({
+        id: 'outbox-human_approval-action-3',
+        idempotencyKey: 'human_approval:action-3:approve',
+      }),
+    ]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'action.approved',
+      targetId: 'action-3',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: 'resource-batch-action-decision-action-3-approve',
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === 'action-3')).toMatchObject({
+      status: 'Approved',
+    });
+    expect(resourceOutboxItems.map((item) => item.id)).toContain('outbox-human_approval-action-3');
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('action.approved');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-action-decision-action-3-approve',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.actions.find((item) => item.id === 'action-3')).toMatchObject({
+      status: 'NeedsHuman',
+    });
+    expect(legacySnapshot.workflowOutboxItems).toHaveLength(0);
+  });
+
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {
     const { channel, candidate, snapshot } = buildChannelCommandFixtures(
       createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
