@@ -8,6 +8,7 @@ import {
   type CognitiveOsResourceRepository,
   getResourceId,
   isMutableResourceTableName,
+  refreshGeneratedResourceTables,
   type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
@@ -67,7 +68,10 @@ export class MemoryResourceDatabaseAdapter implements CognitiveOsResourceReposit
       throw new Error(`Resource database workspace ${workspaceId} has not been seeded.`);
     }
 
-    return database;
+    const refreshed = refreshGeneratedResourceTables(database);
+    this.databases.set(workspaceId, refreshed);
+
+    return refreshed;
   }
 
   async list<TableName extends ResourceTableName>(

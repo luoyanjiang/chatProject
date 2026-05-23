@@ -13,6 +13,7 @@ import {
   SnapshotResourceRepository,
   buildResourceDatabaseFromSnapshot,
 } from './resourceRepository';
+import type { AgentRuntimeRun } from '../src/domain/types';
 
 describe('resource repository', () => {
   it('projects a workspace snapshot into normalized backend resource tables', () => {
@@ -30,8 +31,45 @@ describe('resource repository', () => {
     expect(database.tables.project_initiation_packages.order).toContain('pip-idea-roi');
     expect(database.tables.external_information_sources.order).toContain('source-budget-report');
     expect(database.tables.agent_runtime_runs.order).toEqual([]);
+    expect(database.tables.agent_traces.order).toEqual([]);
     expect(database.tables.connector_configs.order).toEqual(['generic', 'plane', 'linear', 'jira', 'feishu']);
     expect(database.tables.workflow_outbox_items.order).toEqual([]);
+  });
+
+  it('projects agent runtime runs into read-only agent trace tables', () => {
+    const agentRun: AgentRuntimeRun = {
+      id: 'agent-run-daily_summary-channel-sales-2026-05-21T12-10-00-000Z',
+      actor: 'AI 讨论主持',
+      approvalStatus: 'not_required',
+      auditEventId: 'audit-agent-run-daily-summary',
+      channelId: 'channel-sales',
+      completedAt: '2026-05-21T12:10:15.000Z',
+      inputRefs: ['channel:channel-sales'],
+      outputRefs: ['message:summary-card'],
+      riskLevel: 'L1',
+      startedAt: '2026-05-21T12:10:00.000Z',
+      status: 'succeeded',
+      taskKind: 'daily_summary',
+    };
+    const snapshot = {
+      ...createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      agentRuntimeRuns: [agentRun],
+    };
+
+    const database = buildResourceDatabaseFromSnapshot({
+      snapshot,
+      workspaceId: 'ws-agent-traces',
+      now: '2026-05-21T12:11:00.000Z',
+    });
+
+    expect(database.tables.agent_traces.order).toEqual([`trace-${agentRun.id}`]);
+    expect(database.tables.agent_traces.rows[`trace-${agentRun.id}`]).toMatchObject({
+      runId: agentRun.id,
+      triggerType: 'daily_summary',
+      policy: {
+        requiresApproval: false,
+      },
+    });
   });
 
   it('reads and upserts native mutable resources through the store-backed repository', async () => {

@@ -2916,6 +2916,7 @@ describe('cognitive os backend service', () => {
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const resourceAgentRuns = await resourceRepository.list('ws-agent-resource', 'agent_runtime_runs');
+    const resourceAgentTraces = await resourceRepository.list('ws-agent-resource', 'agent_traces');
     const resourceMessages = await resourceRepository.list('ws-agent-resource', 'channel_messages');
     const resourceAuditEvents = await resourceRepository.list('ws-agent-resource', 'audit_events');
     const resourceMutationReceipts = await resourceRepository.list(
@@ -2940,6 +2941,7 @@ describe('cognitive os backend service', () => {
       status: 'succeeded',
     });
     expect(resourceAgentRuns.map((run) => run.id)).toContain(payload.agentRun.id);
+    expect(resourceAgentTraces.map((trace) => trace.runId)).toContain(payload.agentRun.id);
     expect(resourceMessages.map((message) => message.id)).toContain(payload.createdMessages[0].id);
     expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_runtime.daily_summary');
     expect(resourceMutationReceipts[0]).toMatchObject({

@@ -13,6 +13,7 @@ import type { BackendResourceMutationBatchReceipt } from './backendResourceMutat
 import type {
   AuditEvent,
   AgentRuntimeRun,
+  AgentTrace,
   ActionItem,
   BackendWorkerCycleRun,
   Channel,
@@ -306,6 +307,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'backend_worker_cycles'
   | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
+  | 'agent_traces'
   | 'connector_configs'
   | 'connector_requests'
   | 'connector_jobs'
@@ -358,15 +360,17 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                               ? BackendResourceMutationBatchReceipt
                                               : TableName extends 'agent_runtime_runs'
                                                 ? AgentRuntimeRun
-                                                : TableName extends 'connector_configs'
-                                                  ? ProjectManagementConnectorConfig
-                                                  : TableName extends 'connector_requests'
-                                                    ? ProjectManagementConnectorRequest
-                                                    : TableName extends 'connector_jobs'
-                                                      ? ProjectManagementConnectorJob
-                                                      : TableName extends 'audit_events'
-                                                        ? AuditEvent
-                                                        : unknown;
+                                                : TableName extends 'agent_traces'
+                                                  ? AgentTrace
+                                                  : TableName extends 'connector_configs'
+                                                    ? ProjectManagementConnectorConfig
+                                                    : TableName extends 'connector_requests'
+                                                      ? ProjectManagementConnectorRequest
+                                                      : TableName extends 'connector_jobs'
+                                                        ? ProjectManagementConnectorJob
+                                                        : TableName extends 'audit_events'
+                                                          ? AuditEvent
+                                                          : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
@@ -414,6 +418,7 @@ export interface CognitiveOsBackendResourceApi {
   listExternalScannerJobs: () => Promise<ExternalScannerJob[]>;
   listExternalInformationScanRuns: () => Promise<ExternalInformationScanRun[]>;
   listAgentRuntimeRuns: () => Promise<AgentRuntimeRun[]>;
+  listAgentTraces: () => Promise<AgentTrace[]>;
   listWorkerOperations: () => Promise<CognitiveOsBackendWorkerOperations>;
   listResources: <TableName extends CognitiveOsBackendResourceTableName>(
     tableName: TableName,
@@ -880,6 +885,7 @@ export function createCognitiveOsBackendResourceApi(
     listExternalInformationScanRuns: () =>
       load<ExternalInformationScanRun[]>('/resources/external_information_scan_runs'),
     listAgentRuntimeRuns: () => load<AgentRuntimeRun[]>('/resources/agent_runtime_runs'),
+    listAgentTraces: () => load<AgentTrace[]>('/resources/agent_traces'),
     listWorkerOperations: () => load<CognitiveOsBackendWorkerOperations>('/worker-operations'),
     listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) =>
       readJson<Array<CognitiveOsBackendResourceRow<TableName>>>(

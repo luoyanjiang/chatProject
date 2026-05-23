@@ -1,9 +1,11 @@
 import type { CognitiveOsSnapshot } from './mockApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
+import { buildAgentTraceProjection } from './selectors';
 import type {
   ActionItem,
   AgentRuntimeRun,
+  AgentTrace,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -92,6 +94,7 @@ export interface BackendResourceProjection {
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
+  agentTraces: AgentTrace[];
   auditEvents: AuditEvent[];
 }
 
@@ -101,6 +104,7 @@ export function projectBackendResources(
 ): BackendResourceProjection {
   const channelObjectIndexes = derivatives.channelObjectIndexes ?? [];
   const ideas = channelObjectIndexes.flatMap((index) => index.ideas);
+  const agentTraces = buildAgentTraceProjection(snapshot.agentRuntimeRuns, snapshot.channelMembers).traces;
 
   return {
     channels: snapshot.channels,
@@ -126,6 +130,7 @@ export function projectBackendResources(
     backendWorkerCycles: snapshot.backendWorkerCycles,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
+    agentTraces,
     auditEvents: snapshot.auditEvents,
   };
 }
@@ -445,6 +450,19 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'Agent run 是 AI 每次参与、调研、总结和工具调用的事实记录，保留输入、输出、审计事件和审批状态。',
     },
     {
+      key: 'agent_traces',
+      aggregateRoot: 'AgentTrace',
+      collectionName: 'agent_traces',
+      parentKey: 'agent_runtime_runs',
+      count: resources.agentTraces.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_traces',
+        detail: '/api/workspaces/:workspaceId/resources/agent_traces/:traceId',
+      },
+      writeModel: 'read_model',
+      persistenceNote: 'AgentTrace 由 AgentRuntimeRun 和频道 AI 角色投影生成，用于观察工具调用、审批策略和下一步交接。',
+    },
+    {
       key: 'backend_resource_mutation_receipts',
       aggregateRoot: 'BackendResourceMutationBatchReceipt',
       collectionName: 'backend_resource_mutation_receipts',
@@ -557,10 +575,11 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'agent-runtime',
-      resources: ['agent_runtime_runs', 'channel_messages', 'audit_events'],
+      resources: ['agent_runtime_runs', 'agent_traces', 'channel_messages', 'audit_events'],
       endpoints: [
         'POST /api/workspaces/:workspaceId/agent-runtime/run',
         'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
+        'GET /api/workspaces/:workspaceId/resources/agent_traces',
       ],
       notes: ['每次 AI 介入都必须生成 AgentRuntimeRun，方便回放输入、输出、引用证据和审批状态。'],
     },

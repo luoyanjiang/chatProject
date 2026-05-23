@@ -171,6 +171,10 @@ describe('backend resource boundary', () => {
       id: 'agent-run-daily-summary-channel-sales',
       taskKind: 'daily_summary',
     });
+    expect(resources.agentTraces[0]).toMatchObject({
+      runId: 'agent-run-daily-summary-channel-sales',
+      triggerType: 'daily_summary',
+    });
     expect(resources.backendResourceMutationReceipts[0]).toMatchObject({
       id: 'resource-batch-channel-update',
       status: 'succeeded',
@@ -313,6 +317,13 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('agent_traces')).toMatchObject({
+      aggregateRoot: 'AgentTrace',
+      collectionName: 'agent_traces',
+      count: 1,
+      parentKey: 'agent_runtime_runs',
+      writeModel: 'read_model',
+    });
     expect(byKey.get('backend_resource_mutation_receipts')).toMatchObject({
       aggregateRoot: 'BackendResourceMutationBatchReceipt',
       collectionName: 'backend_resource_mutation_receipts',
@@ -370,10 +381,11 @@ describe('backend resource boundary', () => {
         }),
         expect.objectContaining({
           capability: 'agent-runtime',
-          resources: ['agent_runtime_runs', 'channel_messages', 'audit_events'],
+          resources: ['agent_runtime_runs', 'agent_traces', 'channel_messages', 'audit_events'],
           endpoints: expect.arrayContaining([
             'POST /api/workspaces/:workspaceId/agent-runtime/run',
             'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
+            'GET /api/workspaces/:workspaceId/resources/agent_traces',
           ]),
         }),
         expect.objectContaining({

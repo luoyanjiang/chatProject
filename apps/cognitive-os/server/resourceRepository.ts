@@ -6,12 +6,14 @@ import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
+  buildAgentTraceProjection,
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from '../src/domain/selectors';
 import type {
   ActionItem,
   AgentRuntimeRun,
+  AgentTrace,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -62,6 +64,7 @@ export const resourceTableNames = [
   'backend_worker_cycles',
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
+  'agent_traces',
   'connector_configs',
   'connector_requests',
   'connector_jobs',
@@ -94,6 +97,7 @@ export type ResourceRowByTable = {
   backend_worker_cycles: BackendWorkerCycleRun;
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
+  agent_traces: AgentTrace;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
   connector_jobs: ProjectManagementConnectorJob;
@@ -205,6 +209,24 @@ const toTable = <TableName extends ResourceTableName>(
   };
 };
 
+export const refreshGeneratedResourceTables = (database: CognitiveOsResourceDatabase): CognitiveOsResourceDatabase => {
+  const agentRuntimeRuns = database.tables.agent_runtime_runs.order
+    .map((id) => database.tables.agent_runtime_runs.rows[id])
+    .filter((row): row is AgentRuntimeRun => Boolean(row));
+  const channelMembers = database.tables.channel_members.order
+    .map((id) => database.tables.channel_members.rows[id])
+    .filter((row): row is ChannelMember => Boolean(row));
+  const agentTraces = buildAgentTraceProjection(agentRuntimeRuns, channelMembers).traces;
+
+  return {
+    ...database,
+    tables: {
+      ...database.tables,
+      agent_traces: toTable('agent_traces', agentTraces),
+    },
+  };
+};
+
 const buildChannelKnowledgePacketsFromSnapshot = (snapshot: CognitiveOsSnapshot): ChannelKnowledgePacket[] =>
   snapshot.channels.map((channel) => {
     const workspace = buildChannelWorkspace(
@@ -311,6 +333,7 @@ export function buildResourceDatabaseFromSnapshot({
       workflow_outbox_items: toTable('workflow_outbox_items', resources.workflowOutboxItems),
       workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
       agent_runtime_runs: toTable('agent_runtime_runs', resources.agentRuntimeRuns),
+      agent_traces: toTable('agent_traces', resources.agentTraces),
     },
   };
 }
