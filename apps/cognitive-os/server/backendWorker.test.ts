@@ -16,6 +16,10 @@ import {
   createProjectHandoffOutboxItem,
   transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
+import {
+  MemoryResourceDatabaseAdapter,
+  SnapshotSeededResourceDatabaseRepository,
+} from './resourceDatabaseAdapter';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const openedServers: Array<{ close: () => Promise<void> }> = [];
@@ -138,6 +142,68 @@ afterEach(async () => {
 });
 
 describe('backend automation worker', () => {
+  it('hydrates and persists worker cycles through a resource repository when configured', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-21T16:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T15:00:00.000Z');
+    const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
+    const queued = createActionApprovalOutboxItem(action, 'channel-admin', 'approve', '2026-05-21T15:10:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-worker': snapshot,
+      },
+      now: () => now,
+    });
+    const adapter = new MemoryResourceDatabaseAdapter({
+      now: () => now,
+    });
+    await adapter.seedWorkspace('ws-resource-worker', snapshot);
+    const resourceRepository = new SnapshotSeededResourceDatabaseRepository({
+      adapter,
+      store,
+    });
+    await resourceRepository.upsert('ws-resource-worker', 'workflow_outbox_items', queued);
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      resourceRepository,
+      workspaceIds: ['ws-resource-worker'],
+      now: () => now,
+      triggeredBy: 'resource-worker',
+    });
+
+    const resourceOutboxItems = await resourceRepository.list('ws-resource-worker', 'workflow_outbox_items');
+    const resourceWorkerRuns = await resourceRepository.list('ws-resource-worker', 'workflow_outbox_worker_runs');
+    const resourceWorkerCycles = await resourceRepository.list('ws-resource-worker', 'backend_worker_cycles');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-resource-worker',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-resource-worker');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(resourceOutboxItems.find((item) => item.id === queued.id)).toMatchObject({
+      status: 'succeeded',
+      completedAt: now,
+    });
+    expect(resourceWorkerRuns[0]).toMatchObject({
+      triggeredBy: 'resource-worker',
+      processedCount: 1,
+    });
+    expect(resourceWorkerCycles[0]).toMatchObject({
+      id: result.id,
+      triggeredBy: 'resource-worker',
+      outboxProcessedCount: 1,
+    });
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-worker-cycle-${result.id}-ws-resource-worker`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.workflowOutboxItems).toEqual([]);
+    expect(legacySnapshot.workflowOutboxWorkerRuns).toEqual([]);
+    expect(legacySnapshot.backendWorkerCycles).toEqual([]);
+  });
+
   it('retries workflow outbox failures only after their next attempt is due', async () => {
     const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
     const now = '2026-05-21T16:00:00.000Z';

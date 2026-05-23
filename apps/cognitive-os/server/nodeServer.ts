@@ -91,6 +91,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
 
     workerCyclePromise = runCognitiveOsBackendWorkerCycle({
       store,
+      resourceRepository,
       genericConnector,
       planeConnector,
       now,

@@ -67,11 +67,19 @@ describe('backend resource hydration', () => {
         content: '资源 API 已经成为前端读取频道消息的来源。',
       },
     ];
+    const nextAuditEvents = [
+      {
+        ...snapshot.auditEvents[0],
+        id: 'audit-resource-api',
+        summary: '资源 API 刷新了 worker 可见的审计事件。',
+      },
+    ];
 
     const hydrated = hydrateSnapshotWithBackendResources(snapshot, {
       channelMessages: nextMessages,
       channelMembers: snapshot.channelMembers.slice(0, 2),
       actions: snapshot.actions.slice(0, 1),
+      auditEvents: nextAuditEvents,
       connectorConfigs: [
         {
           ...snapshot.connectorConfigs.generic,
@@ -126,6 +134,7 @@ describe('backend resource hydration', () => {
     expect(hydrated.channelMessages).toEqual(nextMessages);
     expect(hydrated.channelMembers).toHaveLength(2);
     expect(hydrated.actions).toHaveLength(1);
+    expect(hydrated.auditEvents).toEqual(nextAuditEvents);
     expect(hydrated.ideas).toHaveLength(1);
     expect(hydrated.knowledgeCandidates).toHaveLength(1);
     expect(hydrated.connectorConfigs.generic).toMatchObject({

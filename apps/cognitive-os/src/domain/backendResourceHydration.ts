@@ -7,6 +7,7 @@ import type { BackendResourceMutationBatchReceipt } from './backendResourceMutat
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
   ActionItem,
+  AuditEvent,
   Channel,
   ChannelMember,
   ChannelMessage,
@@ -24,6 +25,7 @@ import type {
 
 export interface BackendResourceHydrationInput {
   actions?: ActionItem[];
+  auditEvents?: AuditEvent[];
   channels?: Channel[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
@@ -159,6 +161,7 @@ export function hydrateSnapshotWithBackendResources(
   return {
     ...snapshot,
     actions: resources.actions ?? snapshot.actions,
+    auditEvents: resources.auditEvents ?? snapshot.auditEvents,
     channels: resources.channels ?? snapshot.channels,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,

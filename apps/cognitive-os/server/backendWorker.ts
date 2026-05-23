@@ -3,6 +3,13 @@ import {
   transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
+import { hydrateSnapshotWithBackendResources } from '../src/domain/backendResourceHydration';
+import {
+  BackendResourceMutationBatchError,
+  runBackendResourceMutationBatch,
+  type BackendResourceMutationApi,
+  type BackendResourceMutationStep,
+} from '../src/domain/backendResourceMutations';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
   BackendWorkerCycleRun,
@@ -26,10 +33,16 @@ import {
   isConnectorJobDue,
   prepareConnectorJobForRun,
 } from './backendConnectorJobs';
+import type {
+  CognitiveOsResourceRepository,
+  ResourceRowByTable,
+  ResourceTableName,
+} from './resourceRepository';
 import type { WorkspaceStore } from './workspaceStore';
 
 export interface CognitiveOsBackendWorkerCycleOptions {
   store: WorkspaceStore;
+  resourceRepository?: CognitiveOsResourceRepository;
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   now?: () => string;
@@ -208,6 +221,170 @@ const runProjectManagementConnectorRequest = (
   return undefined;
 };
 
+const loadWorkerSnapshot = async ({
+  resourceRepository,
+  snapshot,
+  workspaceId,
+}: {
+  resourceRepository?: CognitiveOsResourceRepository;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  if (!resourceRepository) {
+    return snapshot;
+  }
+
+  const [
+    actions,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    connectorConfigs,
+    connectorJobs,
+    connectorRequests,
+    ideas,
+    knowledgeCandidates,
+    workflowOutboxItems,
+    workflowOutboxWorkerRuns,
+    backendWorkerCycles,
+    agentRuntimeRuns,
+    backendResourceMutationReceipts,
+  ] = await Promise.all([
+    resourceRepository.list(workspaceId, 'actions'),
+    resourceRepository.list(workspaceId, 'audit_events'),
+    resourceRepository.list(workspaceId, 'channel_members'),
+    resourceRepository.list(workspaceId, 'channel_messages'),
+    resourceRepository.list(workspaceId, 'channels'),
+    resourceRepository.list(workspaceId, 'connector_configs'),
+    resourceRepository.list(workspaceId, 'connector_jobs'),
+    resourceRepository.list(workspaceId, 'connector_requests'),
+    resourceRepository.list(workspaceId, 'ideas'),
+    resourceRepository.list(workspaceId, 'knowledge_candidates'),
+    resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+    resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+    resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+    resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+    resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+  ]);
+
+  return hydrateSnapshotWithBackendResources(snapshot, {
+    actions,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    connectorConfigs,
+    connectorRequests,
+    ideas,
+    knowledgeCandidates,
+    backendResourceMutationReceipts,
+    workerOperations: {
+      agentRuntimeRuns,
+      backendResourceMutationReceipts,
+      backendWorkerCycles,
+      connectorJobs,
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns,
+    },
+  });
+};
+
+const buildResourceMutationApi = (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+): BackendResourceMutationApi => ({
+  patchResource: async <Row = unknown>(tableName: ResourceTableName, resourceId: string, patch: Partial<Row>) => {
+    const existing = await repository.get(workspaceId, tableName, resourceId);
+
+    if (!existing) {
+      throw new Error(`${resourceId} was not found.`);
+    }
+
+    return repository.upsert(workspaceId, tableName, {
+      ...(existing as object),
+      ...(patch as object),
+    } as ResourceRowByTable[typeof tableName]) as Promise<Row>;
+  },
+  upsertResource: async <Row = unknown>(tableName: ResourceTableName, row: Row) =>
+    repository.upsert(
+      workspaceId,
+      tableName,
+      row as ResourceRowByTable[typeof tableName],
+    ) as Promise<Row>,
+});
+
+const createWorkerUpsertStep = <TableName extends ResourceTableName>(
+  id: string,
+  tableName: TableName,
+  row: ResourceRowByTable[TableName],
+  resourceId: string,
+): BackendResourceMutationStep => ({
+  id,
+  operation: 'upsert',
+  resourceId,
+  row,
+  tableName,
+  run: (api) => api.upsertResource(tableName, row, resourceId),
+});
+
+const buildWorkerResourceMutationSteps = (
+  snapshot: CognitiveOsSnapshot,
+  result: CognitiveOsBackendWorkerCycleResult,
+): BackendResourceMutationStep[] => [
+  ...snapshot.workflowOutboxItems.map((item) =>
+    createWorkerUpsertStep(`upsert-workflow-outbox-item-${item.id}`, 'workflow_outbox_items', item, item.id),
+  ),
+  ...snapshot.workflowOutboxWorkerRuns.map((run) =>
+    createWorkerUpsertStep(`upsert-workflow-outbox-worker-run-${run.id}`, 'workflow_outbox_worker_runs', run, run.id),
+  ),
+  ...Object.values(snapshot.connectorRequests).map((request) =>
+    createWorkerUpsertStep(`upsert-connector-request-${request.id}`, 'connector_requests', request, request.id),
+  ),
+  ...Object.values(snapshot.connectorJobs).map((job) =>
+    createWorkerUpsertStep(`upsert-connector-job-${job.id}`, 'connector_jobs', job, job.id),
+  ),
+  ...snapshot.ideas.map((idea) => createWorkerUpsertStep(`upsert-idea-${idea.id}`, 'ideas', idea, idea.id)),
+  ...snapshot.auditEvents.map((event) =>
+    createWorkerUpsertStep(`upsert-audit-event-${event.id}`, 'audit_events', event, event.id),
+  ),
+  createWorkerUpsertStep(`upsert-backend-worker-cycle-${result.id}`, 'backend_worker_cycles', result, result.id),
+];
+
+const persistWorkerSnapshotToResourceRepository = async ({
+  now,
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  now: string;
+  repository: CognitiveOsResourceRepository;
+  result: CognitiveOsBackendWorkerCycleResult;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const id = `resource-batch-worker-cycle-${result.id}-${workspaceId}`;
+
+  try {
+    const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+      id,
+      idempotencyKey: `resource-batch:worker-cycle:${workspaceId}:${result.id}`,
+      operation: '运行后台 worker cycle',
+      startedAt: now,
+      steps: buildWorkerResourceMutationSteps(snapshot, result),
+    });
+
+    await repository.upsert(workspaceId, 'backend_resource_mutation_receipts', receipt);
+  } catch (error) {
+    if (error instanceof BackendResourceMutationBatchError) {
+      await repository.upsert(workspaceId, 'backend_resource_mutation_receipts', error.receipt);
+    }
+
+    throw error;
+  }
+};
+
 export async function runCognitiveOsBackendWorkerCycle(
   options: CognitiveOsBackendWorkerCycleOptions,
 ): Promise<CognitiveOsBackendWorkerCycleResult> {
@@ -218,7 +395,11 @@ export async function runCognitiveOsBackendWorkerCycle(
   const snapshotsToPersist: Array<{ workspaceId: string; snapshot: CognitiveOsSnapshot }> = [];
 
   for (const workspaceId of workspaceIds) {
-    let snapshot = await options.store.getSnapshot(workspaceId);
+    let snapshot = await loadWorkerSnapshot({
+      resourceRepository: options.resourceRepository,
+      snapshot: await options.store.getSnapshot(workspaceId),
+      workspaceId,
+    });
     let outboxProcessedCount = 0;
     let connectorProcessedCount = 0;
     let connectorSucceededCount = 0;
@@ -311,14 +492,28 @@ export async function runCognitiveOsBackendWorkerCycle(
     workspaceResults,
   };
 
-  await Promise.all(
-    snapshotsToPersist.map(({ snapshot, workspaceId }) =>
-      options.store.putSnapshot(workspaceId, {
-        ...snapshot,
-        backendWorkerCycles: [result, ...snapshot.backendWorkerCycles].slice(0, 50),
-      }),
-    ),
-  );
+  if (options.resourceRepository) {
+    await Promise.all(
+      snapshotsToPersist.map(({ snapshot, workspaceId }) =>
+        persistWorkerSnapshotToResourceRepository({
+          now,
+          repository: options.resourceRepository as CognitiveOsResourceRepository,
+          result,
+          snapshot,
+          workspaceId,
+        }),
+      ),
+    );
+  } else {
+    await Promise.all(
+      snapshotsToPersist.map(({ snapshot, workspaceId }) =>
+        options.store.putSnapshot(workspaceId, {
+          ...snapshot,
+          backendWorkerCycles: [result, ...snapshot.backendWorkerCycles].slice(0, 50),
+        }),
+      ),
+    );
+  }
 
   return result;
 }

@@ -1175,15 +1175,15 @@ export function createCognitiveOsBackendService(
 
       const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
       if (workerOperationsMatch && request.method === 'GET') {
-        const snapshot = await store.getSnapshot(workerOperationsMatch[1]);
+        const workspaceId = workerOperationsMatch[1];
 
         return jsonResponse({
-          agentRuntimeRuns: snapshot.agentRuntimeRuns,
-          backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
-          backendWorkerCycles: snapshot.backendWorkerCycles,
-          connectorJobs: Object.values(snapshot.connectorJobs),
-          workflowOutboxItems: snapshot.workflowOutboxItems,
-          workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+          agentRuntimeRuns: await resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          backendResourceMutationReceipts: await resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          backendWorkerCycles: await resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          connectorJobs: await resourceRepository.list(workspaceId, 'connector_jobs'),
+          workflowOutboxItems: await resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          workflowOutboxWorkerRuns: await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
         });
       }
 
@@ -1669,16 +1669,14 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/workflow-outbox' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
-        const snapshot = await store.getSnapshot(workspaceId);
 
-        return jsonResponse(snapshot.workflowOutboxItems);
+        return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_items'));
       }
 
       if (pathname === '/api/workflow-outbox/worker-runs' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
-        const snapshot = await store.getSnapshot(workspaceId);
 
-        return jsonResponse(snapshot.workflowOutboxWorkerRuns);
+        return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'));
       }
 
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
@@ -1701,9 +1699,8 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/backend-worker/cycles' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
-        const snapshot = await store.getSnapshot(workspaceId);
 
-        return jsonResponse(snapshot.backendWorkerCycles);
+        return jsonResponse(await resourceRepository.list(workspaceId, 'backend_worker_cycles'));
       }
 
       if (pathname === '/api/backend-worker/run-cycle' && request.method === 'POST') {
@@ -1719,6 +1716,7 @@ export function createCognitiveOsBackendService(
         return jsonResponse(
           await runCognitiveOsBackendWorkerCycle({
             store,
+            resourceRepository,
             genericConnector: options.genericConnector,
             now,
             triggeredBy: body?.triggeredBy ?? 'backend-worker',
