@@ -228,6 +228,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaResearchCompletion,
+  applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
@@ -235,6 +236,7 @@ import {
   applyWorkOrderLearningSync,
   type WorkflowEffect,
 } from './domain/workflowCommands';
+import type { KnowledgePlatformCallback } from './domain/knowledgePlatformContract';
 import {
   enqueueWorkflowOutboxItems,
   runWorkflowOutboxWorkerBatch,
@@ -2130,6 +2132,63 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleSimulateKnowledgePlatformCallback = () => {
+    const now = new Date().toISOString();
+    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const opportunity =
+      activeWorkflowOpportunity ??
+      opportunityRows.find((item) => item.channelIds.includes(selectedChannel.id)) ??
+      opportunityRows[0];
+    const callback: KnowledgePlatformCallback = {
+      id: `callback-demo-${selectedChannel.id}-${compactNow}`,
+      kind: 'ontologyConflictDetected',
+      channelId: selectedChannel.id,
+      opportunityId: opportunity?.id,
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: `知识平台回调：${selectedChannel.name} 的预算审批本体与当前 ROI 证明材料存在定义冲突，需要频道管理员确认。`,
+      ontologyRefs: opportunity?.ontologyRefs.length ? opportunity.ontologyRefs.slice(0, 2) : ['ontology:budget-approval'],
+      sourceRefs: opportunity ? [`opportunity:${opportunity.id}`] : [`channel:${selectedChannel.id}`],
+      occurredAt: now,
+    };
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'knowledge_platform_callback',
+        actor: 'Knowledge OS',
+        callback,
+      })
+    ) {
+      openWorkspaceView('knowledge', {
+        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+      });
+      return;
+    }
+
+    const result = applyKnowledgePlatformCallback({
+      actor: 'Knowledge OS',
+      callback,
+      knowledgeInteractionRecords,
+      opportunityRows,
+      signalRows,
+      snapshot: {
+        ...initialSnapshot,
+        channels: channelRows,
+        knowledgeInteractionRecords,
+        opportunities: opportunityRows,
+        signals: signalRows,
+      },
+    });
+
+    setKnowledgeInteractionRecords(result.patch.knowledgeInteractionRecords);
+    setOpportunityRows(result.patch.opportunityRows);
+    setSignalRows(result.patch.signalRows);
+    enqueueOutboxItems(result.outboxItems);
+    addAuditEvent(result.auditEvent);
+    openWorkspaceView('knowledge', {
+      organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+    });
+  };
+
   const handleChannelKnowledgePacketReview = (decision: 'approve' | 'reject') => {
     const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
     if (
@@ -3278,6 +3337,7 @@ function App() {
             onLearningSync={handleLearningSync}
             onOrganizationScopeChange={handleOrganizationScopeChange}
             onReview={handleKnowledgeReview}
+            onSimulateKnowledgeCallback={handleSimulateKnowledgePlatformCallback}
             onToggleFollowChannel={handleToggleFollowChannel}
             onTogglePinChannel={handleTogglePinChannel}
           />
@@ -6158,6 +6218,7 @@ function KnowledgeSyncView({
   onLearningSync,
   onOrganizationScopeChange,
   onReview,
+  onSimulateKnowledgeCallback,
   onToggleFollowChannel,
   onTogglePinChannel,
 }: {
@@ -6173,6 +6234,7 @@ function KnowledgeSyncView({
   onLearningSync: (entryId: string) => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
   onReview: (candidateId: string, decision: 'approve' | 'reject') => void;
+  onSimulateKnowledgeCallback: () => void;
   onToggleFollowChannel: (channelId: string) => void;
   onTogglePinChannel: (channelId: string) => void;
 }) {
@@ -6225,6 +6287,11 @@ function KnowledgeSyncView({
         <p className="body-copy">
           低风险认知变化自动同步到临时区；Idea、模式、假设和执行经验进入候选区或专题知识区，等待管理员确认。
         </p>
+        <div className="workflow-actions">
+          <button className="secondary-action" onClick={onSimulateKnowledgeCallback} type="button">
+            接收示例回调
+          </button>
+        </div>
       </div>
 
       <div className="panel wide">
