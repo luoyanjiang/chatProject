@@ -401,6 +401,84 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('returns existing resource mutation receipts for duplicate idempotency keys without replaying writes', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-resource-batch-idempotency': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-21T12:10:00.000Z' });
+    const endpoint = '/api/workspaces/ws-resource-batch-idempotency/resource-mutations/run-batch';
+
+    const firstResponse = await service.handle(
+      jsonRequest(endpoint, {
+        id: 'resource-batch-first-channel-update',
+        idempotencyKey: 'resource-batch:channel-update:idempotent',
+        operation: '首次频道摘要更新',
+        startedAt: '2026-05-21T12:10:00.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: '第一次幂等批次写入的摘要。',
+            },
+          },
+        ],
+      }),
+    );
+    const replayResponse = await service.handle(
+      jsonRequest(endpoint, {
+        id: 'resource-batch-second-channel-update',
+        idempotencyKey: 'resource-batch:channel-update:idempotent',
+        operation: '重复频道摘要更新',
+        startedAt: '2026-05-21T12:10:30.000Z',
+        steps: [
+          {
+            id: 'patch-channel-summary',
+            operation: 'patch',
+            tableName: 'channels',
+            resourceId: 'channel-sales',
+            patch: {
+              summary: '这段重复提交不应该覆盖第一次写入。',
+            },
+          },
+        ],
+      }),
+    );
+    const firstPayload = await readJson<{
+      receipt: { id: string; idempotencyKey: string; operation: string; status: string };
+      idempotentReplay?: boolean;
+    }>(firstResponse);
+    const replayPayload = await readJson<{
+      receipt: { id: string; idempotencyKey: string; operation: string; status: string };
+      idempotentReplay?: boolean;
+    }>(replayResponse);
+    const reloaded = await store.getSnapshot('ws-resource-batch-idempotency');
+
+    expect(firstResponse.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBeUndefined();
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.receipt).toMatchObject({
+      id: 'resource-batch-first-channel-update',
+      idempotencyKey: 'resource-batch:channel-update:idempotent',
+      operation: '首次频道摘要更新',
+      status: 'succeeded',
+    });
+    expect(reloaded.channels.find((channel) => channel.id === 'channel-sales')).toMatchObject({
+      summary: '第一次幂等批次写入的摘要。',
+    });
+    expect(reloaded.backendResourceMutationReceipts).toHaveLength(1);
+    expect(reloaded.backendResourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-first-channel-update',
+      idempotencyKey: 'resource-batch:channel-update:idempotent',
+    });
+  });
+
   it('returns partial receipts when backend resource mutation batches fail', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

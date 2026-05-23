@@ -728,6 +728,7 @@ describe('cognitive os backend api client', () => {
                 status: 'succeeded',
               })),
             },
+            idempotentReplay: true,
           });
         }
         if (url.endsWith('/resources/channel_members')) {
@@ -801,6 +802,7 @@ describe('cognitive os backend api client', () => {
       id: 'resource-batch-api-client',
       status: 'succeeded',
       succeededCount: 1,
+      idempotentReplay: true,
     });
     expect(requests).toEqual([
       {

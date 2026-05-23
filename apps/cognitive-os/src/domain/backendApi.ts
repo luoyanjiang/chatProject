@@ -264,6 +264,10 @@ export interface CognitiveOsBackendWorkerOperations {
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
 }
 
+export type CognitiveOsBackendResourceMutationBatchResult = BackendResourceMutationBatchReceipt & {
+  idempotentReplay?: boolean;
+};
+
 export type CognitiveOsBackendResourceTableName =
   | 'channels'
   | 'channel_members'
@@ -395,7 +399,7 @@ export interface CognitiveOsBackendResourceApi {
   ) => Promise<Row>;
   runResourceMutationBatch: (
     request: CognitiveOsBackendResourceMutationBatchRequest,
-  ) => Promise<BackendResourceMutationBatchReceipt>;
+  ) => Promise<CognitiveOsBackendResourceMutationBatchResult>;
   mintAdminApprovalToken: (request: AdminApprovalTokenMintRequest) => Promise<AdminApprovalToken>;
   loadPostLaunchReview: (
     ideaId: string,
@@ -839,12 +843,15 @@ export function createCognitiveOsBackendResourceApi(
       patch: Partial<Row>,
     ) => mutateResource<Row>(tableName, 'PATCH', patch, resourceId),
     runResourceMutationBatch: async (request) =>
-      readJson<{ receipt: BackendResourceMutationBatchReceipt }>(
+      readJson<{ receipt: BackendResourceMutationBatchReceipt; idempotentReplay?: boolean }>(
         await fetchFn(resourceMutationBatchPath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(request),
         }),
-      ).then((payload) => payload.receipt),
+      ).then((payload) => ({
+        ...payload.receipt,
+        ...(payload.idempotentReplay === undefined ? {} : { idempotentReplay: payload.idempotentReplay }),
+      })),
     mintAdminApprovalToken: async (request) =>
       readJson<AdminApprovalToken>(
         await fetchFn(adminApprovalTokenPath(options.baseUrl, workspaceId), {

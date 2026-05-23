@@ -265,6 +265,15 @@ const persistResourceMutationReceipt = (
   receipt: BackendResourceMutationBatchReceipt,
 ) => repository.upsert(workspaceId, 'backend_resource_mutation_receipts', receipt);
 
+const findResourceMutationReceiptByIdempotencyKey = async (
+  repository: SnapshotResourceRepository,
+  workspaceId: string,
+  idempotencyKey: string,
+) =>
+  (await repository.list(workspaceId, 'backend_resource_mutation_receipts')).find(
+    (receipt) => receipt.idempotencyKey === idempotencyKey,
+  );
+
 const parseResourceMutationBatchSteps = (
   rawSteps: unknown,
 ): { steps: BackendResourceMutationStep[]; error?: undefined } | { steps?: undefined; error: string } => {
@@ -628,6 +637,15 @@ export function createCognitiveOsBackendService(
         }
         if (startedAt !== undefined && typeof startedAt !== 'string') {
           return jsonResponse({ error: 'Resource mutation batch startedAt must be a string.' }, 400);
+        }
+
+        const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+          resourceRepository,
+          workspaceId,
+          idempotencyKey,
+        );
+        if (existingReceipt) {
+          return jsonResponse({ receipt: existingReceipt, idempotentReplay: true });
         }
 
         const parsedSteps = parseResourceMutationBatchSteps(body.steps);
