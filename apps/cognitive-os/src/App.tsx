@@ -221,6 +221,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaResearchCompletion,
+  applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
@@ -583,6 +584,7 @@ function App() {
     Record<string, CognitiveOsBackendPostLaunchReviewBundle>
   >({});
   const [postLaunchReviewRefreshMessages, setPostLaunchReviewRefreshMessages] = useState<Record<string, string>>({});
+  const [learningLoopImpactMessages, setLearningLoopImpactMessages] = useState<Record<string, string>>({});
 
   const applySnapshotToState = useCallback(
     (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
@@ -915,6 +917,7 @@ function App() {
   const postLaunchReviewBundleKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
   const backendPostLaunchReviewBundle = backendPostLaunchReviewBundles[postLaunchReviewBundleKey];
   const postLaunchReviewRefreshMessage = postLaunchReviewRefreshMessages[postLaunchReviewBundleKey];
+  const learningLoopImpactMessage = learningLoopImpactMessages[postLaunchReviewBundleKey];
   const projectHandoff: ProjectHandoffPayload = {
     ...generatedHandoffPayload,
     status: handoffStatuses[handoffStatusKey] ?? generatedHandoffPayload.status,
@@ -2302,6 +2305,34 @@ function App() {
       });
   };
 
+  const handleApplyLearningLoopImpact = () => {
+    const result = applyLearningLoopImpact({
+      actor: 'review-admin',
+      idea: activeWorkflowIdea,
+      ideaRows,
+      opportunity: activeWorkflowOpportunity,
+      opportunityRows,
+      review: effectiveLearningLoopReview,
+      signalRows,
+    });
+    const updatedSignalCount = result.patch.signalRows.filter(
+      (signal) => signal.sourceRef.id === effectiveLearningLoopReview.id,
+    ).length;
+
+    setIdeaRows(result.patch.ideaRows);
+    setOpportunityRows(result.patch.opportunityRows);
+    if (activeWorkflowOpportunity) {
+      setSelectedOpportunityId(activeWorkflowOpportunity.id);
+    }
+    setSignalRows(result.patch.signalRows);
+    setLearningLoopImpactMessages((current) => ({
+      ...current,
+      [postLaunchReviewBundleKey]: `已应用复盘影响：更新 Idea / Opportunity，并新增或更新 ${updatedSignalCount} 条机会扫描信号。`,
+    }));
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
   const handleSubmitProject = () => {
     if (
       runBackendWorkflowCommand({
@@ -3220,7 +3251,9 @@ function App() {
               review={effectiveLearningLoopReview}
               reviewBundleSource={backendPostLaunchReviewBundle ? 'backend' : 'local'}
               reviewBundleStatus={postLaunchReviewRefreshMessage}
+              reviewImpactStatus={learningLoopImpactMessage}
               reviewSession={effectivePostLaunchReviewSession}
+              onApplyLearningLoopImpact={handleApplyLearningLoopImpact}
               onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
               onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
               onPromoteAction={handlePromoteReviewAction}
@@ -6219,7 +6252,9 @@ function LearningLoopView({
   review,
   reviewBundleSource,
   reviewBundleStatus,
+  reviewImpactStatus,
   reviewSession,
+  onApplyLearningLoopImpact,
   onOpenKnowledge,
   onOpenWorkOrders,
   onPromoteAction,
@@ -6232,7 +6267,9 @@ function LearningLoopView({
   review: LearningLoopReview;
   reviewBundleSource: 'backend' | 'local';
   reviewBundleStatus?: string;
+  reviewImpactStatus?: string;
   reviewSession: PostLaunchReviewSession;
+  onApplyLearningLoopImpact: () => void;
   onOpenKnowledge: () => void;
   onOpenWorkOrders: () => void;
   onPromoteAction: (actionId: string) => void;
@@ -6277,6 +6314,9 @@ function LearningLoopView({
             刷新后端复盘模型
             <RefreshCw size={16} aria-hidden="true" />
           </button>
+          <button className="secondary-action" onClick={onApplyLearningLoopImpact} type="button">
+            应用复盘影响
+          </button>
           <button className="secondary-action" onClick={onOpenWorkOrders} type="button">
             查看生产工单
           </button>
@@ -6287,6 +6327,7 @@ function LearningLoopView({
         <p className="notice-text">
           复盘来源：{reviewBundleSource === 'backend' ? '后端 post-launch review bundle' : '本地实时投影'}
           {reviewBundleStatus ? ` · ${reviewBundleStatus}` : ''}
+          {reviewImpactStatus ? ` · ${reviewImpactStatus}` : ''}
         </p>
       </div>
 

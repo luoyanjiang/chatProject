@@ -840,6 +840,7 @@ export interface AuditEvent {
     | 'work_order.completed'
     | 'work_order.blocked'
     | 'learning.synced'
+    | 'learning.impact_applied'
     | 'learning.action_promoted';
   actor: string;
   targetId: string;
@@ -857,6 +858,7 @@ export interface AuditEvent {
     | 'ChannelKnowledgePacket'
     | 'ChannelIdeaCandidate'
     | 'IdeaResearchDossier'
+    | 'LearningLoopReview'
     | 'ExternalInformationSource'
     | 'ExternalScannerJob'
     | 'Opportunity'

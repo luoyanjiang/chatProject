@@ -6,6 +6,7 @@ import {
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
   buildIdeaResearchDossier,
+  buildLearningLoopReview,
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildProjectInitiationPackage,
@@ -18,6 +19,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaResearchCompletion,
+  applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
@@ -412,5 +414,64 @@ describe('workflow commands', () => {
       targetKnowledgeZone: learningEntry.targetKnowledgeZone,
       workOrderId: completed.id,
     });
+  });
+
+  it('applies learning loop impact to idea, opportunity, and review-derived signals idempotently', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const opportunity =
+      snapshot.opportunities.find((item) => item.relatedIdeaIds.includes(idea.id)) ?? snapshot.opportunities[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea, { opportunity }),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const completedWorkOrders = buildProductionWorkOrders(pipeline)
+      .filter((workOrder) => workOrder.linkedAssumptionIds.length > 0 || workOrder.successMetric)
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker').item;
+        return transitionProductionWorkOrder(running, 'complete', 'ai-worker').item;
+      });
+    const syncedEntries = buildWorkOrderLearningEntries(completedWorkOrders).map((entry) => ({
+      ...entry,
+      syncStatus: 'synced' as const,
+      syncedAt: new Date(0).toISOString(),
+    }));
+    const review = buildLearningLoopReview(projectPackage, pipeline, syncedEntries);
+
+    const applied = applyLearningLoopImpact({
+      actor: 'review-admin',
+      idea,
+      ideaRows: snapshot.ideas,
+      opportunity,
+      opportunityRows: snapshot.opportunities,
+      review,
+      signalRows: snapshot.signals,
+    });
+    const appliedAgain = applyLearningLoopImpact({
+      actor: 'review-admin',
+      idea: applied.patch.ideaRows.find((item) => item.id === idea.id)!,
+      ideaRows: applied.patch.ideaRows,
+      opportunity: applied.patch.opportunityRows.find((item) => item.id === opportunity.id)!,
+      opportunityRows: applied.patch.opportunityRows,
+      review,
+      signalRows: applied.patch.signalRows,
+    });
+    const firstImpactSignalCount = applied.patch.signalRows.filter((signal) => signal.sourceRef.id === review.id).length;
+
+    expect(applied.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe('Completed');
+    expect(applied.patch.opportunityRows.find((item) => item.id === opportunity.id)?.status).toBe('reviewing');
+    expect(firstImpactSignalCount).toBeGreaterThan(0);
+    expect(appliedAgain.patch.signalRows.filter((signal) => signal.sourceRef.id === review.id)).toHaveLength(
+      firstImpactSignalCount,
+    );
+    expect(applied.auditEvent).toMatchObject({
+      action: 'learning.impact_applied',
+      actor: 'review-admin',
+      targetId: review.id,
+      targetType: 'LearningLoopReview',
+    });
+    expect(applied.effects).toEqual([{ type: 'open_view', view: 'review' }]);
+    expect(applied.outboxItems).toEqual([]);
   });
 });

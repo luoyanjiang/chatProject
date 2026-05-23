@@ -1,5 +1,6 @@
 import {
   approveProjectPackage,
+  buildLearningLoopImpact,
   calculateReadinessScore,
   completeIdeaResearchDossier,
   reviewChannelIdeaCandidate,
@@ -25,11 +26,14 @@ import type {
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeCandidate,
+  LearningLoopReview,
+  Opportunity,
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
   ProjectQualityGate,
   ProductionWorkOrder,
   ProductionWorkOrderTransition,
+  Signal,
   WorkOrderLearningEntry,
 } from './types';
 
@@ -63,6 +67,9 @@ export interface WorkflowCommandResult<Patch> {
 
 const upsertById = <T extends { id: string }>(rows: T[], row: T) =>
   rows.some((item) => item.id === row.id) ? rows.map((item) => (item.id === row.id ? row : item)) : [row, ...rows];
+
+const upsertManyById = <T extends { id: string }>(rows: T[], nextRows: T[]) =>
+  nextRows.reduce((currentRows, row) => upsertById(currentRows, row), rows);
 
 const updateIdeaStatus = (
   ideaRows: IdeaRecord[],
@@ -351,5 +358,50 @@ export function applyWorkOrderLearningSync({
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'knowledge' }],
     outboxItems: [createLearningSyncOutboxItem(result.item)],
+  };
+}
+
+export function applyLearningLoopImpact({
+  actor,
+  idea,
+  ideaRows,
+  opportunity,
+  opportunityRows,
+  review,
+  signalRows,
+}: {
+  actor: string;
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
+  opportunity?: Opportunity;
+  opportunityRows: Opportunity[];
+  review: LearningLoopReview;
+  signalRows: Signal[];
+}): WorkflowCommandResult<{
+  ideaRows: IdeaRecord[];
+  opportunityRows: Opportunity[];
+  signalRows: Signal[];
+}> {
+  const impact = buildLearningLoopImpact(review, idea, opportunity);
+
+  return {
+    patch: {
+      ideaRows: upsertById(ideaRows, impact.idea),
+      opportunityRows: impact.opportunity ? upsertById(opportunityRows, impact.opportunity) : opportunityRows,
+      signalRows: upsertManyById(signalRows, impact.signals),
+    },
+    auditEvent: {
+      id: `audit-learning-impact-${review.id}`,
+      action: 'learning.impact_applied',
+      actor,
+      targetId: review.id,
+      targetType: 'LearningLoopReview',
+      summary: `${actor}应用复盘影响：生成 ${impact.signals.length} 条复盘信号，更新${
+        impact.opportunity ? '关联 Opportunity' : 'Idea 状态'
+      }`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [{ type: 'open_view', view: 'review' }],
+    outboxItems: [],
   };
 }
