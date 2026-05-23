@@ -144,6 +144,13 @@ Acceptance:
 - Project package traceability shows Signal -> Opportunity -> Idea -> Evidence -> Hypotheses.
 - Project pages in Plane/Jira/Feishu include knowledge refs and assumptions.
 
+Implementation status:
+
+- [x] `ProjectInitiationPackage` now includes traceability, hypothesis ledger, evidence graph and decision log.
+- [x] Quality gate now checks evidence refs, generated hypothesis ledger and knowledge-platform conflict blockers.
+- [x] Project handoff pages and adapter payloads carry opportunity, signal, evidence, hypothesis, ontology and knowledge refs.
+- [x] 立项包 UI 展示来源链路、假设台账、证据图规模和决策日志数量.
+
 ## Batch 7: Learning Loop Enhancement
 
 Priority: P2

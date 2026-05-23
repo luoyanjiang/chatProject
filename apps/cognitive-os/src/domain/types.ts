@@ -702,6 +702,35 @@ export interface ProjectQualityGate {
   }>;
 }
 
+export interface ProjectInitiationTraceability {
+  ideaId: string;
+  opportunityId?: string;
+  signalIds: string[];
+  evidenceRefs: string[];
+  hypothesisIds: string[];
+  ontologyRefs: string[];
+  knowledgeLinkIds: string[];
+  knowledgeInteractionIds: string[];
+}
+
+export interface ProjectHypothesisLedgerItem {
+  id: string;
+  statement: string;
+  status: AssumptionStatus | HypothesisStatus;
+  evidenceRefs: string[];
+  ontologyRefs: string[];
+  ownerRole?: string;
+}
+
+export interface ProjectInitiationDecisionLogEntry {
+  id: string;
+  at: string;
+  actor: string;
+  decision: string;
+  summary: string;
+  sourceRefs: string[];
+}
+
 export type IdeaResearchDossierStatus = 'ready_for_human_review' | 'completed' | 'rejected';
 export type IdeaResearchRecommendation =
   | 'proceed_to_project_package'
@@ -915,6 +944,10 @@ export interface ProjectInitiationPackage {
     id: string;
     usage: 'supports_problem_definition';
   }>;
+  traceability: ProjectInitiationTraceability;
+  hypothesisLedger: ProjectHypothesisLedgerItem[];
+  evidenceGraph: EvidenceGraph;
+  decisionLog: ProjectInitiationDecisionLogEntry[];
 }
 
 export type ProductionPipelineLifecycle =
@@ -1235,6 +1268,13 @@ export interface ProjectHandoffWorkItem {
   traceability: {
     projectPackageId: string;
     pipelineId: string;
+    ideaId?: string;
+    opportunityId?: string;
+    signalIds?: string[];
+    evidenceRefs?: string[];
+    hypothesisIds?: string[];
+    ontologyRefs?: string[];
+    knowledgeInteractionIds?: string[];
     assumptionIds: string[];
     riskIds: string[];
     knowledgeIds: string[];
@@ -1259,8 +1299,14 @@ export interface ProjectHandoffDocument {
   labels: string[];
   traceability: {
     ideaId: string;
+    opportunityId?: string;
     projectPackageId: string;
     pipelineId: string;
+    signalIds: string[];
+    evidenceRefs: string[];
+    hypothesisIds: string[];
+    ontologyRefs: string[];
+    knowledgeInteractionIds: string[];
     assumptionIds: string[];
     riskIds: string[];
     knowledgeIds: string[];

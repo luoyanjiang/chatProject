@@ -48,7 +48,20 @@ import {
   transitionActionItem,
   transitionProductionWorkOrder,
 } from './selectors';
-import type { ActionItem, AuditEvent, Channel, ChannelMember, ChannelMessage, CognitiveDiff, IdeaRecord, Topic } from './types';
+import type {
+  ActionItem,
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+  CognitiveDiff,
+  EvidenceGraph,
+  HypothesisRecord,
+  IdeaRecord,
+  Opportunity,
+  Signal,
+  Topic,
+} from './types';
 
 describe('calculateReadinessScore', () => {
   it('combines evidence, assumptions, metrics, risks, and knowledge coverage into a project readiness score', () => {
@@ -1224,6 +1237,133 @@ describe('buildProjectInitiationPackage', () => {
     expect(projectPackage.risks[0].description).toBe('客户不信任 ROI 假设');
     expect(projectPackage.knowledgeLinks[0].id).toBe('knowledge-budget-approval');
   });
+
+  it('keeps an auditable Signal -> Opportunity -> Idea -> Evidence -> Hypotheses traceability chain', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+    const signal: Signal = {
+      id: 'signal-budget-approval',
+      title: '预算审批材料不足成为高频阻塞',
+      summary: '销售复盘和外部扫描都指向 ROI 论证材料缺口。',
+      signalType: 'knowledge_gap',
+      sourceRef: { type: 'channel_message', id: 'msg-1', label: '销售复盘' },
+      channelIds: ['channel-sales'],
+      evidenceRefs: ['ev-1'],
+      ontologyRefs: ['ontology:sales-budget-approval'],
+      confidence: 0.86,
+      heat: 78,
+      status: 'promoted_to_opportunity',
+      recommendedAction: 'promote_opportunity',
+      sensitivity: 'internal',
+      permission: {
+        visibility: 'channel_members',
+        sourceChannelId: 'channel-sales',
+        requiresSourceChannelAdminConfirmation: true,
+        requiresTargetChannelAdminConfirmation: false,
+      },
+      tags: ['roi', 'budget'],
+      relatedIdeaIds: ['idea-roi'],
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+    const opportunity: Opportunity = {
+      id: 'opp-budget-roi',
+      title: '预算审批 ROI 证明机会',
+      summary: '把预算审批阻塞转成可复用的行业化证明材料。',
+      status: 'ready_for_project',
+      ownerRole: '增长 PM',
+      channelIds: ['channel-sales'],
+      signalIds: ['signal-budget-approval'],
+      sourceRefs: [signal.sourceRef],
+      evidenceRefs: ['ev-1'],
+      ontologyRefs: ['ontology:sales-budget-approval'],
+      relatedIdeaIds: ['idea-roi'],
+      hypothesisIds: ['hyp-roi-approval'],
+      knowledgeInteractionIds: ['knowledge-intake-1'],
+      heatScore: 82,
+      evidenceStrength: 0.8,
+      knowledgeSupport: 0.7,
+      businessImpact: 0.76,
+      riskLevel: 'L1',
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+    const hypothesis: HypothesisRecord = {
+      id: 'hyp-roi-approval',
+      opportunityId: 'opp-budget-roi',
+      statement: '行业化 ROI 材料会提高预算审批阶段推进率',
+      status: 'supported',
+      evidenceRefs: ['ev-1'],
+      ontologyRefs: ['ontology:sales-budget-approval'],
+      ownerRole: 'AI 研究员',
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+    const evidenceGraph: EvidenceGraph = {
+      id: 'graph-opp-budget-roi',
+      opportunityId: 'opp-budget-roi',
+      nodeRefs: ['signal:signal-budget-approval', 'opportunity:opp-budget-roi', 'idea:idea-roi', 'evidence:ev-1', 'hypothesis:hyp-roi-approval'],
+      links: [
+        {
+          id: 'link-signal-evidence',
+          fromRef: 'signal:signal-budget-approval',
+          toRef: 'evidence:ev-1',
+          relationship: 'supports',
+          confidence: 0.82,
+        },
+      ],
+      ontologyRefs: ['ontology:sales-budget-approval'],
+      updatedAt: new Date(0).toISOString(),
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea, {
+      opportunity,
+      signals: [signal],
+      hypotheses: [hypothesis],
+      evidenceGraph,
+      decisionLog: [
+        {
+          id: 'decision-approve-research',
+          at: new Date(0).toISOString(),
+          actor: '频道管理员',
+          decision: 'ready_for_project',
+          summary: '确认该机会进入立项包草案。',
+          sourceRefs: ['opp-budget-roi', 'signal-budget-approval'],
+        },
+      ],
+    });
+
+    expect(projectPackage.traceability).toMatchObject({
+      ideaId: 'idea-roi',
+      opportunityId: 'opp-budget-roi',
+      signalIds: ['signal-budget-approval'],
+      evidenceRefs: ['ev-1'],
+      hypothesisIds: ['hyp-roi-approval'],
+      ontologyRefs: ['ontology:sales-budget-approval'],
+      knowledgeInteractionIds: ['knowledge-intake-1'],
+    });
+    expect(projectPackage.hypothesisLedger[0]).toMatchObject({
+      id: 'hyp-roi-approval',
+      statement: '行业化 ROI 材料会提高预算审批阶段推进率',
+      evidenceRefs: ['ev-1'],
+    });
+    expect(projectPackage.evidenceGraph.nodeRefs).toEqual(
+      expect.arrayContaining(['signal:signal-budget-approval', 'opportunity:opp-budget-roi', 'idea:idea-roi']),
+    );
+    expect(projectPackage.decisionLog[0].decision).toBe('ready_for_project');
+  });
 });
 
 describe('evaluateProjectQualityGate', () => {
@@ -1271,6 +1411,32 @@ describe('evaluateProjectQualityGate', () => {
     expect(gate.blockers).toContain('至少一条证据');
     expect(gate.blockers).toContain('至少一个成功指标');
     expect(gate.blockers).toContain('至少一个知识库引用或知识缺口说明');
+  });
+
+  it('blocks a project draft when hypothesis ledger is empty or the knowledge platform reports conflicts', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const gate = evaluateProjectQualityGate(idea, {
+      hypotheses: [],
+      knowledgeConflictRefs: ['knowledge-conflict-roi-model'],
+    });
+
+    expect(gate.canCreateDraft).toBe(false);
+    expect(gate.blockers).toContain('假设台账已生成');
+    expect(gate.blockers).toContain('知识库冲突已清理');
   });
 });
 
@@ -1825,6 +1991,60 @@ describe('project handoff payload', () => {
     });
     expect(handoff.documents[1].body).toContain('成功指标');
     expect(handoff.documents[2].body).toContain('方案与生产');
+  });
+
+  it('carries opportunity traceability, knowledge references, and assumptions into project pages', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea, {
+        opportunity: {
+          id: 'opp-budget-roi',
+          title: '预算审批 ROI 证明机会',
+          summary: '把预算审批阻塞转成可复用的行业化证明材料。',
+          status: 'ready_for_project',
+          channelIds: ['channel-sales'],
+          signalIds: ['signal-budget-approval'],
+          sourceRefs: [{ type: 'channel_message', id: 'msg-1', label: '销售复盘' }],
+          evidenceRefs: ['ev-1'],
+          ontologyRefs: ['ontology:sales-budget-approval'],
+          relatedIdeaIds: ['idea-roi'],
+          hypothesisIds: ['asm-1'],
+          knowledgeInteractionIds: ['knowledge-intake-1'],
+          heatScore: 82,
+          evidenceStrength: 0.8,
+          knowledgeSupport: 0.7,
+          businessImpact: 0.76,
+          riskLevel: 'L1',
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        },
+      }),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'plane');
+
+    expect(handoff.documents[0].body).toContain('来源链路');
+    expect(handoff.documents[0].body).toContain('Signal -> Opportunity -> Idea -> Evidence -> Hypotheses');
+    expect(handoff.documents[0].body).toContain('opp-budget-roi');
+    expect(handoff.documents[0].body).toContain('signal-budget-approval');
+    expect(handoff.documents[1].body).toContain('关键假设');
+    expect(handoff.documents[1].body).toContain('ROI 材料会提高阶段推进率');
+    expect(handoff.documents[1].body).toContain('知识引用');
+    expect(adapterPayload.project.fields).toMatchObject({
+      opportunityId: 'opp-budget-roi',
+      knowledgeRefs: ['knowledge-budget-approval'],
+      assumptionIds: ['asm-1'],
+    });
+    expect(adapterPayload.documents[0]).toMatchObject({
+      targetKind: 'Plane Page',
+      traceability: {
+        opportunityId: 'opp-budget-roi',
+        signalIds: ['signal-budget-approval'],
+        evidenceRefs: ['ev-1'],
+        hypothesisIds: ['asm-1'],
+      },
+    });
   });
 
   it('blocks handoff before the project package is approved', () => {

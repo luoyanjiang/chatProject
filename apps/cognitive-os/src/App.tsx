@@ -854,6 +854,18 @@ function App() {
   });
   const selectedOpportunityRow =
     opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId) ?? opportunityRadarRows[0];
+  const activeWorkflowOpportunity =
+    opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(activeWorkflowIdea.id)) ??
+    opportunityRows.find(
+      (opportunity) =>
+        opportunity.channelIds.includes(activeWorkflowIdea.sourceChannelId) &&
+        !['archived', 'dismissed'].includes(opportunity.status),
+    );
+  const activeWorkflowSignals = signalRows.filter(
+    (signal) =>
+      signal.relatedIdeaIds.includes(activeWorkflowIdea.id) ||
+      Boolean(activeWorkflowOpportunity?.signalIds.includes(signal.id)),
+  );
   const activeWorkspaceLabel =
     isChannelManagementView
       ? '频道管理'
@@ -865,12 +877,17 @@ function App() {
             workspaceFallbackLabelByView[activeView] ??
             '主工作流';
   const readiness = calculateReadinessScore(activeWorkflowIdea);
-  const draftProjectPackage = buildProjectInitiationPackage(activeWorkflowIdea);
+  const draftProjectPackage = buildProjectInitiationPackage(activeWorkflowIdea, {
+    opportunity: activeWorkflowOpportunity,
+    signals: activeWorkflowSignals,
+  });
   const projectPackage: ProjectInitiationPackage = {
     ...draftProjectPackage,
     status: projectStatuses[activeWorkflowIdea.id] ?? draftProjectPackage.status,
   };
-  const qualityGate = evaluateProjectQualityGate(activeWorkflowIdea);
+  const qualityGate = evaluateProjectQualityGate(activeWorkflowIdea, {
+    evidenceGraph: projectPackage.evidenceGraph,
+  });
   const generatedIdeaResearchDossier = buildIdeaResearchDossier(activeWorkflowIdea, cognitiveDiffRows, knowledgeCandidates);
   const ideaResearchDossier: IdeaResearchDossier = {
     ...generatedIdeaResearchDossier,
@@ -6480,6 +6497,45 @@ function PackageView({
             ['知识引用', projectPackage.knowledgeLinks.map((item) => item.id).join('、')],
           ]}
         />
+      </div>
+
+      <div className="panel">
+        <PanelHeader
+          icon={GitBranch}
+          title="来源链路"
+          detail={projectPackage.traceability.opportunityId ?? '未绑定机会'}
+        />
+        <StructuredList
+          items={[
+            ['Signal', projectPackage.traceability.signalIds.join('、') || '待绑定'],
+            ['Opportunity', projectPackage.traceability.opportunityId ?? '待绑定'],
+            ['Idea', projectPackage.traceability.ideaId],
+            ['Evidence', projectPackage.traceability.evidenceRefs.join('、') || '待补充'],
+            ['Hypotheses', projectPackage.traceability.hypothesisIds.join('、') || '待补充'],
+          ]}
+        />
+      </div>
+
+      <div className="panel">
+        <PanelHeader
+          icon={BrainCircuit}
+          title="假设台账"
+          detail={`${projectPackage.hypothesisLedger.length} 条`}
+        />
+        <div className="gate-list">
+          {projectPackage.hypothesisLedger.map((hypothesis) => (
+            <div className="gate-row passed" key={hypothesis.id}>
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>
+                {hypothesis.statement} · {hypothesis.status}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="notice-text">
+          证据图 {projectPackage.evidenceGraph.nodeRefs.length} 节点 · {projectPackage.evidenceGraph.links.length} 关系 · 决策日志{' '}
+          {projectPackage.decisionLog.length} 条
+        </p>
       </div>
     </section>
   );

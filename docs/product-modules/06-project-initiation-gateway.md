@@ -14,10 +14,12 @@
 场景是否明确
 证据是否足够
 关键假设是否列出
+假设台账是否已生成
 反证是否处理
 风险是否识别
 验收指标是否存在
 知识平台引用或知识缺口是否完整
+知识平台冲突是否清理
 Owner 是否明确
 资源约束是否可见
 ```
@@ -46,7 +48,10 @@ Do Not Proceed
 - 决策日志
 - 验收指标
 - 知识平台引用
-- Evidence traceability
+- Signal -> Opportunity -> Idea -> Evidence -> Hypotheses 来源链路
+- EvidenceGraph 节点和关系
+- HypothesisLedger 假设台账
+- KnowledgeInteraction refs 和 ontology refs
 
 ## 4. 页面设计
 
@@ -64,6 +69,10 @@ Do Not Proceed
 风险和依赖
 指标和验收
 知识引用
+来源链路
+假设台账
+证据图
+决策日志
 审批与交接
 ```
 
@@ -81,6 +90,10 @@ product_or_service_breakdown -> Epics / Workstreams
 knowledge_links -> Project docs / references
 evidence -> Evidence attachments
 decision_log -> Pages / Project notes
+traceability.signalIds -> Project custom fields / page refs
+traceability.opportunityId -> Project custom fields / project page
+traceability.hypothesisIds -> Assumption log / requirement doc
+traceability.ontologyRefs -> Design constraints / knowledge refs
 ```
 
 ## 6. Pipeline Adapter 行为
@@ -122,5 +135,7 @@ AI Agent/自动化型
 
 - Ready Idea 能生成立项包草案。
 - 质量门能明确展示 blocker。
+- 立项包能展示 Signal -> Opportunity -> Idea -> Evidence -> Hypotheses 来源链路。
+- Plane/Jira/飞书 Pages 能包含知识引用、关键假设、本体引用和决策依据。
 - 审批后能创建项目管理系统 connector job。
 - 外部项目、任务和文档回执能回写到 Cognitive OS。

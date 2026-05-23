@@ -22,6 +22,9 @@ import type {
   ChannelWorkspace,
   ComposeChannelMessageInput,
   CognitiveDiff,
+  EvidenceGraph,
+  EvidenceGraphLink,
+  HypothesisRecord,
   IdeaResearchCompletionResult,
   IdeaResearchDossier,
   IdeaResearchRecommendation,
@@ -41,6 +44,7 @@ import type {
   ProjectManagementTargetSystem,
   ProjectHandoffDocumentKind,
   ProjectHandoffPayload,
+  ProjectInitiationDecisionLogEntry,
   PostLaunchAnalysisModel,
   PostLaunchReviewSession,
   ProductionActivationPlan,
@@ -56,6 +60,8 @@ import type {
   ReadinessScore,
   ReviewKnowledgeIntakePackage,
   RiskLevel,
+  Opportunity,
+  Signal,
   Topic,
   TransitionResult,
   WorkOrderLearningEntry,
@@ -95,6 +101,9 @@ const average = (values: number[]) => {
 
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 };
+
+const uniqueStrings = (values: Array<string | undefined>) =>
+  [...new Set(values.filter((value): value is string => Boolean(value)))];
 
 export function buildChannelWorkspace(
   channel: Channel,
@@ -926,8 +935,159 @@ export function getActionItemsByRisk(actions: ActionItem[], minimumRiskLevel: Ri
     .sort((left, right) => priorityRank[left.priority] - priorityRank[right.priority]);
 }
 
-export function buildProjectInitiationPackage(idea: IdeaRecord): ProjectInitiationPackage {
+export interface ProjectInitiationPackageBuildContext {
+  opportunity?: Opportunity;
+  signals?: Signal[];
+  hypotheses?: HypothesisRecord[];
+  evidenceGraph?: EvidenceGraph;
+  decisionLog?: ProjectInitiationDecisionLogEntry[];
+  knowledgeConflictRefs?: string[];
+}
+
+export type ProjectQualityGateContext = Pick<
+  ProjectInitiationPackageBuildContext,
+  'evidenceGraph' | 'hypotheses' | 'knowledgeConflictRefs'
+>;
+
+const signalMatchesIdeaOrOpportunity = (signal: Signal, idea: IdeaRecord, opportunity?: Opportunity) =>
+  signal.relatedIdeaIds.includes(idea.id) ||
+  signal.channelIds.includes(idea.sourceChannelId) ||
+  Boolean(opportunity?.signalIds.includes(signal.id));
+
+const buildProjectHypothesisLedger = (idea: IdeaRecord, hypotheses?: HypothesisRecord[]) => {
+  if (hypotheses) {
+    return hypotheses.map((hypothesis) => ({
+      id: hypothesis.id,
+      statement: hypothesis.statement,
+      status: hypothesis.status,
+      evidenceRefs: hypothesis.evidenceRefs,
+      ontologyRefs: hypothesis.ontologyRefs,
+      ownerRole: hypothesis.ownerRole,
+    }));
+  }
+
+  return idea.assumptions.map((assumption) => ({
+    id: assumption.id,
+    statement: assumption.label,
+    status: assumption.status,
+    evidenceRefs: idea.evidence.map((evidence) => evidence.id),
+    ontologyRefs: [] as string[],
+  }));
+};
+
+const buildProjectTraceability = (
+  idea: IdeaRecord,
+  context: ProjectInitiationPackageBuildContext,
+) => {
+  const matchingSignals = (context.signals ?? []).filter((signal) =>
+    signalMatchesIdeaOrOpportunity(signal, idea, context.opportunity),
+  );
+  const signalIds = uniqueStrings([...(context.opportunity?.signalIds ?? []), ...matchingSignals.map((signal) => signal.id)]);
+  const hypothesisLedger = buildProjectHypothesisLedger(idea, context.hypotheses);
+  const evidenceRefs = uniqueStrings([
+    ...idea.evidence.map((evidence) => evidence.id),
+    ...(context.opportunity?.evidenceRefs ?? []),
+    ...matchingSignals.flatMap((signal) => signal.evidenceRefs),
+    ...hypothesisLedger.flatMap((hypothesis) => hypothesis.evidenceRefs),
+  ]);
+  const ontologyRefs = uniqueStrings([
+    ...(context.opportunity?.ontologyRefs ?? []),
+    ...matchingSignals.flatMap((signal) => signal.ontologyRefs),
+    ...hypothesisLedger.flatMap((hypothesis) => hypothesis.ontologyRefs),
+    ...(context.evidenceGraph?.ontologyRefs ?? []),
+  ]);
+
+  return {
+    ideaId: idea.id,
+    opportunityId: context.opportunity?.id,
+    signalIds,
+    evidenceRefs,
+    hypothesisIds: uniqueStrings([
+      ...(context.opportunity?.hypothesisIds ?? []),
+      ...hypothesisLedger.map((hypothesis) => hypothesis.id),
+    ]),
+    ontologyRefs,
+    knowledgeLinkIds: idea.knowledgeLinks,
+    knowledgeInteractionIds: context.opportunity?.knowledgeInteractionIds ?? [],
+  };
+};
+
+const buildProjectEvidenceGraph = (
+  idea: IdeaRecord,
+  context: ProjectInitiationPackageBuildContext,
+  traceability: ProjectInitiationPackage['traceability'],
+): EvidenceGraph => {
+  const opportunityNode = traceability.opportunityId ? [`opportunity:${traceability.opportunityId}`] : [];
+  const hypothesisNodes = traceability.hypothesisIds.map((id) => `hypothesis:${id}`);
+  const signalNodes = traceability.signalIds.map((id) => `signal:${id}`);
+  const evidenceNodes = traceability.evidenceRefs.map((id) => `evidence:${id}`);
+  const knowledgeNodes = traceability.knowledgeLinkIds.map((id) => `knowledge:${id}`);
+  const baseLinks = context.evidenceGraph?.links ?? [];
+  const evidenceLinks: EvidenceGraphLink[] = traceability.evidenceRefs.flatMap((evidenceId) =>
+    traceability.hypothesisIds.map((hypothesisId) => ({
+      id: `link-${idea.id}-${evidenceId}-${hypothesisId}`,
+      fromRef: `evidence:${evidenceId}`,
+      toRef: `hypothesis:${hypothesisId}`,
+      relationship: 'supports' as const,
+      confidence: idea.evidence.find((evidence) => evidence.id === evidenceId)?.strength ?? 0.7,
+    })),
+  );
+  const opportunityLinks: EvidenceGraphLink[] = traceability.opportunityId
+    ? traceability.signalIds.map((signalId) => ({
+        id: `link-${idea.id}-${signalId}-${traceability.opportunityId}`,
+        fromRef: `signal:${signalId}`,
+        toRef: `opportunity:${traceability.opportunityId}`,
+        relationship: 'derived_from' as const,
+        confidence: 0.8,
+      }))
+    : [];
+
+  return {
+    id: context.evidenceGraph?.id ?? `graph-${context.opportunity?.id ?? idea.id}`,
+    opportunityId: context.evidenceGraph?.opportunityId ?? context.opportunity?.id ?? `opportunity-${idea.id}`,
+    nodeRefs: uniqueStrings([
+      ...(context.evidenceGraph?.nodeRefs ?? []),
+      ...signalNodes,
+      ...opportunityNode,
+      `idea:${idea.id}`,
+      ...evidenceNodes,
+      ...hypothesisNodes,
+      ...knowledgeNodes,
+    ]),
+    links: [...baseLinks, ...evidenceLinks, ...opportunityLinks],
+    ontologyRefs: uniqueStrings([...(context.evidenceGraph?.ontologyRefs ?? []), ...traceability.ontologyRefs]),
+    updatedAt: context.evidenceGraph?.updatedAt ?? context.opportunity?.updatedAt ?? new Date(0).toISOString(),
+  };
+};
+
+const buildDefaultProjectDecisionLog = (
+  idea: IdeaRecord,
+  traceability: ProjectInitiationPackage['traceability'],
+): ProjectInitiationDecisionLogEntry[] => [
+  {
+    id: `decision-pip-${idea.id}-draft-created`,
+    at: new Date(0).toISOString(),
+    actor: 'AI PM',
+    decision: 'draft_created',
+    summary: `根据 ${idea.title} 的证据、假设和知识引用生成立项包草案。`,
+    sourceRefs: uniqueStrings([
+      traceability.opportunityId,
+      idea.id,
+      ...traceability.signalIds,
+      ...traceability.evidenceRefs,
+      ...traceability.hypothesisIds,
+    ]),
+  },
+];
+
+export function buildProjectInitiationPackage(
+  idea: IdeaRecord,
+  context: ProjectInitiationPackageBuildContext = {},
+): ProjectInitiationPackage {
   const readiness = calculateReadinessScore(idea);
+  const traceability = buildProjectTraceability(idea, context);
+  const hypothesisLedger = buildProjectHypothesisLedger(idea, context.hypotheses);
+  const evidenceGraph = buildProjectEvidenceGraph(idea, context, traceability);
 
   return {
     packageId: `pip-${idea.id}`,
@@ -954,6 +1114,10 @@ export function buildProjectInitiationPackage(idea: IdeaRecord): ProjectInitiati
       id: link,
       usage: 'supports_problem_definition',
     })),
+    traceability,
+    hypothesisLedger,
+    evidenceGraph,
+    decisionLog: context.decisionLog ?? buildDefaultProjectDecisionLog(idea, traceability),
   };
 }
 
@@ -1080,14 +1244,27 @@ export function completeIdeaResearchDossier(
   };
 }
 
-export function evaluateProjectQualityGate(idea: IdeaRecord): ProjectQualityGate {
+export function evaluateProjectQualityGate(
+  idea: IdeaRecord,
+  context: ProjectQualityGateContext = {},
+): ProjectQualityGate {
+  const hypothesisLedger = buildProjectHypothesisLedger(idea, context.hypotheses);
+  const evidenceRefs = uniqueStrings([
+    ...idea.evidence.map((evidence) => evidence.id),
+    ...(context.evidenceGraph?.nodeRefs
+      .filter((nodeRef) => nodeRef.startsWith('evidence:'))
+      .map((nodeRef) => nodeRef.replace('evidence:', '')) ?? []),
+  ]);
+  const knowledgeConflictRefs = context.knowledgeConflictRefs ?? [];
   const checks = [
     { label: '标题和一句话定义', passed: idea.title.trim().length > 0 && idea.summary.trim().length > 0 },
-    { label: '至少一条证据', passed: idea.evidence.length > 0 },
+    { label: '至少一条证据', passed: evidenceRefs.length > 0 },
     { label: '至少一个关键假设', passed: idea.assumptions.length > 0 },
+    { label: '假设台账已生成', passed: hypothesisLedger.length > 0 },
     { label: '至少一个成功指标', passed: idea.successMetrics.length > 0 },
     { label: '至少一个风险登记', passed: idea.risks.length > 0 },
     { label: '至少一个知识库引用或知识缺口说明', passed: idea.knowledgeLinks.length > 0 },
+    { label: '知识库冲突已清理', passed: knowledgeConflictRefs.length === 0 },
   ];
   const blockers = checks.filter((check) => !check.passed).map((check) => check.label);
 
@@ -1997,10 +2174,20 @@ export function buildProjectHandoffPayload(
   const assumptionIds = projectPackage.assumptions.map((assumption) => assumption.id);
   const riskIds = projectPackage.risks.map((risk) => risk.id);
   const knowledgeIds = projectPackage.knowledgeLinks.map((link) => link.id);
+  const traceability = projectPackage.traceability;
+  const hypothesisStatements = projectPackage.hypothesisLedger.map(
+    (hypothesis) => `${hypothesis.statement}（${hypothesis.status}）`,
+  );
   const documentTraceability = {
     ideaId: projectPackage.ideaId,
+    opportunityId: traceability.opportunityId,
     projectPackageId: projectPackage.packageId,
     pipelineId: pipeline.id,
+    signalIds: traceability.signalIds,
+    evidenceRefs: traceability.evidenceRefs,
+    hypothesisIds: traceability.hypothesisIds,
+    ontologyRefs: traceability.ontologyRefs,
+    knowledgeInteractionIds: traceability.knowledgeInteractionIds,
     assumptionIds,
     riskIds,
     knowledgeIds,
@@ -2019,6 +2206,16 @@ export function buildProjectHandoffPayload(
         `假设：${projectPackage.assumptions.map((assumption) => assumption.statement).join('；') || '无'}`,
         `风险：${projectPackage.risks.map((risk) => risk.description).join('；') || '无'}`,
         `指标：${projectPackage.successMetrics.join('；') || '待补充'}`,
+        '',
+        '来源链路',
+        'Signal -> Opportunity -> Idea -> Evidence -> Hypotheses',
+        `机会：${traceability.opportunityId ?? '未绑定机会'}`,
+        `信号：${traceability.signalIds.join('、') || '无'}`,
+        `Idea：${traceability.ideaId}`,
+        `证据：${traceability.evidenceRefs.join('、') || '无'}`,
+        `假设：${traceability.hypothesisIds.join('、') || '无'}`,
+        `本体引用：${traceability.ontologyRefs.join('、') || '待知识系统补齐'}`,
+        `知识交互：${traceability.knowledgeInteractionIds.join('、') || '无'}`,
       ].join('\n'),
       labels: ['cognitive-os', projectPackage.projectType, 'project-page'],
       traceability: documentTraceability,
@@ -2034,6 +2231,12 @@ export function buildProjectHandoffPayload(
         '成功指标',
         ...projectPackage.successMetrics.map((metric) => `- ${metric}`),
         '',
+        '关键假设',
+        ...(hypothesisStatements.length > 0 ? hypothesisStatements.map((statement) => `- ${statement}`) : ['- 待补充']),
+        '',
+        '知识引用',
+        ...(knowledgeIds.length > 0 ? knowledgeIds.map((knowledgeId) => `- ${knowledgeId}`) : ['- 待补充']),
+        '',
         '约束与风险',
         ...projectPackage.risks.map((risk) => `- ${risk.description}`),
       ].join('\n'),
@@ -2047,6 +2250,9 @@ export function buildProjectHandoffPayload(
       body: [
         '方案与生产拆解',
         ...pipeline.workstreams.map((workstream) => `- ${workstream.name}：${workstream.objective}`),
+        '',
+        '本体与知识约束',
+        ...(traceability.ontologyRefs.length > 0 ? traceability.ontologyRefs.map((ref) => `- ${ref}`) : ['- 待知识系统补齐']),
         '',
         '阶段门',
         ...pipeline.stageGates.map((gate) => `- ${gate.name}：${gate.criteria.join('；')}`),
@@ -2082,6 +2288,13 @@ export function buildProjectHandoffPayload(
         traceability: {
           projectPackageId: projectPackage.packageId,
           pipelineId: pipeline.id,
+          ideaId: projectPackage.ideaId,
+          opportunityId: traceability.opportunityId,
+          signalIds: traceability.signalIds,
+          evidenceRefs: traceability.evidenceRefs,
+          hypothesisIds: task.linkedAssumptionIds.length > 0 ? task.linkedAssumptionIds : [],
+          ontologyRefs: traceability.ontologyRefs,
+          knowledgeInteractionIds: traceability.knowledgeInteractionIds,
           assumptionIds: task.linkedAssumptionIds,
           riskIds: task.linkedRiskIds,
           knowledgeIds: task.linkedKnowledgeIds,
@@ -2356,6 +2569,8 @@ export function buildProjectManagementAdapterPayload(
   handoff: ProjectHandoffPayload,
   targetSystem: ProjectManagementTargetSystem,
 ): ProjectManagementAdapterPayload {
+  const projectTraceability = handoff.documents[0]?.traceability;
+
   return {
     id: `adapter-${targetSystem}-${handoff.id}`,
     sourceHandoffId: handoff.id,
@@ -2370,6 +2585,14 @@ export function buildProjectManagementAdapterPayload(
         projectType: handoff.project.projectType,
         readinessScore: handoff.project.readinessScore,
         sourceSystem: handoff.sourceSystem,
+        opportunityId: projectTraceability?.opportunityId ?? '',
+        signalIds: projectTraceability?.signalIds ?? [],
+        evidenceRefs: projectTraceability?.evidenceRefs ?? [],
+        hypothesisIds: projectTraceability?.hypothesisIds ?? [],
+        assumptionIds: projectTraceability?.assumptionIds ?? [],
+        knowledgeRefs: projectTraceability?.knowledgeIds ?? [],
+        ontologyRefs: projectTraceability?.ontologyRefs ?? [],
+        knowledgeInteractionIds: projectTraceability?.knowledgeInteractionIds ?? [],
       },
     },
     items: handoff.workItems.map((workItem) => ({
