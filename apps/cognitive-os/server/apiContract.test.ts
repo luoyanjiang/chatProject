@@ -18,6 +18,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/resources/:tableName/:resourceId',
         '/api/workspaces/:workspaceId/resource-mutations/run-batch',
         '/api/workspaces/:workspaceId/channels/:channelId/invitations',
+        '/api/workspaces/:workspaceId/channels/:channelId/ai-roles',
         '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',

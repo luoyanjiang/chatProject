@@ -131,6 +131,7 @@ export interface CognitiveOsBackendChannelInvitationResponse {
   auditEvent: AuditEvent;
   member: ChannelMember;
   message: ChannelMessage;
+  receipt?: BackendResourceMutationBatchReceipt;
 }
 
 export interface CognitiveOsBackendGovernanceApprovalDecisionResponse {
@@ -219,6 +220,15 @@ export interface CognitiveOsBackendCommandApi {
     input: {
       actorId: string;
       memberName: string;
+      role?: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
+  addChannelAiRole: (
+    channelId: string,
+    input: {
+      actorId: string;
+      aiMode?: Channel['aiMode'];
+      aiName?: string;
       role?: string;
     },
   ) => Promise<CognitiveOsBackendChannelInvitationResponse>;
@@ -500,6 +510,11 @@ const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: 
     channelId,
   )}/invitations`;
 
+const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/ai-roles`;
+
 const channelInvitationDecisionPath = (
   baseUrl: string,
   workspaceId: string,
@@ -731,6 +746,19 @@ export function createCognitiveOsBackendCommandApi(
     inviteChannelMember: async (channelId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelInvitationPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    addChannelAiRole: async (channelId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelAiRolePath(options.baseUrl, workspaceId, channelId), {
           method: 'POST',
           ...writeJson(input),
         }),

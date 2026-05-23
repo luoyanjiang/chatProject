@@ -1570,6 +1570,21 @@ function App() {
       return '当前频道没有可管理 AI 角色的频道管理员。';
     }
 
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      try {
+        const response = await cognitiveOsCommandApi.addChannelAiRole(selectedChannel.id, {
+          actorId: actor.id,
+          aiMode,
+          aiName,
+          role,
+        });
+        applySnapshotToState(response.snapshot);
+        return undefined;
+      } catch {
+        return '添加 AI 角色失败，请确认频道管理员权限。';
+      }
+    }
+
     try {
       applyChannelParticipantMutation(
         addAiRoleToChannel({

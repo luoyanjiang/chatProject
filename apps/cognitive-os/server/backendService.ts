@@ -56,6 +56,7 @@ import {
 } from '../src/domain/selectors';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
+  addAiRoleToChannel,
   decideChannelMemberInvitation,
   inviteHumanMemberToChannel,
   removeChannelMemberFromChannel,
@@ -684,6 +685,54 @@ const persistChannelInvitationResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-invitation-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelAiRoleAdditionResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ChannelParticipantMutationResult;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-ai-role-${result.member.id}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:channel-ai-role:${workspaceId}:${result.member.id}`,
+    operation: '添加频道 AI 角色',
+    startedAt: result.message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-ai-role-channel-${result.channel.id}`,
+        'channels',
+        result.channel,
+        result.channel.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-ai-role-member-${result.member.id}`,
+        'channel_members',
+        result.member,
+        result.member.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-ai-role-message-${result.message.id}`,
+        'channel_messages',
+        result.message,
+        result.message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-ai-role-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2079,6 +2128,109 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation failed.' }, 400);
+        }
+      }
+
+      const channelAiRoleCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/ai-roles$/,
+      );
+      if (channelAiRoleCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          aiMode?: Channel['aiMode'];
+          aiName?: string;
+          role?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelAiRoleCreateMatch[1], channelAiRoleCreateMatch[2]];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find((member) => member.id === body.actorId && member.channelId === channelId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const governanceDecision = evaluateGovernanceEnforcement({
+          actor: body.actorId,
+          channelId,
+          channelMembers: snapshot.channelMembers,
+          operation: 'channel_ai_role_manage',
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenApprovalResponse({
+            channelId,
+            governanceDecision,
+            now: now(),
+            requestPayload: {
+              aiMode: body.aiMode,
+              aiName: body.aiName,
+              role: body.role,
+            },
+            repository: resourceRepository,
+            requestedActionLabel: `添加${body.aiName?.trim() || 'AI 角色'}到频道`,
+            snapshot,
+            targetId: channelId,
+            targetType: 'ChannelMember',
+            workspaceId,
+          });
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        try {
+          const result = addAiRoleToChannel({
+            actorId: actor.id,
+            actorName: actor.name,
+            aiMode: body.aiMode,
+            aiName: body.aiName,
+            channel,
+            existingMembers: snapshot.channelMembers,
+            now: now(),
+            role: body.role,
+          });
+          const receipt = await persistChannelAiRoleAdditionResources({
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            member: result.member,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelMembers: [
+                result.member,
+                ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
+              ],
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+              channels: snapshot.channels.map((channel) =>
+                channel.id === result.channel.id ? result.channel : channel,
+              ),
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel AI role add failed.' }, 400);
         }
       }
 

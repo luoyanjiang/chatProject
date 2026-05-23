@@ -850,6 +850,84 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channels.find((item) => item.id === channel.id)?.members).toBe(channel.members);
   });
 
+  it('persists channel AI role additions through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-ai-role-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-ai-role-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+
+    const added = await service.handle(
+      jsonRequest('/api/workspaces/ws-ai-role-resource/channels/channel-sales/ai-roles', {
+        actorId: 'member-sales-owner',
+        aiMode: '主持',
+        aiName: '增长策略 Agent',
+        role: '增长实验主持',
+      }),
+    );
+    const addedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { aiMode: string; id: string; kind: string; name: string; role: string };
+      message: { id: string; content: string };
+      receipt?: { id: string; status: string; steps: Array<{ operation: string; tableName: string }> };
+    }>(added);
+    const resourceChannels = await resourceRepository.list('ws-ai-role-resource', 'channels');
+    const resourceMembers = await resourceRepository.list('ws-ai-role-resource', 'channel_members');
+    const resourceMessages = await resourceRepository.list('ws-ai-role-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-ai-role-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-ai-role-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-ai-role-resource');
+
+    expect(added.status).toBe(200);
+    expect(addedPayload.member).toMatchObject({
+      aiMode: '主持',
+      kind: 'ai',
+      name: '增长策略 Agent',
+      role: '增长实验主持',
+    });
+    expect(addedPayload.message.content).toBe('销售负责人 添加了 增长策略 Agent，角色为增长实验主持，默认以主持模式参与。');
+    expect(addedPayload.auditEvent.action).toBe('channel.ai_role_added');
+    expect(addedPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-ai-role-${addedPayload.member.id}`,
+      status: 'succeeded',
+    });
+    expect(addedPayload.receipt?.steps.map((step) => `${step.operation}:${step.tableName}`)).toEqual([
+      'upsert:channels',
+      'upsert:channel_members',
+      'upsert:channel_messages',
+      'upsert:audit_events',
+    ]);
+    expect(resourceChannels.find((item) => item.id === channel.id)?.members).toBe(channel.members + 1);
+    expect(resourceMembers.find((member) => member.id === addedPayload.member.id)).toMatchObject({
+      aiMode: '主持',
+      kind: 'ai',
+      role: '增长实验主持',
+    });
+    expect(resourceMessages.some((message) => message.id === addedPayload.message.id)).toBe(true);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.ai_role_added');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-ai-role-${addedPayload.member.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.channelMembers.some((member) => member.id === addedPayload.member.id)).toBe(false);
+    expect(legacySnapshot.channels.find((item) => item.id === channel.id)?.members).toBe(channel.members);
+  });
+
   it('persists channel invitation decisions through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
