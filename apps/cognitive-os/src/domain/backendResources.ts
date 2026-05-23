@@ -14,11 +14,14 @@ import type {
   ExternalScannerJob,
   ExternalInformationSource,
   IdeaRecord,
+  KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  Opportunity,
   PostLaunchReviewSession,
   ProductionWorkOrder,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
+  Signal,
   WorkOrderLearningEntry,
 } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
@@ -69,11 +72,14 @@ export interface BackendResourceProjection {
   channels: Channel[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
+  signals: Signal[];
+  opportunities: Opportunity[];
   ideas: IdeaRecord[];
   projectInitiationPackages: ProjectInitiationPackage[];
   projectHandoffPayloads: ProjectHandoffPayload[];
   postLaunchReviewSessions: PostLaunchReviewSession[];
   actions: ActionItem[];
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
   knowledgeCandidates: KnowledgeCandidate[];
   channelKnowledgePackets: ChannelKnowledgePacket[];
   externalInformationSources: ExternalInformationSource[];
@@ -100,11 +106,14 @@ export function projectBackendResources(
     channels: snapshot.channels,
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
+    signals: snapshot.signals,
+    opportunities: snapshot.opportunities,
     ideas: ideas.length > 0 ? ideas : snapshot.ideas,
     projectInitiationPackages: channelObjectIndexes.flatMap((index) => index.projectPackages),
     projectHandoffPayloads: channelObjectIndexes.flatMap((index) => index.handoffPayloads),
     postLaunchReviewSessions: channelObjectIndexes.flatMap((index) => index.reviewSessions),
     actions: snapshot.actions,
+    knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
     knowledgeCandidates: snapshot.knowledgeCandidates,
     channelKnowledgePackets: derivatives.channelKnowledgePackets ?? [],
     externalInformationSources: derivatives.externalInformationSources ?? snapshot.externalInformationSources,
@@ -170,6 +179,36 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'append_only_audit',
       persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间和 AI 插话类型。',
+    },
+    {
+      key: 'signals',
+      aggregateRoot: 'Signal',
+      collectionName: 'signals',
+      parentKey: 'channels',
+      count: resources.signals.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/signals',
+        detail: '/api/workspaces/:workspaceId/signals/:signalId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/signals',
+        update: '/api/workspaces/:workspaceId/signals/:signalId/triage',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'Signal 是机会扫描原子单元，由频道消息、外部扫描、知识库回调和复盘指标生成，保留权限与证据引用。',
+    },
+    {
+      key: 'opportunities',
+      aggregateRoot: 'Opportunity',
+      collectionName: 'opportunities',
+      parentKey: 'signals',
+      count: resources.opportunities.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/opportunities',
+        detail: '/api/workspaces/:workspaceId/opportunities/:opportunityId',
+        create: '/api/workspaces/:workspaceId/opportunities',
+        update: '/api/workspaces/:workspaceId/opportunities/:opportunityId/decision',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'Opportunity 聚合多个 Signal，进入 Owner、可行性调研、立项包与生产交接前必须保留来源和本体引用。',
     },
     {
       key: 'ideas',
@@ -241,6 +280,19 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'approval_required',
       persistenceNote: '行动项由风险等级驱动审批链，高风险决策同步写入 human approval outbox。',
+    },
+    {
+      key: 'knowledge_interaction_records',
+      aggregateRoot: 'KnowledgeInteractionRecord',
+      collectionName: 'knowledge_interaction_records',
+      count: resources.knowledgeInteractionRecords.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/knowledge-interactions',
+        detail: '/api/workspaces/:workspaceId/knowledge-interactions/:recordId',
+        create: '/api/workspaces/:workspaceId/knowledge-interactions',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '知识互动记录保存本系统和知识管理系统之间的双向引用、同步状态、本体引用和机会来源。',
     },
     {
       key: 'knowledge_candidates',
@@ -448,12 +500,16 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     {
       capability: 'opportunity-lifecycle',
       resources: [
+        'signals',
+        'opportunities',
         'ideas',
         'project_initiation_packages',
         'project_handoff_payloads',
         'post_launch_review_sessions',
       ],
       endpoints: [
+        'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
         'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
         'GET /api/workspaces/:workspaceId/channels/:channelId/project-packages',
         'POST /api/workspaces/:workspaceId/commands/project-submit',
@@ -461,7 +517,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workspaces/:workspaceId/project-handoffs',
         'GET /api/workspaces/:workspaceId/channels/:channelId/review-sessions',
       ],
-      notes: ['机会生命周期资源都挂在频道下，Idea、立项、交接和复盘各自有独立集合，避免前端用单一 selectedIdea 串联所有模块。'],
+      notes: ['机会生命周期从 Signal 聚合到 Opportunity，再进入 Idea、立项、交接和复盘，避免前端用单一 selectedIdea 串联所有模块。'],
     },
     {
       capability: 'production',

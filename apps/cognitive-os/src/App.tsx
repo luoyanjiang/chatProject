@@ -254,9 +254,11 @@ import type {
   IdeaRecord,
   IdeaResearchDossier,
   ChannelSummarySnapshot,
+  KnowledgeInteractionRecord,
   KnowledgeCandidate,
   LearningLoopReview,
   LearningReviewAction,
+  Opportunity,
   ProjectManagementAdapterPayload,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorDefinition,
@@ -280,6 +282,7 @@ import type {
   ProjectQualityGate,
   ReviewKnowledgeIntakePackage,
   RiskLevel,
+  Signal,
   Topic,
   WorkOrderLearningEntry,
   WorkOrderLearningSummary,
@@ -497,8 +500,13 @@ function App() {
   const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
+  const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
+  const [opportunityRows, setOpportunityRows] = useState<Opportunity[]>(initialSnapshot.opportunities);
   const [knowledgeCandidates, setKnowledgeCandidates] = useState<KnowledgeCandidate[]>(
     initialSnapshot.knowledgeCandidates,
+  );
+  const [knowledgeInteractionRecords, setKnowledgeInteractionRecords] = useState<KnowledgeInteractionRecord[]>(
+    initialSnapshot.knowledgeInteractionRecords,
   );
   const [userChannelPreferences, setUserChannelPreferences] = useState<Record<string, UserChannelPreference>>(
     initialSnapshot.userChannelPreferences,
@@ -573,7 +581,10 @@ function App() {
       setExternalScannerJobRows(snapshot.externalScannerJobs);
       setExternalInformationScanRunRows(snapshot.externalInformationScanRuns);
       setActions(snapshot.actions);
+      setSignalRows(snapshot.signals);
+      setOpportunityRows(snapshot.opportunities);
       setIdeaRows(snapshot.ideas);
+      setKnowledgeInteractionRecords(snapshot.knowledgeInteractionRecords);
       setKnowledgeCandidates(snapshot.knowledgeCandidates);
       setUserChannelPreferences(snapshot.userChannelPreferences);
       setProjectStatuses(snapshot.projectStatuses);
@@ -712,7 +723,10 @@ function App() {
       externalScannerJobs: externalScannerJobRows,
       externalInformationScanRuns: externalInformationScanRunRows,
       actions,
+      signals: signalRows,
+      opportunities: opportunityRows,
       ideas: ideaRows,
+      knowledgeInteractionRecords,
       knowledgeCandidates,
       userChannelPreferences,
       projectStatuses,
@@ -760,12 +774,15 @@ function App() {
     ideaResearchDossierStatuses,
     ideaRows,
     isSnapshotLoaded,
+    knowledgeInteractionRecords,
     knowledgeCandidates,
     learningEntryOverrides,
+    opportunityRows,
     projectStatuses,
     promotedReviewActionIds,
     selectedChannelId,
     selectedIdeaId,
+    signalRows,
     topicRows,
     userChannelPreferences,
     workOrderOverrides,
@@ -2629,7 +2646,10 @@ function App() {
     externalScannerJobs: externalScannerJobRows,
     externalInformationScanRuns: externalInformationScanRunRows,
     actions,
+    signals: signalRows,
+    opportunities: opportunityRows,
     ideas: ideaRows,
+    knowledgeInteractionRecords,
     knowledgeCandidates,
     userChannelPreferences,
     projectStatuses,

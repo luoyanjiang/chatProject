@@ -22,7 +22,9 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  Opportunity,
   PostLaunchReviewSession,
   ProductionWorkOrder,
   ProjectHandoffPayload,
@@ -30,6 +32,7 @@ import type {
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
+  Signal,
   WorkOrderLearningEntry,
 } from '../src/domain/types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
@@ -39,11 +42,14 @@ export const resourceTableNames = [
   'channels',
   'channel_members',
   'channel_messages',
+  'signals',
+  'opportunities',
   'ideas',
   'project_initiation_packages',
   'project_handoff_payloads',
   'post_launch_review_sessions',
   'actions',
+  'knowledge_interaction_records',
   'knowledge_candidates',
   'channel_knowledge_packets',
   'external_information_sources',
@@ -68,11 +74,14 @@ export type ResourceRowByTable = {
   channels: Channel;
   channel_members: ChannelMember;
   channel_messages: ChannelMessage;
+  signals: Signal;
+  opportunities: Opportunity;
   ideas: IdeaRecord;
   project_initiation_packages: ProjectInitiationPackage;
   project_handoff_payloads: ProjectHandoffPayload;
   post_launch_review_sessions: PostLaunchReviewSession;
   actions: ActionItem;
+  knowledge_interaction_records: KnowledgeInteractionRecord;
   knowledge_candidates: KnowledgeCandidate;
   channel_knowledge_packets: ChannelKnowledgePacket;
   external_information_sources: ExternalInformationSource;
@@ -272,6 +281,8 @@ export function buildResourceDatabaseFromSnapshot({
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
       channels: toTable('channels', resources.channels),
+      signals: toTable('signals', resources.signals),
+      opportunities: toTable('opportunities', resources.opportunities),
       connector_configs: toTable('connector_configs', Object.values(snapshot.connectorConfigs), 'targetSystem'),
       connector_jobs: toTable('connector_jobs', Object.values(snapshot.connectorJobs)),
       connector_requests: toTable('connector_requests', Object.values(snapshot.connectorRequests)),
@@ -282,6 +293,10 @@ export function buildResourceDatabaseFromSnapshot({
       external_information_sources: toTable('external_information_sources', resources.externalInformationSources),
       external_scanner_jobs: toTable('external_scanner_jobs', resources.externalScannerJobs),
       ideas: toTable('ideas', resources.ideas),
+      knowledge_interaction_records: toTable(
+        'knowledge_interaction_records',
+        resources.knowledgeInteractionRecords,
+      ),
       knowledge_candidates: toTable('knowledge_candidates', resources.knowledgeCandidates),
       channel_knowledge_packets: toTable('channel_knowledge_packets', resources.channelKnowledgePackets),
       post_launch_review_sessions: toTable('post_launch_review_sessions', resources.postLaunchReviewSessions),
@@ -342,6 +357,14 @@ const nativeCollectionAccessors = {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channels,
     set: (snapshot: CognitiveOsSnapshot, rows: Channel[]) => ({ ...snapshot, channels: rows }),
   },
+  signals: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.signals,
+    set: (snapshot: CognitiveOsSnapshot, rows: Signal[]) => ({ ...snapshot, signals: rows }),
+  },
+  opportunities: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.opportunities,
+    set: (snapshot: CognitiveOsSnapshot, rows: Opportunity[]) => ({ ...snapshot, opportunities: rows }),
+  },
   connector_configs: {
     get: (snapshot: CognitiveOsSnapshot) => Object.values(snapshot.connectorConfigs),
     set: (snapshot: CognitiveOsSnapshot, rows: ProjectManagementConnectorConfig[]) => ({
@@ -401,6 +424,13 @@ const nativeCollectionAccessors = {
   knowledge_candidates: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.knowledgeCandidates,
     set: (snapshot: CognitiveOsSnapshot, rows: KnowledgeCandidate[]) => ({ ...snapshot, knowledgeCandidates: rows }),
+  },
+  knowledge_interaction_records: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.knowledgeInteractionRecords,
+    set: (snapshot: CognitiveOsSnapshot, rows: KnowledgeInteractionRecord[]) => ({
+      ...snapshot,
+      knowledgeInteractionRecords: rows,
+    }),
   },
   channel_knowledge_packets: {
     get: buildChannelKnowledgePacketsFromSnapshot,

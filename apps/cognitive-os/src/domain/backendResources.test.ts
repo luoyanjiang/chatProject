@@ -145,10 +145,13 @@ describe('backend resource boundary', () => {
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
     expect(resources.postLaunchReviewSessions.map((item) => item.id)).toContain('review-session-pip-idea-roi');
     expect(resources.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(resources.signals).toEqual(snapshot.signals);
+    expect(resources.opportunities).toEqual(snapshot.opportunities);
     expect(resources.externalInformationSources).toHaveLength(snapshot.externalInformationSources.length);
     expect(resources.externalScannerJobs).toHaveLength(snapshot.externalScannerJobs.length);
     expect(resources.externalInformationScanRuns).toHaveLength(snapshot.externalInformationScanRuns.length);
     expect(resources.actions.map((action) => action.id)).toContain('action-3');
+    expect(resources.knowledgeInteractionRecords).toEqual(snapshot.knowledgeInteractionRecords);
     expect(resources.channelKnowledgePackets).toEqual([packet]);
     expect(resources.productionWorkOrders).toEqual(workOrders);
     expect(resources.workOrderLearningEntries).toEqual(learningEntries);
@@ -208,6 +211,20 @@ describe('backend resource boundary', () => {
       collectionName: 'ideas',
       count: snapshot.ideas.length,
     });
+    expect(byKey.get('signals')).toMatchObject({
+      aggregateRoot: 'Signal',
+      parentKey: 'channels',
+      collectionName: 'signals',
+      count: snapshot.signals.length,
+      writeModel: 'command_controlled',
+    });
+    expect(byKey.get('opportunities')).toMatchObject({
+      aggregateRoot: 'Opportunity',
+      parentKey: 'signals',
+      collectionName: 'opportunities',
+      count: snapshot.opportunities.length,
+      writeModel: 'approval_required',
+    });
     expect(byKey.get('project_initiation_packages')).toMatchObject({
       aggregateRoot: 'ProjectInitiationPackage',
       parentKey: 'ideas',
@@ -225,6 +242,12 @@ describe('backend resource boundary', () => {
       parentKey: 'project_initiation_packages',
       collectionName: 'post_launch_review_sessions',
       writeModel: 'command_controlled',
+    });
+    expect(byKey.get('knowledge_interaction_records')).toMatchObject({
+      aggregateRoot: 'KnowledgeInteractionRecord',
+      collectionName: 'knowledge_interaction_records',
+      count: snapshot.knowledgeInteractionRecords.length,
+      writeModel: 'append_only_audit',
     });
     expect(byKey.get('channel_knowledge_packets')).toMatchObject({
       aggregateRoot: 'ChannelKnowledgePacket',
@@ -313,12 +336,16 @@ describe('backend resource boundary', () => {
         expect.objectContaining({
           capability: 'opportunity-lifecycle',
           resources: [
+            'signals',
+            'opportunities',
             'ideas',
             'project_initiation_packages',
             'project_handoff_payloads',
             'post_launch_review_sessions',
           ],
           endpoints: expect.arrayContaining([
+            'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
+            'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
             'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
             'POST /api/workspaces/:workspaceId/commands/project-approve',
           ]),

@@ -15,7 +15,10 @@ describe('cognitive os mock api', () => {
     expect(snapshot.persistedAt).toBe('2026-05-21T00:00:00.000Z');
     expect(snapshot.channels.map((channel) => channel.id)).toContain('channel-sales');
     expect(snapshot.channelMessages.length).toBeGreaterThan(0);
+    expect(snapshot.signals).toEqual([]);
+    expect(snapshot.opportunities).toEqual([]);
     expect(snapshot.ideas.map((idea) => idea.id)).toContain('idea-roi');
+    expect(snapshot.knowledgeInteractionRecords).toEqual([]);
     expect(snapshot.knowledgeCandidates.some((candidate) => candidate.id === 'kc-idea-roi')).toBe(true);
     expect(snapshot.uiState).toMatchObject({
       activeView: 'channels',
@@ -46,6 +49,79 @@ describe('cognitive os mock api', () => {
           risks: ['行业差异可能放大'],
           knowledgeLinks: ['ckp-channel-sales-2026-05-21'],
           productType: 'AI Agent/自动化型',
+        },
+      ],
+      signals: [
+        {
+          id: 'signal-new',
+          title: '预算审批阻塞',
+          summary: 'champion 无法说服预算委员会。',
+          signalType: 'customer_pain',
+          sourceRef: {
+            type: 'channel_message',
+            id: 'message-sales-1',
+          },
+          channelIds: ['channel-sales'],
+          evidenceRefs: ['message:message-sales-1'],
+          ontologyRefs: ['topic-budget-approval'],
+          confidence: 0.78,
+          heat: 0.78,
+          status: 'new',
+          recommendedAction: 'promote_opportunity',
+          sensitivity: 'internal',
+          permission: {
+            visibility: 'channel_members',
+            sourceChannelId: 'channel-sales',
+            requiresSourceChannelAdminConfirmation: true,
+            requiresTargetChannelAdminConfirmation: true,
+          },
+          tags: ['customer_pain'],
+          relatedIdeaIds: [],
+          createdAt: '2026-05-21T10:00:00.000Z',
+          updatedAt: '2026-05-21T10:00:00.000Z',
+        },
+      ],
+      opportunities: [
+        {
+          id: 'opp-new',
+          title: '预算审批材料机会',
+          summary: '由频道消息和外部扫描共同形成。',
+          status: 'emerging',
+          channelIds: ['channel-sales'],
+          signalIds: ['signal-new'],
+          sourceRefs: [
+            {
+              type: 'channel_message',
+              id: 'message-sales-1',
+            },
+          ],
+          evidenceRefs: ['message:message-sales-1'],
+          ontologyRefs: ['topic-budget-approval'],
+          relatedIdeaIds: ['idea-new'],
+          hypothesisIds: [],
+          knowledgeInteractionIds: ['knowledge-sync-new'],
+          heatScore: 0.82,
+          evidenceStrength: 0.78,
+          knowledgeSupport: 0.2,
+          businessImpact: 0.8,
+          riskLevel: 'L1',
+          createdAt: '2026-05-21T10:00:00.000Z',
+          updatedAt: '2026-05-21T10:00:00.000Z',
+        },
+      ],
+      knowledgeInteractionRecords: [
+        {
+          id: 'knowledge-sync-new',
+          direction: 'knowledge_to_cognitive_os',
+          status: 'received',
+          summary: '知识库返回预算审批本体引用。',
+          channelId: 'channel-sales',
+          opportunityId: 'opp-new',
+          knowledgeBaseRef: 'ontology:budget-approval',
+          ontologyRefs: ['topic-budget-approval'],
+          sourceRefs: ['message:message-sales-1'],
+          createdAt: '2026-05-21T10:00:00.000Z',
+          updatedAt: '2026-05-21T10:00:00.000Z',
         },
       ],
       projectStatuses: {
@@ -130,6 +206,9 @@ describe('cognitive os mock api', () => {
     });
 
     expect(normalized.schemaVersion).toBe(COGNITIVE_OS_SNAPSHOT_VERSION);
+    expect(normalized.signals.map((signal) => signal.id)).toEqual(['signal-new']);
+    expect(normalized.opportunities.map((opportunity) => opportunity.id)).toEqual(['opp-new']);
+    expect(normalized.knowledgeInteractionRecords.map((record) => record.id)).toEqual(['knowledge-sync-new']);
     expect(normalized.ideas.map((idea) => idea.id)).toEqual(['idea-new']);
     expect(normalized.projectStatuses).toEqual({ 'idea-new': 'pending_approval' });
     expect(normalized.workflowOutboxItems).toHaveLength(1);

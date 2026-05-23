@@ -264,6 +264,151 @@ export interface ExternalInformationScanDigest {
   recommendedActions: string[];
 }
 
+export type SignalSourceType =
+  | 'channel_message'
+  | 'external_scan'
+  | 'knowledge_callback'
+  | 'review'
+  | 'metric_alert'
+  | 'manual';
+
+export type SignalType =
+  | 'customer_pain'
+  | 'market_change'
+  | 'knowledge_gap'
+  | 'risk'
+  | 'metric_shift'
+  | 'reuse_pattern'
+  | 'idea_seed';
+
+export type SignalStatus = 'new' | 'triaged' | 'merged' | 'promoted_to_opportunity' | 'dismissed';
+
+export type SignalRecommendedAction =
+  | 'observe'
+  | 'ask_ai_research'
+  | 'promote_opportunity'
+  | 'request_human_review'
+  | 'ignore';
+
+export interface SignalSourceRef {
+  type: SignalSourceType;
+  id: string;
+  label?: string;
+  parentId?: string;
+  url?: string;
+  occurredAt?: string;
+}
+
+export interface SignalPermissionScope {
+  visibility: 'channel_members' | 'approved_cross_channel' | 'workspace_members';
+  sourceChannelId?: string;
+  requiresSourceChannelAdminConfirmation: boolean;
+  requiresTargetChannelAdminConfirmation: boolean;
+}
+
+export interface Signal {
+  id: string;
+  title: string;
+  summary: string;
+  signalType: SignalType;
+  sourceRef: SignalSourceRef;
+  channelIds: string[];
+  evidenceRefs: string[];
+  ontologyRefs: string[];
+  confidence: number;
+  heat: number;
+  status: SignalStatus;
+  recommendedAction: SignalRecommendedAction;
+  sensitivity: 'public' | 'internal' | 'restricted';
+  permission: SignalPermissionScope;
+  tags: string[];
+  relatedIdeaIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OpportunityStatus =
+  | 'emerging'
+  | 'triaged'
+  | 'validating'
+  | 'ready_for_project'
+  | 'in_project'
+  | 'launched'
+  | 'reviewing'
+  | 'archived'
+  | 'dismissed';
+
+export interface Opportunity {
+  id: string;
+  title: string;
+  summary: string;
+  status: OpportunityStatus;
+  ownerRole?: string;
+  channelIds: string[];
+  signalIds: string[];
+  sourceRefs: SignalSourceRef[];
+  evidenceRefs: string[];
+  ontologyRefs: string[];
+  relatedIdeaIds: string[];
+  hypothesisIds: string[];
+  knowledgeInteractionIds: string[];
+  heatScore: number;
+  evidenceStrength: number;
+  knowledgeSupport: number;
+  businessImpact: number;
+  riskLevel: RiskLevel;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HypothesisStatus = 'draft' | 'researching' | 'supported' | 'contradicted' | 'validated' | 'invalidated';
+
+export interface HypothesisRecord {
+  id: string;
+  opportunityId: string;
+  statement: string;
+  status: HypothesisStatus;
+  evidenceRefs: string[];
+  ontologyRefs: string[];
+  ownerRole?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvidenceGraphLink {
+  id: string;
+  fromRef: string;
+  toRef: string;
+  relationship: 'supports' | 'contradicts' | 'explains' | 'depends_on' | 'derived_from';
+  confidence: number;
+}
+
+export interface EvidenceGraph {
+  id: string;
+  opportunityId: string;
+  nodeRefs: string[];
+  links: EvidenceGraphLink[];
+  ontologyRefs: string[];
+  updatedAt: string;
+}
+
+export type KnowledgeInteractionDirection = 'knowledge_to_cognitive_os' | 'cognitive_os_to_knowledge';
+export type KnowledgeInteractionStatus = 'received' | 'proposed' | 'approved' | 'synced' | 'rejected' | 'failed';
+
+export interface KnowledgeInteractionRecord {
+  id: string;
+  direction: KnowledgeInteractionDirection;
+  status: KnowledgeInteractionStatus;
+  summary: string;
+  channelId?: string;
+  opportunityId?: string;
+  knowledgeBaseRef?: string;
+  ontologyRefs: string[];
+  sourceRefs: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ComposeChannelMessageInput {
   channel: Channel;
   content: string;

@@ -242,7 +242,10 @@ describe('backend resource hydration', () => {
           external_information_sources: snapshot.externalInformationSources,
           external_scanner_jobs: snapshot.externalScannerJobs,
           ideas: snapshot.ideas,
+          knowledge_interaction_records: snapshot.knowledgeInteractionRecords,
           knowledge_candidates: snapshot.knowledgeCandidates,
+          opportunities: snapshot.opportunities,
+          signals: snapshot.signals,
         };
 
         return (resourcesByTable[tableName] ?? []) as Array<CognitiveOsBackendResourceRow<TableName>>;
@@ -262,6 +265,9 @@ describe('backend resource hydration', () => {
     expect(resources.channels).toEqual(snapshot.channels);
     expect(resources.channelMembers).toEqual(snapshot.channelMembers);
     expect(resources.actions).toEqual(snapshot.actions);
+    expect(resources.signals).toEqual(snapshot.signals);
+    expect(resources.opportunities).toEqual(snapshot.opportunities);
+    expect(resources.knowledgeInteractionRecords).toEqual(snapshot.knowledgeInteractionRecords);
     expect(resources.knowledgeCandidates).toEqual(snapshot.knowledgeCandidates);
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
     expect(
@@ -271,8 +277,11 @@ describe('backend resource hydration', () => {
       'channels',
       'channel_members',
       'channel_messages',
+      'signals',
+      'opportunities',
       'ideas',
       'actions',
+      'knowledge_interaction_records',
       'knowledge_candidates',
       'external_information_sources',
       'external_scanner_jobs',

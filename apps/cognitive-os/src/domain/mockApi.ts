@@ -31,6 +31,8 @@ import type {
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeCandidate,
+  KnowledgeInteractionRecord,
+  Opportunity,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
   ProjectManagementConnectorConfig,
@@ -39,6 +41,7 @@ import type {
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
   ProductionWorkOrder,
+  Signal,
   Topic,
   WorkOrderLearningEntry,
 } from './types';
@@ -82,7 +85,10 @@ export interface CognitiveOsSnapshot {
   externalScannerJobs: ExternalScannerJob[];
   externalInformationScanRuns: ExternalInformationScanRun[];
   actions: ActionItem[];
+  signals: Signal[];
+  opportunities: Opportunity[];
   ideas: IdeaRecord[];
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
   knowledgeCandidates: KnowledgeCandidate[];
   userChannelPreferences: Record<string, UserChannelPreference>;
   projectStatuses: Record<string, ProjectInitiationPackage['status']>;
@@ -286,7 +292,10 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       .filter((source) => source.enabled)
       .map((source) => buildExternalInformationScanRun(source, now)),
     actions: actionItems,
+    signals: [],
+    opportunities: [],
     ideas,
+    knowledgeInteractionRecords: [],
     knowledgeCandidates: buildKnowledgeCandidates(ideas, cognitiveDiffs),
     userChannelPreferences: defaultUserChannelPreferences,
     projectStatuses: {},
@@ -335,7 +344,13 @@ export function normalizeCognitiveOsSnapshot(
       base.externalInformationScanRuns,
     ),
     actions: arrayOr<ActionItem>(input.actions, base.actions),
+    signals: arrayOr<Signal>(input.signals, base.signals),
+    opportunities: arrayOr<Opportunity>(input.opportunities, base.opportunities),
     ideas: arrayOr<IdeaRecord>(input.ideas, base.ideas),
+    knowledgeInteractionRecords: arrayOr<KnowledgeInteractionRecord>(
+      input.knowledgeInteractionRecords,
+      base.knowledgeInteractionRecords,
+    ),
     knowledgeCandidates: arrayOr<KnowledgeCandidate>(input.knowledgeCandidates, base.knowledgeCandidates),
     userChannelPreferences: recordOr<UserChannelPreference>(
       input.userChannelPreferences,

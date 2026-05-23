@@ -16,11 +16,14 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  Opportunity,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
+  Signal,
 } from './types';
 
 export interface BackendResourceHydrationInput {
@@ -35,7 +38,10 @@ export interface BackendResourceHydrationInput {
   externalInformationSources?: ExternalInformationSource[];
   externalScannerJobs?: ExternalScannerJob[];
   ideas?: IdeaRecord[];
+  knowledgeInteractionRecords?: KnowledgeInteractionRecord[];
   knowledgeCandidates?: KnowledgeCandidate[];
+  opportunities?: Opportunity[];
+  signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   workerOperations?: CognitiveOsBackendWorkerOperations;
@@ -47,8 +53,11 @@ const resourceStartupTables = [
   'channels',
   'channel_members',
   'channel_messages',
+  'signals',
+  'opportunities',
   'ideas',
   'actions',
+  'knowledge_interaction_records',
   'knowledge_candidates',
   'external_information_sources',
   'external_scanner_jobs',
@@ -113,8 +122,11 @@ export async function loadBackendResourceHydrationInput(
     channels,
     channelMembers,
     channelMessages,
+    signals,
+    opportunities,
     ideas,
     actions,
+    knowledgeInteractionRecords,
     knowledgeCandidates,
     externalInformationSources,
     externalScannerJobs,
@@ -126,8 +138,11 @@ export async function loadBackendResourceHydrationInput(
     Channel[],
     ChannelMember[],
     ChannelMessage[],
+    Signal[],
+    Opportunity[],
     IdeaRecord[],
     ActionItem[],
+    KnowledgeInteractionRecord[],
     KnowledgeCandidate[],
     ExternalInformationSource[],
     ExternalScannerJob[],
@@ -148,7 +163,10 @@ export async function loadBackendResourceHydrationInput(
     externalInformationSources,
     externalScannerJobs,
     ideas,
+    knowledgeInteractionRecords,
     knowledgeCandidates,
+    opportunities,
+    signals,
     backendResourceMutationReceipts,
     workerOperations,
   };
@@ -171,7 +189,10 @@ export function hydrateSnapshotWithBackendResources(
     externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,
     externalScannerJobs: resources.externalScannerJobs ?? snapshot.externalScannerJobs,
     ideas: resources.ideas ?? snapshot.ideas,
+    knowledgeInteractionRecords: resources.knowledgeInteractionRecords ?? snapshot.knowledgeInteractionRecords,
     knowledgeCandidates: resources.knowledgeCandidates ?? snapshot.knowledgeCandidates,
+    opportunities: resources.opportunities ?? snapshot.opportunities,
+    signals: resources.signals ?? snapshot.signals,
     agentRuntimeRuns:
       resources.agentRuntimeRuns ?? resources.workerOperations?.agentRuntimeRuns ?? snapshot.agentRuntimeRuns,
     backendWorkerCycles: resources.workerOperations?.backendWorkerCycles ?? snapshot.backendWorkerCycles,
