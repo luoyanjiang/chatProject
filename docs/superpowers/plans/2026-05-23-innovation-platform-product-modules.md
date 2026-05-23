@@ -168,6 +168,12 @@ Acceptance:
 - A completed review can produce new Signals or update related Opportunity confidence.
 - Review learning package sync status is visible.
 
+Implementation status:
+
+- [x] `LearningLoopReview` now includes knowledge sync summary, failure patterns and reusable patterns.
+- [x] Completed review impact can update Idea/Opportunity state and emit review-derived Signals.
+- [x] 复盘学习 UI 展示知识同步状态、失败模式和可复用模式.
+
 ## Batch 8: Agent Role Orchestration and Trace
 
 Priority: P2

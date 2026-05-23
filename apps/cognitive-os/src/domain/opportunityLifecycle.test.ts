@@ -101,6 +101,14 @@ const buildFixture = (ideaPatch: Partial<IdeaRecord> = {}) => {
     metricSignals: [],
     signals: [],
     suggestedActions: [],
+    knowledgeSync: {
+      status: 'not_started' as const,
+      readyCount: 0,
+      syncedCount: 0,
+      targetZones: [],
+    },
+    failurePatterns: [],
+    reusablePatterns: [],
   };
   const postLaunchAnalysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, productionStatusRecord);
   const reviewSession = buildPostLaunchReviewSession(projectPackage, postLaunchAnalysis, learningReview);

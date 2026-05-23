@@ -899,7 +899,6 @@ function App() {
   const baseLearningEntries = buildWorkOrderLearningEntries(productionWorkOrders);
   const workOrderLearningEntries = baseLearningEntries.map((entry) => learningEntryOverrides[entry.id] ?? entry);
   const workOrderLearningSummary = summarizeWorkOrderLearningEntries(workOrderLearningEntries);
-  const learningLoopReview = buildLearningLoopReview(projectPackage, productionPipeline, workOrderLearningEntries);
   const workOrderSummary = summarizeProductionWorkOrders(productionWorkOrders);
   const visibleWorkOrders = productionWorkOrders.filter((workOrder) =>
     workOrderStatusFilter === 'all' ? true : workOrder.status === workOrderStatusFilter,
@@ -954,6 +953,12 @@ function App() {
     productionWorkOrders,
   );
   const postLaunchAnalysis = buildPostLaunchAnalysisModel(projectPackage, productionPipeline, productionStatusRecord);
+  const learningLoopReview = buildLearningLoopReview(
+    projectPackage,
+    productionPipeline,
+    workOrderLearningEntries,
+    postLaunchAnalysis,
+  );
   const postLaunchReviewSession = buildPostLaunchReviewSession(projectPackage, postLaunchAnalysis, learningLoopReview);
   const reviewKnowledgeIntakePackage = buildReviewKnowledgeIntakePackage(
     postLaunchReviewSession,
@@ -970,6 +975,7 @@ function App() {
         backendPostLaunchReviewBundle.projectPackage,
         backendPostLaunchReviewBundle.pipeline ?? productionPipeline,
         backendPostLaunchReviewBundle.learningEntries ?? workOrderLearningEntries,
+        backendPostLaunchReviewBundle.analysis,
       )
     : learningLoopReview;
   const ideaDetailView = buildIdeaDetailViewModel({
@@ -6299,9 +6305,49 @@ function LearningLoopView({
             ['复盘会', reviewSession.title],
             ['参与者', `${reviewSession.participants.length} 位`],
             ['素材', `${knowledgeIntakePackage.artifacts.length} 条`],
+            ['同步状态', review.knowledgeSync.status],
+            ['目标库', review.knowledgeSync.targetZones.join('、') || '待生成'],
             ['本体更新', knowledgeIntakePackage.ontologyUpdates.join('；')],
           ]}
         />
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={CircleAlert} title="失败模式" detail={`${review.failurePatterns.length} 条`} />
+        {review.failurePatterns.length === 0 && <p className="notice-text">当前没有发现未达成指标或失败模式。</p>}
+        <div className="review-signal-list">
+          {review.failurePatterns.map((pattern) => (
+            <article className="review-signal-row" key={pattern.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge tone="warn">{pattern.severity}</Badge>
+                  <Badge>{pattern.sourceRefs.length} refs</Badge>
+                </div>
+                <h3>{pattern.title}</h3>
+                <p>{pattern.recommendedAction}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={DatabaseZap} title="可复用模式" detail={`${review.reusablePatterns.length} 条`} />
+        {review.reusablePatterns.length === 0 && <p className="notice-text">同步学习条目后，这里会沉淀可复用模式。</p>}
+        <div className="review-signal-list">
+          {review.reusablePatterns.map((pattern) => (
+            <article className="review-signal-row" key={pattern.id}>
+              <div>
+                <div className="candidate-meta">
+                  <Badge tone="positive">{pattern.targetKnowledgeZone}</Badge>
+                  <Badge>{Math.round(pattern.confidence * 100)}%</Badge>
+                </div>
+                <h3>{pattern.title}</h3>
+                <p>{pattern.recommendedAction}</p>
+              </div>
+            </article>
+          ))}
+        </div>
       </div>
 
       <div className="panel">

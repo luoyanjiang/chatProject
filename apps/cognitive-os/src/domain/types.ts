@@ -1147,6 +1147,32 @@ export interface LearningReviewAction {
   rationale: string;
 }
 
+export type LearningLoopKnowledgeSyncStatus = 'not_started' | 'ready_to_sync' | 'partially_synced' | 'synced';
+
+export interface LearningLoopKnowledgeSyncSummary {
+  status: LearningLoopKnowledgeSyncStatus;
+  readyCount: number;
+  syncedCount: number;
+  targetZones: WorkOrderLearningTargetZone[];
+}
+
+export interface LearningLoopFailurePattern {
+  id: string;
+  title: string;
+  severity: RiskLevel;
+  sourceRefs: string[];
+  recommendedAction: string;
+}
+
+export interface LearningLoopReusablePattern {
+  id: string;
+  title: string;
+  targetKnowledgeZone: WorkOrderLearningTargetZone;
+  confidence: number;
+  sourceRefs: string[];
+  recommendedAction: string;
+}
+
 export interface LearningLoopReview {
   id: string;
   projectTitle: string;
@@ -1158,6 +1184,9 @@ export interface LearningLoopReview {
   metricSignals: LearningLoopMetricSignal[];
   signals: LearningLoopSignal[];
   suggestedActions: LearningReviewAction[];
+  knowledgeSync: LearningLoopKnowledgeSyncSummary;
+  failurePatterns: LearningLoopFailurePattern[];
+  reusablePatterns: LearningLoopReusablePattern[];
 }
 
 export type ProductionSystemStatus = 'not_started' | 'launched' | 'measuring' | 'needs_review';

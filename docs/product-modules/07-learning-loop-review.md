@@ -30,6 +30,12 @@ interface PostLaunchReviewSession {
   lessons: string[];
   failurePatterns: string[];
   reusablePatterns: string[];
+  knowledgeSync: {
+    status: 'not_started' | 'ready_to_sync' | 'partially_synced' | 'synced';
+    readyCount: number;
+    syncedCount: number;
+    targetZones: string[];
+  };
   suggestedActions: string[];
   knowledgeIntakePackageId?: string;
 }
@@ -48,6 +54,8 @@ interface PostLaunchReviewSession {
 - 可复用经验
 - 后续行动
 - 知识平台同步状态
+- 反向机会信号
+- Opportunity / Idea 评分影响
 
 ## 5. 指标评估
 
@@ -95,6 +103,9 @@ FailurePattern
 ReusablePattern
 MetricDefinition
 PostLaunchReviewSession
+LearningLoopFailurePattern
+LearningLoopReusablePattern
+LearningLoopImpactResult
 ```
 
 知识平台返回：
@@ -107,9 +118,18 @@ PostLaunchReviewSession
 推荐复用场景
 ```
 
-## 8. 验收标准
+## 8. 闭环影响
+
+复盘不是终点，而是下一轮机会扫描的输入。系统应把复盘结果转成三类影响：
+
+- 新 Signal：失败模式生成 `metric_shift` 或 `risk` 信号，可复用模式生成 `reuse_pattern` 信号。
+- Opportunity 更新：根据复盘健康度、知识同步完成度、可复用模式和失败模式调整 evidenceStrength、knowledgeSupport、heatScore 和状态。
+- Idea 状态：闭环完成后标记为 Completed，并保留可追溯的复盘来源。
+
+## 9. 验收标准
 
 - 项目状态回写后能触发复盘。
 - 复盘页能展示指标、假设、经验和失败模式。
 - 学习条目能同步知识平台。
 - 复盘结果能影响相关 Opportunity 和 Idea 的后续评分。
+- 完成复盘后能生成下一轮机会扫描 Signal。

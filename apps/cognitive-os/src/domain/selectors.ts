@@ -1638,7 +1638,7 @@ const launchStatusFromWorkOrder = (
   return 'ready';
 };
 
-const unique = (values: string[]) => [...new Set(values)];
+const unique = <T extends string>(values: T[]) => [...new Set(values)];
 
 export function buildProductionActivationPlan(
   projectPackage: ProjectInitiationPackage,
@@ -1882,15 +1882,70 @@ const reviewActionProfile: Record<WorkOrderLearningType, Pick<ActionItem, 'prior
   execution_pattern: { priority: 'P3', riskLevel: 'L0' },
 };
 
+const reusablePatternTitleByType: Record<WorkOrderLearningType, string> = {
+  assumption_validation: '假设验证模式',
+  knowledge_application: '知识应用模式',
+  risk_mitigation: '风险缓释模式',
+  metric_observation: '指标观测模式',
+  execution_pattern: '执行协作模式',
+};
+
+const summarizeKnowledgeSync = (learningEntries: WorkOrderLearningEntry[]) => {
+  const readyCount = learningEntries.filter((entry) => entry.syncStatus === 'ready_to_sync').length;
+  const syncedCount = learningEntries.filter((entry) => entry.syncStatus === 'synced').length;
+  const status: LearningLoopReview['knowledgeSync']['status'] =
+    learningEntries.length === 0
+      ? 'not_started'
+      : syncedCount === learningEntries.length
+        ? 'synced'
+        : syncedCount > 0
+          ? 'partially_synced'
+          : readyCount > 0
+            ? 'ready_to_sync'
+            : 'not_started';
+
+  return {
+    status,
+    readyCount,
+    syncedCount,
+    targetZones: unique(learningEntries.map((entry) => entry.targetKnowledgeZone)),
+  };
+};
+
+const buildLearningFailurePatterns = (pipeline: ProductionPipeline, analysis?: PostLaunchAnalysisModel) =>
+  analysis?.metricModels
+    .filter((metric) => !metric.achieved)
+    .map((metric) => ({
+      id: `failure-${pipeline.id}-${metric.id}`,
+      title: `指标未达成：${metric.metric}`,
+      severity: 'L2' as const,
+      sourceRefs: [metric.id],
+      recommendedAction: `${metric.metric} 需要复盘偏差来源，并生成下一轮机会扫描信号。`,
+    })) ?? [];
+
+const buildLearningReusablePatterns = (syncedEntries: WorkOrderLearningEntry[]) =>
+  syncedEntries.map((entry) => ({
+    id: `pattern-${entry.id}`,
+    title: `${reusablePatternTitleByType[entry.type]}：${entry.title}`,
+    targetKnowledgeZone: entry.targetKnowledgeZone,
+    confidence: entry.confidence,
+    sourceRefs: [entry.id, ...entry.sourceArtifactIds],
+    recommendedAction: entry.recommendedNextAction,
+  }));
+
 export function buildLearningLoopReview(
   projectPackage: ProjectInitiationPackage,
   pipeline: ProductionPipeline,
   learningEntries: WorkOrderLearningEntry[],
+  analysis?: PostLaunchAnalysisModel,
 ): LearningLoopReview {
   const syncedEntries = learningEntries.filter((entry) => entry.syncStatus === 'synced');
   const metricEntries = syncedEntries.filter(
     (entry) => entry.type === 'metric_observation' && entry.traceability.successMetric,
   );
+  const knowledgeSync = summarizeKnowledgeSync(learningEntries);
+  const failurePatterns = buildLearningFailurePatterns(pipeline, analysis);
+  const reusablePatterns = buildLearningReusablePatterns(syncedEntries);
   const metricSignals = projectPackage.successMetrics.map((metric, index) => {
     const sourceEntry = metricEntries.find((entry) => entry.traceability.successMetric === metric);
 
@@ -1948,6 +2003,110 @@ export function buildLearningLoopReview(
         rationale: `来自${entry.targetKnowledgeZone}的执行学习：${entry.title}`,
       };
     }),
+    knowledgeSync,
+    failurePatterns,
+    reusablePatterns,
+  };
+}
+
+export interface LearningLoopImpactResult {
+  idea: IdeaRecord;
+  opportunity?: Opportunity;
+  signals: Signal[];
+  confidenceDelta: number;
+}
+
+const clampRatio = (value: number) => Math.max(0, Math.min(1, Number(value.toFixed(2))));
+
+export function buildLearningLoopImpact(
+  review: LearningLoopReview,
+  idea: IdeaRecord,
+  opportunity?: Opportunity,
+  now = new Date(0).toISOString(),
+): LearningLoopImpactResult {
+  const reviewClosed = review.status === 'closed_loop';
+  const confidenceDelta = reviewClosed
+    ? clampRatio(0.08 + Math.min(review.reusablePatterns.length * 0.01, 0.04) - review.failurePatterns.length * 0.03)
+    : 0;
+  const channelIds = opportunity?.channelIds.length ? opportunity.channelIds : [idea.sourceChannelId];
+  const permission = {
+    visibility: 'channel_members' as const,
+    sourceChannelId: idea.sourceChannelId,
+    requiresSourceChannelAdminConfirmation: true,
+    requiresTargetChannelAdminConfirmation: false,
+  };
+  const reusableSignals: Signal[] = review.reusablePatterns.map((pattern, index) => ({
+    id: `signal-${review.id}-reusable-${index + 1}`,
+    title: pattern.title,
+    summary: pattern.recommendedAction,
+    signalType: 'reuse_pattern',
+    sourceRef: {
+      type: 'review',
+      id: review.id,
+      label: review.projectTitle,
+      occurredAt: now,
+    },
+    channelIds,
+    evidenceRefs: pattern.sourceRefs,
+    ontologyRefs: opportunity?.ontologyRefs ?? [],
+    confidence: pattern.confidence,
+    heat: Math.round(pattern.confidence * 100),
+    status: 'new',
+    recommendedAction: 'promote_opportunity',
+    sensitivity: 'internal',
+    permission,
+    tags: ['learning-loop', pattern.targetKnowledgeZone],
+    relatedIdeaIds: [idea.id],
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const failureSignals: Signal[] = review.failurePatterns.map((pattern, index) => ({
+    id: `signal-${review.id}-failure-${index + 1}`,
+    title: pattern.title,
+    summary: pattern.recommendedAction,
+    signalType: 'metric_shift',
+    sourceRef: {
+      type: 'review',
+      id: review.id,
+      label: review.projectTitle,
+      occurredAt: now,
+    },
+    channelIds,
+    evidenceRefs: pattern.sourceRefs,
+    ontologyRefs: opportunity?.ontologyRefs ?? [],
+    confidence: pattern.severity === 'L2' ? 0.72 : 0.6,
+    heat: pattern.severity === 'L2' ? 72 : 60,
+    status: 'new',
+    recommendedAction: 'ask_ai_research',
+    sensitivity: 'internal',
+    permission,
+    tags: ['learning-loop', 'failure-pattern'],
+    relatedIdeaIds: [idea.id],
+    createdAt: now,
+    updatedAt: now,
+  }));
+
+  return {
+    idea: reviewClosed ? { ...idea, status: 'Completed' } : idea,
+    opportunity: opportunity
+      ? {
+          ...opportunity,
+          status: reviewClosed ? 'reviewing' : opportunity.status,
+          evidenceStrength: clampRatio(opportunity.evidenceStrength + confidenceDelta),
+          knowledgeSupport: clampRatio(
+            opportunity.knowledgeSupport +
+              (review.knowledgeSync.status === 'synced'
+                ? 0.1
+                : review.knowledgeSync.status === 'partially_synced'
+                  ? 0.05
+                  : 0),
+          ),
+          heatScore: Math.min(100, Math.round(opportunity.heatScore + confidenceDelta * 100)),
+          updatedAt: now,
+        }
+      : undefined,
+    signals: [...reusableSignals, ...failureSignals],
+    confidenceDelta,
   };
 }
 

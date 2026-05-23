@@ -13,6 +13,7 @@ import {
   buildProjectHandoffPayload,
   buildProjectInitiationPackage,
   buildLearningLoopReview,
+  buildLearningLoopImpact,
   buildKnowledgeCandidates,
   buildAiEventPanelContext,
   buildChannelKnowledgePacket,
@@ -59,6 +60,7 @@ import type {
   HypothesisRecord,
   IdeaRecord,
   Opportunity,
+  PostLaunchAnalysisModel,
   Signal,
   Topic,
 } from './types';
@@ -1890,6 +1892,154 @@ describe('buildProductionPipeline', () => {
         }),
       ]),
     );
+  });
+
+  it('extracts failure patterns, reusable patterns, and knowledge sync status from review results', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const completedWorkOrders = workOrders
+      .filter((workOrder) => workOrder.linkedAssumptionIds.includes('asm-1') || workOrder.successMetric)
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+        return transitionProductionWorkOrder(running.item, 'complete', 'ai-worker').item;
+      });
+    const syncedEntries = buildWorkOrderLearningEntries(completedWorkOrders).map(
+      (entry) => syncWorkOrderLearningEntry(entry, 'knowledge-admin').item,
+    );
+    const analysis: PostLaunchAnalysisModel = {
+      id: 'analysis-pipeline-pip-idea-roi',
+      sourceStatusRecordId: 'production-status-pipeline-pip-idea-roi',
+      projectTitle: projectPackage.summary.title,
+      status: 'ready_for_review',
+      overallAchievementRate: 0,
+      summary: '预算审批阶段推进率未达成，需要复盘偏差。',
+      recommendedReviewFocus: ['预算审批阶段推进率 偏差归因'],
+      metricModels: [
+        {
+          id: 'metric-pipeline-pip-idea-roi-1',
+          metric: '预算审批阶段推进率',
+          ontologyRefs: ['ontology:budget-approval'],
+          eventName: 'metric.idea_roi.1',
+          databaseTable: 'fact_project_metric_daily',
+          databaseField: 'metric_value',
+          sql: 'SELECT metric_value FROM fact_project_metric_daily;',
+          baseline: 100,
+          current: 108,
+          target: 120,
+          achieved: false,
+          interpretation: '预算审批阶段推进率 未达到目标，需要解释偏差来源。',
+        },
+      ],
+    };
+
+    const review = buildLearningLoopReview(projectPackage, pipeline, syncedEntries, analysis);
+
+    expect(review.knowledgeSync).toMatchObject({
+      status: 'synced',
+      readyCount: 0,
+      syncedCount: 2,
+      targetZones: ['证据库', '指标库'],
+    });
+    expect(review.failurePatterns[0]).toMatchObject({
+      id: 'failure-pipeline-pip-idea-roi-metric-pipeline-pip-idea-roi-1',
+      title: '指标未达成：预算审批阶段推进率',
+      severity: 'L2',
+      sourceRefs: ['metric-pipeline-pip-idea-roi-1'],
+    });
+    expect(review.reusablePatterns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: expect.stringContaining('假设验证'),
+          targetKnowledgeZone: '证据库',
+        }),
+        expect.objectContaining({
+          title: expect.stringContaining('指标观测'),
+          targetKnowledgeZone: '指标库',
+        }),
+      ]),
+    );
+  });
+
+  it('turns a completed review into new opportunity signals and updates Opportunity confidence', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea, {
+        opportunity: {
+          id: 'opp-budget-roi',
+          title: '预算审批 ROI 证明机会',
+          summary: '把预算审批阻塞转成可复用的行业化证明材料。',
+          status: 'launched',
+          channelIds: ['channel-sales'],
+          signalIds: ['signal-budget-approval'],
+          sourceRefs: [{ type: 'channel_message', id: 'msg-1', label: '销售复盘' }],
+          evidenceRefs: ['ev-1'],
+          ontologyRefs: ['ontology:budget-approval'],
+          relatedIdeaIds: ['idea-roi'],
+          hypothesisIds: ['asm-1'],
+          knowledgeInteractionIds: ['knowledge-intake-1'],
+          heatScore: 62,
+          evidenceStrength: 0.62,
+          knowledgeSupport: 0.5,
+          businessImpact: 0.72,
+          riskLevel: 'L1',
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        },
+      }),
+      status: 'approved' as const,
+    };
+    const opportunity = {
+      id: 'opp-budget-roi',
+      title: '预算审批 ROI 证明机会',
+      summary: '把预算审批阻塞转成可复用的行业化证明材料。',
+      status: 'launched' as const,
+      channelIds: ['channel-sales'],
+      signalIds: ['signal-budget-approval'],
+      sourceRefs: [{ type: 'channel_message' as const, id: 'msg-1', label: '销售复盘' }],
+      evidenceRefs: ['ev-1'],
+      ontologyRefs: ['ontology:budget-approval'],
+      relatedIdeaIds: ['idea-roi'],
+      hypothesisIds: ['asm-1'],
+      knowledgeInteractionIds: ['knowledge-intake-1'],
+      heatScore: 62,
+      evidenceStrength: 0.62,
+      knowledgeSupport: 0.5,
+      businessImpact: 0.72,
+      riskLevel: 'L1' as const,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const completedWorkOrders = buildProductionWorkOrders(pipeline)
+      .filter((workOrder) => workOrder.linkedAssumptionIds.includes('asm-1') || workOrder.successMetric)
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker');
+        return transitionProductionWorkOrder(running.item, 'complete', 'ai-worker').item;
+      });
+    const syncedEntries = buildWorkOrderLearningEntries(completedWorkOrders).map(
+      (entry) => syncWorkOrderLearningEntry(entry, 'knowledge-admin').item,
+    );
+    const review = buildLearningLoopReview(projectPackage, pipeline, syncedEntries);
+
+    const impact = buildLearningLoopImpact(review, idea, opportunity);
+
+    expect(impact.idea.status).toBe('Completed');
+    expect(impact.opportunity).toMatchObject({
+      id: 'opp-budget-roi',
+      status: 'reviewing',
+      knowledgeSupport: 0.6,
+    });
+    expect(impact.opportunity?.evidenceStrength).toBeGreaterThan(opportunity.evidenceStrength);
+    expect(impact.signals.map((signal) => signal.signalType)).toEqual(['reuse_pattern', 'reuse_pattern']);
+    expect(impact.signals[0]).toMatchObject({
+      sourceRef: { type: 'review', id: review.id },
+      relatedIdeaIds: ['idea-roi'],
+      channelIds: ['channel-sales'],
+      status: 'new',
+    });
   });
 
   it('promotes a review suggestion into an action item with audit traceability', () => {
