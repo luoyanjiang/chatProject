@@ -1890,6 +1890,89 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists external scanner webhook results through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+
+    expect(source).toBeDefined();
+
+    const packet = buildMockExternalScannerResultPacket(source!, '2026-05-21T14:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-resource': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-scanner-resource', {
+      ...snapshot,
+      externalInformationScanRuns: [],
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        workspaceId: 'ws-scanner-resource',
+        packet,
+      }),
+    );
+    const payload = await readJson<{
+      idempotent: boolean;
+      receipt?: { id: string; status: string };
+      scanRun: { id: string; idempotencyKey?: string; receivedAt?: string };
+    }>(response);
+    const resourceSource = await resourceRepository.get(
+      'ws-scanner-resource',
+      'external_information_sources',
+      source!.id,
+    );
+    const resourceScanRuns = await resourceRepository.list(
+      'ws-scanner-resource',
+      'external_information_scan_runs',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-scanner-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-scanner-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      idempotent: false,
+      scanRun: {
+        id: 'scan-source-budget-report-2026-05-21T14-00-00-000Z',
+        idempotencyKey: packet.idempotencyKey,
+        receivedAt: '2026-05-21T14:01:00.000Z',
+      },
+    });
+    expect(payload.receipt).toMatchObject({
+      id: 'resource-batch-external-scanner-result-scan-source-budget-report-2026-05-21T14-00-00-000Z',
+      status: 'succeeded',
+    });
+    expect(resourceSource).toMatchObject({
+      id: source!.id,
+      lastScannedAt: packet.fetchedAt,
+    });
+    expect(resourceScanRuns.map((run) => run.id)).toContain(payload.scanRun.id);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-external-scanner-result-scan-source-budget-report-2026-05-21T14-00-00-000Z',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.externalInformationScanRuns).toHaveLength(0);
+    expect(legacySnapshot.externalInformationSources.find((item) => item.id === source!.id)?.lastScannedAt).toBe(
+      source!.lastScannedAt,
+    );
+  });
+
   it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({

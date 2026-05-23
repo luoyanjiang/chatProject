@@ -16,6 +16,8 @@ import {
 import type {
   AuditEvent,
   Channel,
+  ExternalInformationScanRun,
+  ExternalInformationSource,
   ExternalScannerResultPacket,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
@@ -353,6 +355,24 @@ const loadChannelParticipantMutationSnapshot = async (
   };
 };
 
+const loadExternalScannerResultSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, externalInformationScanRuns, externalInformationSources] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'external_information_scan_runs'),
+    repository.list(workspaceId, 'external_information_sources'),
+  ]);
+
+  return {
+    ...snapshot,
+    externalInformationScanRuns,
+    externalInformationSources,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -561,6 +581,45 @@ const persistGovernanceApprovalRequestResources = async ({
         'workflow_outbox_items',
         outboxItem,
         outboxItem.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistExternalScannerResultResources = async ({
+  scanRun,
+  source,
+  updatedSource,
+  repository,
+  workspaceId,
+}: {
+  scanRun: ExternalInformationScanRun;
+  source: ExternalInformationSource;
+  updatedSource: ExternalInformationSource;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-external-scanner-result-${scanRun.id}`,
+    idempotencyKey: `resource-batch:external-scanner-result:${workspaceId}:${scanRun.idempotencyKey}`,
+    operation: '接收外部扫描结果',
+    startedAt: scanRun.receivedAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-external-scanner-source-${source.id}`,
+        'external_information_sources',
+        updatedSource,
+        source.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-external-scanner-run-${scanRun.id}`,
+        'external_information_scan_runs',
+        scanRun,
+        scanRun.id,
       ),
     ],
   });
@@ -1738,7 +1797,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = getWorkspaceId(undefined, body);
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadExternalScannerResultSnapshot(resourceRepository, store, workspaceId);
         const source = snapshot.externalInformationSources.find((item) => item.id === packet.sourceId);
 
         if (!source) {
@@ -1767,24 +1826,42 @@ export function createCognitiveOsBackendService(
         }
 
         const scanRun = acceptExternalScannerResultPacket(source, packet, now());
-        const updatedSnapshot = await store.putSnapshot(workspaceId, {
-          ...snapshot,
-          externalInformationSources: snapshot.externalInformationSources.map((item) =>
-            item.id === source.id
-              ? {
-                  ...item,
-                  lastScannedAt: packet.fetchedAt,
-                }
-              : item,
-          ),
-          externalInformationScanRuns: [scanRun, ...snapshot.externalInformationScanRuns].slice(0, 100),
-        });
+        const updatedSource = {
+          ...source,
+          lastScannedAt: packet.fetchedAt,
+        };
 
-        return jsonResponse({
-          snapshot: updatedSnapshot,
-          scanRun,
-          idempotent: false,
-        });
+        try {
+          const receipt = await persistExternalScannerResultResources({
+            repository: resourceRepository,
+            scanRun,
+            source,
+            updatedSource,
+            workspaceId,
+          });
+          const updatedSnapshot = {
+            ...snapshot,
+            externalInformationSources: snapshot.externalInformationSources.map((item) =>
+              item.id === source.id ? updatedSource : item,
+            ),
+            externalInformationScanRuns: [scanRun, ...snapshot.externalInformationScanRuns].slice(0, 100),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            scanRun,
+            receipt,
+            idempotent: false,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'External scanner result failed.' }, 400);
+        }
       }
 
       const actionDecisionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/action-decision$/);
