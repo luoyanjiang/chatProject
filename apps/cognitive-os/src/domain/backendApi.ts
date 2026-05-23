@@ -16,6 +16,7 @@ import type {
   ActionItem,
   BackendWorkerCycleRun,
   Channel,
+  ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
   ExternalInformationScanRun,
@@ -278,6 +279,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'post_launch_review_sessions'
   | 'actions'
   | 'knowledge_candidates'
+  | 'channel_knowledge_packets'
   | 'external_information_sources'
   | 'external_scanner_jobs'
   | 'external_information_scan_runs'
@@ -311,33 +313,35 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                   ? ActionItem
                   : TableName extends 'knowledge_candidates'
                     ? KnowledgeCandidate
-                    : TableName extends 'external_information_sources'
-                      ? ExternalInformationSource
-                      : TableName extends 'external_scanner_jobs'
-                        ? ExternalScannerJob
-                        : TableName extends 'external_information_scan_runs'
-                          ? ExternalInformationScanRun
-                          : TableName extends 'production_work_orders'
-                            ? ProductionWorkOrder
-                            : TableName extends 'workflow_outbox_items'
-                              ? WorkflowOutboxItem
-                              : TableName extends 'workflow_outbox_worker_runs'
-                                ? WorkflowOutboxWorkerRun
-                                : TableName extends 'backend_worker_cycles'
-                                  ? BackendWorkerCycleRun
-                                  : TableName extends 'backend_resource_mutation_receipts'
-                                    ? BackendResourceMutationBatchReceipt
-                                    : TableName extends 'agent_runtime_runs'
-                                      ? AgentRuntimeRun
-                                      : TableName extends 'connector_configs'
-                                        ? ProjectManagementConnectorConfig
-                                        : TableName extends 'connector_requests'
-                                          ? ProjectManagementConnectorRequest
-                                          : TableName extends 'connector_jobs'
-                                            ? ProjectManagementConnectorJob
-                                            : TableName extends 'audit_events'
-                                              ? AuditEvent
-                                              : unknown;
+                    : TableName extends 'channel_knowledge_packets'
+                      ? ChannelKnowledgePacket
+                      : TableName extends 'external_information_sources'
+                        ? ExternalInformationSource
+                        : TableName extends 'external_scanner_jobs'
+                          ? ExternalScannerJob
+                          : TableName extends 'external_information_scan_runs'
+                            ? ExternalInformationScanRun
+                            : TableName extends 'production_work_orders'
+                              ? ProductionWorkOrder
+                              : TableName extends 'workflow_outbox_items'
+                                ? WorkflowOutboxItem
+                                : TableName extends 'workflow_outbox_worker_runs'
+                                  ? WorkflowOutboxWorkerRun
+                                  : TableName extends 'backend_worker_cycles'
+                                    ? BackendWorkerCycleRun
+                                    : TableName extends 'backend_resource_mutation_receipts'
+                                      ? BackendResourceMutationBatchReceipt
+                                      : TableName extends 'agent_runtime_runs'
+                                        ? AgentRuntimeRun
+                                        : TableName extends 'connector_configs'
+                                          ? ProjectManagementConnectorConfig
+                                          : TableName extends 'connector_requests'
+                                            ? ProjectManagementConnectorRequest
+                                            : TableName extends 'connector_jobs'
+                                              ? ProjectManagementConnectorJob
+                                              : TableName extends 'audit_events'
+                                                ? AuditEvent
+                                                : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

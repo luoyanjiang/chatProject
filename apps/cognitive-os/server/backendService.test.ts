@@ -2331,6 +2331,79 @@ describe('cognitive os backend service', () => {
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
   });
 
+  it('persists channel knowledge packet reviews through resource mutation batches when configured', async () => {
+    const { channel, packet, snapshot } = buildChannelCommandFixtures();
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-knowledge-packet-resource': snapshot,
+      },
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-packet-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T13:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-packet-resource/commands/channel-knowledge-packet-review', {
+        channelId: channel.id,
+        decision: 'approve',
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceOutboxItems = await resourceRepository.list('ws-knowledge-packet-resource', 'workflow_outbox_items');
+    const resourceKnowledgePackets = await resourceRepository.list(
+      'ws-knowledge-packet-resource',
+      'channel_knowledge_packets',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-knowledge-packet-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-knowledge-packet-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-knowledge-packet-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.channelKnowledgePacketStatuses[packet.id]).toBe('approved_for_sync');
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: packet.id,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_knowledge.approved',
+      targetId: packet.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-knowledge-packet-review-${packet.id}-approve`,
+      status: 'succeeded',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceId: packet.id,
+    });
+    expect(resourceKnowledgePackets.find((item) => item.id === packet.id)).toMatchObject({
+      reviewStatus: 'approved_for_sync',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_knowledge.approved');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-knowledge-packet-review-${packet.id}-approve`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toBeUndefined();
+    expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
+
   it('persists channel idea candidate reviews through resource mutation batches when configured', async () => {
     const { candidate, channel, snapshot } = buildChannelCommandFixtures();
     const store = new MemoryWorkspaceStore({

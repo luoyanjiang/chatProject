@@ -16,6 +16,7 @@ import {
 import type {
   AuditEvent,
   Channel,
+  ChannelKnowledgePacket,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerResultPacket,
@@ -470,6 +471,52 @@ const loadChannelIdeaCandidateReviewSnapshot = async (
   };
 };
 
+const loadChannelKnowledgePacketReviewSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    actions,
+    auditEvents,
+    channelKnowledgePackets,
+    channelMembers,
+    channelMessages,
+    channels,
+    ideas,
+    knowledgeCandidates,
+    workflowOutboxItems,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_knowledge_packets'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    channelKnowledgePacketStatuses: {
+      ...snapshot.channelKnowledgePacketStatuses,
+      ...Object.fromEntries(channelKnowledgePackets.map((packet) => [packet.id, packet.reviewStatus])),
+    },
+    channelMembers,
+    channelMessages,
+    channels,
+    ideas,
+    knowledgeCandidates,
+    workflowOutboxItems,
+  };
+};
+
 const loadIdeaResearchCompletionSnapshot = async (
   repository: CognitiveOsResourceRepository,
   store: WorkspaceStore,
@@ -844,6 +891,58 @@ const persistAgentRuntimeResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-agent-runtime-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelKnowledgePacketReviewResources = async ({
+  decision,
+  packet,
+  repository,
+  result,
+  workspaceId,
+}: {
+  decision: 'approve' | 'reject';
+  packet: ChannelKnowledgePacket;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyChannelKnowledgePacketReview>;
+  workspaceId: string;
+}) => {
+  const reviewedPacket = {
+    ...packet,
+    reviewStatus: result.patch.channelKnowledgePacketStatuses[packet.id] ?? packet.reviewStatus,
+    ...(decision === 'approve' ? { approvedAt: packet.approvedAt ?? result.auditEvent.createdAt } : {}),
+  };
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-knowledge-packet-review-${packet.id}-${decision}`,
+    idempotencyKey: `resource-batch:channel-knowledge-packet-review:${workspaceId}:${packet.id}:${decision}`,
+    operation: decision === 'approve' ? '批准频道知识包同步' : '驳回频道知识包同步',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-knowledge-packet-review-packet-${packet.id}`,
+        'channel_knowledge_packets',
+        reviewedPacket,
+        packet.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-knowledge-packet-review-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-knowledge-packet-review-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2285,7 +2384,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = channelKnowledgeReviewMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadChannelKnowledgePacketReviewSnapshot(resourceRepository, store, workspaceId);
         const context = buildChannelCommandContext(snapshot, body.channelId);
 
         if (!context) {
@@ -2304,19 +2403,48 @@ export function createCognitiveOsBackendService(
           return governanceForbiddenResponse(governanceDecision);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const result = applyChannelKnowledgePacketReview({
+          actor,
+          channelKnowledgePacketStatuses: snapshot.channelKnowledgePacketStatuses,
+          decision: body.decision,
+          packet: context.packet,
+        });
+
+        try {
+          const receipt = await persistChannelKnowledgePacketReviewResources({
+            decision: body.decision,
+            packet: context.packet,
+            repository: resourceRepository,
+            result,
             workspaceId,
-            snapshot,
-            applyChannelKnowledgePacketReview({
-              actor,
-              channelKnowledgePacketStatuses: snapshot.channelKnowledgePacketStatuses,
-              decision: body.decision,
-              packet: context.packet,
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Channel knowledge packet review failed.' },
+            400,
+          );
+        }
       }
 
       const channelIdeaReviewMatch = pathname.match(

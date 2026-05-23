@@ -2,12 +2,18 @@ import { buildChannelObjectIndexes } from '../src/domain/channelObjects';
 import { projectBackendResources } from '../src/domain/backendResources';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type { BackendResourceMutationBatchReceipt } from '../src/domain/backendResourceMutations';
+import {
+  buildChannelKnowledgePacket,
+  buildChannelSummarySnapshot,
+  buildChannelWorkspace,
+} from '../src/domain/selectors';
 import type {
   ActionItem,
   AgentRuntimeRun,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
   ExternalInformationScanRun,
@@ -36,6 +42,7 @@ export const resourceTableNames = [
   'post_launch_review_sessions',
   'actions',
   'knowledge_candidates',
+  'channel_knowledge_packets',
   'external_information_sources',
   'external_scanner_jobs',
   'external_information_scan_runs',
@@ -63,6 +70,7 @@ export type ResourceRowByTable = {
   post_launch_review_sessions: PostLaunchReviewSession;
   actions: ActionItem;
   knowledge_candidates: KnowledgeCandidate;
+  channel_knowledge_packets: ChannelKnowledgePacket;
   external_information_sources: ExternalInformationSource;
   external_scanner_jobs: ExternalScannerJob;
   external_information_scan_runs: ExternalInformationScanRun;
@@ -183,6 +191,25 @@ const toTable = <TableName extends ResourceTableName>(
   };
 };
 
+const buildChannelKnowledgePacketsFromSnapshot = (snapshot: CognitiveOsSnapshot): ChannelKnowledgePacket[] =>
+  snapshot.channels.map((channel) => {
+    const workspace = buildChannelWorkspace(
+      channel,
+      snapshot.channelMembers,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+    );
+    const summary = buildChannelSummarySnapshot(workspace, snapshot.ideas, snapshot.knowledgeCandidates);
+    const packet = buildChannelKnowledgePacket(workspace, summary, snapshot.ideas, snapshot.knowledgeCandidates);
+
+    return {
+      ...packet,
+      reviewStatus: snapshot.channelKnowledgePacketStatuses[packet.id] ?? packet.reviewStatus,
+    };
+  });
+
 export function buildResourceDatabaseFromSnapshot({
   now,
   snapshot,
@@ -195,6 +222,7 @@ export function buildResourceDatabaseFromSnapshot({
   const channelObjectIndexes = buildChannelObjectIndexes(snapshot, snapshot.uiState.handoffTargetSystem);
   const resources = projectBackendResources(snapshot, {
     channelObjectIndexes,
+    channelKnowledgePackets: buildChannelKnowledgePacketsFromSnapshot(snapshot),
   });
 
   return {
@@ -223,6 +251,7 @@ export function buildResourceDatabaseFromSnapshot({
       external_scanner_jobs: toTable('external_scanner_jobs', resources.externalScannerJobs),
       ideas: toTable('ideas', resources.ideas),
       knowledge_candidates: toTable('knowledge_candidates', resources.knowledgeCandidates),
+      channel_knowledge_packets: toTable('channel_knowledge_packets', resources.channelKnowledgePackets),
       post_launch_review_sessions: toTable('post_launch_review_sessions', resources.postLaunchReviewSessions),
       production_work_orders: toTable('production_work_orders', resources.productionWorkOrders),
       project_handoff_payloads: toTable('project_handoff_payloads', resources.projectHandoffPayloads),
@@ -329,6 +358,16 @@ const nativeCollectionAccessors = {
   knowledge_candidates: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.knowledgeCandidates,
     set: (snapshot: CognitiveOsSnapshot, rows: KnowledgeCandidate[]) => ({ ...snapshot, knowledgeCandidates: rows }),
+  },
+  channel_knowledge_packets: {
+    get: buildChannelKnowledgePacketsFromSnapshot,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelKnowledgePacket[]) => ({
+      ...snapshot,
+      channelKnowledgePacketStatuses: {
+        ...snapshot.channelKnowledgePacketStatuses,
+        ...Object.fromEntries(rows.map((row) => [row.id, row.reviewStatus])),
+      },
+    }),
   },
   workflow_outbox_items: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.workflowOutboxItems,
