@@ -161,6 +161,12 @@ import {
   type OpportunityLifecycleSpine,
   type OpportunityLifecycleTargetView,
 } from './domain/opportunityLifecycle';
+import {
+  buildOpportunityRadarRows,
+  createIdeaFromOpportunity,
+  transitionOpportunityForRadar,
+  type OpportunityRadarRow,
+} from './domain/opportunityRadar';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -340,6 +346,7 @@ const isBackendResourceMutationBatchReceipt = (value: unknown): value is Backend
 
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   channels: MessageSquareText,
+  opportunities: Gauge,
   settings: Cog,
 };
 
@@ -362,7 +369,7 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   channels: '频道',
   diff: 'Daily Diff',
   knowledge: '知识素材',
-  radar: '主题雷达',
+  radar: '机会雷达',
   review: '复盘学习',
   workOrders: '生产工单',
   settings: '设置',
@@ -498,6 +505,7 @@ function App() {
   const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
   const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
   const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
+  const [selectedOpportunityId, setSelectedOpportunityId] = useState(initialSnapshot.opportunities[0]?.id ?? '');
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
   const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
@@ -583,6 +591,11 @@ function App() {
       setActions(snapshot.actions);
       setSignalRows(snapshot.signals);
       setOpportunityRows(snapshot.opportunities);
+      setSelectedOpportunityId((current) =>
+        snapshot.opportunities.some((opportunity) => opportunity.id === current)
+          ? current
+          : snapshot.opportunities[0]?.id ?? '',
+      );
       setIdeaRows(snapshot.ideas);
       setKnowledgeInteractionRecords(snapshot.knowledgeInteractionRecords);
       setKnowledgeCandidates(snapshot.knowledgeCandidates);
@@ -831,6 +844,15 @@ function App() {
     userChannelPreferences,
   );
   const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
+  const opportunityRadarRows = buildOpportunityRadarRows({
+    channels: channelRows,
+    opportunities: opportunityRows,
+    organizationScope,
+    signals: signalRows,
+    userChannelPreferences,
+  });
+  const selectedOpportunityRow =
+    opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId) ?? opportunityRadarRows[0];
   const activeWorkspaceLabel =
     isChannelManagementView
       ? '频道管理'
@@ -1057,7 +1079,10 @@ function App() {
       externalScannerJobs: externalScannerJobRows,
       externalInformationScanRuns: externalInformationScanRunRows,
       actions,
+      signals: signalRows,
+      opportunities: opportunityRows,
       ideas: ideaRows,
+      knowledgeInteractionRecords,
       knowledgeCandidates,
       projectStatuses,
       handoffStatuses,
@@ -1175,6 +1200,11 @@ function App() {
       return;
     }
 
+    if (view === 'radar') {
+      setActiveView('radar');
+      return;
+    }
+
     if (view === 'channelManagement') {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
@@ -1266,6 +1296,11 @@ function App() {
       return;
     }
 
+    if (workspace === 'opportunities') {
+      openWorkspaceView('radar');
+      return;
+    }
+
     setActiveView('channels');
     setActiveChannelNavigationGroup(resolveChannelNavigationGroup(selectedChannel));
     setActiveChannelTab('discussion');
@@ -1290,6 +1325,142 @@ function App() {
 
     setIsAiEventPanelOpen(true);
     setIsAiEventPanelDismissed(false);
+  };
+
+  const addOpportunityAuditEvent = (
+    opportunity: Opportunity,
+    action: Extract<AuditEvent['action'], `opportunity.${string}`>,
+    summary: string,
+    now: string,
+  ) => {
+    addAuditEvent(
+      {
+        id: `audit-${action}-${opportunity.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action,
+        actor: '机会雷达',
+        targetId: opportunity.id,
+        targetType: 'Opportunity',
+        summary,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
+  const updateOpportunityRow = (
+    opportunityId: string,
+    updater: (opportunity: Opportunity, now: string) => Opportunity,
+    audit: {
+      action: Extract<AuditEvent['action'], `opportunity.${string}`>;
+      summary: string;
+    },
+  ) => {
+    const now = new Date().toISOString();
+    const opportunity = opportunityRows.find((item) => item.id === opportunityId);
+
+    if (!opportunity) {
+      return;
+    }
+
+    const nextOpportunity = updater(opportunity, now);
+    setOpportunityRows((current) => current.map((item) => (item.id === opportunityId ? nextOpportunity : item)));
+    addOpportunityAuditEvent(nextOpportunity, audit.action, audit.summary, now);
+  };
+
+  const handleAssignOpportunityOwner = (opportunityId: string) => {
+    updateOpportunityRow(
+      opportunityId,
+      (opportunity, now) =>
+        transitionOpportunityForRadar(opportunity, {
+          action: 'assign_owner',
+          now,
+          ownerRole: opportunity.ownerRole ?? '频道管理员',
+        }),
+      {
+        action: 'opportunity.owner_assigned',
+        summary: '机会雷达已为机会指定频道管理员 Owner。',
+      },
+    );
+  };
+
+  const handleRequestOpportunityResearch = (opportunityId: string) => {
+    updateOpportunityRow(
+      opportunityId,
+      (opportunity, now) =>
+        transitionOpportunityForRadar(opportunity, {
+          action: 'request_ai_research',
+          now,
+        }),
+      {
+        action: 'opportunity.research_requested',
+        summary: '机会进入 AI 辅助可行性调研。',
+      },
+    );
+  };
+
+  const handleDismissOpportunity = (opportunityId: string) => {
+    updateOpportunityRow(
+      opportunityId,
+      (opportunity, now) =>
+        transitionOpportunityForRadar(opportunity, {
+          action: 'dismiss',
+          now,
+        }),
+      {
+        action: 'opportunity.dismissed',
+        summary: '机会已从雷达中暂时忽略。',
+      },
+    );
+  };
+
+  const handleArchiveOpportunity = (opportunityId: string) => {
+    updateOpportunityRow(
+      opportunityId,
+      (opportunity, now) =>
+        transitionOpportunityForRadar(opportunity, {
+          action: 'archive',
+          now,
+        }),
+      {
+        action: 'opportunity.archived',
+        summary: '机会已归档。',
+      },
+    );
+  };
+
+  const handleCreateIdeaFromOpportunity = (opportunityId: string) => {
+    const opportunity = opportunityRows.find((item) => item.id === opportunityId);
+
+    if (!opportunity) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const idea = createIdeaFromOpportunity(opportunity, {
+      existingIdeas: ideaRows,
+      now,
+    });
+
+    setIdeaRows((current) => (current.some((item) => item.id === idea.id) ? current : [idea, ...current]));
+    setOpportunityRows((current) =>
+      current.map((item) =>
+        item.id === opportunityId
+          ? transitionOpportunityForRadar(item, {
+              action: 'create_idea',
+              now,
+              relatedIdeaId: idea.id,
+            })
+          : item,
+      ),
+    );
+    setSelectedIdeaId(idea.id);
+    setOrganizationScope(createSourceChannelOrganizationScope(idea.sourceChannelId));
+    addOpportunityAuditEvent(opportunity, 'opportunity.idea_created', `机会已生成 Idea：${idea.title}`, now);
+    openWorkspaceView('ideas', {
+      focusIdeaId: idea.id,
+      organizationScope: createSourceChannelOrganizationScope(idea.sourceChannelId),
+      preserveOrganizationScope: true,
+    });
   };
 
   const persistBackendResourceMutation = (
@@ -2913,7 +3084,26 @@ function App() {
           />
         )}
         {activeView === 'diff' && <DailyDiffView diffs={cognitiveDiffRows} />}
-        {activeView === 'radar' && <TopicRadarView topics={topicRows} />}
+        {activeView === 'radar' && (
+          <OpportunityRadarView
+            channels={channelRows}
+            organizationScope={organizationScope}
+            organizationScopeLabel={organizationScopeLabel}
+            rows={opportunityRadarRows}
+            selectedRow={selectedOpportunityRow}
+            userChannelPreferences={userChannelPreferences}
+            onArchive={handleArchiveOpportunity}
+            onAssignOwner={handleAssignOpportunityOwner}
+            onCreateIdea={handleCreateIdeaFromOpportunity}
+            onDismiss={handleDismissOpportunity}
+            onJoinChannel={handleJoinChannel}
+            onOrganizationScopeChange={handleOrganizationScopeChange}
+            onRequestResearch={handleRequestOpportunityResearch}
+            onSelectOpportunity={setSelectedOpportunityId}
+            onToggleFollowChannel={handleToggleFollowChannel}
+            onTogglePinChannel={handleTogglePinChannel}
+          />
+        )}
         {activeView === 'actions' && (
           <ActionQueueView
             actions={visibleActions}
@@ -3163,6 +3353,7 @@ function Header({
 }) {
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
+  const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
   const isChannelManagementView = activeView === 'channelManagement';
   const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
   const thirdContextLabel = usesIdeaContext
@@ -3176,14 +3367,18 @@ function Header({
     ? selectedIdea.title
     : isChannelManagementView
       ? '全部频道'
-      : isChannelWorkspace
+    : isChannelWorkspace
         ? selectedChannel.name
-        : '全局配置';
+        : isOpportunityWorkspace
+          ? '全部频道'
+          : '全局配置';
   const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
   const primaryContextValue = isChannelWorkspace
     ? isChannelManagementView
       ? '频道管理'
       : selectedChannel.name
+    : isOpportunityWorkspace
+      ? '机会雷达'
     : activeView === 'settings'
       ? '全局配置'
       : '后台运营';
@@ -3203,9 +3398,11 @@ function Header({
             ? '系统管理人员维护领域频道、项目频道、成员关系和频道默认治理规则。'
             : isChannelWorkspace
             ? '先选频道，再在频道内完成讨论、洞察、Idea、立项包、项目交接和复盘学习。'
-            : activeView === 'settings'
-              ? '配置连接器、AI 角色、权限边界和数据源。'
-              : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
+            : isOpportunityWorkspace
+              ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
+              : activeView === 'settings'
+                ? '配置连接器、AI 角色、权限边界和数据源。'
+                : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
         </p>
       </div>
       <div className="topbar-actions">
@@ -4876,11 +5073,190 @@ function DailyDiffView({ diffs }: { diffs: CognitiveDiff[] }) {
   );
 }
 
-function TopicRadarView({ topics }: { topics: Topic[] }) {
+const opportunityStatusLabels: Record<Opportunity['status'], string> = {
+  archived: '已归档',
+  dismissed: '已忽略',
+  emerging: '新机会',
+  in_project: '已进入项目',
+  launched: '已上线',
+  ready_for_project: '可立项',
+  reviewing: '复盘中',
+  triaged: '已分派',
+  validating: '调研中',
+};
+
+function OpportunityRadarView({
+  channels,
+  organizationScope,
+  organizationScopeLabel,
+  rows,
+  selectedRow,
+  userChannelPreferences,
+  onArchive,
+  onAssignOwner,
+  onCreateIdea,
+  onDismiss,
+  onJoinChannel,
+  onOrganizationScopeChange,
+  onRequestResearch,
+  onSelectOpportunity,
+  onToggleFollowChannel,
+  onTogglePinChannel,
+}: {
+  channels: Channel[];
+  organizationScope: OrganizationScope;
+  organizationScopeLabel: string;
+  rows: OpportunityRadarRow[];
+  selectedRow?: OpportunityRadarRow;
+  userChannelPreferences: Record<string, UserChannelPreference>;
+  onArchive: (opportunityId: string) => void;
+  onAssignOwner: (opportunityId: string) => void;
+  onCreateIdea: (opportunityId: string) => void;
+  onDismiss: (opportunityId: string) => void;
+  onJoinChannel: (channelId: string) => void;
+  onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onRequestResearch: (opportunityId: string) => void;
+  onSelectOpportunity: (opportunityId: string) => void;
+  onToggleFollowChannel: (channelId: string) => void;
+  onTogglePinChannel: (channelId: string) => void;
+}) {
+  const [statusFilter, setStatusFilter] = useState<'active' | 'validating' | 'all'>('active');
+  const visibleRows = rows.filter((row) => {
+    if (statusFilter === 'all') {
+      return true;
+    }
+    if (statusFilter === 'validating') {
+      return row.status === 'validating';
+    }
+
+    return !['dismissed', 'archived'].includes(row.status);
+  });
+  const activeRow = selectedRow && visibleRows.some((row) => row.id === selectedRow.id) ? selectedRow : visibleRows[0];
+
   return (
     <section className="panel full-panel">
-      <PanelHeader icon={Network} title="主题雷达" detail="跨频道主题热度与生命周期" />
-      <TopicRows topics={topics} />
+      <PanelHeader icon={Gauge} title="机会雷达" detail="跨频道信号聚合、证据强度和下一步动作" />
+      <OrganizationScopeBar
+        channels={channels}
+        entityCount={rows.length}
+        entityLabel="个机会"
+        organizationScope={organizationScope}
+        organizationScopeLabel={organizationScopeLabel}
+        userChannelPreferences={userChannelPreferences}
+        onJoinChannel={onJoinChannel}
+        onOrganizationScopeChange={onOrganizationScopeChange}
+        onToggleFollowChannel={onToggleFollowChannel}
+        onTogglePinChannel={onTogglePinChannel}
+      />
+      <div className="segmented" role="group" aria-label="机会状态筛选">
+        {[
+          ['active', '活跃'],
+          ['validating', '调研中'],
+          ['all', '全部'],
+        ].map(([key, label]) => (
+          <button
+            className={statusFilter === key ? 'segment active' : 'segment'}
+            key={key}
+            onClick={() => setStatusFilter(key as typeof statusFilter)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="opportunity-radar-layout">
+        <div className="opportunity-radar-list" aria-label="机会列表">
+          {visibleRows.length === 0 ? (
+            <div className="empty-state compact">
+              <strong>当前范围没有机会</strong>
+              <span>可以切换到全部频道，或等待每日摘要和外部扫描产生新 Signal。</span>
+            </div>
+          ) : (
+            visibleRows.map((row) => (
+              <button
+                className={activeRow?.id === row.id ? 'opportunity-row active' : 'opportunity-row'}
+                key={row.id}
+                onClick={() => onSelectOpportunity(row.id)}
+                type="button"
+              >
+                <div>
+                  <strong>{row.title}</strong>
+                  <span>{row.channelNames.join(' / ')} · {opportunityStatusLabels[row.status]}</span>
+                </div>
+                <div className="opportunity-row-metrics">
+                  <Badge tone={row.heatScore >= 0.8 ? 'warn' : 'accent'}>{Math.round(row.heatScore * 100)} 热度</Badge>
+                  <Badge>{row.signalCount} Signal</Badge>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+        <aside className="opportunity-detail" aria-label="机会详情">
+          {activeRow ? (
+            <>
+              <div className="opportunity-detail-heading">
+                <div>
+                  <span>{activeRow.channelNames.join(' / ')}</span>
+                  <h3>{activeRow.title}</h3>
+                </div>
+                <Badge tone={activeRow.status === 'validating' ? 'positive' : 'accent'}>
+                  {opportunityStatusLabels[activeRow.status]}
+                </Badge>
+              </div>
+              <p>{activeRow.summary}</p>
+              <div className="opportunity-score-grid">
+                <div>
+                  <span>热度</span>
+                  <strong>{Math.round(activeRow.heatScore * 100)}</strong>
+                </div>
+                <div>
+                  <span>证据</span>
+                  <strong>{Math.round(activeRow.evidenceStrength * 100)}</strong>
+                </div>
+                <div>
+                  <span>知识支持</span>
+                  <strong>{Math.round(activeRow.knowledgeSupport * 100)}</strong>
+                </div>
+                <div>
+                  <span>业务影响</span>
+                  <strong>{Math.round(activeRow.businessImpact * 100)}</strong>
+                </div>
+              </div>
+              <StructuredList
+                items={[
+                  ['Owner', activeRow.ownerRole ?? '待指定'],
+                  ['Signal', `${activeRow.signalCount} 条`],
+                  ['证据引用', `${activeRow.evidenceCount} 条`],
+                  ['本体引用', `${activeRow.ontologyRefCount} 个`],
+                  ['关联 Idea', activeRow.relatedIdeaIds.length > 0 ? activeRow.relatedIdeaIds.join('、') : '未生成'],
+                ]}
+              />
+              <div className="workflow-actions opportunity-actions">
+                <button className="secondary-action" onClick={() => onAssignOwner(activeRow.id)} type="button">
+                  指定 Owner
+                </button>
+                <button className="secondary-action" onClick={() => onRequestResearch(activeRow.id)} type="button">
+                  AI 调研
+                </button>
+                <button className="primary-action compact" onClick={() => onCreateIdea(activeRow.id)} type="button">
+                  生成 Idea
+                </button>
+                <button className="ghost-action" onClick={() => onDismiss(activeRow.id)} type="button">
+                  忽略
+                </button>
+                <button className="ghost-action" onClick={() => onArchive(activeRow.id)} type="button">
+                  归档
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="empty-state compact">
+              <strong>暂无机会详情</strong>
+              <span>当 Signal 聚合为 Opportunity 后，会在这里展示证据、知识支持和下一步动作。</span>
+            </div>
+          )}
+        </aside>
+      </div>
     </section>
   );
 }

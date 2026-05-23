@@ -798,6 +798,11 @@ export interface AuditEvent {
     | 'channel_knowledge.rejected'
     | 'external_source.created'
     | 'external_scanner.job_queued'
+    | 'opportunity.owner_assigned'
+    | 'opportunity.research_requested'
+    | 'opportunity.idea_created'
+    | 'opportunity.dismissed'
+    | 'opportunity.archived'
     | 'idea_candidate.accepted'
     | 'idea_candidate.rejected'
     | 'idea_research.completed'
@@ -825,6 +830,7 @@ export interface AuditEvent {
     | 'IdeaResearchDossier'
     | 'ExternalInformationSource'
     | 'ExternalScannerJob'
+    | 'Opportunity'
     | 'BackendResourceMutation';
   summary: string;
   createdAt: string;

@@ -9,6 +9,11 @@ import {
   topics,
 } from './sampleData';
 import { buildExternalInformationScanRun, buildExternalScannerJob } from './channelInsights';
+import {
+  buildSignalsFromChannelMessages,
+  buildSignalsFromExternalScanRuns,
+  promoteSignalsToOpportunity,
+} from './opportunitySignals';
 import { buildKnowledgeCandidates } from './selectors';
 import type { UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
@@ -269,6 +274,46 @@ const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOs
 };
 
 export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()): CognitiveOsSnapshot {
+  const externalScannerJobs = externalInformationSources
+    .filter((source) => source.enabled)
+    .map((source) => buildExternalScannerJob(source, 'external-scanner-scheduler', now));
+  const externalInformationScanRuns = externalInformationSources
+    .filter((source) => source.enabled)
+    .map((source) => buildExternalInformationScanRun(source, now));
+  const signals = [
+    ...buildSignalsFromChannelMessages({
+      channels,
+      messages: channelMessages,
+      now,
+      topics,
+    }),
+    ...buildSignalsFromExternalScanRuns({
+      now,
+      scanRuns: externalInformationScanRuns,
+      sources: externalInformationSources,
+    }),
+  ];
+  const budgetRoiSignals = signals.filter(
+    (signal) =>
+      signal.channelIds.includes('channel-sales') &&
+      (signal.ontologyRefs.includes('topic-budget-approval') ||
+        signal.ontologyRefs.includes('topic-roi-proof') ||
+        signal.tags.some((tag) => /预算|ROI/.test(tag))),
+  );
+  const opportunities =
+    budgetRoiSignals.length > 0
+      ? [
+          promoteSignalsToOpportunity({
+            id: 'opp-budget-roi',
+            title: '中型客户预算审批 ROI 证明机会',
+            signals: budgetRoiSignals,
+            now,
+            ownerRole: '频道管理员',
+            relatedIdeaIds: ['idea-roi'],
+          }),
+        ]
+      : [];
+
   return {
     schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
     persistedAt: now,
@@ -285,15 +330,11 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     topics,
     cognitiveDiffs,
     externalInformationSources,
-    externalScannerJobs: externalInformationSources
-      .filter((source) => source.enabled)
-      .map((source) => buildExternalScannerJob(source, 'external-scanner-scheduler', now)),
-    externalInformationScanRuns: externalInformationSources
-      .filter((source) => source.enabled)
-      .map((source) => buildExternalInformationScanRun(source, now)),
+    externalScannerJobs,
+    externalInformationScanRuns,
     actions: actionItems,
-    signals: [],
-    opportunities: [],
+    signals,
+    opportunities,
     ideas,
     knowledgeInteractionRecords: [],
     knowledgeCandidates: buildKnowledgeCandidates(ideas, cognitiveDiffs),

@@ -19,9 +19,10 @@ import {
 
 describe('workspace navigation model', () => {
   it('keeps primary navigation focused on channels and bottom settings', () => {
-    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '设置']);
-    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual(['channels', 'settings']);
+    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '机会雷达', '设置']);
+    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual(['channels', 'opportunities', 'settings']);
     expect(resolvePrimaryWorkspaceFromView('channels')).toBe('channels');
+    expect(resolvePrimaryWorkspaceFromView('radar')).toBe('opportunities');
     expect(resolvePrimaryWorkspaceFromView('package')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('pipeline')).toBe('channels');
     expect(resolvePrimaryWorkspaceFromView('channelManagement')).toBe('channels');
@@ -58,8 +59,8 @@ describe('workspace navigation model', () => {
 
   it('maps legacy channel views and smart links into the channel workspace tab strip', () => {
     expect(isChannelWorkspaceView('diff')).toBe(true);
+    expect(isChannelWorkspaceView('radar')).toBe(false);
     expect(isChannelWorkspaceView('knowledge')).toBe(false);
-    expect(resolveChannelTabFromView('radar')).toBe('summary');
     expect(resolveChannelTabFromView('package')).toBe('package');
     expect(resolveChannelTabFromView('pipeline')).toBe('handoff');
     expect(resolveChannelTabFromSmartLink('governance')).toBe('governance');

@@ -15,8 +15,8 @@ describe('cognitive os mock api', () => {
     expect(snapshot.persistedAt).toBe('2026-05-21T00:00:00.000Z');
     expect(snapshot.channels.map((channel) => channel.id)).toContain('channel-sales');
     expect(snapshot.channelMessages.length).toBeGreaterThan(0);
-    expect(snapshot.signals).toEqual([]);
-    expect(snapshot.opportunities).toEqual([]);
+    expect(snapshot.signals.map((signal) => signal.sourceRef.id)).toContain('message-sales-1');
+    expect(snapshot.opportunities.map((opportunity) => opportunity.id)).toContain('opp-budget-roi');
     expect(snapshot.ideas.map((idea) => idea.id)).toContain('idea-roi');
     expect(snapshot.knowledgeInteractionRecords).toEqual([]);
     expect(snapshot.knowledgeCandidates.some((candidate) => candidate.id === 'kc-idea-roi')).toBe(true);

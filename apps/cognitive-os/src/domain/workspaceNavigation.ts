@@ -25,7 +25,7 @@ export type ChannelWorkspaceTabKey =
   | 'knowledge'
   | 'governance';
 
-export type PrimaryWorkspaceKey = 'channels' | 'settings';
+export type PrimaryWorkspaceKey = 'channels' | 'opportunities' | 'settings';
 
 export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
 export type OrganizationScope =
@@ -137,6 +137,11 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '选择业务、产品或技术频道，在频道内完成机会孵化闭环。',
   },
   {
+    key: 'opportunities',
+    label: '机会雷达',
+    description: '跨频道查看信号聚合后的机会、热度、证据强度和下一步动作。',
+  },
+  {
     key: 'settings',
     label: '设置',
     description: '管理员配置系统连接器、AI 角色、权限边界和后台运营。',
@@ -155,7 +160,6 @@ export const channelModuleViews: ChannelModuleViewKey[] = [
 const legacyChannelViewToTab: Partial<Record<WorkspaceViewKey, ChannelWorkspaceTabKey>> = {
   channels: 'discussion',
   diff: 'summary',
-  radar: 'summary',
   actions: 'summary',
 };
 
@@ -207,6 +211,10 @@ export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): 
 }
 
 export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
+  if (view === 'radar') {
+    return 'opportunities';
+  }
+
   if (view === 'jobs' || view === 'settings') {
     return 'settings';
   }
