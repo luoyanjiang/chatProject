@@ -53,6 +53,16 @@ import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
+import {
+  persistChannelCreationResources,
+  persistChannelLifecycleMutationResources,
+  persistConnectorConfigResource,
+  persistConnectorJobQueueResources,
+  persistExternalInformationSourceResources,
+  persistExternalScanJobResources,
+  persistInactiveChannelArchiveResources,
+  type BackendResourceMutationApi,
+} from './domain/backendResourceMutations';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
   buildExternalScannerOperationsOverview,
@@ -1227,6 +1237,14 @@ function App() {
     setIsAiEventPanelDismissed(false);
   };
 
+  const persistBackendResourceMutation = (mutation: (api: BackendResourceMutationApi) => Promise<unknown>) => {
+    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
+      return;
+    }
+
+    void mutation(cognitiveOsResourceApi).catch(() => undefined);
+  };
+
   const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
     effects.forEach((effect) => {
       if (effect.type === 'focus_idea') {
@@ -1555,6 +1573,7 @@ function App() {
       [result.preference.channelId]: result.preference,
     }));
     addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation((api) => persistChannelCreationResources(api, result));
 
     setSelectedChannelId(result.channel.id);
     setActiveChannelNavigationGroup(navigationGroup);
@@ -1604,6 +1623,7 @@ function App() {
     const nextChannels = channelRows.map((item) => (item.id === result.channel.id ? result.channel : item));
     setChannelRows(nextChannels);
     addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result));
     focusChannelManagementAfterArchive([channelId], nextChannels);
   };
 
@@ -1621,6 +1641,7 @@ function App() {
     });
     setChannelRows((current) => current.map((item) => (item.id === result.channel.id ? result.channel : item)));
     addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result));
     setActiveChannelNavigationGroup(resolveChannelNavigationGroup(result.channel));
     setChannelTreeExpansion((current) => ({
       ...current,
@@ -1642,6 +1663,7 @@ function App() {
 
     setChannelRows(result.channels);
     setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
+    persistBackendResourceMutation((api) => persistInactiveChannelArchiveResources(api, result));
     focusChannelManagementAfterArchive(result.archivedChannelIds, result.channels);
     setIsAiEventPanelOpen(false);
     setIsAiEventPanelDismissed(true);
@@ -1665,6 +1687,7 @@ function App() {
       current.some((source) => source.id === result.source.id) ? current : [...current, result.source],
     );
     addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation((api) => persistExternalInformationSourceResources(api, result));
     setActiveChannelSmartLink('summary');
   };
 
@@ -1689,6 +1712,7 @@ function App() {
       current.some((job) => job.idempotencyKey === result.job.idempotencyKey) ? current : [result.job, ...current],
     );
     addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result));
     setActiveChannelSmartLink('summary');
   };
 
@@ -2090,6 +2114,7 @@ function App() {
     const job = buildProjectManagementConnectorJob(connectorRequest);
     setConnectorJobs((current) => ({ ...current, [handoffStatusKey]: job }));
     setConnectorRequests((current) => ({ ...current, [handoffStatusKey]: connectorRequest }));
+    persistBackendResourceMutation((api) => persistConnectorJobQueueResources(api, { job, request: connectorRequest }));
   };
 
   const handleMarkConnectorConfigured = (targetSystem: ProjectManagementTargetSystem) => {
@@ -2098,17 +2123,20 @@ function App() {
       return;
     }
 
+    const nextConfig: ProjectManagementConnectorConfig = {
+      targetSystem,
+      enabled: true,
+      mode: 'live',
+      configuredSecrets: definition.requiredSecrets,
+      ownerRole: connectorConfigs[targetSystem]?.ownerRole ?? 'platform-admin',
+      lastValidatedAt: new Date(0).toISOString(),
+    };
+
     setConnectorConfigs((current) => ({
       ...current,
-      [targetSystem]: {
-        targetSystem,
-        enabled: true,
-        mode: 'live',
-        configuredSecrets: definition.requiredSecrets,
-        ownerRole: current[targetSystem]?.ownerRole ?? 'platform-admin',
-        lastValidatedAt: new Date(0).toISOString(),
-      },
+      [targetSystem]: nextConfig,
     }));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
   };
 
   const handleValidatePlaneConnector = () => {
@@ -2122,17 +2150,20 @@ function App() {
       .then((validation) => {
         setPlaneValidationResult(validation);
         if (validation.status === 'ready') {
+          const nextConfig: ProjectManagementConnectorConfig = {
+            ...connectorConfigs.plane,
+            configuredSecrets: ['PLANE_BASE_URL', 'PLANE_WORKSPACE_SLUG', 'PLANE_API_KEY'],
+            enabled: true,
+            lastValidatedAt: validation.checkedAt,
+            mode: 'live',
+            targetSystem: 'plane',
+          };
+
           setConnectorConfigs((current) => ({
             ...current,
-            plane: {
-              ...current.plane,
-              configuredSecrets: ['PLANE_BASE_URL', 'PLANE_WORKSPACE_SLUG', 'PLANE_API_KEY'],
-              enabled: true,
-              lastValidatedAt: validation.checkedAt,
-              mode: 'live',
-              targetSystem: 'plane',
-            },
+            plane: nextConfig,
           }));
+          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
         }
       })
       .catch((error: unknown) => {
@@ -2151,28 +2182,34 @@ function App() {
     targetSystem: ProjectManagementTargetSystem,
     mode: ProjectManagementConnectorConfig['mode'],
   ) => {
+    const nextConfig: ProjectManagementConnectorConfig = {
+      ...(connectorConfigs[targetSystem] ?? {
+        targetSystem,
+        enabled: true,
+        configuredSecrets: [],
+        ownerRole: 'platform-admin',
+      }),
+      mode,
+    };
+
     setConnectorConfigs((current) => ({
       ...current,
-      [targetSystem]: {
-        ...(current[targetSystem] ?? {
-          targetSystem,
-          enabled: true,
-          configuredSecrets: [],
-          ownerRole: 'platform-admin',
-        }),
-        mode,
-      },
+      [targetSystem]: nextConfig,
     }));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
   };
 
   const handleToggleConnectorEnabled = (targetSystem: ProjectManagementTargetSystem) => {
+    const nextConfig: ProjectManagementConnectorConfig = {
+      ...connectorConfigs[targetSystem],
+      enabled: !connectorConfigs[targetSystem].enabled,
+    };
+
     setConnectorConfigs((current) => ({
       ...current,
-      [targetSystem]: {
-        ...current[targetSystem],
-        enabled: !current[targetSystem].enabled,
-      },
+      [targetSystem]: nextConfig,
     }));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
   };
 
   const handleWorkOrderTransition = (
