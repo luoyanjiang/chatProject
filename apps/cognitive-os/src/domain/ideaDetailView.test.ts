@@ -52,6 +52,27 @@ describe('idea detail view model', () => {
     });
     expect(viewModel.discussion.messages.length).toBeGreaterThan(0);
     expect(viewModel.evidence.items.map((item) => item.label)).toContain('3 个客户反馈内部审批材料不足');
+    expect(viewModel.evidenceGraph.nodeRefs).toContain('evidence:ev-1');
+    expect(viewModel.evidenceGraph.links[0]).toMatchObject({
+      relationship: 'supports',
+    });
+    expect(viewModel.hypothesisLedger.hypotheses.map((hypothesis) => hypothesis.statement)).toContain(
+      '行业化 ROI 材料能提高 champion 内部推动能力',
+    );
+    expect(viewModel.hypothesisLedger.hypotheses[0].reactionSummary).toEqual({
+      counterEvidence: expect.any(Number),
+      questions: expect.any(Number),
+      support: expect.any(Number),
+    });
+    expect(viewModel.maturity.dimensions.map((dimension) => dimension.key)).toEqual([
+      'evidence_strength',
+      'problem_clarity',
+      'knowledge_support',
+      'counter_evidence_coverage',
+      'experiment_feasibility',
+      'business_value',
+    ]);
+    expect(viewModel.maturity.overall).toBeGreaterThan(60);
     expect(viewModel.research.canRunAiResearch).toBe(true);
     expect(viewModel.handoff.documentCount).toBe(handoff.documents.length);
     expect(viewModel.analysis.metricSqlSnippets[0]).toContain('SELECT metric_date');

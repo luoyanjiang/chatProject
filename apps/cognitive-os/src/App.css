@@ -2076,6 +2076,23 @@
   margin: 10px 0 12px;
 }
 
+.reaction-strip.compact {
+  margin: 0;
+}
+
+.reaction-strip.compact span {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .reaction-button {
   min-height: 30px;
   display: inline-flex;
@@ -2143,6 +2160,92 @@
   font-size: 18px;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+.idea-evidence-workspace {
+  display: grid;
+  gap: 18px;
+}
+
+.idea-maturity-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.maturity-card,
+.hypothesis-row,
+.evidence-node {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.maturity-card div,
+.hypothesis-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.maturity-card strong,
+.maturity-card span,
+.hypothesis-row strong,
+.hypothesis-row span,
+.evidence-node strong,
+.evidence-node span {
+  display: block;
+}
+
+.maturity-card strong,
+.hypothesis-row strong,
+.evidence-node strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.maturity-card span,
+.hypothesis-row span,
+.evidence-node span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.maturity-card p {
+  margin: 9px 0 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hypothesis-list,
+.evidence-graph-list {
+  display: grid;
+  gap: 10px;
+}
+
+.evidence-graph-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.evidence-node.evidence {
+  border-color: #bde8df;
+  background: #f0fdfa;
+}
+
+.evidence-node.hypothesis {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+}
+
+.evidence-node.risk {
+  border-color: #fed7aa;
+  background: #fff7ed;
 }
 
 .review-health {
@@ -3435,6 +3538,8 @@ button:focus-visible {
   .opportunity-radar-layout,
   .opportunity-row,
   .opportunity-score-grid,
+  .idea-maturity-grid,
+  .evidence-graph-list,
   .review-summary,
   .work-order-summary,
   .connector-job-summary,
@@ -3491,6 +3596,7 @@ button:focus-visible {
   .workstream-heading,
   .task-card-header,
   .stage-gate-row,
+  .hypothesis-row,
     .handoff-row,
     .handoff-operation-step,
   .worker-command-bar,

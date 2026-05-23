@@ -5739,14 +5739,67 @@ function IdeaWorkspacePanel({
       )}
 
       {activeTab === 'evidence' && (
-        <StructuredList
-          items={[
-            ['证据', idea.evidence.map((item) => item.label).join('；')],
-            ['假设', idea.assumptions.map((item) => `${item.label}(${item.status})`).join('；')],
-            ['风险', idea.risks.join('；')],
-            ['知识引用', idea.knowledgeLinks.join('、') || '暂无'],
-          ]}
-        />
+        <div className="idea-evidence-workspace">
+          <section>
+            <div className="channel-card-header compact">
+              <Gauge size={17} aria-hidden="true" />
+              <h3>成熟度解释</h3>
+              <span>{ideaDetail.maturity.overall}/100</span>
+            </div>
+            <div className="idea-maturity-grid">
+              {ideaDetail.maturity.dimensions.map((dimension) => (
+                <article className="maturity-card" key={dimension.key}>
+                  <div>
+                    <strong>{dimension.label}</strong>
+                    <span>{dimension.score}/100</span>
+                  </div>
+                  <p>{dimension.rationale}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <div className="channel-card-header compact">
+              <ListChecks size={17} aria-hidden="true" />
+              <h3>假设台账</h3>
+              <span>
+                {ideaDetail.hypothesisLedger.supportedCount} 支持 · {ideaDetail.hypothesisLedger.unresolvedCount} 待证
+              </span>
+            </div>
+            <div className="hypothesis-list">
+              {ideaDetail.hypothesisLedger.hypotheses.map((hypothesis) => (
+                <article className="hypothesis-row" key={hypothesis.id}>
+                  <div>
+                    <strong>{hypothesis.statement}</strong>
+                    <span>{hypothesis.status} · 证据 {hypothesis.evidenceRefs.length} · 反证 {hypothesis.counterEvidenceRefs.length}</span>
+                  </div>
+                  <div className="reaction-strip compact">
+                    <span>赞 {hypothesis.reactionSummary.support}</span>
+                    <span>疑问 {hypothesis.reactionSummary.questions}</span>
+                    <span>反例 {hypothesis.reactionSummary.counterEvidence}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <div className="channel-card-header compact">
+              <Network size={17} aria-hidden="true" />
+              <h3>证据图谱</h3>
+              <span>{ideaDetail.evidenceGraph.links.length} 关系</span>
+            </div>
+            <div className="evidence-graph-list">
+              {ideaDetail.evidenceGraph.nodes.slice(0, 8).map((node) => (
+                <article className={`evidence-node ${node.type}`} key={node.id}>
+                  <strong>{node.label}</strong>
+                  <span>{node.type}</span>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
 
       {activeTab === 'research' && (
