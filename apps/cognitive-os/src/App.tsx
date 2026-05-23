@@ -209,6 +209,7 @@ import {
   reviewKnowledgeCandidate,
   retryProjectManagementConnectorJob,
   resolveAiEventPanelState,
+  resolveProjectKnowledgeConflictRefs,
   runProjectManagementConnectorJob,
   summarizeProjectManagementConnectorJobs,
   summarizeProductionWorkOrders,
@@ -891,8 +892,14 @@ function App() {
     ...draftProjectPackage,
     status: projectStatuses[activeWorkflowIdea.id] ?? draftProjectPackage.status,
   };
+  const activeKnowledgeConflictRefs = resolveProjectKnowledgeConflictRefs({
+    idea: activeWorkflowIdea,
+    interactions: knowledgeInteractionRecords,
+    opportunity: activeWorkflowOpportunity,
+  });
   const qualityGate = evaluateProjectQualityGate(activeWorkflowIdea, {
     evidenceGraph: projectPackage.evidenceGraph,
+    knowledgeConflictRefs: activeKnowledgeConflictRefs,
   });
   const generatedIdeaResearchDossier = buildIdeaResearchDossier(activeWorkflowIdea, cognitiveDiffRows, knowledgeCandidates);
   const ideaResearchDossier: IdeaResearchDossier = {
@@ -6579,6 +6586,11 @@ function PackageView({
             </div>
           ))}
         </div>
+        {qualityGate.knowledgeConflictRefs.length > 0 && (
+          <p className="notice-text">
+            知识冲突引用：{qualityGate.knowledgeConflictRefs.join('、')}
+          </p>
+        )}
       </div>
 
       <div className="panel">

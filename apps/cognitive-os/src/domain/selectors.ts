@@ -35,6 +35,7 @@ import type {
   IdeaResearchRecommendation,
   IdeaRecord,
   KnowledgeCandidate,
+  KnowledgeInteractionRecord,
   LearningLoopReview,
   LearningReviewAction,
   ProjectManagementAdapterPayload,
@@ -1138,6 +1139,49 @@ export type ProjectQualityGateContext = Pick<
   'evidenceGraph' | 'hypotheses' | 'knowledgeConflictRefs'
 >;
 
+const knowledgeConflictKeywords = ['冲突', 'conflict', 'contradiction', '不一致'];
+
+const hasKnowledgeConflictSignal = (record: KnowledgeInteractionRecord) =>
+  record.status === 'failed' ||
+  knowledgeConflictKeywords.some((keyword) => record.summary.toLocaleLowerCase().includes(keyword));
+
+const hasSharedKnowledgeRef = (recordRefs: string[], projectRefs: Set<string>) =>
+  recordRefs.some((ref) => projectRefs.has(ref));
+
+export function resolveProjectKnowledgeConflictRefs({
+  idea,
+  interactions,
+  opportunity,
+}: {
+  idea: IdeaRecord;
+  interactions: KnowledgeInteractionRecord[];
+  opportunity?: Opportunity;
+}) {
+  const projectKnowledgeRefs = new Set([
+    ...idea.knowledgeLinks,
+    ...(opportunity?.ontologyRefs ?? []),
+    ...(opportunity?.knowledgeInteractionIds ?? []),
+  ]);
+
+  return uniqueStrings(
+    interactions
+      .filter((record) => {
+        if (!hasKnowledgeConflictSignal(record)) {
+          return false;
+        }
+
+        return (
+          Boolean(opportunity && record.opportunityId === opportunity.id) ||
+          Boolean(opportunity?.knowledgeInteractionIds.includes(record.id)) ||
+          hasSharedKnowledgeRef(record.ontologyRefs, projectKnowledgeRefs) ||
+          hasSharedKnowledgeRef(record.knowledgeBaseRef ? [record.knowledgeBaseRef] : [], projectKnowledgeRefs) ||
+          record.sourceRefs.some((ref) => ref.includes(idea.id))
+        );
+      })
+      .map((record) => record.id),
+  );
+}
+
 const signalMatchesIdeaOrOpportunity = (signal: Signal, idea: IdeaRecord, opportunity?: Opportunity) =>
   signal.relatedIdeaIds.includes(idea.id) ||
   signal.channelIds.includes(idea.sourceChannelId) ||
@@ -1460,6 +1504,7 @@ export function evaluateProjectQualityGate(
   return {
     canCreateDraft: blockers.length === 0,
     blockers,
+    knowledgeConflictRefs,
     checks,
   };
 }

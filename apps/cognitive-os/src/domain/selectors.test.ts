@@ -36,6 +36,7 @@ import {
   reviewChannelKnowledgePacket,
   reviewChannelIdeaCandidate,
   completeIdeaResearchDossier,
+  resolveProjectKnowledgeConflictRefs,
   retryProjectManagementConnectorJob,
   resolveAiEventPanelState,
   runProjectManagementConnectorJob,
@@ -59,6 +60,7 @@ import type {
   EvidenceGraph,
   HypothesisRecord,
   IdeaRecord,
+  KnowledgeInteractionRecord,
   Opportunity,
   PostLaunchAnalysisModel,
   Signal,
@@ -1438,6 +1440,82 @@ describe('evaluateProjectQualityGate', () => {
 
     expect(gate.canCreateDraft).toBe(false);
     expect(gate.blockers).toContain('假设台账已生成');
+    expect(gate.blockers).toContain('知识库冲突已清理');
+  });
+
+  it('derives project quality blockers from related failed knowledge interactions', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['ontology:budget-approval'],
+      productType: '运营实验型',
+    };
+    const opportunity: Opportunity = {
+      id: 'opp-roi',
+      title: 'ROI 证明机会',
+      summary: '中型客户预算审批需要更可信材料。',
+      status: 'validating',
+      channelIds: ['channel-sales'],
+      signalIds: ['signal-roi'],
+      sourceRefs: [],
+      evidenceRefs: ['ev-1'],
+      ontologyRefs: ['ontology:budget-approval'],
+      relatedIdeaIds: ['idea-roi'],
+      hypothesisIds: ['hyp-roi'],
+      knowledgeInteractionIds: ['knowledge-interaction-conflict'],
+      heatScore: 82,
+      evidenceStrength: 0.8,
+      knowledgeSupport: 0.7,
+      businessImpact: 0.85,
+      riskLevel: 'L1',
+      createdAt: '2026-05-21T10:00:00.000Z',
+      updatedAt: '2026-05-21T10:00:00.000Z',
+    };
+    const interactions: KnowledgeInteractionRecord[] = [
+      {
+        id: 'knowledge-interaction-conflict',
+        direction: 'knowledge_to_cognitive_os',
+        status: 'failed',
+        summary: '知识库发现“预算委员会”在 B2C 和 C2B 本体中的定义冲突。',
+        channelId: 'channel-sales',
+        opportunityId: 'opp-roi',
+        knowledgeBaseRef: 'ontology:budget-approval',
+        ontologyRefs: ['ontology:budget-approval'],
+        sourceRefs: ['idea:idea-roi'],
+        createdAt: '2026-05-21T10:00:00.000Z',
+        updatedAt: '2026-05-21T10:00:00.000Z',
+      },
+      {
+        id: 'knowledge-interaction-unrelated',
+        direction: 'knowledge_to_cognitive_os',
+        status: 'failed',
+        summary: '知识库发现不相关频道的本体冲突。',
+        channelId: 'channel-product',
+        opportunityId: 'opp-unrelated',
+        ontologyRefs: ['ontology:unrelated'],
+        sourceRefs: ['idea:idea-other'],
+        createdAt: '2026-05-21T10:00:00.000Z',
+        updatedAt: '2026-05-21T10:00:00.000Z',
+      },
+    ];
+
+    const conflictRefs = resolveProjectKnowledgeConflictRefs({
+      idea,
+      interactions,
+      opportunity,
+    });
+    const gate = evaluateProjectQualityGate(idea, { knowledgeConflictRefs: conflictRefs });
+
+    expect(conflictRefs).toEqual(['knowledge-interaction-conflict']);
+    expect(gate.canCreateDraft).toBe(false);
     expect(gate.blockers).toContain('知识库冲突已清理');
   });
 });

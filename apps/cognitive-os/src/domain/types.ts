@@ -696,6 +696,7 @@ export interface CognitiveDiff {
 export interface ProjectQualityGate {
   canCreateDraft: boolean;
   blockers: string[];
+  knowledgeConflictRefs: string[];
   checks: Array<{
     label: string;
     passed: boolean;
