@@ -540,6 +540,36 @@ const persistChannelMemberRemovalResources = async ({
   return receipt;
 };
 
+const persistGovernanceApprovalRequestResources = async ({
+  outboxItem,
+  repository,
+  workspaceId,
+}: {
+  outboxItem: WorkflowOutboxItem;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-governance-approval-request-${outboxItem.id}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:governance-approval-request:${workspaceId}:${outboxItem.idempotencyKey}`,
+    operation: '创建频道治理审批请求',
+    startedAt: outboxItem.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-request-outbox-${outboxItem.id}`,
+        'workflow_outbox_items',
+        outboxItem,
+        outboxItem.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
   result,
@@ -872,8 +902,8 @@ const governanceForbiddenApprovalResponse = async ({
   channelId,
   requestPayload,
   requestedActionLabel,
+  repository,
   snapshot,
-  store,
   targetId,
   targetType,
   workspaceId,
@@ -885,8 +915,8 @@ const governanceForbiddenApprovalResponse = async ({
   now: string;
   requestPayload?: Record<string, unknown>;
   requestedActionLabel: string;
+  repository: CognitiveOsResourceRepository;
   snapshot: CognitiveOsSnapshot;
-  store: WorkspaceStore;
   targetId: string;
   targetType: string;
   workspaceId: string;
@@ -902,16 +932,22 @@ const governanceForbiddenApprovalResponse = async ({
     },
     now,
   );
-  const updatedSnapshot = await store.putSnapshot(workspaceId, {
+  const receipt = await persistGovernanceApprovalRequestResources({
+    outboxItem,
+    repository,
+    workspaceId,
+  });
+  const updatedSnapshot = {
     ...snapshot,
     workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, [outboxItem]),
-  });
+  };
 
   return jsonResponse(
     {
       error: governanceDecision.reason,
       governanceDecision,
       outboxItem,
+      receipt,
       snapshot: updatedSnapshot,
     },
     403,
@@ -1174,9 +1210,9 @@ export function createCognitiveOsBackendService(
               memberName: body.memberName,
               role: body.role,
             },
+            repository: resourceRepository,
             requestedActionLabel: `邀请${body.memberName}加入频道`,
             snapshot,
-            store,
             targetId: channelId,
             targetType: 'ChannelMember',
             workspaceId,
@@ -1371,8 +1407,8 @@ export function createCognitiveOsBackendService(
                   ? `调整${member.name} AI 角色`
                   : `调整${member.name}频道角色`
                 : `移出${member.name}频道`,
+            repository: resourceRepository,
             snapshot,
-            store,
             targetId: member.id,
             targetType: 'ChannelMember',
             workspaceId,

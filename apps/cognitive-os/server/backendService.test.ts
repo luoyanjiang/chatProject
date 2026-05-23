@@ -1229,6 +1229,68 @@ describe('cognitive os backend service', () => {
     ]);
   });
 
+  it('persists governance approval requests through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-governance-request-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-governance-request-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-request-resource/channels/channel-sales/invitations', {
+        actorId: 'member-product',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const invitePayload = await readJson<{
+      governanceDecision: { allowed: boolean; operation: string };
+      outboxItem: { id: string; kind: string; sourceType: string };
+      receipt?: { id: string; status: string };
+    }>(invited);
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-governance-request-resource',
+      'workflow_outbox_items',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-governance-request-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-governance-request-resource');
+
+    expect(invited.status).toBe(403);
+    expect(invitePayload.governanceDecision).toMatchObject({
+      allowed: false,
+      operation: 'channel_member_invite',
+    });
+    expect(invitePayload.outboxItem).toMatchObject({
+      id: 'outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+      kind: 'human_approval',
+      sourceType: 'GovernanceDecision',
+    });
+    expect(invitePayload.receipt).toMatchObject({
+      id: 'resource-batch-governance-approval-request-outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+      status: 'succeeded',
+    });
+    expect(resourceOutboxItems.map((item) => item.id)).toContain(invitePayload.outboxItem.id);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-governance-approval-request-outbox-human_approval-governance-channel_member_invite-channel-sales-channel-sales',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.workflowOutboxItems).toHaveLength(0);
+  });
+
   it('lets channel admins decide queued governance approval requests', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
