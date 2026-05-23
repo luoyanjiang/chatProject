@@ -303,7 +303,77 @@ const loadGovernanceApprovalDecisionSnapshot = async (
   };
 };
 
+const loadChannelParticipantMutationSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, channelMembers, channelMessages, channels] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
+
+const persistChannelInvitationResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ChannelParticipantMutationResult;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-invitation-${result.member.id}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:channel-invitation:${workspaceId}:${result.member.id}`,
+    operation: '邀请频道成员',
+    startedAt: result.message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-channel-${result.channel.id}`,
+        'channels',
+        result.channel,
+        result.channel.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-member-${result.member.id}`,
+        'channel_members',
+        result.member,
+        result.member.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-message-${result.message.id}`,
+        'channel_messages',
+        result.message,
+        result.message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
 
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
@@ -931,7 +1001,7 @@ export function createCognitiveOsBackendService(
         }
 
         const [workspaceId, channelId] = [channelInvitationCreateMatch[1], channelInvitationCreateMatch[2]];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
         const actor = snapshot.channelMembers.find((member) => member.id === body.actorId && member.channelId === channelId);
 
@@ -969,23 +1039,49 @@ export function createCognitiveOsBackendService(
         }
 
         try {
-          return jsonResponse(
-            await persistChannelParticipantMutation(
-              store,
-              workspaceId,
-              snapshot,
-              inviteHumanMemberToChannel({
-                actorId: actor.id,
-                actorName: actor.name,
-                channel,
-                existingMembers: snapshot.channelMembers,
-                memberName: body.memberName,
-                now: now(),
-                role: body.role,
-              }),
-            ),
-          );
+          const result = inviteHumanMemberToChannel({
+            actorId: actor.id,
+            actorName: actor.name,
+            channel,
+            existingMembers: snapshot.channelMembers,
+            memberName: body.memberName,
+            now: now(),
+            role: body.role,
+          });
+          const receipt = await persistChannelInvitationResources({
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            member: result.member,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelMembers: [
+                result.member,
+                ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
+              ],
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+              channels: snapshot.channels.map((channel) =>
+                channel.id === result.channel.id ? result.channel : channel,
+              ),
+            },
+          });
         } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation failed.' }, 400);
         }
       }
