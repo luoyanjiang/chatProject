@@ -167,6 +167,7 @@ import {
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
 } from './domain/opportunityRadar';
+import { buildValidationDossier } from './domain/validationLab';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -4582,6 +4583,23 @@ function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; mod
   );
 }
 
+function ValidationSection({ items, title }: { items: string[]; title: string }) {
+  return (
+    <section className="validation-section">
+      <h4>{title}</h4>
+      {items.length === 0 ? (
+        <p>暂无</p>
+      ) : (
+        <ul>
+          {items.slice(0, 4).map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function ChannelDailyInsightPanel({
   externalScannerJobs,
   externalSources,
@@ -5669,6 +5687,11 @@ function IdeaWorkspacePanel({
   );
   const handoffTargetLabel =
     handoffTargetOptions.find((option) => option.key === handoffTargetSystem)?.label ?? handoffTargetSystem;
+  const validationDossier = buildValidationDossier({
+    idea,
+    ideaDetail,
+    researchDossier,
+  });
 
   return (
     <div className="panel wide">
@@ -5804,6 +5827,32 @@ function IdeaWorkspacePanel({
 
       {activeTab === 'research' && (
         <>
+          <div className="validation-dossier">
+            <div className="channel-card-header compact">
+              <ShieldCheck size={17} aria-hidden="true" />
+              <h3>验证档案</h3>
+              <span>{validationDossier.status}</span>
+            </div>
+            <div className="validation-section-grid">
+              <ValidationSection title="事实" items={validationDossier.facts} />
+              <ValidationSection title="证据主张" items={validationDossier.evidenceBackedClaims} />
+              <ValidationSection title="AI 推断" items={validationDossier.aiInferences} />
+              <ValidationSection title="未知问题" items={validationDossier.openQuestions} />
+              <ValidationSection title="反证" items={validationDossier.counterEvidence} />
+              <ValidationSection title="建议" items={[validationDossier.recommendation.rationale]} />
+            </div>
+            <div className="experiment-card-list">
+              {validationDossier.experimentCards.map((card) => (
+                <article className="experiment-card" key={card.id}>
+                  <div>
+                    <strong>{card.title}</strong>
+                    <span>{card.status} · {card.successMetric}</span>
+                  </div>
+                  <p>{card.method}</p>
+                </article>
+              ))}
+            </div>
+          </div>
           <div className="research-summary">
             <div>
               <span>可行性</span>

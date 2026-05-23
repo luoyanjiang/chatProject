@@ -1,0 +1,201 @@
+import type { HypothesisLedgerViewModel, IdeaDetailViewModel } from './ideaDetailView';
+import type { IdeaRecord, IdeaResearchDossier, IdeaResearchRecommendation } from './types';
+
+export type ValidationDossierStatus = 'draft' | 'ready_for_review' | 'confirmed' | 'rejected';
+export type ExperimentCardStatus = 'proposed' | 'approved' | 'running' | 'completed' | 'rejected';
+
+export interface ExperimentCard {
+  id: string;
+  dossierId: string;
+  title: string;
+  hypothesisId?: string;
+  method: string;
+  successMetric: string;
+  status: ExperimentCardStatus;
+}
+
+export interface ValidationDossier {
+  id: string;
+  ideaId: string;
+  title: string;
+  status: ValidationDossierStatus;
+  facts: string[];
+  evidenceBackedClaims: string[];
+  aiInferences: string[];
+  openQuestions: string[];
+  counterEvidence: string[];
+  risks: string[];
+  recommendation: {
+    decision: IdeaResearchRecommendation;
+    rationale: string;
+  };
+  experimentCards: ExperimentCard[];
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export interface BuildValidationDossierInput {
+  idea: IdeaRecord;
+  ideaDetail: Pick<Partial<IdeaDetailViewModel>, 'hypothesisLedger' | 'maturity'> & {
+    hypothesisLedger?: HypothesisLedgerViewModel;
+  };
+  researchDossier: IdeaResearchDossier;
+  now?: string;
+}
+
+export interface ValidationDossierReviewResult {
+  dossier: ValidationDossier;
+  canAdvanceIdea: boolean;
+  blocker?: string;
+}
+
+const compactId = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 96);
+
+const buildExperimentCards = ({
+  dossierId,
+  idea,
+  hypothesisLedger,
+  researchDossier,
+}: {
+  dossierId: string;
+  idea: IdeaRecord;
+  hypothesisLedger?: HypothesisLedgerViewModel;
+  researchDossier: IdeaResearchDossier;
+}): ExperimentCard[] => {
+  const unresolvedHypotheses =
+    hypothesisLedger?.hypotheses.filter((hypothesis) => ['draft', 'researching'].includes(hypothesis.status)) ?? [];
+  const hypothesisCards = unresolvedHypotheses.map((hypothesis, index) => ({
+    id: `experiment-${dossierId}-${index + 1}`,
+    dossierId,
+    title: `验证假设：${hypothesis.statement}`,
+    hypothesisId: hypothesis.id,
+    method: researchDossier.suggestedExperiments[index] ?? '设计小流量业务实验，观察关键转化指标变化。',
+    successMetric: idea.successMetrics[index] ?? idea.successMetrics[0] ?? '验证通过率',
+    status: 'proposed' as const,
+  }));
+
+  if (hypothesisCards.length > 0) {
+    return hypothesisCards;
+  }
+
+  return researchDossier.suggestedExperiments.slice(0, 2).map((experiment, index) => ({
+    id: `experiment-${dossierId}-${index + 1}`,
+    dossierId,
+    title: experiment,
+    method: experiment,
+    successMetric: idea.successMetrics[index] ?? idea.successMetrics[0] ?? '实验达成率',
+    status: 'proposed',
+  }));
+};
+
+export function buildValidationDossier({
+  idea,
+  ideaDetail,
+  now = new Date(0).toISOString(),
+  researchDossier,
+}: BuildValidationDossierInput): ValidationDossier {
+  const dossierId = `validation-dossier-${compactId(idea.id)}`;
+  const supportedHypotheses =
+    ideaDetail.hypothesisLedger?.hypotheses.filter((hypothesis) => ['supported', 'validated'].includes(hypothesis.status)) ??
+    [];
+  const unresolvedHypotheses =
+    ideaDetail.hypothesisLedger?.hypotheses.filter((hypothesis) => ['draft', 'researching'].includes(hypothesis.status)) ??
+    [];
+  const counterEvidenceFromHypotheses =
+    ideaDetail.hypothesisLedger?.hypotheses.flatMap((hypothesis) => hypothesis.counterEvidenceRefs) ?? [];
+
+  return {
+    id: dossierId,
+    ideaId: idea.id,
+    title: `${idea.title}验证档案`,
+    status: 'ready_for_review',
+    facts: [
+      `来源频道：${idea.sourceChannelId}`,
+      `当前状态：${idea.status}`,
+      ...idea.evidence.map((evidence) => evidence.label),
+    ],
+    evidenceBackedClaims: [
+      ...supportedHypotheses.map((hypothesis) => hypothesis.statement),
+      ...researchDossier.keyFindings.slice(0, 2),
+    ],
+    aiInferences: [
+      researchDossier.feasibility.rationale,
+      ...(ideaDetail.maturity ? [`成熟度 ${ideaDetail.maturity.overall}/100。`] : []),
+    ],
+    openQuestions: researchDossier.researchQuestions,
+    counterEvidence: [...idea.risks, ...counterEvidenceFromHypotheses],
+    risks: idea.risks,
+    recommendation: {
+      decision: researchDossier.feasibility.recommendation,
+      rationale:
+        unresolvedHypotheses.length > 0
+          ? `仍有 ${unresolvedHypotheses.length} 个假设需要实验验证。`
+          : researchDossier.feasibility.rationale,
+    },
+    experimentCards: buildExperimentCards({
+      dossierId,
+      idea,
+      hypothesisLedger: ideaDetail.hypothesisLedger,
+      researchDossier,
+    }),
+    createdAt: now,
+  };
+}
+
+export function reviewValidationDossier(
+  dossier: ValidationDossier,
+  {
+    decision,
+    now = new Date(0).toISOString(),
+    reviewer,
+  }: {
+    decision: 'advance' | 'confirm' | 'reject';
+    now?: string;
+    reviewer?: string;
+  },
+): ValidationDossierReviewResult {
+  if (decision === 'advance' && dossier.status !== 'confirmed') {
+    return {
+      dossier,
+      canAdvanceIdea: false,
+      blocker: '需要人类确认后才能推进 Idea 状态。',
+    };
+  }
+
+  if (decision === 'reject') {
+    return {
+      dossier: {
+        ...dossier,
+        status: 'rejected',
+        reviewedAt: now,
+        reviewedBy: reviewer,
+      },
+      canAdvanceIdea: false,
+      blocker: '验证档案已被驳回。',
+    };
+  }
+
+  if (decision === 'confirm') {
+    return {
+      dossier: {
+        ...dossier,
+        status: 'confirmed',
+        reviewedAt: now,
+        reviewedBy: reviewer,
+      },
+      canAdvanceIdea: true,
+    };
+  }
+
+  return {
+    dossier,
+    canAdvanceIdea: true,
+  };
+}

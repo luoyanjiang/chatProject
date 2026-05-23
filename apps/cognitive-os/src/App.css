@@ -2601,6 +2601,71 @@ meter {
   margin-bottom: 14px;
 }
 
+.validation-dossier {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.validation-section-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.validation-section,
+.experiment-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.validation-section h4 {
+  margin: 0 0 8px;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.validation-section ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.validation-section li,
+.validation-section p,
+.experiment-card p,
+.experiment-card span {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.validation-section p,
+.experiment-card p {
+  margin: 0;
+}
+
+.experiment-card-list {
+  display: grid;
+  gap: 10px;
+}
+
+.experiment-card strong,
+.experiment-card span {
+  display: block;
+}
+
+.experiment-card strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 .knowledge-gateway-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3541,6 +3606,7 @@ button:focus-visible {
   .idea-maturity-grid,
   .evidence-graph-list,
   .review-summary,
+  .validation-section-grid,
   .work-order-summary,
   .connector-job-summary,
   .connector-config-grid,

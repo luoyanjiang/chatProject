@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialCognitiveOsSnapshot } from './mockApi';
+import {
+  buildIdeaResearchDossier,
+  buildPostLaunchAnalysisModel,
+  buildPostLaunchReviewSession,
+  buildProductionPipeline,
+  buildProductionSystemStatusRecord,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildLearningLoopReview,
+  buildWorkOrderLearningEntries,
+  buildProductionWorkOrders,
+  buildReviewKnowledgeIntakePackage,
+} from './selectors';
+import { buildIdeaDetailViewModel } from './ideaDetailView';
+import {
+  buildValidationDossier,
+  reviewValidationDossier,
+} from './validationLab';
+
+describe('validation lab', () => {
+  it('builds a structured dossier that separates facts, evidence-backed claims, AI inferences and unknowns', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const channel = snapshot.channels.find((item) => item.id === idea.sourceChannelId) ?? snapshot.channels[0];
+    const researchDossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const projectPackage = buildProjectInitiationPackage(idea);
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const learningEntries = buildWorkOrderLearningEntries(workOrders);
+    const learningLoop = buildLearningLoopReview(projectPackage, pipeline, learningEntries);
+    const productionStatus = buildProductionSystemStatusRecord(projectPackage, pipeline, undefined, workOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, productionStatus);
+    const reviewSession = buildPostLaunchReviewSession(projectPackage, analysis, learningLoop);
+    const intakePackage = buildReviewKnowledgeIntakePackage(reviewSession, analysis, learningEntries);
+    const ideaDetail = buildIdeaDetailViewModel({
+      analysis,
+      channel,
+      handoff,
+      idea,
+      messages: snapshot.channelMessages,
+      researchDossier,
+      reviewKnowledgeIntakePackage: intakePackage,
+      reviewSession,
+    });
+
+    const dossier = buildValidationDossier({
+      idea,
+      ideaDetail,
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier).toMatchObject({
+      id: 'validation-dossier-idea-roi',
+      ideaId: 'idea-roi',
+      status: 'ready_for_review',
+    });
+    expect(dossier.facts.length).toBeGreaterThan(0);
+    expect(dossier.evidenceBackedClaims.length).toBeGreaterThan(0);
+    expect(dossier.aiInferences.length).toBeGreaterThan(0);
+    expect(dossier.openQuestions).toEqual(researchDossier.researchQuestions);
+    expect(dossier.counterEvidence.length).toBeGreaterThan(0);
+    expect(dossier.experimentCards.map((card) => card.status)).toContain('proposed');
+  });
+
+  it('requires human confirmation before a dossier can advance Idea state', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const researchDossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const dossier = buildValidationDossier({
+      idea,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [],
+          counterEvidenceCount: 0,
+          supportedCount: 0,
+          unresolvedCount: 0,
+        },
+      },
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(reviewValidationDossier(dossier, { decision: 'advance', now: '2026-05-23T11:06:00.000Z' })).toMatchObject({
+      canAdvanceIdea: false,
+      blocker: '需要人类确认后才能推进 Idea 状态。',
+      dossier: {
+        status: 'ready_for_review',
+      },
+    });
+    expect(
+      reviewValidationDossier(dossier, {
+        decision: 'confirm',
+        reviewer: '频道管理员',
+        now: '2026-05-23T11:07:00.000Z',
+      }),
+    ).toMatchObject({
+      canAdvanceIdea: true,
+      dossier: {
+        reviewedBy: '频道管理员',
+        status: 'confirmed',
+      },
+    });
+  });
+});
