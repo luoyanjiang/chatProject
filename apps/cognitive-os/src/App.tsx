@@ -7207,43 +7207,38 @@ function ConnectorJobsView({
             <strong>{operationsOverview.resourceMutationSummary.latestReceiptId ?? '无'}</strong>
           </div>
         </div>
-        {operationsOverview.recentResourceMutationReceipts.length === 0 ? (
+        {operationsOverview.resourceMutationAuditTrail.length === 0 ? (
           <p className="body-copy">暂无资源写入批次回执。频道、成员、信息源和 connector 的资源化写入会在这里留下批次审计。</p>
         ) : (
           <div className="worker-cycle-list">
-            {operationsOverview.recentResourceMutationReceipts.map((receipt) => {
-              const failedStep = receipt.steps.find((step) => step.status === 'failed');
-
-              return (
-                <article className="connector-job-row" key={receipt.id}>
-                  <div className="connector-job-main">
-                    <div className="connector-job-heading">
-                      <div>
-                        <h3>{receipt.operation}</h3>
-                        <p>{receipt.id} · {receipt.completedAt}</p>
-                      </div>
-                      <Badge tone={resourceMutationReceiptTone[receipt.status]}>{receipt.status}</Badge>
+            {operationsOverview.resourceMutationAuditTrail.map((entry) => (
+              <article className="connector-job-row" key={entry.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{entry.operation}</h3>
+                      <p>{entry.id} · {entry.completedAt}</p>
                     </div>
-                    <div className="connector-job-meta">
-                      <span>成功 {receipt.succeededCount}</span>
-                      <span>失败 {receipt.failedCount}</span>
-                      <span>跳过 {receipt.skippedCount}</span>
-                      <span>重复 {receipt.replayCount ?? 0}</span>
-                      <span>步骤 {receipt.steps.length}</span>
-                      {failedStep ? (
-                        <span>
-                          首错 {failedStep.id} · {failedStep.errorMessage ?? '未知错误'}
-                        </span>
-                      ) : receipt.lastReplayedAt ? (
-                        <span>最近重复 {receipt.lastReplayedAt}</span>
-                      ) : (
-                        <span>{receipt.idempotencyKey}</span>
-                      )}
-                    </div>
+                    <Badge tone={resourceMutationReceiptTone[entry.status]}>{entry.status}</Badge>
                   </div>
-                </article>
-              );
-            })}
+                  <div className="connector-job-meta">
+                    <span>成功 {entry.succeededCount}</span>
+                    <span>失败 {entry.failedCount}</span>
+                    <span>跳过 {entry.skippedCount}</span>
+                    <span>对象 {entry.affectedResourceCount}</span>
+                    <span>表 {entry.affectedTables.join(' / ') || '无'}</span>
+                    <span>{entry.replayLabel}</span>
+                    {entry.failedStepLabel ? (
+                      <span>首错 {entry.failedStepLabel}</span>
+                    ) : entry.skippedStepIds.length > 0 ? (
+                      <span>跳过 {entry.skippedStepIds.join(' / ')}</span>
+                    ) : (
+                      <span>{entry.idempotencyKey}</span>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </div>

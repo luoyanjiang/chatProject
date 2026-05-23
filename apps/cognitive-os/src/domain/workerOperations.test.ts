@@ -378,6 +378,26 @@ describe('worker operations overview', () => {
       'resource-batch-partial',
       'resource-batch-succeeded',
     ]);
+    expect(overview.resourceMutationAuditTrail).toEqual([
+      expect.objectContaining({
+        id: 'resource-batch-partial',
+        affectedResourceCount: 2,
+        affectedTables: ['channels', 'channel_members'],
+        health: 'critical',
+        failedStepLabel: 'upsert-member · channel_members:member-growth-admin · HTTP 409',
+        replayLabel: '无重复命中',
+        skippedStepIds: [],
+      }),
+      expect.objectContaining({
+        id: 'resource-batch-succeeded',
+        affectedResourceCount: 0,
+        affectedTables: [],
+        health: 'healthy',
+        failedStepLabel: undefined,
+        replayLabel: '重复命中 3 次，最近 resource-batch-succeeded-replay',
+        skippedStepIds: [],
+      }),
+    ]);
     expect(overview.failureSignals).toEqual([
       expect.objectContaining({
         id: 'resource-batch-partial',

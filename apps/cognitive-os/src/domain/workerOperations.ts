@@ -38,6 +38,24 @@ export interface ResourceMutationOperationsSummary {
   latestReceiptId?: string;
 }
 
+export interface ResourceMutationAuditTrailEntry {
+  id: string;
+  operation: string;
+  status: BackendResourceMutationBatchReceipt['status'];
+  completedAt: string;
+  health: WorkerOperationsHealth;
+  affectedTables: string[];
+  affectedResourceCount: number;
+  succeededCount: number;
+  failedCount: number;
+  skippedCount: number;
+  replayCount: number;
+  replayLabel: string;
+  failedStepLabel?: string;
+  skippedStepIds: string[];
+  idempotencyKey: string;
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -52,6 +70,7 @@ export interface WorkerOperationsOverview {
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
   recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
+  resourceMutationAuditTrail: ResourceMutationAuditTrailEntry[];
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
   failureSignals: WorkerOperationsFailureSignal[];
   governanceSummary: WorkerOperationsGovernanceSummary;
@@ -212,6 +231,45 @@ const summarizeResourceMutationReceipts = (
   };
 };
 
+const formatResourceMutationStep = (
+  step: BackendResourceMutationBatchReceipt['steps'][number] | undefined,
+) =>
+  step
+    ? `${step.id} · ${step.tableName}:${step.resourceId ?? 'unknown'}${step.errorMessage ? ` · ${step.errorMessage}` : ''}`
+    : undefined;
+
+const buildResourceMutationAuditTrail = (
+  receipts: BackendResourceMutationBatchReceipt[],
+): ResourceMutationAuditTrailEntry[] =>
+  sortResourceMutationReceipts(receipts)
+    .slice(0, 6)
+    .map((receipt) => {
+      const affectedTables = [...new Set(receipt.steps.map((step) => step.tableName))];
+      const failedStep = receipt.steps.find((step) => step.status === 'failed');
+      const replayCount = receipt.replayCount ?? 0;
+
+      return {
+        id: receipt.id,
+        operation: receipt.operation,
+        status: receipt.status,
+        completedAt: receipt.completedAt,
+        health: receipt.status === 'succeeded' ? 'healthy' : 'critical',
+        affectedTables,
+        affectedResourceCount: receipt.steps.length,
+        succeededCount: receipt.succeededCount,
+        failedCount: receipt.failedCount,
+        skippedCount: receipt.skippedCount,
+        replayCount,
+        replayLabel:
+          replayCount > 0
+            ? `重复命中 ${replayCount} 次${receipt.lastReplayBatchId ? `，最近 ${receipt.lastReplayBatchId}` : ''}`
+            : '无重复命中',
+        failedStepLabel: formatResourceMutationStep(failedStep),
+        skippedStepIds: receipt.steps.filter((step) => step.status === 'skipped').map((step) => step.id),
+        idempotencyKey: receipt.idempotencyKey,
+      };
+    });
+
 const highRiskAuditActions = new Set<AuditEvent['action']>([
   'action.approved',
   'project.approved',
@@ -319,6 +377,7 @@ export function buildWorkerOperationsOverview({
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
   const recentResourceMutationReceipts = sortResourceMutationReceipts(backendResourceMutationReceipts).slice(0, 6);
+  const resourceMutationAuditTrail = buildResourceMutationAuditTrail(backendResourceMutationReceipts);
   const dueOutboxRetryCount = workflowOutboxItems.filter((item) => isOutboxRetryDue(item, now)).length;
   const dueConnectorRetryCount = connectorJobs.filter((job) => isConnectorRetryDue(job, now)).length;
   const backendResourceFailureCount = auditEvents.filter((event) => event.action === 'backend_resource.mutation_failed').length;
@@ -356,6 +415,7 @@ export function buildWorkerOperationsOverview({
     agentRuntimeSummary,
     resourceMutationSummary,
     recentResourceMutationReceipts,
+    resourceMutationAuditTrail,
     outboxSummary,
     failureSignals: buildFailureSignals(
       workflowOutboxItems,
