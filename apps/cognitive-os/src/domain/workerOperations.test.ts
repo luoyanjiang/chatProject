@@ -273,4 +273,39 @@ describe('worker operations overview', () => {
       }),
     ]);
   });
+
+  it('surfaces backend resource mutation failures as operations failure signals', () => {
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-21T12:21:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+      auditEvents: [
+        {
+          id: 'audit-backend-resource-failed-mutation-create-channel-sales',
+          action: 'backend_resource.mutation_failed',
+          actor: 'Cognitive OS Client',
+          targetId: 'mutation-create-channel-sales',
+          targetType: 'BackendResourceMutation',
+          summary: '后端资源写入失败：创建频道（channels:channel-sales）- HTTP 503',
+          createdAt: '2026-05-21T12:20:00.000Z',
+        },
+      ],
+    });
+
+    expect(overview.health).toBe('attention');
+    expect(overview.failureSignals).toEqual([
+      {
+        id: 'audit-backend-resource-failed-mutation-create-channel-sales',
+        label: 'backend resource · mutation failed',
+        source: 'backend_resource',
+        reason: '后端资源写入失败：创建频道（channels:channel-sales）- HTTP 503',
+      },
+    ]);
+    expect(overview.governanceSummary.recentAuditTraces[0]).toMatchObject({
+      action: 'backend_resource.mutation_failed',
+      relatedRisk: 'high',
+    });
+  });
 });

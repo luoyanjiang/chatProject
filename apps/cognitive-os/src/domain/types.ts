@@ -631,6 +631,7 @@ export interface AuditEvent {
     | 'connector.job_succeeded'
     | 'connector.job_failed'
     | 'connector.job_retried'
+    | 'backend_resource.mutation_failed'
     | 'agent_runtime.daily_summary'
     | 'agent_runtime.discussion_intervention'
     | 'channel.ai_intervened'
@@ -678,7 +679,8 @@ export interface AuditEvent {
     | 'ChannelIdeaCandidate'
     | 'IdeaResearchDossier'
     | 'ExternalInformationSource'
-    | 'ExternalScannerJob';
+    | 'ExternalScannerJob'
+    | 'BackendResourceMutation';
   summary: string;
   createdAt: string;
 }

@@ -14,7 +14,7 @@ export type WorkerOperationsHealth = 'healthy' | 'attention' | 'critical';
 export interface WorkerOperationsFailureSignal {
   id: string;
   label: string;
-  source: 'workflow_outbox' | 'connector_job' | 'agent_runtime';
+  source: 'workflow_outbox' | 'connector_job' | 'agent_runtime' | 'backend_resource';
   reason: string;
   nextRetryAt?: string;
 }
@@ -103,6 +103,7 @@ const buildFailureSignals = (
   workflowOutboxItems: WorkflowOutboxItem[],
   connectorJobs: ProjectManagementConnectorJob[],
   agentRuntimeRuns: AgentRuntimeRun[],
+  auditEvents: AuditEvent[],
 ): WorkerOperationsFailureSignal[] => {
   const outboxSignals = workflowOutboxItems
     .filter((item) => item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter')
@@ -130,8 +131,16 @@ const buildFailureSignals = (
       source: 'agent_runtime' as const,
       reason: run.error ?? '等待 Agent Runtime 排查',
     }));
+  const backendResourceSignals = auditEvents
+    .filter((event) => event.action === 'backend_resource.mutation_failed')
+    .map((event) => ({
+      id: event.id,
+      label: 'backend resource · mutation failed',
+      source: 'backend_resource' as const,
+      reason: event.summary,
+    }));
 
-  return [...outboxSignals, ...connectorSignals, ...agentSignals].slice(0, 8);
+  return [...outboxSignals, ...connectorSignals, ...agentSignals, ...backendResourceSignals].slice(0, 8);
 };
 
 const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntimeOperationsSummary => {
@@ -153,6 +162,7 @@ const highRiskAuditActions = new Set<AuditEvent['action']>([
   'action.approved',
   'project.approved',
   'handoff.sent',
+  'backend_resource.mutation_failed',
   'connector.accepted',
   'governance.approval_approved',
   'governance.approval_rejected',
@@ -253,13 +263,15 @@ export function buildWorkerOperationsOverview({
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const dueOutboxRetryCount = workflowOutboxItems.filter((item) => isOutboxRetryDue(item, now)).length;
   const dueConnectorRetryCount = connectorJobs.filter((job) => isConnectorRetryDue(job, now)).length;
+  const backendResourceFailureCount = auditEvents.filter((event) => event.action === 'backend_resource.mutation_failed').length;
   const manualInterventionCount = outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked;
   const dueRetryCount = dueOutboxRetryCount + dueConnectorRetryCount;
   const hasFailedWork =
     outboxSummary.failed > 0 ||
     connectorSummary.failed > 0 ||
     connectorSummary.retryable > 0 ||
-    agentRuntimeSummary.failed > 0;
+    agentRuntimeSummary.failed > 0 ||
+    backendResourceFailureCount > 0;
   const health: WorkerOperationsHealth =
     manualInterventionCount > 0
       ? 'critical'
@@ -283,7 +295,7 @@ export function buildWorkerOperationsOverview({
     connectorSummary,
     agentRuntimeSummary,
     outboxSummary,
-    failureSignals: buildFailureSignals(workflowOutboxItems, connectorJobs, agentRuntimeRuns),
+    failureSignals: buildFailureSignals(workflowOutboxItems, connectorJobs, agentRuntimeRuns, auditEvents),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
     approvalHistory: buildApprovalHistory(workflowOutboxItems),
   };

@@ -63,6 +63,7 @@ import {
   persistInactiveChannelArchiveResources,
   type BackendResourceMutationApi,
 } from './domain/backendResourceMutations';
+import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
 import { persistWorkspaceSnapshot } from './domain/workspacePersistence';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
@@ -303,6 +304,12 @@ interface ChannelAiRoleRequest {
 }
 
 type ChannelInvitationDecision = 'accept' | 'reject' | 'revoke';
+
+interface BackendResourceMutationRunOptions {
+  operation: string;
+  resourceId?: string;
+  resourceTable: string;
+}
 
 const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
@@ -1238,12 +1245,27 @@ function App() {
     setIsAiEventPanelDismissed(false);
   };
 
-  const persistBackendResourceMutation = (mutation: (api: BackendResourceMutationApi) => Promise<unknown>) => {
+  const persistBackendResourceMutation = (
+    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+    options: BackendResourceMutationRunOptions,
+  ) => {
     if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
       return;
     }
 
-    void mutation(cognitiveOsResourceApi).catch(() => undefined);
+    void mutation(cognitiveOsResourceApi).catch((error: unknown) => {
+      const auditEvent = createBackendResourceMutationFailureAuditEvent({
+        actor: 'Cognitive OS Client',
+        createdAt: new Date().toISOString(),
+        error,
+        operation: options.operation,
+        resourceId: options.resourceId,
+        resourceTable: options.resourceTable,
+      });
+
+      addAuditEvent(auditEvent, { openPanel: true });
+      void cognitiveOsApi.appendAuditEvent(auditEvent).catch(() => undefined);
+    });
   };
 
   const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
@@ -1574,7 +1596,11 @@ function App() {
       [result.preference.channelId]: result.preference,
     }));
     addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelCreationResources(api, result));
+    persistBackendResourceMutation((api) => persistChannelCreationResources(api, result), {
+      operation: '创建频道资源包',
+      resourceId: result.channel.id,
+      resourceTable: 'channels/channel_members/channel_messages/audit_events',
+    });
 
     setSelectedChannelId(result.channel.id);
     setActiveChannelNavigationGroup(navigationGroup);
@@ -1624,7 +1650,11 @@ function App() {
     const nextChannels = channelRows.map((item) => (item.id === result.channel.id ? result.channel : item));
     setChannelRows(nextChannels);
     addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result));
+    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result), {
+      operation: '归档频道',
+      resourceId: result.channel.id,
+      resourceTable: 'channels',
+    });
     focusChannelManagementAfterArchive([channelId], nextChannels);
   };
 
@@ -1642,7 +1672,11 @@ function App() {
     });
     setChannelRows((current) => current.map((item) => (item.id === result.channel.id ? result.channel : item)));
     addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result));
+    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result), {
+      operation: '恢复频道',
+      resourceId: result.channel.id,
+      resourceTable: 'channels',
+    });
     setActiveChannelNavigationGroup(resolveChannelNavigationGroup(result.channel));
     setChannelTreeExpansion((current) => ({
       ...current,
@@ -1664,7 +1698,11 @@ function App() {
 
     setChannelRows(result.channels);
     setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
-    persistBackendResourceMutation((api) => persistInactiveChannelArchiveResources(api, result));
+    persistBackendResourceMutation((api) => persistInactiveChannelArchiveResources(api, result), {
+      operation: '自动归档不活跃频道',
+      resourceId: result.archivedChannelIds.join(','),
+      resourceTable: 'channels/audit_events',
+    });
     focusChannelManagementAfterArchive(result.archivedChannelIds, result.channels);
     setIsAiEventPanelOpen(false);
     setIsAiEventPanelDismissed(true);
@@ -1688,7 +1726,11 @@ function App() {
       current.some((source) => source.id === result.source.id) ? current : [...current, result.source],
     );
     addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistExternalInformationSourceResources(api, result));
+    persistBackendResourceMutation((api) => persistExternalInformationSourceResources(api, result), {
+      operation: '创建外部信息源',
+      resourceId: result.source.id,
+      resourceTable: 'external_information_sources/audit_events',
+    });
     setActiveChannelSmartLink('summary');
   };
 
@@ -1713,7 +1755,11 @@ function App() {
       current.some((job) => job.idempotencyKey === result.job.idempotencyKey) ? current : [result.job, ...current],
     );
     addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result));
+    persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result), {
+      operation: '派发外部扫描任务',
+      resourceId: result.job.id,
+      resourceTable: 'external_scanner_jobs/audit_events',
+    });
     setActiveChannelSmartLink('summary');
   };
 
@@ -2115,7 +2161,11 @@ function App() {
     const job = buildProjectManagementConnectorJob(connectorRequest);
     setConnectorJobs((current) => ({ ...current, [handoffStatusKey]: job }));
     setConnectorRequests((current) => ({ ...current, [handoffStatusKey]: connectorRequest }));
-    persistBackendResourceMutation((api) => persistConnectorJobQueueResources(api, { job, request: connectorRequest }));
+    persistBackendResourceMutation((api) => persistConnectorJobQueueResources(api, { job, request: connectorRequest }), {
+      operation: '创建项目管理 Connector Job',
+      resourceId: job.id,
+      resourceTable: 'connector_requests/connector_jobs',
+    });
   };
 
   const handleMarkConnectorConfigured = (targetSystem: ProjectManagementTargetSystem) => {
@@ -2137,7 +2187,11 @@ function App() {
       ...current,
       [targetSystem]: nextConfig,
     }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+      operation: '标记 Connector 已配置',
+      resourceId: targetSystem,
+      resourceTable: 'connector_configs',
+    });
   };
 
   const handleValidatePlaneConnector = () => {
@@ -2164,7 +2218,11 @@ function App() {
             ...current,
             plane: nextConfig,
           }));
-          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
+          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+            operation: '写入 Plane Connector 校验结果',
+            resourceId: 'plane',
+            resourceTable: 'connector_configs',
+          });
         }
       })
       .catch((error: unknown) => {
@@ -2197,7 +2255,11 @@ function App() {
       ...current,
       [targetSystem]: nextConfig,
     }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+      operation: '切换 Connector 模式',
+      resourceId: targetSystem,
+      resourceTable: 'connector_configs',
+    });
   };
 
   const handleToggleConnectorEnabled = (targetSystem: ProjectManagementTargetSystem) => {
@@ -2210,7 +2272,11 @@ function App() {
       ...current,
       [targetSystem]: nextConfig,
     }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+      operation: '启停 Connector',
+      resourceId: targetSystem,
+      resourceTable: 'connector_configs',
+    });
   };
 
   const handleWorkOrderTransition = (
