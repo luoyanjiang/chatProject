@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
+  buildAgentTraceProjection,
   buildProjectHandoffPayload,
   buildProjectInitiationPackage,
   buildProjectManagementAdapterPayload,
@@ -214,6 +215,86 @@ describe('worker operations overview', () => {
         summary: '审批频道治理动作：邀请运营负责人加入频道',
       }),
     ]);
+  });
+
+  it('summarizes innovation objects and folds knowledge failures into the unified failure list', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const restrictedSignal = {
+      ...snapshot.signals[0],
+      id: 'signal-restricted-high-heat',
+      title: '受限信号需要管理员确认',
+      sensitivity: 'restricted' as const,
+      status: 'new' as const,
+      recommendedAction: 'request_human_review' as const,
+      heat: 92,
+    };
+    const failedKnowledgeInteraction = {
+      ...snapshot.knowledgeInteractionRecords[0],
+      id: 'knowledge-interaction-failed',
+      status: 'failed' as const,
+      summary: '知识平台本体冲突回调处理失败',
+    };
+    const agentTraceProjection = buildAgentTraceProjection([
+      {
+        id: 'agent-run-project-translator',
+        actor: 'AI 项目转译员',
+        approvalStatus: 'pending',
+        channelId: 'channel-sales',
+        ideaId: 'idea-roi',
+        inputRefs: ['package:pip-idea-roi'],
+        outputRefs: [],
+        riskLevel: 'L3',
+        startedAt: '2026-05-21T12:07:00.000Z',
+        status: 'blocked',
+        taskKind: 'discussion_intervention',
+      },
+    ]);
+
+    const overview = buildWorkerOperationsOverview({
+      agentTraceProjection,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      knowledgeInteractions: [failedKnowledgeInteraction],
+      now: '2026-05-21T12:08:00.000Z',
+      opportunities: snapshot.opportunities,
+      signals: [restrictedSignal, ...snapshot.signals.slice(1)],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.innovationSummary).toMatchObject({
+      signals: {
+        total: snapshot.signals.length,
+        restricted: 1,
+        highHeat: 1,
+      },
+      opportunities: {
+        total: snapshot.opportunities.length,
+      },
+      knowledgeInteractions: {
+        total: 1,
+        failed: 1,
+      },
+      agentTraces: {
+        total: 1,
+        highRisk: 1,
+        approvalRequired: 1,
+      },
+    });
+    expect(overview.failureSignals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'knowledge-interaction-failed',
+          source: 'knowledge_platform',
+          reason: '知识平台本体冲突回调处理失败',
+        }),
+        expect.objectContaining({
+          id: 'signal-restricted-high-heat',
+          source: 'innovation_signal',
+          label: 'restricted signal · request_human_review',
+        }),
+      ]),
+    );
   });
 
   it('surfaces closed governance approvals as a review history', () => {

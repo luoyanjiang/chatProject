@@ -214,6 +214,12 @@ Acceptance:
 - Operators can answer: what failed, who owns it, whether it can retry and what object is affected.
 - Dead-letter and blocked items are actionable from the panel.
 
+Implementation status:
+
+- [x] Worker operations overview now includes innovation summaries for Signals, Opportunities, knowledge interactions and AgentTrace.
+- [x] Unified failure signals include knowledge platform failures and high-heat restricted Signals needing human review.
+- [x] 后台运营 UI 展示创新运营总览和相关处置信号.
+
 ## Verification per Batch
 
 Minimum verification:

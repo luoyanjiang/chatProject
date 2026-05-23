@@ -4,10 +4,14 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutb
 import { isWorkflowOutboxItemRetryable, summarizeWorkflowOutboxItems } from './workflowOutbox';
 import type {
   AuditEvent,
+  AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
+  KnowledgeInteractionRecord,
+  Opportunity,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorJobSummary,
+  Signal,
 } from './types';
 
 export type WorkerOperationsHealth = 'healthy' | 'attention' | 'critical';
@@ -15,7 +19,13 @@ export type WorkerOperationsHealth = 'healthy' | 'attention' | 'critical';
 export interface WorkerOperationsFailureSignal {
   id: string;
   label: string;
-  source: 'workflow_outbox' | 'connector_job' | 'agent_runtime' | 'backend_resource';
+  source:
+    | 'workflow_outbox'
+    | 'connector_job'
+    | 'agent_runtime'
+    | 'backend_resource'
+    | 'knowledge_platform'
+    | 'innovation_signal';
   reason: string;
   nextRetryAt?: string;
 }
@@ -75,6 +85,34 @@ export interface WorkerOperationsOverview {
   failureSignals: WorkerOperationsFailureSignal[];
   governanceSummary: WorkerOperationsGovernanceSummary;
   approvalHistory: WorkerOperationsApprovalHistoryEntry[];
+  innovationSummary: InnovationOperationsSummary;
+}
+
+export interface InnovationOperationsSummary {
+  signals: {
+    total: number;
+    restricted: number;
+    highHeat: number;
+    pendingHumanReview: number;
+  };
+  opportunities: {
+    total: number;
+    readyForProject: number;
+    inProject: number;
+    reviewing: number;
+    archivedOrDismissed: number;
+  };
+  knowledgeInteractions: {
+    total: number;
+    failed: number;
+    pending: number;
+    synced: number;
+  };
+  agentTraces: {
+    total: number;
+    highRisk: number;
+    approvalRequired: number;
+  };
 }
 
 export interface WorkerOperationsAuditTrace {
@@ -136,6 +174,8 @@ const buildFailureSignals = (
   agentRuntimeRuns: AgentRuntimeRun[],
   auditEvents: AuditEvent[],
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[],
+  knowledgeInteractions: KnowledgeInteractionRecord[],
+  signals: Signal[],
 ): WorkerOperationsFailureSignal[] => {
   const outboxSignals = workflowOutboxItems
     .filter((item) => item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter')
@@ -188,6 +228,27 @@ const buildFailureSignals = (
         reason: `失败 ${receipt.failedCount}，跳过 ${receipt.skippedCount}${firstFailedStepLabel}`,
       };
     });
+  const knowledgePlatformSignals = knowledgeInteractions
+    .filter((interaction) => interaction.status === 'failed')
+    .map((interaction) => ({
+      id: interaction.id,
+      label: 'knowledge platform · failed',
+      source: 'knowledge_platform' as const,
+      reason: interaction.summary,
+    }));
+  const restrictedInnovationSignals = signals
+    .filter(
+      (signal) =>
+        signal.sensitivity === 'restricted' &&
+        signal.heat >= 80 &&
+        signal.recommendedAction === 'request_human_review',
+    )
+    .map((signal) => ({
+      id: signal.id,
+      label: `restricted signal · ${signal.recommendedAction}`,
+      source: 'innovation_signal' as const,
+      reason: signal.title,
+    }));
 
   return [
     ...outboxSignals,
@@ -195,6 +256,8 @@ const buildFailureSignals = (
     ...agentSignals,
     ...backendResourceSignals,
     ...backendResourceReceiptSignals,
+    ...knowledgePlatformSignals,
+    ...restrictedInnovationSignals,
   ].slice(0, 8);
 };
 
@@ -353,22 +416,69 @@ const buildApprovalHistory = (workflowOutboxItems: WorkflowOutboxItem[]): Worker
     .sort((left, right) => right.reviewedAt.localeCompare(left.reviewedAt))
     .slice(0, 8);
 
+const buildInnovationSummary = ({
+  agentTraceProjection,
+  knowledgeInteractions,
+  opportunities,
+  signals,
+}: {
+  agentTraceProjection?: AgentTraceProjection;
+  knowledgeInteractions: KnowledgeInteractionRecord[];
+  opportunities: Opportunity[];
+  signals: Signal[];
+}): InnovationOperationsSummary => ({
+  signals: {
+    total: signals.length,
+    restricted: signals.filter((signal) => signal.sensitivity === 'restricted').length,
+    highHeat: signals.filter((signal) => signal.heat >= 80).length,
+    pendingHumanReview: signals.filter((signal) => signal.recommendedAction === 'request_human_review').length,
+  },
+  opportunities: {
+    total: opportunities.length,
+    readyForProject: opportunities.filter((opportunity) => opportunity.status === 'ready_for_project').length,
+    inProject: opportunities.filter((opportunity) => opportunity.status === 'in_project').length,
+    reviewing: opportunities.filter((opportunity) => opportunity.status === 'reviewing').length,
+    archivedOrDismissed: opportunities.filter((opportunity) =>
+      ['archived', 'dismissed'].includes(opportunity.status),
+    ).length,
+  },
+  knowledgeInteractions: {
+    total: knowledgeInteractions.length,
+    failed: knowledgeInteractions.filter((interaction) => interaction.status === 'failed').length,
+    pending: knowledgeInteractions.filter((interaction) => ['received', 'proposed'].includes(interaction.status)).length,
+    synced: knowledgeInteractions.filter((interaction) => interaction.status === 'synced').length,
+  },
+  agentTraces: {
+    total: agentTraceProjection?.total ?? 0,
+    highRisk: agentTraceProjection?.highRiskCount ?? 0,
+    approvalRequired: agentTraceProjection?.approvalRequiredCount ?? 0,
+  },
+});
+
 export function buildWorkerOperationsOverview({
   auditEvents = [],
+  agentTraceProjection,
   agentRuntimeRuns = [],
   backendResourceMutationReceipts = [],
   backendWorkerCycles,
   connectorJobs,
+  knowledgeInteractions = [],
   now,
+  opportunities = [],
+  signals = [],
   workflowOutboxItems,
   workflowOutboxWorkerRuns,
 }: {
   auditEvents?: AuditEvent[];
+  agentTraceProjection?: AgentTraceProjection;
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  knowledgeInteractions?: KnowledgeInteractionRecord[];
   now: string;
+  opportunities?: Opportunity[];
+  signals?: Signal[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
 }): WorkerOperationsOverview {
@@ -423,8 +533,16 @@ export function buildWorkerOperationsOverview({
       agentRuntimeRuns,
       auditEvents,
       backendResourceMutationReceipts,
+      knowledgeInteractions,
+      signals,
     ),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
     approvalHistory: buildApprovalHistory(workflowOutboxItems),
+    innovationSummary: buildInnovationSummary({
+      agentTraceProjection,
+      knowledgeInteractions,
+      opportunities,
+      signals,
+    }),
   };
 }

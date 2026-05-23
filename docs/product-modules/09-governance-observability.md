@@ -51,6 +51,7 @@ dead-letter 重新入队
 - Knowledge platform interaction
 - Governance approval queue
 - Dead-letter queue
+- Innovation operations summary: Signal、Opportunity、KnowledgeInteraction、AgentTrace
 
 每个视图都需要：
 
@@ -72,7 +73,14 @@ dead-letter 重新入队
 ```ts
 interface OperationsFailureSignal {
   id: string;
-  source: 'outbox' | 'connector' | 'agent_runtime' | 'resource_mutation' | 'external_scanner' | 'knowledge_platform';
+  source:
+    | 'outbox'
+    | 'connector'
+    | 'agent_runtime'
+    | 'resource_mutation'
+    | 'external_scanner'
+    | 'knowledge_platform'
+    | 'innovation_signal';
   severity: 'info' | 'warning' | 'critical';
   reason: string;
   ownerRole: string;
@@ -110,3 +118,5 @@ interface OperationsFailureSignal {
 - 失败项有明确 blocker 和 owner。
 - dead-letter 可以被筛选和重新入队。
 - 资源写入批次能展示涉及表、对象数、首错和幂等重复命中。
+- 创新运营总览能展示 Signal、Opportunity、知识交互和 AgentTrace 摘要。
+- 知识平台失败和高热受限 Signal 能进入统一失败线索。
