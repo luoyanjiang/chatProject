@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
-import { hydrateSnapshotWithBackendResources } from './backendResourceHydration';
+import {
+  hydrateSnapshotWithBackendResources,
+  loadBackendResourceHydrationInput,
+} from './backendResourceHydration';
+import {
+  buildProductionPipeline,
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorJob,
+  buildProjectManagementConnectorRequest,
+} from './selectors';
+import type {
+  CognitiveOsBackendResourceApi,
+  CognitiveOsBackendResourceRow,
+  CognitiveOsBackendResourceTableName,
+} from './backendApi';
 
 describe('backend resource hydration', () => {
   it('merges resource API responses into the snapshot compatibility model', () => {
@@ -13,6 +29,16 @@ describe('backend resource hydration', () => {
           }
         : channel,
     );
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const connectorRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'generic'),
+    );
+    const connectorJob = buildProjectManagementConnectorJob(connectorRequest);
     const nextMessages = [
       {
         ...snapshot.channelMessages[0],
@@ -23,8 +49,19 @@ describe('backend resource hydration', () => {
 
     const hydrated = hydrateSnapshotWithBackendResources(snapshot, {
       channelMessages: nextMessages,
+      channelMembers: snapshot.channelMembers.slice(0, 2),
+      actions: snapshot.actions.slice(0, 1),
+      connectorConfigs: [
+        {
+          ...snapshot.connectorConfigs.generic,
+          mode: 'live',
+          lastValidatedAt: '2026-05-21T12:05:00.000Z',
+        },
+      ],
+      connectorRequests: [connectorRequest],
       channels: nextChannels,
       ideas: snapshot.ideas.slice(0, 1),
+      knowledgeCandidates: snapshot.knowledgeCandidates.slice(0, 1),
       workerOperations: {
         backendWorkerCycles: [
           {
@@ -40,21 +77,7 @@ describe('backend resource hydration', () => {
             workspaceResults: [],
           },
         ],
-        connectorJobs: [
-          {
-            id: 'job-resource-api',
-            requestId: 'request-resource-api',
-            adapterPayloadId: 'payload-resource-api',
-            targetSystem: 'generic',
-            status: 'queued',
-            attempt: 0,
-            maxAttempts: 3,
-            idempotencyKey: 'resource-api-job',
-            queuedAt: '2026-05-21T12:05:00.000Z',
-            updatedAt: '2026-05-21T12:05:00.000Z',
-            retryable: false,
-          },
-        ],
+        connectorJobs: [connectorJob],
         workflowOutboxItems: [],
         workflowOutboxWorkerRuns: [],
         agentRuntimeRuns: [
@@ -79,10 +102,20 @@ describe('backend resource hydration', () => {
       '从真实资源 API 刷新的频道摘要。',
     );
     expect(hydrated.channelMessages).toEqual(nextMessages);
+    expect(hydrated.channelMembers).toHaveLength(2);
+    expect(hydrated.actions).toHaveLength(1);
     expect(hydrated.ideas).toHaveLength(1);
+    expect(hydrated.knowledgeCandidates).toHaveLength(1);
+    expect(hydrated.connectorConfigs.generic).toMatchObject({
+      mode: 'live',
+      lastValidatedAt: '2026-05-21T12:05:00.000Z',
+    });
+    expect(hydrated.connectorRequests['idea-roi:generic']).toMatchObject({
+      id: connectorRequest.id,
+    });
     expect(hydrated.backendWorkerCycles[0].id).toBe('cycle-resource-api');
-    expect(hydrated.connectorJobs['job-resource-api']).toMatchObject({
-      id: 'job-resource-api',
+    expect(hydrated.connectorJobs['idea-roi:generic']).toMatchObject({
+      id: connectorJob.id,
       status: 'queued',
     });
     expect(hydrated.agentRuntimeRuns[0]).toMatchObject({
@@ -127,5 +160,58 @@ describe('backend resource hydration', () => {
     );
     expect(hydrated.externalScannerJobs).toEqual(nextJobs);
     expect(hydrated.externalInformationScanRuns).toEqual(nextRuns);
+  });
+
+  it('loads normalized backend resources for startup hydration through resource APIs', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requestedTables: CognitiveOsBackendResourceTableName[] = [];
+    const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listWorkerOperations'> = {
+      listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) => {
+        requestedTables.push(tableName);
+        const resourcesByTable: Partial<Record<CognitiveOsBackendResourceTableName, unknown[]>> = {
+          actions: snapshot.actions,
+          channel_members: snapshot.channelMembers,
+          channel_messages: snapshot.channelMessages,
+          channels: snapshot.channels,
+          connector_configs: Object.values(snapshot.connectorConfigs),
+          connector_requests: Object.values(snapshot.connectorRequests),
+          external_information_scan_runs: snapshot.externalInformationScanRuns,
+          external_information_sources: snapshot.externalInformationSources,
+          external_scanner_jobs: snapshot.externalScannerJobs,
+          ideas: snapshot.ideas,
+          knowledge_candidates: snapshot.knowledgeCandidates,
+        };
+
+        return (resourcesByTable[tableName] ?? []) as Array<CognitiveOsBackendResourceRow<TableName>>;
+      },
+      listWorkerOperations: async () => ({
+        agentRuntimeRuns: snapshot.agentRuntimeRuns,
+        backendWorkerCycles: snapshot.backendWorkerCycles,
+        connectorJobs: Object.values(snapshot.connectorJobs),
+        workflowOutboxItems: snapshot.workflowOutboxItems,
+        workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+      }),
+    };
+
+    const resources = await loadBackendResourceHydrationInput(api);
+
+    expect(resources.channels).toEqual(snapshot.channels);
+    expect(resources.channelMembers).toEqual(snapshot.channelMembers);
+    expect(resources.actions).toEqual(snapshot.actions);
+    expect(resources.knowledgeCandidates).toEqual(snapshot.knowledgeCandidates);
+    expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
+    expect(requestedTables).toEqual([
+      'channels',
+      'channel_members',
+      'channel_messages',
+      'ideas',
+      'actions',
+      'knowledge_candidates',
+      'external_information_sources',
+      'external_scanner_jobs',
+      'external_information_scan_runs',
+      'connector_configs',
+      'connector_requests',
+    ]);
   });
 });

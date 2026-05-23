@@ -12,6 +12,7 @@ import type { AdminApprovalToken } from './identityAccess';
 import type {
   AuditEvent,
   AgentRuntimeRun,
+  ActionItem,
   BackendWorkerCycleRun,
   Channel,
   ChannelMember,
@@ -20,14 +21,18 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  KnowledgeCandidate,
   PostLaunchAnalysisModel,
   PostLaunchReviewSession,
+  ProductionWorkOrder,
   ProductionPipeline,
   ProductionSystemStatusRecord,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
+  ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
+  ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
   ReviewKnowledgeIntakePackage,
   WorkOrderLearningEntry,
@@ -295,23 +300,35 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
               ? ProjectHandoffPayload
               : TableName extends 'post_launch_review_sessions'
                 ? PostLaunchReviewSession
-                : TableName extends 'external_information_sources'
-                  ? ExternalInformationSource
-                  : TableName extends 'external_scanner_jobs'
-                    ? ExternalScannerJob
-                    : TableName extends 'external_information_scan_runs'
-                      ? ExternalInformationScanRun
-                      : TableName extends 'workflow_outbox_items'
-                        ? WorkflowOutboxItem
-                        : TableName extends 'workflow_outbox_worker_runs'
-                          ? WorkflowOutboxWorkerRun
-                          : TableName extends 'backend_worker_cycles'
-                            ? BackendWorkerCycleRun
-                            : TableName extends 'agent_runtime_runs'
-                              ? AgentRuntimeRun
-                              : TableName extends 'connector_jobs'
-                                ? ProjectManagementConnectorJob
-                                : unknown;
+                : TableName extends 'actions'
+                  ? ActionItem
+                  : TableName extends 'knowledge_candidates'
+                    ? KnowledgeCandidate
+                    : TableName extends 'external_information_sources'
+                      ? ExternalInformationSource
+                      : TableName extends 'external_scanner_jobs'
+                        ? ExternalScannerJob
+                        : TableName extends 'external_information_scan_runs'
+                          ? ExternalInformationScanRun
+                          : TableName extends 'production_work_orders'
+                            ? ProductionWorkOrder
+                            : TableName extends 'workflow_outbox_items'
+                              ? WorkflowOutboxItem
+                              : TableName extends 'workflow_outbox_worker_runs'
+                                ? WorkflowOutboxWorkerRun
+                                : TableName extends 'backend_worker_cycles'
+                                  ? BackendWorkerCycleRun
+                                  : TableName extends 'agent_runtime_runs'
+                                    ? AgentRuntimeRun
+                                    : TableName extends 'connector_configs'
+                                      ? ProjectManagementConnectorConfig
+                                      : TableName extends 'connector_requests'
+                                        ? ProjectManagementConnectorRequest
+                                        : TableName extends 'connector_jobs'
+                                          ? ProjectManagementConnectorJob
+                                          : TableName extends 'audit_events'
+                                            ? AuditEvent
+                                            : unknown;
 
 export interface CognitiveOsBackendResourceApi {
   getHealth: () => Promise<CognitiveOsBackendHealth>;

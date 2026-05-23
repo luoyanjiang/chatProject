@@ -49,7 +49,10 @@ import {
   type CognitiveOsBackendWorkflowCommand,
   type PlaneConnectorValidationResult,
 } from './domain/backendApi';
-import { hydrateSnapshotWithBackendResources } from './domain/backendResourceHydration';
+import {
+  hydrateSnapshotWithBackendResources,
+  loadBackendResourceHydrationInput,
+} from './domain/backendResourceHydration';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
   buildExternalScannerOperationsOverview,
@@ -597,32 +600,10 @@ function App() {
       let snapshot = loadedSnapshot;
       if (cognitiveOsResourceApi) {
         try {
-          const [
-            channels,
-            channelMessages,
-            ideas,
-            workerOperations,
-            externalInformationSources,
-            externalScannerJobs,
-            externalInformationScanRuns,
-          ] = await Promise.all([
-            cognitiveOsResourceApi.listChannels(),
-            cognitiveOsResourceApi.listAllChannelMessages(),
-            cognitiveOsResourceApi.listAllIdeas(),
-            cognitiveOsResourceApi.listWorkerOperations(),
-            cognitiveOsResourceApi.listExternalInformationSources(),
-            cognitiveOsResourceApi.listExternalScannerJobs(),
-            cognitiveOsResourceApi.listExternalInformationScanRuns(),
-          ]);
-          snapshot = hydrateSnapshotWithBackendResources(snapshot, {
-            channelMessages,
-            channels,
-            externalInformationScanRuns,
-            externalInformationSources,
-            externalScannerJobs,
-            ideas,
-            workerOperations,
-          });
+          snapshot = hydrateSnapshotWithBackendResources(
+            snapshot,
+            await loadBackendResourceHydrationInput(cognitiveOsResourceApi),
+          );
         } catch {
           snapshot = loadedSnapshot;
         }
