@@ -369,6 +369,13 @@ const nativeCollectionAccessors = {
       },
     }),
   },
+  production_work_orders: {
+    get: (snapshot: CognitiveOsSnapshot) => Object.values(snapshot.workOrderOverrides),
+    set: (snapshot: CognitiveOsSnapshot, rows: ProductionWorkOrder[]) => ({
+      ...snapshot,
+      workOrderOverrides: preserveRecordKeyById(snapshot.workOrderOverrides, rows),
+    }),
+  },
   workflow_outbox_items: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.workflowOutboxItems,
     set: (snapshot: CognitiveOsSnapshot, rows: WorkflowOutboxItem[]) => ({

@@ -537,6 +537,31 @@ const loadIdeaResearchCompletionSnapshot = async (
   };
 };
 
+const loadProductionWorkOrderTransitionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, ideas, productionWorkOrders, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'production_work_orders'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    ideas,
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+    workflowOutboxItems,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -1049,6 +1074,59 @@ const persistIdeaResearchCompletionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-idea-research-complete-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistProductionWorkOrderTransitionResources = async ({
+  repository,
+  result,
+  transition,
+  workOrderId,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyProductionWorkOrderTransition>;
+  transition: ProductionWorkOrderTransition;
+  workOrderId: string;
+  workspaceId: string;
+}) => {
+  const workOrder = result.patch.workOrderOverrides[workOrderId];
+
+  if (!workOrder) {
+    throw new Error(`Work order ${workOrderId} was not found in transition result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-work-order-transition-${workOrderId}-${transition}`,
+    idempotencyKey: `resource-batch:work-order-transition:${workspaceId}:${workOrderId}:${transition}`,
+    operation: '流转生产工单状态',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-work-order-transition-work-order-${workOrder.id}`,
+        'production_work_orders',
+        workOrder,
+        workOrder.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-work-order-transition-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-work-order-transition-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2697,7 +2775,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = workOrderTransitionMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadProductionWorkOrderTransitionSnapshot(resourceRepository, store, workspaceId);
         const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
 
         if (!workOrders) {
@@ -2710,19 +2788,45 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Work order ${body.workOrderId} was not found.` }, 404);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const result = applyProductionWorkOrderTransition({
+          actor: body.actor ?? 'ai-worker',
+          transition: body.transition,
+          workOrder,
+          workOrderOverrides: snapshot.workOrderOverrides,
+        });
+
+        try {
+          const receipt = await persistProductionWorkOrderTransitionResources({
+            repository: resourceRepository,
+            result,
+            transition: body.transition,
+            workOrderId: body.workOrderId,
             workspaceId,
-            snapshot,
-            applyProductionWorkOrderTransition({
-              actor: body.actor ?? 'ai-worker',
-              transition: body.transition,
-              workOrder,
-              workOrderOverrides: snapshot.workOrderOverrides,
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Work order transition failed.' }, 400);
+        }
       }
 
       const learningSyncMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/learning-sync$/);

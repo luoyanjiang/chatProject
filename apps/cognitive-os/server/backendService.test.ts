@@ -2288,6 +2288,98 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists production work order transitions through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const workspaceSnapshot = {
+      ...snapshot,
+      projectStatuses: {
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-work-order-resource': workspaceSnapshot,
+      },
+      now: () => '2026-05-21T12:50:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:50:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-work-order-resource', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:50:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-order-resource/commands/work-order-transition', {
+        ideaId: idea.id,
+        workOrderId: readyWorkOrder!.id,
+        transition: 'start',
+        actor: 'ai-worker',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; id: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string; targetSystem: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceWorkOrders = await resourceRepository.list('ws-work-order-resource', 'production_work_orders');
+    const resourceOutboxItems = await resourceRepository.list('ws-work-order-resource', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-work-order-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-work-order-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-work-order-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.workOrderOverrides[readyWorkOrder!.id]).toMatchObject({
+      status: 'running',
+    });
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: readyWorkOrder!.id,
+      targetSystem: 'agent-runtime',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'work_order.started',
+      targetId: readyWorkOrder!.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-work-order-transition-${readyWorkOrder!.id}-start`,
+      status: 'succeeded',
+    });
+    expect(resourceWorkOrders.find((item) => item.id === readyWorkOrder!.id)).toMatchObject({
+      status: 'running',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toMatchObject({
+      kind: 'agent_run',
+      sourceId: readyWorkOrder!.id,
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('work_order.started');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-work-order-transition-${readyWorkOrder!.id}-start`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.workOrderOverrides[readyWorkOrder!.id]).toBeUndefined();
+    expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toBeUndefined();
+    expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
+
   it('reviews channel knowledge packets and idea candidates through backend command endpoints', async () => {
     const { channel, candidate, packet, snapshot } = buildChannelCommandFixtures();
     const store = new MemoryWorkspaceStore({
