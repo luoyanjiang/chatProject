@@ -2623,6 +2623,68 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists idea research completion through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-resource': snapshot,
+      },
+      now: () => '2026-05-21T13:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T13:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-research-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T13:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-resource/commands/idea-research-complete', {
+        ideaId: idea.id,
+        actor: '产品负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-research-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-research-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-research-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-research-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideaResearchDossierStatuses[dossier.id]).toBe('completed');
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
+    expect(payload.auditEvent).toMatchObject({
+      action: 'idea_research.completed',
+      targetId: dossier.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-idea-research-complete-${dossier.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'Needs Experiment',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('idea_research.completed');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-idea-research-complete-${dossier.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
+    expect(legacySnapshot.ideaResearchDossierStatuses[dossier.id]).toBeUndefined();
+  });
+
   it('syncs completed work order learning through a backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

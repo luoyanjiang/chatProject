@@ -470,6 +470,26 @@ const loadChannelIdeaCandidateReviewSnapshot = async (
   };
 };
 
+const loadIdeaResearchCompletionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, ideas, knowledgeCandidates] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    ideas,
+    knowledgeCandidates,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -885,6 +905,51 @@ const persistChannelIdeaCandidateReviewResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-idea-candidate-review-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistIdeaResearchCompletionResources = async ({
+  dossierId,
+  ideaId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  dossierId: string;
+  ideaId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyIdeaResearchCompletion>;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in research completion result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-idea-research-complete-${dossierId}`,
+    idempotencyKey: `resource-batch:idea-research-complete:${workspaceId}:${dossierId}`,
+    operation: '完成 Idea 可行性调研',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-idea-research-complete-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-idea-research-complete-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2345,27 +2410,54 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = ideaResearchCompleteMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadIdeaResearchCompletionSnapshot(resourceRepository, store, workspaceId);
         const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
-        return jsonResponse(
-          await persistWorkflowCommandResult(
-            store,
+        const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+        const result = applyIdeaResearchCompletion({
+          actor: body.actor ?? '产品负责人',
+          dossier,
+          idea,
+          ideaResearchDossierStatuses: snapshot.ideaResearchDossierStatuses,
+          ideaRows: snapshot.ideas,
+        });
+
+        try {
+          const receipt = await persistIdeaResearchCompletionResources({
+            dossierId: dossier.id,
+            ideaId: body.ideaId,
+            repository: resourceRepository,
+            result,
             workspaceId,
-            snapshot,
-            applyIdeaResearchCompletion({
-              actor: body.actor ?? '产品负责人',
-              dossier: buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates),
-              idea,
-              ideaResearchDossierStatuses: snapshot.ideaResearchDossierStatuses,
-              ideaRows: snapshot.ideas,
-            }),
-          ),
-        );
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Idea research completion failed.' }, 400);
+        }
       }
 
       const projectSubmitMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/project-submit$/);
