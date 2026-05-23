@@ -18,7 +18,7 @@ import {
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
-import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
+import { createActionApprovalOutboxItem, createGovernanceApprovalOutboxItem } from '../src/domain/workflowOutbox';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   SnapshotResourceRepository,
@@ -992,6 +992,104 @@ describe('cognitive os backend service', () => {
         approvalDecision: 'approved',
       },
     });
+  });
+
+  it('persists governance approval decisions through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-21T12:01:00.000Z',
+    );
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-governance-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-governance-resource', snapshot);
+    await resourceRepository.upsert('ws-governance-resource', 'workflow_outbox_items', approvalItem);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-governance-resource/governance-approvals/${encodeURIComponent(approvalItem.id)}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: Array<{ action: string }>;
+      message?: { id: string };
+      outboxItem: { id: string; status: string; payload: Record<string, unknown> };
+      receipt?: { id: string; status: string };
+    }>(response);
+    const resourceMembers = await resourceRepository.list('ws-governance-resource', 'channel_members');
+    const resourceMessages = await resourceRepository.list('ws-governance-resource', 'channel_messages');
+    const resourceOutboxItems = await resourceRepository.list('ws-governance-resource', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-governance-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-governance-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-governance-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.outboxItem).toMatchObject({
+      id: approvalItem.id,
+      status: 'succeeded',
+      payload: {
+        approvalDecision: 'approved',
+        reviewedBy: '销售负责人',
+      },
+    });
+    expect(payload.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_approved',
+      'channel.member_invited',
+    ]);
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-governance-approval-${approvalItem.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMembers.some((member) => member.name === '运营负责人')).toBe(true);
+    expect(resourceMessages.some((message) => message.id === payload.message?.id)).toBe(true);
+    expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
+      status: 'succeeded',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('governance.approval_approved');
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.member_invited');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-governance-approval-${approvalItem.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
+    expect(legacySnapshot.workflowOutboxItems).toEqual([]);
   });
 
   it('runs a workflow outbox batch and persists worker runs in the workspace snapshot', async () => {

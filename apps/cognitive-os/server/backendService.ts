@@ -279,6 +279,115 @@ const createUpsertResourceMutationStep = (
   run: (api) => api.upsertResource(tableName, row, resourceId),
 });
 
+const loadGovernanceApprovalDecisionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, channelMembers, channelMessages, channels, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    workflowOutboxItems,
+  };
+};
+
+const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
+
+const persistGovernanceApprovalDecisionResources = async ({
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyGovernanceApprovalDecision>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousChannelsById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
+  const previousMembersById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
+  const channelId =
+    typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
+  const changedChannel = channelId ? result.snapshot.channels.find((channel) => channel.id === channelId) : undefined;
+  const changedMembers = result.snapshot.channelMembers.filter((member) => {
+    const previous = previousMembersById.get(member.id);
+
+    return !previous || hasResourceChanged(previous, member);
+  });
+  const batchId = `resource-batch-governance-approval-${result.outboxItem.id}`;
+  const steps: BackendResourceMutationStep[] = [
+    createUpsertResourceMutationStep(
+      `upsert-governance-approval-outbox-${result.outboxItem.id}`,
+      'workflow_outbox_items',
+      result.outboxItem,
+      result.outboxItem.id,
+    ),
+    ...(changedChannel && hasResourceChanged(previousChannelsById.get(changedChannel.id), changedChannel)
+      ? [
+          createUpsertResourceMutationStep(
+            `upsert-governance-approval-channel-${changedChannel.id}`,
+            'channels',
+            changedChannel,
+            changedChannel.id,
+          ),
+        ]
+      : []),
+    ...changedMembers.map((member) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-member-${member.id}`,
+        'channel_members',
+        member,
+        member.id,
+      ),
+    ),
+    ...(result.message
+      ? [
+          createUpsertResourceMutationStep(
+            `upsert-governance-approval-message-${result.message.id}`,
+            'channel_messages',
+            result.message,
+            result.message.id,
+          ),
+        ]
+      : []),
+    ...result.auditEvents.map((event) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-audit-${event.id}`,
+        'audit_events',
+        event,
+        event.id,
+      ),
+    ),
+  ];
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:governance-approval:${workspaceId}:${result.outboxItem.id}`,
+    operation: '处理频道治理审批',
+    startedAt:
+      typeof result.outboxItem.payload.reviewedAt === 'string'
+        ? result.outboxItem.payload.reviewedAt
+        : result.outboxItem.updatedAt,
+    steps,
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistResourceMutationReceipt = (
   repository: CognitiveOsResourceRepository,
   workspaceId: string,
@@ -1075,7 +1184,7 @@ export function createCognitiveOsBackendService(
           governanceApprovalDecisionMatch[1],
           decodeURIComponent(governanceApprovalDecisionMatch[2]),
         ];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadGovernanceApprovalDecisionSnapshot(resourceRepository, store, workspaceId);
 
         try {
           const result = applyGovernanceApprovalDecision({
@@ -1086,15 +1195,27 @@ export function createCognitiveOsBackendService(
             rejectionReason: body.rejectionReason,
             snapshot,
           });
-          const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
+          const receipt = await persistGovernanceApprovalDecisionResources({
+            repository: resourceRepository,
+            result,
+            snapshot,
+            workspaceId,
+          });
 
           return jsonResponse({
             auditEvents: result.auditEvents,
             message: result.message,
             outboxItem: result.outboxItem,
-            snapshot: updatedSnapshot,
+            receipt,
+            snapshot: result.snapshot,
           });
         } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
           return jsonResponse(
             { error: error instanceof Error ? error.message : 'Governance approval decision failed.' },
             400,
