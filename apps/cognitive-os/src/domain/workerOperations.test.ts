@@ -231,6 +231,7 @@ describe('worker operations overview', () => {
     const failedKnowledgeInteraction = {
       ...snapshot.knowledgeInteractionRecords[0],
       id: 'knowledge-interaction-failed',
+      opportunityId: snapshot.opportunities[0].id,
       status: 'failed' as const,
       summary: '知识平台本体冲突回调处理失败',
     };
@@ -284,13 +285,21 @@ describe('worker operations overview', () => {
     expect(overview.failureSignals).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          affectedObjectLabel: snapshot.opportunities[0].title,
           id: 'knowledge-interaction-failed',
+          ownerRole: '知识库联络人',
+          retryable: true,
           source: 'knowledge_platform',
+          severity: 'critical',
           reason: '知识平台本体冲突回调处理失败',
         }),
         expect.objectContaining({
+          affectedObjectLabel: '受限信号需要管理员确认',
           id: 'signal-restricted-high-heat',
           source: 'innovation_signal',
+          ownerRole: '频道管理员',
+          retryable: false,
+          severity: 'critical',
           label: 'restricted signal · request_human_review',
         }),
       ]),
@@ -378,8 +387,12 @@ describe('worker operations overview', () => {
     expect(overview.health).toBe('attention');
     expect(overview.failureSignals).toEqual([
       {
+        affectedObjectLabel: 'BackendResourceMutation:mutation-create-channel-sales',
         id: 'audit-backend-resource-failed-mutation-create-channel-sales',
         label: 'backend resource · mutation failed',
+        ownerRole: '平台管理员',
+        retryable: false,
+        severity: 'critical',
         source: 'backend_resource',
         reason: '后端资源写入失败：创建频道（channels:channel-sales）- HTTP 503',
       },

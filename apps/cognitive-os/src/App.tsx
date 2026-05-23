@@ -7997,11 +7997,21 @@ function ConnectorJobsView({
           <div className="failure-signal-list">
             {operationsOverview.failureSignals.map((signal) => (
               <article className="artifact-row" key={signal.id}>
-                <span>
-                  {signal.label} · {signal.reason}
-                  {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
-                </span>
-                <Badge tone={signal.source === 'workflow_outbox' ? 'warn' : 'accent'}>{signal.source}</Badge>
+                <div>
+                  <div className="candidate-meta">
+                    <Badge tone={signal.severity === 'critical' ? 'warn' : 'accent'}>{signal.severity}</Badge>
+                    <Badge>{signal.source}</Badge>
+                    <Badge tone={signal.retryable ? 'positive' : 'neutral'}>
+                      {signal.retryable ? '可重试' : '需人工'}
+                    </Badge>
+                  </div>
+                  <h3>{signal.label}</h3>
+                  <p>{signal.reason}</p>
+                  <span>
+                    Owner {signal.ownerRole} · 对象 {signal.affectedObjectLabel}
+                    {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
+                  </span>
+                </div>
               </article>
             ))}
           </div>

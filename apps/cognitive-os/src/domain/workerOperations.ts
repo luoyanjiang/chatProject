@@ -19,6 +19,10 @@ export type WorkerOperationsHealth = 'healthy' | 'attention' | 'critical';
 export interface WorkerOperationsFailureSignal {
   id: string;
   label: string;
+  affectedObjectLabel: string;
+  ownerRole: string;
+  retryable: boolean;
+  severity: 'attention' | 'critical';
   source:
     | 'workflow_outbox'
     | 'connector_job'
@@ -168,6 +172,9 @@ const isOutboxRetryDue = (item: WorkflowOutboxItem, now: string) =>
 const isConnectorRetryDue = (job: ProjectManagementConnectorJob, now: string) =>
   job.status === 'failed' && job.retryable && isPastOrNow(job.nextRunAt, now);
 
+const opportunityLabelById = (opportunities: Opportunity[]) =>
+  new Map(opportunities.map((opportunity) => [opportunity.id, opportunity.title]));
+
 const buildFailureSignals = (
   workflowOutboxItems: WorkflowOutboxItem[],
   connectorJobs: ProjectManagementConnectorJob[],
@@ -175,13 +182,19 @@ const buildFailureSignals = (
   auditEvents: AuditEvent[],
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[],
   knowledgeInteractions: KnowledgeInteractionRecord[],
+  opportunities: Opportunity[],
   signals: Signal[],
 ): WorkerOperationsFailureSignal[] => {
+  const opportunityLabels = opportunityLabelById(opportunities);
   const outboxSignals = workflowOutboxItems
     .filter((item) => item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter')
     .map((item) => ({
       id: item.id,
       label: `${item.kind} · ${item.status}`,
+      affectedObjectLabel: `${item.sourceType}:${item.sourceId}`,
+      ownerRole: item.sourceType === 'GovernanceDecision' ? '系统管理员' : '频道管理员',
+      retryable: isWorkflowOutboxItemRetryable(item),
+      severity: item.status === 'dead_letter' || item.status === 'blocked' ? 'critical' as const : 'attention' as const,
       source: 'workflow_outbox' as const,
       reason: item.blockedReason?.message ?? item.lastErrorMessage ?? '等待人工排查',
       nextRetryAt: item.nextAttemptAt,
@@ -191,6 +204,10 @@ const buildFailureSignals = (
     .map((job) => ({
       id: job.id,
       label: `${job.targetSystem} · ${job.status}`,
+      affectedObjectLabel: job.adapterPayloadId,
+      ownerRole: '项目交接管理员',
+      retryable: job.status === 'failed' && job.retryable,
+      severity: job.status === 'blocked' ? 'critical' as const : 'attention' as const,
       source: 'connector_job' as const,
       reason: job.lastErrorMessage ?? job.lastErrorCode ?? '等待 connector 回执',
       nextRetryAt: job.nextRunAt,
@@ -200,6 +217,10 @@ const buildFailureSignals = (
     .map((run) => ({
       id: run.id,
       label: `${run.taskKind} · ${run.status}`,
+      affectedObjectLabel: run.ideaId ?? run.channelId ?? run.id,
+      ownerRole: 'Agent Runtime 管理员',
+      retryable: run.status === 'failed',
+      severity: run.status === 'blocked' ? 'critical' as const : 'attention' as const,
       source: 'agent_runtime' as const,
       reason: run.error ?? '等待 Agent Runtime 排查',
     }));
@@ -208,6 +229,10 @@ const buildFailureSignals = (
     .map((event) => ({
       id: event.id,
       label: 'backend resource · mutation failed',
+      affectedObjectLabel: `${event.targetType}:${event.targetId}`,
+      ownerRole: '平台管理员',
+      retryable: false,
+      severity: 'critical' as const,
       source: 'backend_resource' as const,
       reason: event.summary,
     }));
@@ -224,6 +249,12 @@ const buildFailureSignals = (
       return {
         id: receipt.id,
         label: `${receipt.operation} · ${receipt.status}`,
+        affectedObjectLabel: firstFailedStep
+          ? `${firstFailedStep.tableName}:${firstFailedStep.resourceId ?? 'unknown'}`
+          : receipt.operation,
+        ownerRole: '平台管理员',
+        retryable: receipt.status === 'failed' || receipt.status === 'partial',
+        severity: receipt.status === 'failed' ? 'critical' as const : 'attention' as const,
         source: 'backend_resource' as const,
         reason: `失败 ${receipt.failedCount}，跳过 ${receipt.skippedCount}${firstFailedStepLabel}`,
       };
@@ -233,6 +264,13 @@ const buildFailureSignals = (
     .map((interaction) => ({
       id: interaction.id,
       label: 'knowledge platform · failed',
+      affectedObjectLabel:
+        (interaction.opportunityId ? opportunityLabels.get(interaction.opportunityId) : undefined) ??
+        interaction.knowledgeBaseRef ??
+        interaction.id,
+      ownerRole: '知识库联络人',
+      retryable: true,
+      severity: 'critical' as const,
       source: 'knowledge_platform' as const,
       reason: interaction.summary,
     }));
@@ -246,6 +284,10 @@ const buildFailureSignals = (
     .map((signal) => ({
       id: signal.id,
       label: `restricted signal · ${signal.recommendedAction}`,
+      affectedObjectLabel: signal.title,
+      ownerRole: '频道管理员',
+      retryable: false,
+      severity: 'critical' as const,
       source: 'innovation_signal' as const,
       reason: signal.title,
     }));
@@ -534,6 +576,7 @@ export function buildWorkerOperationsOverview({
       auditEvents,
       backendResourceMutationReceipts,
       knowledgeInteractions,
+      opportunities,
       signals,
     ),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
