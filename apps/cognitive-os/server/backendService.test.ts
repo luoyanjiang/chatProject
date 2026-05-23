@@ -2374,6 +2374,73 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists agent runtime tasks through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-resource': snapshot,
+      },
+      now: () => '2026-05-21T15:00:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T15:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T15:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-resource/agent-runtime/run', {
+        actor: 'AI 讨论主持',
+        channelId: 'channel-sales',
+        kind: 'daily_summary',
+      }),
+    );
+    const payload = await readJson<{
+      agentRun: { id: string; status: string; taskKind: string };
+      auditEvent: { action: string };
+      createdMessages: Array<{ id: string; authorKind: string; kind: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceAgentRuns = await resourceRepository.list('ws-agent-resource', 'agent_runtime_runs');
+    const resourceMessages = await resourceRepository.list('ws-agent-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-agent-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-agent-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.agentRun).toMatchObject({
+      id: 'agent-run-daily_summary-channel-sales-2026-05-21T15-00-00-000Z',
+      status: 'succeeded',
+      taskKind: 'daily_summary',
+    });
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorKind: 'ai',
+      kind: 'summary_card',
+    });
+    expect(payload.auditEvent.action).toBe('agent_runtime.daily_summary');
+    expect(payload.receipt).toMatchObject({
+      id: 'resource-batch-agent-runtime-agent-run-daily_summary-channel-sales-2026-05-21T15-00-00-000Z',
+      status: 'succeeded',
+    });
+    expect(resourceAgentRuns.map((run) => run.id)).toContain(payload.agentRun.id);
+    expect(resourceMessages.map((message) => message.id)).toContain(payload.createdMessages[0].id);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_runtime.daily_summary');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-agent-runtime-agent-run-daily_summary-channel-sales-2026-05-21T15-00-00-000Z',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.agentRuntimeRuns).toHaveLength(0);
+    expect(legacySnapshot.channelMessages.some((message) => message.id === payload.createdMessages[0].id)).toBe(false);
+  });
+
   it('serves identity access context and mints channel admin approval tokens', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

@@ -395,6 +395,52 @@ const loadActionDecisionSnapshot = async (
   };
 };
 
+const loadAgentRuntimeSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    actions,
+    agentRuntimeRuns,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    externalInformationScanRuns,
+    externalInformationSources,
+    ideas,
+    knowledgeCandidates,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'agent_runtime_runs'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'external_information_scan_runs'),
+    repository.list(workspaceId, 'external_information_sources'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    agentRuntimeRuns,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    externalInformationScanRuns,
+    externalInformationSources,
+    ideas,
+    knowledgeCandidates,
+  };
+};
+
 const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -692,6 +738,63 @@ const persistActionDecisionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-action-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistAgentRuntimeResources = async ({
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof runCognitiveOsAgentRuntimeTask>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousIdeasById = new Map(snapshot.ideas.map((idea) => [idea.id, idea]));
+  const changedIdeas = result.snapshot.ideas.filter((idea) =>
+    hasResourceChanged(previousIdeasById.get(idea.id), idea),
+  );
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-agent-runtime-${result.agentRun.id}`,
+    idempotencyKey: `resource-batch:agent-runtime:${workspaceId}:${result.agentRun.id}`,
+    operation: '运行 AI Agent 任务',
+    startedAt: result.agentRun.startedAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-agent-runtime-run-${result.agentRun.id}`,
+        'agent_runtime_runs',
+        result.agentRun,
+        result.agentRun.id,
+      ),
+      ...result.createdMessages.map((message) =>
+        createUpsertResourceMutationStep(
+          `upsert-agent-runtime-message-${message.id}`,
+          'channel_messages',
+          message,
+          message.id,
+        ),
+      ),
+      ...changedIdeas.map((idea) =>
+        createUpsertResourceMutationStep(
+          `upsert-agent-runtime-idea-${idea.id}`,
+          'ideas',
+          idea,
+          idea.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-agent-runtime-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2434,7 +2537,7 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = agentRuntimeRunMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
 
         try {
           const result = runCognitiveOsAgentRuntimeTask({
@@ -2445,15 +2548,27 @@ export function createCognitiveOsBackendService(
             now: now(),
             snapshot,
           });
-          const updatedSnapshot = await store.putSnapshot(workspaceId, result.snapshot);
+          const receipt = await persistAgentRuntimeResources({
+            repository: resourceRepository,
+            result,
+            snapshot,
+            workspaceId,
+          });
 
           return jsonResponse({
-            snapshot: updatedSnapshot,
+            snapshot: result.snapshot,
             auditEvent: result.auditEvent,
             agentRun: result.agentRun,
             createdMessages: result.createdMessages,
+            receipt,
           });
         } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
           return jsonResponse({ error: error instanceof Error ? error.message : 'Agent runtime task failed.' }, 400);
         }
       }
