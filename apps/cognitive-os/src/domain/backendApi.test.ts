@@ -250,6 +250,12 @@ describe('cognitive os backend api client', () => {
       learningEntryId: 'learning-work-order-1',
       actor: 'knowledge-admin',
     });
+    await commandApi.runCommand({
+      type: 'learning_impact',
+      ideaId: 'idea-roi',
+      actor: 'review-admin',
+      targetSystem: 'generic',
+    });
 
     expect(requests).toEqual([
       {
@@ -276,6 +282,15 @@ describe('cognitive os backend api client', () => {
           ideaId: 'idea-roi',
           learningEntryId: 'learning-work-order-1',
           actor: 'knowledge-admin',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/learning-impact',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          actor: 'review-admin',
+          targetSystem: 'generic',
         },
       },
     ]);

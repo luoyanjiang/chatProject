@@ -37,6 +37,7 @@ import {
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
   applyIdeaResearchCompletion,
+  applyLearningLoopImpact,
   applyProductionWorkOrderTransition,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
@@ -47,13 +48,16 @@ import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
+  buildAgentTraceProjection,
   buildIdeaResearchDossier,
+  buildLearningLoopReview,
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
+import { buildWorkerOperationsOverview } from '../src/domain/workerOperations';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
   addAiRoleToChannel,
@@ -607,6 +611,52 @@ const loadWorkOrderLearningSyncSnapshot = async (
       ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
     },
     workflowOutboxItems,
+  };
+};
+
+const loadLearningImpactSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    ideas,
+    opportunities,
+    projectPackages,
+    productionWorkOrders,
+    signals,
+    learningEntries,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'opportunities'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'production_work_orders'),
+    repository.list(workspaceId, 'signals'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    ideas,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
+    opportunities,
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    signals,
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
   };
 };
 
@@ -1380,6 +1430,52 @@ const persistWorkOrderLearningSyncResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-learning-sync-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistLearningImpactResources = async ({
+  repository,
+  result,
+  reviewId,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyLearningLoopImpact>;
+  reviewId: string;
+  workspaceId: string;
+}) => {
+  const impactSignals = result.patch.signalRows.filter((signal) => signal.sourceRef.id === reviewId);
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-learning-impact-${reviewId}`,
+    idempotencyKey: `resource-batch:learning-impact:${workspaceId}:${reviewId}`,
+    operation: '应用复盘影响到机会生命周期',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      ...result.patch.ideaRows.map((idea) =>
+        createUpsertResourceMutationStep(`upsert-learning-impact-idea-${idea.id}`, 'ideas', idea, idea.id),
+      ),
+      ...result.patch.opportunityRows.map((opportunity) =>
+        createUpsertResourceMutationStep(
+          `upsert-learning-impact-opportunity-${opportunity.id}`,
+          'opportunities',
+          opportunity,
+          opportunity.id,
+        ),
+      ),
+      ...impactSignals.map((signal) =>
+        createUpsertResourceMutationStep(`upsert-learning-impact-signal-${signal.id}`, 'signals', signal, signal.id),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-learning-impact-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2631,6 +2727,57 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const innovationOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/operations\/innovation$/);
+      if (innovationOperationsMatch && request.method === 'GET') {
+        const workspaceId = innovationOperationsMatch[1];
+        const [
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          knowledgeInteractions,
+          opportunities,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          knowledgeInteractions,
+          now: now(),
+          opportunities,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
+
+        return jsonResponse({
+          failureSignals: overview.failureSignals.filter((signal) =>
+            ['knowledge_platform', 'innovation_signal'].includes(signal.source),
+          ),
+          summary: overview.innovationSummary,
+        });
+      }
+
       const identityContextMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/identity\/context$/);
       if (identityContextMatch && request.method === 'GET') {
         const userId = url.searchParams.get('userId');
@@ -3344,6 +3491,78 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Learning sync failed.' }, 400);
+        }
+      }
+
+      const learningImpactMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/learning-impact$/);
+      if (learningImpactMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          actor?: string;
+          targetSystem?: unknown;
+        }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = learningImpactMatch[1];
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const snapshot = await loadLearningImpactSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+        const opportunity =
+          snapshot.opportunities.find((item) => item.relatedIdeaIds.includes(body.ideaId!)) ??
+          snapshot.opportunities.find((item) => item.channelIds.includes(idea?.sourceChannelId ?? ''));
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        try {
+          const bundle = buildPostLaunchReviewBundle({
+            ideaId: body.ideaId,
+            snapshot,
+            targetSystem,
+          });
+          const review = buildLearningLoopReview(bundle.projectPackage, bundle.pipeline, bundle.learningEntries, bundle.analysis);
+          const result = applyLearningLoopImpact({
+            actor: body.actor ?? 'review-admin',
+            idea,
+            ideaRows: snapshot.ideas,
+            opportunity,
+            opportunityRows: snapshot.opportunities,
+            review,
+            signalRows: snapshot.signals,
+          });
+          const receipt = await persistLearningImpactResources({
+            repository: resourceRepository,
+            result,
+            reviewId: review.id,
+            workspaceId,
+          });
+          const updatedSnapshot = {
+            ...snapshot,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+            ideas: result.patch.ideaRows,
+            opportunities: result.patch.opportunityRows,
+            signals: result.patch.signalRows,
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Learning impact failed.' }, 400);
         }
       }
 

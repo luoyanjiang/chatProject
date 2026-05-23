@@ -3008,6 +3008,9 @@ describe('cognitive os backend service', () => {
     const reviewResponse = await service.handle(
       jsonRequest('/api/workspaces/ws-contracts/post-launch-reviews/idea-roi?targetSystem=generic'),
     );
+    const innovationOperationsResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-contracts/operations/innovation'),
+    );
     const contract = await readJson<{
       schemaVersion: string;
       endpointGroups: Array<{ group: string; endpoints: Array<{ method: string; path: string }> }>;
@@ -3017,15 +3020,26 @@ describe('cognitive os backend service', () => {
       knowledgeIntakePackage: { targetKnowledgeBase: string; artifacts: unknown[] };
       reviewSession: { title: string };
     }>(reviewResponse);
+    const innovationOperations = await readJson<{
+      summary: { signals: { total: number }; opportunities: { total: number } };
+    }>(innovationOperationsResponse);
 
     expect(contractResponse.status).toBe(200);
     expect(contract.endpointGroups.map((group) => group.group)).toEqual(
       expect.arrayContaining(['resources', 'commands', 'external-scanner', 'agent-runtime', 'identity']),
     );
-    expect(
-      contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`)),
-    ).toContain('GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId');
+    expect(contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`))).toEqual(
+      expect.arrayContaining([
+        'GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId',
+        'GET /api/workspaces/:workspaceId/resources/agent_traces',
+        'GET /api/workspaces/:workspaceId/operations/innovation',
+        'POST /api/workspaces/:workspaceId/commands/learning-impact',
+      ]),
+    );
     expect(reviewResponse.status).toBe(200);
+    expect(innovationOperationsResponse.status).toBe(200);
+    expect(innovationOperations.summary.signals.total).toBe(snapshot.signals.length);
+    expect(innovationOperations.summary.opportunities.total).toBe(snapshot.opportunities.length);
     expect(review.analysis.metricModels[0].sql).toContain('fact_project_metric_daily');
     expect(review.reviewSession.title).toContain('复盘');
     expect(review.knowledgeIntakePackage).toMatchObject({
@@ -3271,5 +3285,67 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.learningEntryOverrides[learningEntry.id]).toBeUndefined();
     expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toBeUndefined();
     expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
+
+  it('applies learning impact through backend command resources when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const completedWorkOrders = buildProductionWorkOrders(pipeline)
+      .filter((workOrder) => workOrder.status === 'ready')
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker').item;
+        return transitionProductionWorkOrder(running, 'complete', 'ai-worker').item;
+      });
+    const syncedLearningEntries = buildWorkOrderLearningEntries(completedWorkOrders).map((entry) => ({
+      ...entry,
+      syncStatus: 'synced' as const,
+      syncedAt: '2026-05-21T14:00:00.000Z',
+    }));
+    const preparedSnapshot = {
+      ...snapshot,
+      learningEntryOverrides: Object.fromEntries(syncedLearningEntries.map((entry) => [entry.id, entry])),
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+      workOrderOverrides: Object.fromEntries(completedWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-learning-impact-resource': preparedSnapshot,
+      },
+      now: () => '2026-05-21T14:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T14:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-learning-impact-resource', preparedSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T14:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-impact-resource/commands/learning-impact', {
+        actor: 'review-admin',
+        ideaId: idea.id,
+        targetSystem: 'generic',
+      }),
+    );
+    const payload = await readJson<{ auditEvent: { action: string }; receipt: { status: string } }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-learning-impact-resource', 'ideas');
+    const resourceSignals = await resourceRepository.list('ws-learning-impact-resource', 'signals');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.action).toBe('learning.impact_applied');
+    expect(payload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(resourceIdeas.find((item) => item.id === idea.id)?.status).toBe('Completed');
+    expect(resourceSignals.some((signal) => signal.sourceRef.id.startsWith('learning-loop-'))).toBe(true);
   });
 });

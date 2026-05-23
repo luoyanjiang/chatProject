@@ -7,7 +7,7 @@ This contract is generated in code by `server/apiContract.ts` and exposed at:
 Core endpoint groups:
 
 - `resources`: channels, messages, ideas, normalized resource table reads and mutable resource writes.
-- `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, and learning sync.
+- `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, learning sync, and learning impact.
 - `external-scanner`: independent scanner webhook and source reads.
 - `agent-runtime`: deterministic AI runtime tasks.
 - `identity`: channel context and scoped admin approval tokens.
@@ -19,7 +19,27 @@ The snapshot API remains a compatibility boundary for the current frontend, but 
 Current backend-owned hard boundaries:
 
 - `PATCH /api/workspaces/:workspaceId/resources/:tableName/:resourceId` updates native mutable tables such as `channels`, `channel_members`, `channel_messages`, `ideas`, `actions`, outbox rows, worker runs and `agent_runtime_runs`. Generated read models such as `project_initiation_packages` reject direct writes.
+- `GET /api/workspaces/:workspaceId/resources/agent_traces` returns the generated `AgentTrace` read model derived from `AgentRuntimeRun` and channel AI roles. It is read-only and explains tool calls, approval policy, risk level and next handoff action.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations` creates a pending human channel invitation, appends an IM action-card message and writes an audit event.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/ai-roles` adds a channel AI role, appends an IM action-card message, writes an audit event, and persists the normalized resource mutation batch.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision` accepts or rejects a pending invitation and persists the membership state change.
 - `POST /api/workspaces/:workspaceId/agent-runtime/run` now returns and persists an `AgentRuntimeRun` with task kind, actor, scope refs, output refs, audit event id, risk level and approval status.
+- `POST /api/workspaces/:workspaceId/commands/learning-impact` applies a post-launch review back into the opportunity lifecycle by updating Idea status, Opportunity review state, review-derived Signals and an append-only audit event.
+- `GET /api/workspaces/:workspaceId/operations/innovation` returns the innovation operations slice: Signal, Opportunity, knowledge interaction and AgentTrace summary plus failure signals with owner role, affected object, retryability and severity.
+
+Important normalized resources:
+
+| Resource | Aggregate | Write model | Notes |
+| --- | --- | --- | --- |
+| `signals` | `Signal` | command controlled | External scanner, knowledge callbacks and learning impact create opportunity signals with permission scope. |
+| `opportunities` | `Opportunity` | approval required | Aggregates signals, ontology refs, hypotheses and knowledge interactions before Idea/project conversion. |
+| `project_initiation_packages` | `ProjectInitiationPackage` | approval required | Generated from Idea and opportunity traceability; direct writes are rejected unless through command/resource mutation. |
+| `agent_runtime_runs` | `AgentRuntimeRun` | append-only audit | Durable AI runtime facts. |
+| `agent_traces` | `AgentTrace` | read model | Generated projection for AI role, tools, approval policy and handoff. |
+| `workflow_outbox_items` | `WorkflowOutboxItem` | outbox worker | All external side effects are queued, retried and dead-lettered here. |
+
+Current implementation status:
+
+- The generated API contract is built by [apiContract.ts](../apps/cognitive-os/server/apiContract.ts) and uses capability contracts from [backendResources.ts](../apps/cognitive-os/src/domain/backendResources.ts).
+- `learning-impact`, `agent_traces`, and `operations/innovation` are backed by service tests in [backendService.test.ts](../apps/cognitive-os/server/backendService.test.ts).
+- Knowledge platform conflicts can block project submission through `knowledgeConflictRefs`; the Package view displays the concrete conflict ids.

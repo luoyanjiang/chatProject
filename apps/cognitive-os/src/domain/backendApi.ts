@@ -107,6 +107,12 @@ export type CognitiveOsBackendWorkflowCommand =
       ideaId: string;
       learningEntryId: string;
       actor?: string;
+    }
+  | {
+      type: 'learning_impact';
+      ideaId: string;
+      actor?: string;
+      targetSystem?: ProjectManagementTargetSystem;
     };
 
 export interface CognitiveOsBackendWorkflowCommandResponse {
@@ -480,6 +486,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     project_approve: 'project-approve',
     work_order_transition: 'work-order-transition',
     learning_sync: 'learning-sync',
+    learning_impact: 'learning-impact',
   };
 
   return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
@@ -617,10 +624,18 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     };
   }
 
+  if (command.type === 'learning_sync') {
+    return {
+      ideaId: command.ideaId,
+      learningEntryId: command.learningEntryId,
+      actor: command.actor,
+    };
+  }
+
   return {
     ideaId: command.ideaId,
-    learningEntryId: command.learningEntryId,
     actor: command.actor,
+    targetSystem: command.targetSystem,
   };
 };
 

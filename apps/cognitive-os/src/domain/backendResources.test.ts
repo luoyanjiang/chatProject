@@ -359,6 +359,7 @@ describe('backend resource boundary', () => {
             'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
             'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
             'POST /api/workspaces/:workspaceId/commands/project-approve',
+            'POST /api/workspaces/:workspaceId/commands/learning-impact',
           ]),
         }),
         expect.objectContaining({
@@ -375,6 +376,7 @@ describe('backend resource boundary', () => {
           endpoints: expect.arrayContaining([
             'POST /api/backend-worker/run-cycle',
             'GET /api/backend-worker/cycles',
+            'GET /api/workspaces/:workspaceId/operations/innovation',
             'POST /api/workflow-outbox/run-batch',
             'GET /api/workflow-outbox/worker-runs',
           ]),

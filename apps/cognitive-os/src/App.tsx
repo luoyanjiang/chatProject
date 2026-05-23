@@ -2313,6 +2313,21 @@ function App() {
   };
 
   const handleApplyLearningLoopImpact = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'learning_impact',
+        ideaId: activeWorkflowIdea.id,
+        actor: 'review-admin',
+        targetSystem: handoffTargetSystem,
+      })
+    ) {
+      setLearningLoopImpactMessages((current) => ({
+        ...current,
+        [postLaunchReviewBundleKey]: '已提交后端复盘影响命令，等待资源刷新。',
+      }));
+      return;
+    }
+
     const result = applyLearningLoopImpact({
       actor: 'review-admin',
       idea: activeWorkflowIdea,
