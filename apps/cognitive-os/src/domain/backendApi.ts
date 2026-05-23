@@ -11,6 +11,7 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutb
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { InnovationOperationsReadModel } from './workerOperations';
+import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type {
   AuditEvent,
   AgentRuntimeRun,
@@ -114,6 +115,11 @@ export type CognitiveOsBackendWorkflowCommand =
       ideaId: string;
       actor?: string;
       targetSystem?: ProjectManagementTargetSystem;
+    }
+  | {
+      type: 'knowledge_platform_callback';
+      actor?: string;
+      callback: KnowledgePlatformCallback;
     };
 
 export interface CognitiveOsBackendWorkflowCommandResponse {
@@ -491,6 +497,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     work_order_transition: 'work-order-transition',
     learning_sync: 'learning-sync',
     learning_impact: 'learning-impact',
+    knowledge_platform_callback: 'knowledge-platform-callback',
   };
 
   return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
@@ -633,6 +640,13 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
       ideaId: command.ideaId,
       learningEntryId: command.learningEntryId,
       actor: command.actor,
+    };
+  }
+
+  if (command.type === 'knowledge_platform_callback') {
+    return {
+      actor: command.actor,
+      callback: command.callback,
     };
   }
 

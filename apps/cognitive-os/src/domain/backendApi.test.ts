@@ -256,6 +256,19 @@ describe('cognitive os backend api client', () => {
       actor: 'review-admin',
       targetSystem: 'generic',
     });
+    await commandApi.runCommand({
+      type: 'knowledge_platform_callback',
+      actor: 'knowledge-webhook',
+      callback: {
+        id: 'callback-gap-roi',
+        kind: 'knowledgeGapConfirmed',
+        channelId: 'channel-sales',
+        summary: '知识库确认 ROI 证明仍缺少行业样本。',
+        ontologyRefs: ['ontology:roi-proof'],
+        sourceRefs: ['idea:idea-roi'],
+        occurredAt: '2026-05-23T10:12:00.000Z',
+      },
+    });
 
     expect(requests).toEqual([
       {
@@ -291,6 +304,22 @@ describe('cognitive os backend api client', () => {
           ideaId: 'idea-roi',
           actor: 'review-admin',
           targetSystem: 'generic',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/knowledge-platform-callback',
+        method: 'POST',
+        body: {
+          actor: 'knowledge-webhook',
+          callback: {
+            id: 'callback-gap-roi',
+            kind: 'knowledgeGapConfirmed',
+            channelId: 'channel-sales',
+            summary: '知识库确认 ROI 证明仍缺少行业样本。',
+            ontologyRefs: ['ontology:roi-proof'],
+            sourceRefs: ['idea:idea-roi'],
+            occurredAt: '2026-05-23T10:12:00.000Z',
+          },
         },
       },
     ]);

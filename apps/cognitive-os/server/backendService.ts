@@ -37,12 +37,14 @@ import {
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
   applyIdeaResearchCompletion,
+  applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProductionWorkOrderTransition,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyWorkOrderLearningSync,
 } from '../src/domain/workflowCommands';
+import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
 import {
   buildChannelIdeaCandidate,
   buildChannelKnowledgePacket,
@@ -194,6 +196,34 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
     (packet.status === 'succeeded' || packet.status === 'failed') &&
     Array.isArray(packet.signals) &&
     Array.isArray(packet.rawContentRefs)
+  );
+};
+
+const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
+  'knowledgeUpdated',
+  'similarCaseFound',
+  'ontologyConflictDetected',
+  'knowledgeGapConfirmed',
+  'patternRecommended',
+]);
+
+const isKnowledgePlatformCallback = (value: unknown): value is KnowledgePlatformCallback => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const callback = value as Partial<KnowledgePlatformCallback>;
+
+  return (
+    typeof callback.id === 'string' &&
+    typeof callback.kind === 'string' &&
+    knowledgePlatformCallbackKinds.has(callback.kind as KnowledgePlatformCallback['kind']) &&
+    typeof callback.summary === 'string' &&
+    Array.isArray(callback.ontologyRefs) &&
+    callback.ontologyRefs.every((ref) => typeof ref === 'string') &&
+    Array.isArray(callback.sourceRefs) &&
+    callback.sourceRefs.every((ref) => typeof ref === 'string') &&
+    typeof callback.occurredAt === 'string'
   );
 };
 
@@ -657,6 +687,31 @@ const loadLearningImpactSnapshot = async (
       ...snapshot.workOrderOverrides,
       ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
     },
+  };
+};
+
+const loadKnowledgePlatformCallbackSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, knowledgeInteractionRecords, opportunities, signals, workflowOutboxItems] =
+    await Promise.all([
+      store.getSnapshot(workspaceId),
+      repository.list(workspaceId, 'audit_events'),
+      repository.list(workspaceId, 'knowledge_interaction_records'),
+      repository.list(workspaceId, 'opportunities'),
+      repository.list(workspaceId, 'signals'),
+      repository.list(workspaceId, 'workflow_outbox_items'),
+    ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    knowledgeInteractionRecords,
+    opportunities,
+    signals,
+    workflowOutboxItems,
   };
 };
 
@@ -1488,6 +1543,79 @@ const persistLearningImpactResources = async ({
   return receipt;
 };
 
+const persistKnowledgePlatformCallbackResources = async ({
+  callbackId,
+  interactionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  callbackId: string;
+  interactionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyKnowledgePlatformCallback>;
+  workspaceId: string;
+}) => {
+  const interactionRecord = result.patch.knowledgeInteractionRecords.find((record) => record.id === interactionId);
+  const callbackSignals = result.patch.signalRows.filter((signal) => signal.sourceRef.id === callbackId);
+  const linkedOpportunities = result.patch.opportunityRows.filter((opportunity) =>
+    opportunity.knowledgeInteractionIds.includes(interactionId),
+  );
+
+  if (!interactionRecord) {
+    throw new Error(`Knowledge interaction ${interactionId} was not found in callback result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-knowledge-platform-callback-${callbackId}`,
+    idempotencyKey: `resource-batch:knowledge-platform-callback:${workspaceId}:${callbackId}`,
+    operation: '接收知识平台回调',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-knowledge-callback-interaction-${interactionRecord.id}`,
+        'knowledge_interaction_records',
+        interactionRecord,
+        interactionRecord.id,
+      ),
+      ...callbackSignals.map((signal) =>
+        createUpsertResourceMutationStep(
+          `upsert-knowledge-callback-signal-${signal.id}`,
+          'signals',
+          signal,
+          signal.id,
+        ),
+      ),
+      ...linkedOpportunities.map((opportunity) =>
+        createUpsertResourceMutationStep(
+          `upsert-knowledge-callback-opportunity-${opportunity.id}`,
+          'opportunities',
+          opportunity,
+          opportunity.id,
+        ),
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-knowledge-callback-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-knowledge-callback-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistConnectorJobRunResources = async ({
   connectorReceipt,
   repository,
@@ -1759,11 +1887,15 @@ const parseResourceMutationBatchSteps = (
 const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
   const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
     ideaRows?: CognitiveOsSnapshot['ideas'];
+    opportunityRows?: CognitiveOsSnapshot['opportunities'];
+    signalRows?: CognitiveOsSnapshot['signals'];
   };
 
   return {
     ...workflowPatch,
     ...(workflowPatch.ideaRows ? { ideas: workflowPatch.ideaRows } : {}),
+    ...(workflowPatch.opportunityRows ? { opportunities: workflowPatch.opportunityRows } : {}),
+    ...(workflowPatch.signalRows ? { signals: workflowPatch.signalRows } : {}),
   };
 };
 
@@ -2912,6 +3044,68 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'External scanner result failed.' }, 400);
+        }
+      }
+
+      const knowledgePlatformCallbackMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/knowledge-platform-callback$/,
+      );
+      if (knowledgePlatformCallbackMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          callback?: unknown;
+        }>(request);
+
+        if (!isKnowledgePlatformCallback(body?.callback)) {
+          return jsonResponse({ error: 'A valid knowledge platform callback is required.' }, 400);
+        }
+
+        const workspaceId = knowledgePlatformCallbackMatch[1];
+        const snapshot = await loadKnowledgePlatformCallbackSnapshot(resourceRepository, store, workspaceId);
+        const result = applyKnowledgePlatformCallback({
+          actor: body.actor ?? 'knowledge-webhook',
+          callback: body.callback,
+          knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
+          opportunityRows: snapshot.opportunities,
+          signalRows: snapshot.signals,
+          snapshot,
+        });
+        const interactionId = result.auditEvent.targetId;
+
+        try {
+          const receipt = await persistKnowledgePlatformCallbackResources({
+            callbackId: body.callback.id,
+            interactionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Knowledge platform callback failed.' },
+            400,
+          );
         }
       }
 

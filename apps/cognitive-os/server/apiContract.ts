@@ -50,6 +50,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-approve', summary: 'Approve a project package with approval governance.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/learning-impact', summary: 'Apply post-launch review impact back to ideas, opportunities, and signals.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/knowledge-platform-callback', summary: 'Receive knowledge platform callbacks as auditable Signals and KnowledgeInteractionRecords.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },

@@ -19,6 +19,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaResearchCompletion,
+  applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
@@ -195,6 +196,69 @@ describe('workflow commands', () => {
       targetSystem: 'external-knowledge-base',
       status: 'queued',
     });
+  });
+
+  it('applies knowledge platform callbacks idempotently and queues conflict approval', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
+    const callback = {
+      id: 'callback-conflict-budget-approval',
+      kind: 'ontologyConflictDetected' as const,
+      channelId: 'channel-sales',
+      opportunityId: opportunity.id,
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: [`opportunity:${opportunity.id}`],
+      occurredAt: '2026-05-23T10:12:00.000Z',
+    };
+
+    const applied = applyKnowledgePlatformCallback({
+      actor: 'knowledge-webhook',
+      callback,
+      knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
+      opportunityRows: snapshot.opportunities,
+      signalRows: snapshot.signals,
+      snapshot,
+    });
+    const appliedAgain = applyKnowledgePlatformCallback({
+      actor: 'knowledge-webhook',
+      callback,
+      knowledgeInteractionRecords: applied.patch.knowledgeInteractionRecords,
+      opportunityRows: applied.patch.opportunityRows,
+      signalRows: applied.patch.signalRows,
+      snapshot,
+    });
+    const interactionId = `knowledge-interaction-${callback.id}`;
+    const signalId = `signal-knowledge-callback-${callback.id}`;
+
+    expect(applied.patch.knowledgeInteractionRecords.filter((record) => record.id === interactionId)).toHaveLength(1);
+    expect(applied.patch.signalRows.find((signal) => signal.id === signalId)).toMatchObject({
+      recommendedAction: 'request_human_review',
+      signalType: 'risk',
+      sourceRef: {
+        type: 'knowledge_callback',
+        id: callback.id,
+      },
+    });
+    expect(
+      applied.patch.opportunityRows.find((item) => item.id === opportunity.id)?.knowledgeInteractionIds,
+    ).toContain(interactionId);
+    expect(appliedAgain.patch.knowledgeInteractionRecords.filter((record) => record.id === interactionId)).toHaveLength(1);
+    expect(appliedAgain.patch.signalRows.filter((signal) => signal.id === signalId)).toHaveLength(1);
+    expect(applied.auditEvent).toMatchObject({
+      action: 'knowledge.callback_received',
+      targetId: interactionId,
+      targetType: 'KnowledgeInteractionRecord',
+    });
+    expect(applied.outboxItems).toEqual([
+      expect.objectContaining({
+        kind: 'human_approval',
+        sourceId: interactionId,
+        sourceType: 'KnowledgeInteractionRecord',
+        targetSystem: 'human-approval',
+      }),
+    ]);
   });
 
   it('rejects a channel idea candidate without creating downstream idea or knowledge records', () => {

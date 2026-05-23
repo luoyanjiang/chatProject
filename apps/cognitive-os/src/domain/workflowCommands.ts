@@ -13,11 +13,14 @@ import {
 import {
   createActionApprovalOutboxItem,
   createAgentRunOutboxItem,
+  createKnowledgeCallbackReviewOutboxItem,
   createKnowledgeSyncOutboxItem,
   createLearningSyncOutboxItem,
   createProjectHandoffOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
+import type { CognitiveOsSnapshot } from './mockApi';
+import { handleKnowledgePlatformCallback, type KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type {
   ActionItem,
   AuditEvent,
@@ -26,6 +29,7 @@ import type {
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeCandidate,
+  KnowledgeInteractionRecord,
   LearningLoopReview,
   Opportunity,
   ProjectInitiationPackage,
@@ -70,6 +74,8 @@ const upsertById = <T extends { id: string }>(rows: T[], row: T) =>
 
 const upsertManyById = <T extends { id: string }>(rows: T[], nextRows: T[]) =>
   nextRows.reduce((currentRows, row) => upsertById(currentRows, row), rows);
+
+const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
 
 const updateIdeaStatus = (
   ideaRows: IdeaRecord[],
@@ -358,6 +364,70 @@ export function applyWorkOrderLearningSync({
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'knowledge' }],
     outboxItems: [createLearningSyncOutboxItem(result.item)],
+  };
+}
+
+export function applyKnowledgePlatformCallback({
+  actor,
+  callback,
+  knowledgeInteractionRecords,
+  opportunityRows,
+  signalRows,
+  snapshot,
+}: {
+  actor: string;
+  callback: KnowledgePlatformCallback;
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+  opportunityRows: Opportunity[];
+  signalRows: Signal[];
+  snapshot: CognitiveOsSnapshot;
+}): WorkflowCommandResult<{
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+  opportunityRows: Opportunity[];
+  signalRows: Signal[];
+}> {
+  const result = handleKnowledgePlatformCallback(callback, snapshot);
+  const signalIds = result.signals.map((signal) => signal.id);
+  const opportunityRowsWithInteraction = result.interactionRecord.opportunityId
+    ? opportunityRows.map((opportunity) =>
+        opportunity.id === result.interactionRecord.opportunityId
+          ? {
+              ...opportunity,
+              evidenceRefs: uniqueStrings([...opportunity.evidenceRefs, ...result.interactionRecord.sourceRefs]),
+              knowledgeInteractionIds: uniqueStrings([
+                ...opportunity.knowledgeInteractionIds,
+                result.interactionRecord.id,
+              ]),
+              ontologyRefs: uniqueStrings([...opportunity.ontologyRefs, ...result.interactionRecord.ontologyRefs]),
+              signalIds: uniqueStrings([...opportunity.signalIds, ...signalIds]),
+              updatedAt: result.interactionRecord.updatedAt,
+            }
+          : opportunity,
+      )
+    : opportunityRows;
+
+  return {
+    patch: {
+      knowledgeInteractionRecords: upsertById(knowledgeInteractionRecords, result.interactionRecord),
+      opportunityRows: opportunityRowsWithInteraction,
+      signalRows: upsertManyById(signalRows, result.signals),
+    },
+    auditEvent: {
+      id: `audit-knowledge-callback-${callback.id}`,
+      action: 'knowledge.callback_received',
+      actor,
+      targetId: result.interactionRecord.id,
+      targetType: 'KnowledgeInteractionRecord',
+      summary: `${actor}接收知识平台回调：${callback.kind}，生成 ${result.signals.length} 条信号`,
+      createdAt: callback.occurredAt,
+    },
+    effects: [{ type: 'open_view', view: result.blockers.length > 0 ? 'actions' : 'knowledge' }],
+    outboxItems:
+      result.blockers.length > 0
+        ? result.signals.map((signal) =>
+            createKnowledgeCallbackReviewOutboxItem(result.interactionRecord, signal, callback.occurredAt),
+          )
+        : [],
   };
 }
 

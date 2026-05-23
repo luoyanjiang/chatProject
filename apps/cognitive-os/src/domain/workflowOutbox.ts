@@ -1,9 +1,11 @@
 import type {
   ActionItem,
   ChannelKnowledgePacket,
+  KnowledgeInteractionRecord,
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
   ProductionWorkOrder,
+  Signal,
   WorkOrderLearningEntry,
 } from './types';
 import type { GovernanceEnforcementDecision } from './governanceEnforcement';
@@ -40,7 +42,8 @@ export interface WorkflowOutboxItem {
     | 'ProductionWorkOrder'
     | 'WorkOrderLearningEntry'
     | 'ActionItem'
-    | 'GovernanceDecision';
+    | 'GovernanceDecision'
+    | 'KnowledgeInteractionRecord';
   targetSystem: WorkflowOutboxTargetSystem;
   status: WorkflowOutboxStatus;
   summary: string;
@@ -281,6 +284,34 @@ export function createGovernanceApprovalOutboxItem(
       requestPayload: input.requestPayload ?? {},
       targetId: input.targetId,
       targetType: input.targetType,
+    },
+  });
+}
+
+export function createKnowledgeCallbackReviewOutboxItem(
+  interactionRecord: KnowledgeInteractionRecord,
+  signal: Signal,
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  return createOutboxItem({
+    idSuffix: interactionRecord.id,
+    kind: 'human_approval',
+    sourceId: interactionRecord.id,
+    sourceType: 'KnowledgeInteractionRecord',
+    targetSystem: 'human-approval',
+    summary: `确认知识平台回调：${interactionRecord.summary}`,
+    idempotencyKey: `knowledge_callback_review:${interactionRecord.id}`,
+    now,
+    payload: {
+      interactionRecordId: interactionRecord.id,
+      signalId: signal.id,
+      channelId: interactionRecord.channelId,
+      opportunityId: interactionRecord.opportunityId,
+      knowledgeBaseRef: interactionRecord.knowledgeBaseRef,
+      ontologyRefs: interactionRecord.ontologyRefs,
+      sourceRefs: interactionRecord.sourceRefs,
+      recommendedAction: signal.recommendedAction,
+      signalType: signal.signalType,
     },
   });
 }

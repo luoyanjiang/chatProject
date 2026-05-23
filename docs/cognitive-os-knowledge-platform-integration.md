@@ -98,6 +98,20 @@ PostLaunchReviewSession
 
 ## 3. 知识平台回调 Cognitive OS
 
+正式接入路径：
+
+```text
+POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+```
+
+该命令不会直接改写最终业务判断，而是把回调落成可追踪资源：
+
+- `KnowledgeInteractionRecord`：记录回调方向、来源、知识库引用、本体引用和状态。
+- `Signal`：生成带权限约束的机会信号，进入频道/Opportunity 后续处理。
+- `Opportunity`：当回调带 `opportunityId` 时，追加知识交互、信号和本体引用。
+- `WorkflowOutboxItem`：本体冲突类回调进入人工审批，避免 AI 自动越权处理高风险知识冲突。
+- `AuditEvent`：形成 `knowledge.callback_received` 审计事件。
+
 ### 3.1 `knowledgeUpdated`
 
 知识条目或本体节点更新后，通知相关频道、Opportunity、Idea 或项目。

@@ -842,7 +842,8 @@ export interface AuditEvent {
     | 'work_order.blocked'
     | 'learning.synced'
     | 'learning.impact_applied'
-    | 'learning.action_promoted';
+    | 'learning.action_promoted'
+    | 'knowledge.callback_received';
   actor: string;
   targetId: string;
   targetType:
@@ -863,7 +864,8 @@ export interface AuditEvent {
     | 'ExternalInformationSource'
     | 'ExternalScannerJob'
     | 'Opportunity'
-    | 'BackendResourceMutation';
+    | 'BackendResourceMutation'
+    | 'KnowledgeInteractionRecord';
   summary: string;
   createdAt: string;
 }

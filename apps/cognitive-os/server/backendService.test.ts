@@ -2696,6 +2696,64 @@ describe('cognitive os backend service', () => {
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
   });
 
+  it('applies knowledge platform callbacks through a backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-knowledge-callback': snapshot,
+      },
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-23T10:12:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback/commands/knowledge-platform-callback', {
+        actor: 'knowledge-webhook',
+        callback: {
+          id: 'callback-conflict-budget-approval',
+          kind: 'ontologyConflictDetected',
+          channelId: 'channel-sales',
+          opportunityId: opportunity.id,
+          knowledgeBaseRef: 'knowledge-budget-approval',
+          summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+          ontologyRefs: ['ontology:budget-approval'],
+          sourceRefs: [`opportunity:${opportunity.id}`],
+          occurredAt: '2026-05-23T10:12:00.000Z',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      outboxItems: Array<{ kind: string; sourceId: string; sourceType: string }>;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const interactionId = 'knowledge-interaction-callback-conflict-budget-approval';
+    const signalId = 'signal-knowledge-callback-callback-conflict-budget-approval';
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'knowledge.callback_received',
+      targetId: interactionId,
+    });
+    expect(payload.snapshot.knowledgeInteractionRecords.find((record) => record.id === interactionId)).toMatchObject({
+      status: 'received',
+      direction: 'knowledge_to_cognitive_os',
+    });
+    expect(payload.snapshot.signals.find((signal) => signal.id === signalId)).toMatchObject({
+      recommendedAction: 'request_human_review',
+      signalType: 'risk',
+    });
+    expect(
+      payload.snapshot.opportunities.find((item) => item.id === opportunity.id)?.knowledgeInteractionIds,
+    ).toContain(interactionId);
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'human_approval',
+      sourceId: interactionId,
+      sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
+
   it('persists channel knowledge packet reviews through resource mutation batches when configured', async () => {
     const { channel, packet, snapshot } = buildChannelCommandFixtures();
     const store = new MemoryWorkspaceStore({
@@ -3034,6 +3092,7 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/resources/agent_traces',
         'GET /api/workspaces/:workspaceId/operations/innovation',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
+        'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),
     );
     expect(reviewResponse.status).toBe(200);
