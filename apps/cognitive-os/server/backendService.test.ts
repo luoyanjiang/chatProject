@@ -833,6 +833,81 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channels.find((item) => item.id === channel.id)?.members).toBe(channel.members);
   });
 
+  it('persists channel invitation decisions through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-invitation-decision-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-invitation-decision-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+
+    const invited = await service.handle(
+      jsonRequest('/api/workspaces/ws-invitation-decision-resource/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '运营负责人',
+        role: '运营协同',
+      }),
+    );
+    const invitedPayload = await readJson<{ member: { id: string } }>(invited);
+    const accepted = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-invitation-decision-resource/channels/channel-sales/invitations/${invitedPayload.member.id}/decision`,
+        {
+          actorId: invitedPayload.member.id,
+          decision: 'accept',
+        },
+      ),
+    );
+    const acceptedPayload = await readJson<{
+      auditEvent: { action: string };
+      member: { id: string; invitationStatus: string; joinedAt: string; presence: string };
+      message: { id: string; content: string };
+      receipt?: { id: string; status: string };
+    }>(accepted);
+    const resourceMembers = await resourceRepository.list('ws-invitation-decision-resource', 'channel_members');
+    const resourceMessages = await resourceRepository.list('ws-invitation-decision-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-invitation-decision-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-invitation-decision-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-invitation-decision-resource');
+
+    expect(accepted.status).toBe(200);
+    expect(acceptedPayload.member).toMatchObject({
+      id: invitedPayload.member.id,
+      invitationStatus: 'accepted',
+      joinedAt: '2026-05-21T12:08:00.000Z',
+      presence: 'online',
+    });
+    expect(acceptedPayload.message.content).toBe('运营负责人 接受了 B2C 频道邀请。');
+    expect(acceptedPayload.auditEvent.action).toBe('channel.member_invitation_accepted');
+    expect(acceptedPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-invitation-decision-${invitedPayload.member.id}-accept`,
+      status: 'succeeded',
+    });
+    expect(resourceMembers.find((member) => member.id === invitedPayload.member.id)).toMatchObject({
+      invitationStatus: 'accepted',
+    });
+    expect(resourceMessages.some((message) => message.id === acceptedPayload.message.id)).toBe(true);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.member_invitation_accepted');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-invitation-decision-${invitedPayload.member.id}-accept`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.channelMembers.some((member) => member.id === invitedPayload.member.id)).toBe(false);
+  });
+
   it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({

@@ -375,6 +375,50 @@ const persistChannelInvitationResources = async ({
   return receipt;
 };
 
+const persistChannelInvitationDecisionResources = async ({
+  decision,
+  repository,
+  result,
+  workspaceId,
+}: {
+  decision: 'accept' | 'reject' | 'revoke';
+  repository: CognitiveOsResourceRepository;
+  result: ChannelParticipantMutationResult;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-invitation-decision-${result.member.id}-${decision}`;
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey: `resource-batch:channel-invitation-decision:${workspaceId}:${result.member.id}:${decision}`,
+    operation: '处理频道邀请决定',
+    startedAt: result.message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-decision-member-${result.member.id}`,
+        'channel_members',
+        result.member,
+        result.member.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-decision-message-${result.message.id}`,
+        'channel_messages',
+        result.message,
+        result.message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-invitation-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
   result,
@@ -1104,7 +1148,7 @@ export function createCognitiveOsBackendService(
           channelInvitationDecisionMatch[2],
           decodeURIComponent(channelInvitationDecisionMatch[3]),
         ];
-        const snapshot = await store.getSnapshot(workspaceId);
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
         const member = snapshot.channelMembers.find((item) => item.id === memberId && item.channelId === channelId);
         const actor = snapshot.channelMembers.find((item) => item.id === body.actorId && item.channelId === channelId);
@@ -1122,22 +1166,46 @@ export function createCognitiveOsBackendService(
         }
 
         try {
-          return jsonResponse(
-            await persistChannelParticipantMutation(
-              store,
-              workspaceId,
-              snapshot,
-              decideChannelMemberInvitation({
-                actorId: actor.id,
-                actorName: actor.name,
-                channel,
-                decision: body.decision,
-                member,
-                now: now(),
-              }),
-            ),
-          );
+          const result = decideChannelMemberInvitation({
+            actorId: actor.id,
+            actorName: actor.name,
+            channel,
+            decision: body.decision,
+            member,
+            now: now(),
+          });
+          const receipt = await persistChannelInvitationDecisionResources({
+            decision: body.decision,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            member: result.member,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelMembers: [
+                result.member,
+                ...snapshot.channelMembers.filter((member) => member.id !== result.member.id),
+              ],
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+            },
+          });
         } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel invitation decision failed.' }, 400);
         }
       }
