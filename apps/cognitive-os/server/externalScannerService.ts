@@ -1,5 +1,5 @@
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
-import type { ExternalInformationSource, ExternalScannerResultPacket } from '../src/domain/types';
+import type { ExternalInformationSource, ExternalScannerJob, ExternalScannerResultPacket } from '../src/domain/types';
 
 export interface ExternalScannerServiceRunOptions {
   workspaceId: string;
@@ -7,6 +7,7 @@ export interface ExternalScannerServiceRunOptions {
   callbackBaseUrl: string;
   callbackPath: string;
   fetchFn?: typeof fetch;
+  job?: ExternalScannerJob;
   now?: () => string;
 }
 
@@ -14,6 +15,7 @@ export interface ExternalScannerServiceRunResult {
   workspaceId: string;
   sourceId: string;
   callbackUrl: string;
+  jobId?: string;
   responseStatus: number;
   packet: ExternalScannerResultPacket;
 }
@@ -40,6 +42,7 @@ export async function runExternalScannerServiceOnce({
   callbackBaseUrl,
   callbackPath,
   fetchFn = fetch,
+  job,
   now,
   source,
   workspaceId,
@@ -53,6 +56,7 @@ export async function runExternalScannerServiceOnce({
       'content-type': 'application/json',
     },
     body: JSON.stringify({
+      jobId: job?.id,
       workspaceId,
       packet,
     }),
@@ -62,6 +66,7 @@ export async function runExternalScannerServiceOnce({
     workspaceId,
     sourceId: source.id,
     callbackUrl,
+    jobId: job?.id,
     responseStatus: response.status,
     packet,
   };
@@ -85,17 +90,29 @@ export async function runExternalScannerServiceCycle({
   const sources = await readJson<ExternalInformationSource[]>(
     await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_information_sources`),
   );
+  const jobs = await readJson<ExternalScannerJob[]>(
+    await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_scanner_jobs`),
+  );
   const enabledSources = sources.filter((source) => source.enabled);
+  const sourceById = new Map(enabledSources.map((source) => [source.id, source]));
+  const queuedJobs = jobs.filter((job) => job.status === 'queued' || job.status === 'dispatched');
+  const workItems: Array<{ job?: ExternalScannerJob; source: ExternalInformationSource }> =
+    queuedJobs.length > 0
+      ? queuedJobs
+          .map((job) => ({ job, source: sourceById.get(job.sourceId) }))
+          .filter((item): item is { job: ExternalScannerJob; source: ExternalInformationSource } => Boolean(item.source))
+      : enabledSources.map((source) => ({ source }));
   const runs: ExternalScannerServiceRunResult[] = [];
 
-  for (const source of enabledSources) {
+  for (const item of workItems) {
     runs.push(
       await runExternalScannerServiceOnce({
         callbackBaseUrl: baseUrl,
         callbackPath: '/api/external-scanner/webhooks/results',
         fetchFn,
+        job: item.job,
         now,
-        source,
+        source: item.source,
         workspaceId,
       }),
     );

@@ -92,6 +92,8 @@ POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 POST /api/workspaces/:workspaceId/channels/:channelId/messages
 GET  /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
 POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
+GET  /api/workspaces/:workspaceId/resources/external_scanner_jobs
+POST /api/external-scanner/webhooks/results
 GET  /api/workflow-outbox?workspaceId=:workspaceId
 GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId
 POST /api/workflow-outbox/run-batch

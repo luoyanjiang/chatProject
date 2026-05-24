@@ -35,6 +35,8 @@ Current backend-owned hard boundaries:
 
 Frontend orchestration rule: when a backend-mode channel IM message contains `@AI`, the app first calls the channel message command, then calls `POST /api/workspaces/:workspaceId/agent-runtime/run` with `kind=discussion_intervention`. This keeps human discussion capture append-only while making AI intervention auditable as a separate runtime fact.
 
+External scanner deployment rule: the scanner runs as a separate service. It pulls `external_scanner_jobs` and `external_information_sources` from the backend resource API, posts normalized packets to `POST /api/external-scanner/webhooks/results`, and the backend marks the corresponding scanner job `accepted` or `failed` while storing the `ExternalInformationScanRun`.
+
 Important normalized resources:
 
 | Resource | Aggregate | Write model | Notes |

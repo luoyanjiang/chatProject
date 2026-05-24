@@ -21,6 +21,7 @@ import type {
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
+  ExternalScannerJob,
   ExternalScannerResultPacket,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
@@ -502,16 +503,18 @@ const loadExternalScannerResultSnapshot = async (
   store: WorkspaceStore,
   workspaceId: string,
 ): Promise<CognitiveOsSnapshot> => {
-  const [snapshot, externalInformationScanRuns, externalInformationSources] = await Promise.all([
+  const [snapshot, externalInformationScanRuns, externalInformationSources, externalScannerJobs] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'external_information_scan_runs'),
     repository.list(workspaceId, 'external_information_sources'),
+    repository.list(workspaceId, 'external_scanner_jobs'),
   ]);
 
   return {
     ...snapshot,
     externalInformationScanRuns,
     externalInformationSources,
+    externalScannerJobs,
   };
 };
 
@@ -1275,12 +1278,14 @@ const persistGovernanceApprovalRequestResources = async ({
 const persistExternalScannerResultResources = async ({
   scanRun,
   source,
+  updatedJob,
   updatedSource,
   repository,
   workspaceId,
 }: {
   scanRun: ExternalInformationScanRun;
   source: ExternalInformationSource;
+  updatedJob?: ExternalScannerJob;
   updatedSource: ExternalInformationSource;
   repository: CognitiveOsResourceRepository;
   workspaceId: string;
@@ -1303,6 +1308,16 @@ const persistExternalScannerResultResources = async ({
         scanRun,
         scanRun.id,
       ),
+      ...(updatedJob
+        ? [
+            createUpsertResourceMutationStep(
+              `upsert-external-scanner-job-${updatedJob.id}`,
+              'external_scanner_jobs',
+              updatedJob,
+              updatedJob.id,
+            ),
+          ]
+        : []),
     ],
   });
 
@@ -3557,6 +3572,7 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/external-scanner/webhooks/results' && request.method === 'POST') {
         const body = await readJsonBody<{
+          jobId?: string;
           workspaceId?: string;
           packet?: ExternalScannerResultPacket;
         }>(request);
@@ -3569,9 +3585,16 @@ export function createCognitiveOsBackendService(
         const workspaceId = getWorkspaceId(undefined, body);
         const snapshot = await loadExternalScannerResultSnapshot(resourceRepository, store, workspaceId);
         const source = snapshot.externalInformationSources.find((item) => item.id === packet.sourceId);
+        const job = body?.jobId
+          ? snapshot.externalScannerJobs.find((item) => item.id === body.jobId)
+          : undefined;
 
         if (!source) {
           return jsonResponse({ error: `External information source ${packet.sourceId} was not found.` }, 404);
+        }
+
+        if (body?.jobId && !job) {
+          return jsonResponse({ error: `External scanner job ${body.jobId} was not found.` }, 404);
         }
 
         if (source.channelId !== packet.channelId) {
@@ -3600,12 +3623,19 @@ export function createCognitiveOsBackendService(
           ...source,
           lastScannedAt: packet.fetchedAt,
         };
+        const updatedJob = job
+          ? {
+              ...job,
+              status: packet.status === 'succeeded' ? ('accepted' as const) : ('failed' as const),
+            }
+          : undefined;
 
         try {
           const receipt = await persistExternalScannerResultResources({
             repository: resourceRepository,
             scanRun,
             source,
+            updatedJob,
             updatedSource,
             workspaceId,
           });
@@ -3614,6 +3644,9 @@ export function createCognitiveOsBackendService(
             externalInformationSources: snapshot.externalInformationSources.map((item) =>
               item.id === source.id ? updatedSource : item,
             ),
+            externalScannerJobs: updatedJob
+              ? snapshot.externalScannerJobs.map((item) => (item.id === updatedJob.id ? updatedJob : item))
+              : snapshot.externalScannerJobs,
             externalInformationScanRuns: [scanRun, ...snapshot.externalInformationScanRuns].slice(0, 100),
           };
 

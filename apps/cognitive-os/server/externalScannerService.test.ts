@@ -78,8 +78,12 @@ describe('external scanner service', () => {
       succeededCount: snapshot.externalInformationSources.filter((source) => source.enabled).length,
       failedCount: 0,
     });
+    expect(result.runs.every((run) => run.jobId)).toBe(true);
     expect(reloaded.externalInformationScanRuns).toHaveLength(
       snapshot.externalInformationSources.filter((source) => source.enabled).length,
     );
+    expect(
+      reloaded.externalScannerJobs.filter((job) => job.status === 'accepted'),
+    ).toHaveLength(snapshot.externalInformationSources.filter((source) => source.enabled).length);
   });
 });
