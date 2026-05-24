@@ -13,6 +13,7 @@ import type {
   QueueExternalScanJobResult,
 } from './externalSourceGovernance';
 import type {
+  ActionItem,
   AuditEvent,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
@@ -374,6 +375,26 @@ export async function persistExternalScanJobResources(
         result.job,
         result.job.id,
       ),
+      createAuditEventStep(result.auditEvent),
+    ],
+  });
+}
+
+export async function persistActionPromotionResources(
+  api: BackendResourceMutationApi,
+  result: {
+    action: ActionItem;
+    auditEvent: AuditEvent;
+  },
+  options: BackendResourceMutationOptions = {},
+) {
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-action-promotion-${result.action.id}`,
+    idempotencyKey: `resource-batch:action-promotion:${result.action.id}`,
+    operation: '推进建议到行动队列',
+    startedAt: options.startedAt,
+    steps: [
+      createUpsertResourceStep(`upsert-action-${result.action.id}`, 'actions', result.action, result.action.id),
       createAuditEventStep(result.auditEvent),
     ],
   });

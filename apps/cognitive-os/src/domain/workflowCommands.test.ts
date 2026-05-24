@@ -18,6 +18,7 @@ import {
   applyActionDecision,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
+  applyCognitiveDiffActionPromotion,
   applyIdeaResearchCompletion,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
@@ -26,7 +27,7 @@ import {
   applyProductionWorkOrderTransition,
   applyWorkOrderLearningSync,
 } from './workflowCommands';
-import type { ActionItem } from './types';
+import type { ActionItem, CognitiveDiff } from './types';
 
 describe('workflow commands', () => {
   const buildChannelCandidate = () => {
@@ -111,6 +112,45 @@ describe('workflow commands', () => {
     expect(result.patch.actions[0].status).toBe('Approved');
     expect(result.auditEvent.action).toBe('action.approved');
     expect(result.outboxItems).toEqual([]);
+  });
+
+  it('promotes a Daily Diff suggestion into the action queue idempotently', () => {
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.84,
+      evidenceCount: 7,
+      suggestedAction: '频道管理员确认预算审批链路是否进入 Idea 论证。',
+      title: '预算审批链路从价格讨论中浮现',
+      type: 'Rising',
+    };
+
+    const promoted = applyCognitiveDiffActionPromotion({
+      actions: [],
+      actor: '销售负责人',
+      diff,
+    });
+    const promotedAgain = applyCognitiveDiffActionPromotion({
+      actions: promoted.patch.actions,
+      actor: '销售负责人',
+      diff,
+    });
+
+    expect(promoted.patch.actions[0]).toMatchObject({
+      id: `action-${diff.id}`,
+      title: `确认 Daily Diff：${diff.title}`,
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+    });
+    expect(promotedAgain.patch.actions.filter((action) => action.id === `action-${diff.id}`)).toHaveLength(1);
+    expect(promoted.auditEvent).toMatchObject({
+      action: 'cognitive_diff.action_promoted',
+      actor: '销售负责人',
+      targetId: `action-${diff.id}`,
+      targetType: 'ActionItem',
+    });
+    expect(promoted.effects).toEqual([{ type: 'open_view', view: 'actions' }]);
   });
 
   it('accepts a channel idea candidate and returns an idempotent state patch plus navigation effects', () => {

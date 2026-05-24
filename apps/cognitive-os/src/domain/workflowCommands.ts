@@ -30,6 +30,7 @@ import type {
   AuditEvent,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
+  CognitiveDiff,
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeCandidate,
@@ -105,6 +106,45 @@ const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => (
   reviewStatus: 'pending_human_review',
   targetZone: '候选区',
 });
+
+export function applyCognitiveDiffActionPromotion({
+  actions,
+  actor,
+  diff,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  diff: CognitiveDiff;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const action: ActionItem = {
+    id: `action-${diff.id}`,
+    title: `确认 Daily Diff：${diff.title}`,
+    riskLevel: diff.confidence >= 0.9 || diff.evidenceCount >= 10 ? 'L2' : 'L1',
+    priority: diff.type === 'Rising' || diff.type === 'Shifted' ? 'P1' : 'P2',
+    status: 'Suggested',
+  };
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-cognitive-diff-action-promoted-${diff.id}`,
+      action: 'cognitive_diff.action_promoted',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor}将 Daily Diff 建议转入行动队列：${diff.suggestedAction}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [{ type: 'open_view', view: 'actions' }],
+    idempotentReplay: exists,
+    outboxItems: [],
+  };
+}
 
 export function applyActionDecision({
   action,

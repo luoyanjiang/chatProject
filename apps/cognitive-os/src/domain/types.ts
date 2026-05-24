@@ -824,6 +824,7 @@ export interface AuditEvent {
     | 'channel.member_removed'
     | 'channel.message_sent'
     | 'cognitive_diff.created'
+    | 'cognitive_diff.action_promoted'
     | 'governance.approval_approved'
     | 'governance.approval_rejected'
     | 'channel_knowledge.approved'

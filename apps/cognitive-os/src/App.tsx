@@ -54,6 +54,7 @@ import {
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
 import {
+  persistActionPromotionResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
@@ -228,6 +229,7 @@ import {
   applyActionDecision,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
+  applyCognitiveDiffActionPromotion,
   applyIdeaResearchCompletion,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
@@ -1349,6 +1351,14 @@ function App() {
       return;
     }
 
+    if (view === 'actions' || view === 'diff') {
+      setActiveView('channels');
+      setActiveChannelTab('summary');
+      setActiveChannelSmartLink(view);
+      focusChannelScope(selectedChannel.id);
+      return;
+    }
+
     const channelTab = resolveChannelTabFromView(view, activeChannelTab);
     const smartLink = resolveSmartLinkForChannelTab(channelTab);
     setActiveView('channels');
@@ -2204,6 +2214,41 @@ function App() {
     );
     addAuditEvent(result.auditEvent, { openPanel: false });
     setActiveChannelSmartLink('diff');
+  };
+
+  const handlePromoteDailyDiffAction = (diffId: string) => {
+    const diff = cognitiveDiffRows.find((item) => item.id === diffId);
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!diff || !actor) {
+      return;
+    }
+
+    const result = applyCognitiveDiffActionPromotion({
+      actions,
+      actor: actor.name,
+      diff,
+    });
+    const promotedAction = result.patch.actions.find((action) => action.id === `action-${diff.id}`);
+
+    setActions(result.patch.actions);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+
+    if (promotedAction && !result.idempotentReplay) {
+      persistBackendResourceMutation(
+        (api) =>
+          persistActionPromotionResources(api, {
+            action: promotedAction,
+            auditEvent: result.auditEvent,
+          }),
+        {
+          operation: '推进 Daily Diff 建议到行动队列',
+          resourceId: promotedAction.id,
+          resourceTable: 'actions/audit_events',
+        },
+      );
+    }
   };
 
   const openAiEventContext = () => {
@@ -3386,6 +3431,7 @@ function App() {
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+            onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
             onRemoveMember={handleRemoveChannelMember}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
@@ -3967,6 +4013,7 @@ function ChannelsView({
   onDecideInvitation,
   onInviteMember,
   onQueueExternalScanJob,
+  onPromoteDailyDiffAction,
   onRemoveMember,
   onSelectTab,
   onReviewIdeaCandidate,
@@ -3998,6 +4045,7 @@ function ChannelsView({
   ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteDailyDiffAction: (diffId: string) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
@@ -4687,6 +4735,7 @@ function ChannelsView({
             onCreateExternalSource={onCreateExternalSource}
             onCreateDailyDiff={onCreateDailyDiff}
             onQueueExternalScanJob={onQueueExternalScanJob}
+            onPromoteDailyDiffAction={onPromoteDailyDiffAction}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
             summary={summary}
@@ -4716,6 +4765,7 @@ function ChannelSmartPanel({
   onCreateExternalSource,
   onCreateDailyDiff,
   onQueueExternalScanJob,
+  onPromoteDailyDiffAction,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
   summary,
@@ -4737,6 +4787,7 @@ function ChannelSmartPanel({
   onCreateExternalSource: () => void;
   onCreateDailyDiff: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteDailyDiffAction: (diffId: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
   summary: ChannelSummarySnapshot;
@@ -4770,7 +4821,12 @@ function ChannelSmartPanel({
             <Activity size={15} aria-hidden="true" />
           </button>
         </div>
-        <DiffRows diffs={diffs} compact />
+        <DiffRows
+          diffs={diffs}
+          compact
+          promotedActionIds={new Set(actions.map((action) => action.id))}
+          onPromoteAction={onPromoteDailyDiffAction}
+        />
       </>
     );
   }
@@ -9165,22 +9221,46 @@ function StructuredList({ items }: { items: Array<[string, string]> }) {
   );
 }
 
-function DiffRows({ compact = false, diffs }: { compact?: boolean; diffs: CognitiveDiff[] }) {
+function DiffRows({
+  compact = false,
+  diffs,
+  onPromoteAction,
+  promotedActionIds = new Set<string>(),
+}: {
+  compact?: boolean;
+  diffs: CognitiveDiff[];
+  onPromoteAction?: (diffId: string) => void;
+  promotedActionIds?: Set<string>;
+}) {
   return (
     <div className={compact ? 'data-list compact-list' : 'data-list'}>
-      {diffs.map((diff) => (
-        <article className="data-row" key={diff.id}>
-          <div>
-            <Badge tone="accent">{diff.type}</Badge>
-            <h3>{diff.title}</h3>
-            <p>{diff.suggestedAction}</p>
-          </div>
-          <div className="confidence">
-            <strong>{Math.round(diff.confidence * 100)}%</strong>
-            <span>{diff.evidenceCount} 证据</span>
-          </div>
-        </article>
-      ))}
+      {diffs.map((diff) => {
+        const promoted = promotedActionIds.has(`action-${diff.id}`);
+
+        return (
+          <article className="data-row" key={diff.id}>
+            <div>
+              <Badge tone="accent">{diff.type}</Badge>
+              <h3>{diff.title}</h3>
+              <p>{diff.suggestedAction}</p>
+            </div>
+            <div className="confidence">
+              <strong>{Math.round(diff.confidence * 100)}%</strong>
+              <span>{diff.evidenceCount} 证据</span>
+              {onPromoteAction && (
+                <button
+                  className="secondary-action"
+                  disabled={promoted}
+                  onClick={() => onPromoteAction(diff.id)}
+                  type="button"
+                >
+                  {promoted ? '已进入行动队列' : '转入行动队列'}
+                </button>
+              )}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }
