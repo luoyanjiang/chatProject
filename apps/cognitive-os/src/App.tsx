@@ -1659,6 +1659,8 @@ function App() {
     }
 
     if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
+
       void cognitiveOsResourceApi
         .createChannelMessage(selectedChannel.id, {
           actorId: humanActor.id,
@@ -1671,10 +1673,26 @@ function App() {
               : [...current, response.message],
           );
           addAuditEvent(response.auditEvent);
+
+          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
+            return cognitiveOsCommandApi
+              .runAgentRuntimeTask({
+                actor: aiActor.name,
+                channelId: selectedChannel.id,
+                kind: 'discussion_intervention',
+              })
+              .then((agentResponse) => {
+                applySnapshotToState(agentResponse.snapshot);
+                setIsAiEventPanelOpen(true);
+                setIsAiEventPanelDismissed(false);
+              });
+          }
+
+          return undefined;
         })
         .catch(() => undefined);
 
-      return undefined;
+      return shouldTriggerAiIntervention ? 'summary' : undefined;
     }
 
     const result = composeChannelMessage({

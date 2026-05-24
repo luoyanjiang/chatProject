@@ -32,6 +32,8 @@ Current backend-owned hard boundaries:
 - `GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId` builds the post-launch review bundle from resourceized connector jobs, production work orders, project package status and learning entries, so status callbacks immediately affect production analysis and review readiness.
 - `GET /api/workspaces/:workspaceId/operations/innovation` returns the innovation operations slice: Signal, Opportunity, knowledge interaction and AgentTrace summary plus failure signals with owner role, affected object, retryability and severity.
 
+Frontend orchestration rule: when a backend-mode channel IM message contains `@AI`, the app first calls the channel message command, then calls `POST /api/workspaces/:workspaceId/agent-runtime/run` with `kind=discussion_intervention`. This keeps human discussion capture append-only while making AI intervention auditable as a separate runtime fact.
+
 Important normalized resources:
 
 | Resource | Aggregate | Write model | Notes |
