@@ -63,6 +63,8 @@ Validation Lab 使用结构化评估板，而不是长文报告。
 
 验证档案的每个板块条目都必须保留 `sourceRefs`，例如 `idea:*`、`evidence:*`、`hypothesis:*`、`counter_evidence:*`、`risk:*`、`knowledge:*` 和 `idea-research-dossier:*`。页面先以“来源 …”展示这些 refs，后续可升级为可点击展开的证据链、知识平台引用或原始讨论消息。
 
+验证实验卡可以直接加入行动队列。生成的 `ActionItem` 必须携带 `origin.type = ValidationExperiment`、可读 `origin.label` 以及 `idea:*`、`validation-dossier:*`、`validation-experiment:*`、可选 `hypothesis:*` 来源引用，确保运营面板、审批流和复盘学习能回到原始 Idea 与验证档案。
+
 ## 5. ExperimentCard
 
 ```ts

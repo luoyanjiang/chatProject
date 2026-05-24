@@ -301,10 +301,30 @@ describe('validation lab', () => {
         successMetric: '预算审批阶段推进率',
         title: '验证假设：销售能稳定记录审批结果',
       },
+      idea: {
+        id: 'idea-roi',
+        sourceChannelId: 'channel-sales',
+        title: '行业化 ROI 证明包',
+      },
     });
 
     expect(action).toEqual({
       id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: {
+        channelId: 'channel-sales',
+        dossierId: 'validation-dossier-idea-roi',
+        experimentId: 'experiment-validation-dossier-idea-roi-1',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        ideaId: 'idea-roi',
+        label: '验证实验 · 行业化 ROI 证明包',
+        sourceRefs: [
+          'idea:idea-roi',
+          'validation-dossier:validation-dossier-idea-roi',
+          'validation-experiment:experiment-validation-dossier-idea-roi-1',
+          'hypothesis:hyp-idea-roi-asm-2',
+        ],
+        type: 'ValidationExperiment',
+      },
       priority: 'P1',
       riskLevel: 'L1',
       status: 'Suggested',

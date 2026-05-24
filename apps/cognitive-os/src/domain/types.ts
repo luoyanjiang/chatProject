@@ -27,6 +27,19 @@ export type ActionStatus =
   | 'Expired'
   | 'Archived';
 
+export type ActionOriginType = 'DailyDiff' | 'ValidationExperiment' | 'LearningReview' | 'Manual';
+
+export interface ActionOrigin {
+  type: ActionOriginType;
+  label: string;
+  sourceRefs: string[];
+  channelId?: string;
+  ideaId?: string;
+  dossierId?: string;
+  experimentId?: string;
+  hypothesisId?: string;
+}
+
 export type AssumptionStatus =
   | 'unverified'
   | 'supported'
@@ -689,6 +702,7 @@ export interface ActionItem {
   riskLevel: RiskLevel;
   priority: Priority;
   status: ActionStatus;
+  origin?: ActionOrigin;
 }
 
 export interface CognitiveDiff {

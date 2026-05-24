@@ -66,11 +66,30 @@ export interface ValidationDossierReviewResult {
 
 export function buildValidationExperimentAction({
   card,
+  idea,
 }: {
   card: ExperimentCard;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
 }): ActionItem {
+  const sourceRefs = [
+    `idea:${idea.id}`,
+    `validation-dossier:${card.dossierId}`,
+    `validation-experiment:${card.id}`,
+    ...(card.hypothesisId ? [`hypothesis:${card.hypothesisId}`] : []),
+  ];
+
   return {
     id: `action-${card.id}`,
+    origin: {
+      channelId: idea.sourceChannelId,
+      dossierId: card.dossierId,
+      experimentId: card.id,
+      hypothesisId: card.hypothesisId,
+      ideaId: idea.id,
+      label: `验证实验 · ${idea.title}`,
+      sourceRefs,
+      type: 'ValidationExperiment',
+    },
     priority: 'P1',
     riskLevel: 'L1',
     status: 'Suggested',

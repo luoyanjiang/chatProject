@@ -167,13 +167,26 @@ describe('App Idea research runtime', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        actions?: Array<{ id: string; priority: string; riskLevel: string; status: string; title: string }>;
+        actions?: Array<{
+          id: string;
+          origin?: { ideaId?: string; label?: string; sourceRefs?: string[]; type?: string };
+          priority: string;
+          riskLevel: string;
+          status: string;
+          title: string;
+        }>;
         auditEvents?: Array<{ action: string; targetType: string }>;
       };
       expect(saved.actions).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: 'action-experiment-validation-dossier-idea-roi-1',
+            origin: expect.objectContaining({
+              ideaId: 'idea-roi',
+              label: expect.stringContaining(idea.title),
+              sourceRefs: expect.arrayContaining(['idea:idea-roi', 'validation-dossier:validation-dossier-idea-roi']),
+              type: 'ValidationExperiment',
+            }),
             priority: 'P1',
             riskLevel: 'L1',
             status: 'Suggested',

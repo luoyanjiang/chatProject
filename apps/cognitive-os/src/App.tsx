@@ -2725,7 +2725,7 @@ function App() {
   };
 
   const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
-    const action = buildValidationExperimentAction({ card });
+    const action = buildValidationExperimentAction({ card, idea: activeWorkflowIdea });
 
     if (actions.some((item) => item.id === action.id)) {
       return;
@@ -5229,6 +5229,10 @@ function ChannelSmartPanel({
             <article className="smart-mini-row" key={action.id}>
               <strong>{action.title}</strong>
               <span>{action.status} · {action.priority} · {action.riskLevel}</span>
+              {action.origin && <small className="action-origin">来源：{action.origin.label}</small>}
+              {action.origin?.sourceRefs.length ? (
+                <small className="action-origin refs">{action.origin.sourceRefs.slice(0, 2).join(' · ')}</small>
+              ) : null}
               {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
                 <button className="primary-action compact" onClick={() => onPromoteApprovedActionToIdea(action.id)} type="button">
                   转为 Idea
@@ -6112,6 +6116,16 @@ function ActionQueueView({
             <div>
               <strong>{action.title}</strong>
               <span>{action.status}</span>
+              {action.origin && (
+                <small className="action-origin">
+                  来源：{action.origin.label}
+                </small>
+              )}
+              {action.origin?.sourceRefs.length ? (
+                <small className="action-origin refs">
+                  {action.origin.sourceRefs.slice(0, 2).join(' · ')}
+                </small>
+              ) : null}
             </div>
             <div className="row-badges">
               <Badge>{action.priority}</Badge>

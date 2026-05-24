@@ -46,6 +46,7 @@ Important normalized resources:
 | --- | --- | --- | --- |
 | `signals` | `Signal` | command controlled | External scanner, knowledge callbacks and learning impact create opportunity signals with permission scope. |
 | `cognitive_diffs` | `CognitiveDiff` | command controlled | Channel Daily Diff facts with theme change, evidence count, confidence and recommended action. |
+| `actions` | `ActionItem` | approval required | Queue items include optional `origin` metadata so validation experiments and review actions remain traceable to source refs. |
 | `opportunities` | `Opportunity` | approval required | Aggregates signals, ontology refs, hypotheses and knowledge interactions before Idea/project conversion. |
 | `project_initiation_packages` | `ProjectInitiationPackage` | approval required | Generated from Idea and opportunity traceability; direct writes are rejected unless through command/resource mutation. |
 | `agent_runtime_runs` | `AgentRuntimeRun` | append-only audit | Durable AI runtime facts. |

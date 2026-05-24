@@ -17,7 +17,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可触发总结、知识包、Idea 候选 |
 | 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
 | 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
-| 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束 |
+| 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束；通过 `origin` 追溯到 Idea、验证实验、Daily Diff 或复盘来源 |
 | 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
 | 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
 | Idea | `IdeaRecord` | 机会、假设、证据、反证、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
@@ -68,6 +68,8 @@ interface CognitiveOsSnapshot {
 ```
 
 本地运行时使用 `localStorage`，key 为 `cognitive-os:workspace-snapshot:v1`。在非浏览器环境或测试环境中使用内存 storage。
+
+`ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和知识平台回链。
 
 `uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
 
