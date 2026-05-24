@@ -95,7 +95,7 @@ Idea 讨论页采用 IM 形态，消息写回来源频道的 `ChannelMessage`，
 
 讨论消息可被人工快速提取为 `证据`、`假设`、`反证` 或 `风险`。提取结果写回当前 `IdeaRecord` 的结构化字段，并产生 `idea.discussion_extracted` 审计事件，使自然讨论能逐步转成可评分、可调研、可立项的判断材料。其中反证进入独立的 `CounterEvidence`，并在证据图中形成 `counter_evidence:* -> hypothesis:*` 的 `contradicts` 链接；风险仍作为执行和运营约束单独管理。
 
-AI 辅助调研必须生成可回放的 `AgentRuntimeRun`。本地模式下也要写入 `agentRuntimeRuns`，记录 `taskKind=idea_research`、输入 Idea/证据/知识引用和输出调研 dossier；后端模式下走 Agent Runtime API 持久化。
+AI 辅助调研必须生成可回放的 `AgentRuntimeRun`。本地模式下也要写入 `agentRuntimeRuns`，记录 `taskKind=idea_research`、输入 Idea/证据/知识引用/`research-playbook:*` 和输出调研 dossier；后端模式下走 Agent Runtime API 持久化。`research-playbook:*` 表示本次调研采用的研究技能组合，例如商业可行性深评估、轻量机会初筛、技术可行性评估或反方审查。
 
 频道成员反馈：
 

@@ -75,6 +75,7 @@ import type {
   WorkOrderLearningTargetZone,
   WorkOrderLearningType,
 } from './types';
+import { buildIdeaResearchPlaybookSnapshot } from './researchPlaybooks';
 
 const riskRank: Record<RiskLevel, number> = {
   L0: 0,
@@ -1427,7 +1428,7 @@ export function buildIdeaResearchDossier(
     .filter((assumption) => ['unverified', 'needs-experiment', 'contradicted'].includes(assumption.status))
     .map((assumption) => `需要验证：${assumption.label}`);
 
-  return {
+  const dossier: IdeaResearchDossier = {
     id: `ird-${idea.id}-${compactDate(now)}`,
     ideaId: idea.id,
     title: `${idea.title}调研论证`,
@@ -1477,6 +1478,11 @@ export function buildIdeaResearchDossier(
       blockers: qualityGate.blockers,
       packageId: projectPackage.packageId,
     },
+  };
+
+  return {
+    ...dossier,
+    researchPlaybook: buildIdeaResearchPlaybookSnapshot(idea, dossier),
   };
 }
 

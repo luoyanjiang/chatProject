@@ -7,6 +7,7 @@ import {
   buildChannelWorkspace,
   buildIdeaResearchDossier,
 } from '../src/domain/selectors';
+import { recommendResearchPlaybookForIdea } from '../src/domain/researchPlaybooks';
 import type {
   AgentRuntimeRun,
   AgentRuntimeTaskKind,
@@ -260,7 +261,10 @@ const buildAgentRuntimeRun = (
 ): AgentRuntimeRun => {
   const messageChannelId = result.createdMessages[0]?.channelId;
   const channelId = input.channelId ?? messageChannelId;
-  const inputRefs = input.ideaId ? [`idea:${input.ideaId}`] : channelId ? [`channel:${channelId}`] : [];
+  const idea = input.ideaId ? result.snapshot.ideas.find((item) => item.id === input.ideaId) : undefined;
+  const playbookRefs =
+    input.kind === 'idea_research' && idea ? [`research-playbook:${recommendResearchPlaybookForIdea(idea).id}`] : [];
+  const inputRefs = input.ideaId ? [`idea:${input.ideaId}`, ...playbookRefs] : channelId ? [`channel:${channelId}`] : [];
   const outputRefs =
     result.createdMessages.length > 0
       ? result.createdMessages.map((message) => message.id)

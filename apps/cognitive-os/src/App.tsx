@@ -287,6 +287,7 @@ import type {
   ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
+  IdeaResearchPlaybookSnapshot,
   ChannelSummarySnapshot,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
@@ -2927,6 +2928,7 @@ function App() {
       ideaId: activeWorkflowIdea.id,
       inputRefs: [
         `idea:${activeWorkflowIdea.id}`,
+        ...(ideaResearchDossier.researchPlaybook ? [`research-playbook:${ideaResearchDossier.researchPlaybook.id}`] : []),
         ...activeWorkflowIdea.evidence.map((evidence) => `evidence:${evidence.id}`),
         ...activeWorkflowIdea.knowledgeLinks.map((knowledgeLink) => `knowledge:${knowledgeLink}`),
       ],
@@ -5616,6 +5618,45 @@ function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; mod
   );
 }
 
+function ResearchPlaybookPanel({ playbook }: { playbook: IdeaResearchPlaybookSnapshot }) {
+  return (
+    <section className="research-playbook" role="group" aria-label="研究 Playbook">
+      <div className="channel-card-header compact">
+        <Search size={17} aria-hidden="true" />
+        <h3>研究 Playbook</h3>
+        <span>{playbook.skillSnapshots.length} 个技能</span>
+      </div>
+      <div className="research-playbook-overview">
+        <div>
+          <span>推荐路径</span>
+          <strong>{playbook.title}</strong>
+          <p>{playbook.summary}</p>
+        </div>
+        <div className="research-playbook-tags" aria-label="评估标准">
+          {playbook.evaluationCriteria.slice(0, 8).map((criterion) => (
+            <span key={criterion}>{criterion}</span>
+          ))}
+        </div>
+      </div>
+      <div className="research-skill-grid" aria-label="研究技能">
+        {playbook.skillSnapshots.map((skill) => (
+          <article className="research-skill-card" key={skill.id}>
+            <div>
+              <strong>{skill.name}</strong>
+              <span>{skill.category} · {skill.riskLevel}</span>
+            </div>
+            <p>{skill.description}</p>
+          </article>
+        ))}
+      </div>
+      <div className="research-source-line">
+        <span>来源</span>
+        <strong>{playbook.sourceRefs.slice(0, 4).join(' · ')}</strong>
+      </div>
+    </section>
+  );
+}
+
 function ValidationSection({
   items,
   sources = [],
@@ -7219,6 +7260,7 @@ function IdeaWorkspacePanel({
 
       {activeTab === 'research' && (
         <>
+          {researchDossier.researchPlaybook && <ResearchPlaybookPanel playbook={researchDossier.researchPlaybook} />}
           <div className="validation-dossier">
             <div className="channel-card-header compact">
               <ShieldCheck size={17} aria-hidden="true" />

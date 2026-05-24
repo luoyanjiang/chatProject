@@ -58,7 +58,10 @@ describe('agent runtime', () => {
     expect(result.snapshot.agentRuntimeRuns[0]).toMatchObject({
       actor: 'AI 调研员',
       ideaId: 'idea-roi',
-      inputRefs: ['idea:idea-roi'],
+      inputRefs: expect.arrayContaining([
+        'idea:idea-roi',
+        'research-playbook:business-feasibility-deep-dive',
+      ]),
       status: 'succeeded',
       taskKind: 'idea_research',
     });

@@ -21,7 +21,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
 | 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
 | Idea | `IdeaRecord` | 机会、假设、证据、反证、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
-| Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议和实验建议 | 完成后允许创建立项草案 |
+| Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议、实验建议和当次 Research Playbook 快照 | 完成后允许创建立项草案 |
 | 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
 | 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |
 | AI 工单 | `ProductionWorkOrder` | 可被 AI 执行或请求人类批准的生产任务 | 状态变化进入审计和复盘学习 |
@@ -114,6 +114,7 @@ interface CognitiveOsSnapshot {
 - 规范化资源写入：`resources/:tableName/:resourceId` 支持对原生可变集合做 `PATCH`/`PUT`/`POST`，并拒绝直接写入由领域读模型生成的集合。
 - 频道邀请生命周期：邀请、接受、拒绝都由后端命令写入 `ChannelMember`、`ChannelMessage` 和 `AuditEvent`，前端后续应调用该边界而不是本地直接改 snapshot。
 - Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
+- Research Playbook 快照：`IdeaResearchDossier.researchPlaybook` 保存当次推荐的研究路径、技能快照、评估标准和来源引用。它借鉴外部 `scientific-agent-skills` 的方法结构，但作为内部元数据保存，不直接执行外部 skill。
 
 ## 知识库对接边界
 

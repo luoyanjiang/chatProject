@@ -22,6 +22,32 @@ Idea 定义
 ## 3. 调研论证包结构
 
 ```ts
+interface ResearchSkillTemplate {
+  id: string;
+  name: string;
+  category:
+    | 'market_landscape'
+    | 'hypothesis_generation'
+    | 'evidence_review'
+    | 'source_router'
+    | 'counter_evidence'
+    | 'feasibility_scorecard';
+  allowedTools: string[];
+  riskLevel: 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+  sourceSkillRefs: string[];
+  evaluationCriteria: string[];
+}
+
+interface IdeaResearchPlaybookSnapshot {
+  id: string;
+  title: string;
+  summary: string;
+  skillIds: string[];
+  outputSections: string[];
+  evaluationCriteria: string[];
+  sourceRefs: string[];
+}
+
 interface ValidationDossier {
   id: string;
   ideaId: string;
@@ -38,8 +64,29 @@ interface ValidationDossier {
   experimentSuggestions: string[];
   recommendation: 'go_project' | 'run_experiment' | 'keep_researching' | 'no_go';
   confidence: number;
+  researchPlaybook?: IdeaResearchPlaybookSnapshot;
 }
 ```
+
+Validation Lab 内置一个轻量的 Research Skill Registry。它借鉴 `K-Dense-AI/scientific-agent-skills` 的 `SKILL.md` 结构，但不会直接导入或执行外部 skill；v1 只把其中适合商业机会研究的方法论固化为安全的内部模板：
+
+| 内置技能 | 借鉴来源 | 用途 |
+| --- | --- | --- |
+| 市场格局研究 | `market-research-reports` | 市场规模、竞争格局、客户细分、机会窗口 |
+| 假设生成 | `hypothesis-generation` | 可证伪假设、竞争性解释、验证实验 |
+| 证据综述 | `literature-review` | 证据筛选、主题综合、冲突证据和缺口 |
+| 数据源路由 | `database-lookup` | 根据问题选择知识平台、外部扫描、项目数据和公开数据 |
+| 反证审查 | `hypothesis-generation` + `literature-review` | 失败模式、替代解释、退出条件 |
+| 可行性评分卡 | `market-research-reports` | ROI、准备度、数据可采集性和立项门槛 |
+
+Playbook 是面向具体 Idea 的技能组合，而不是长报告模板。默认 Playbook 包括：
+
+- `商业可行性深评估`：客户、收入、转化、ROI、成本、市场机会相关 Idea。
+- `轻量机会初筛`：早期机会，只需要快速识别假设、证据和下一步。
+- `技术可行性评估`：平台、架构、数据、AI 能力相关 Idea。
+- `反方审查`：争议大、高风险或投入大的 Idea。
+
+每个 `IdeaResearchDossier` 保存当次推荐 Playbook 的快照，包含技能、评估标准、输出分区和来源引用。这样后续即使技能模板升级，历史调研仍可回放当时的研究口径。
 
 ## 4. 页面设计
 
@@ -91,6 +138,7 @@ AI 在调研时需要调用：
 知识平台：历史案例、本体节点、知识缺口、可复用模式
 外部扫描：市场变化、竞品、法规、行业信号
 内部上下文：频道讨论、项目复盘、业务指标
+Research Playbook：本次调研采用哪些研究技能、输出结构和质量标准
 ```
 
 AI 必须显式标记：
@@ -109,6 +157,8 @@ AI 必须显式标记：
 - 高风险 Idea 必须至少有反方审查员评估。
 - 缺少知识平台引用时，质量门不能直接进入 Ready for Project。
 - AI 调研引用外部信息必须保留来源和时间。
+- 外部 `SKILL.md` 只能作为方法论参考；导入真实 skill 前必须经过安全扫描、权限映射和管理员确认。
+- `AgentRuntimeRun.inputRefs` 必须包含 `research-playbook:*`，保证后台运营能解释一次调研采用了什么研究路径。
 
 ## 8. 验收标准
 
@@ -116,3 +166,4 @@ AI 必须显式标记：
 - 调研包能展示事实、证据判断、AI 推断、待验证假设和反证。
 - 能生成最小实验卡。
 - 人类确认后 Idea 才能进入立项准备。
+- AI 调研页能展示推荐 Research Playbook、内置研究技能、评估标准和来源引用。

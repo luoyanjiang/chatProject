@@ -779,6 +779,70 @@ export type IdeaResearchRecommendation =
   | 'needs_more_research'
   | 'do_not_proceed';
 
+export type ResearchSkillCategory =
+  | 'market_landscape'
+  | 'hypothesis_generation'
+  | 'evidence_review'
+  | 'source_router'
+  | 'counter_evidence'
+  | 'feasibility_scorecard';
+
+export type ResearchSkillAllowedTool =
+  | 'internal_knowledge'
+  | 'external_scan_digest'
+  | 'human_review'
+  | 'project_data'
+  | 'ontology_context';
+
+export interface ResearchSkillTemplate {
+  id: string;
+  name: string;
+  category: ResearchSkillCategory;
+  description: string;
+  allowedTools: ResearchSkillAllowedTool[];
+  riskLevel: RiskLevel;
+  sourceSkillRefs: string[];
+  workflow: string[];
+  evaluationCriteria: string[];
+  outputs: string[];
+  safetyNotes: string[];
+}
+
+export interface ResearchPlaybookTemplate {
+  id: string;
+  title: string;
+  summary: string;
+  skillIds: string[];
+  recommendedFor: string[];
+  outputSections: string[];
+  evaluationCriteria: string[];
+  safetyNotes: string[];
+}
+
+export interface IdeaResearchSkillSnapshot {
+  id: string;
+  name: string;
+  category: ResearchSkillCategory;
+  description: string;
+  allowedTools: ResearchSkillAllowedTool[];
+  riskLevel: RiskLevel;
+  sourceSkillRefs: string[];
+  outputRefs: string[];
+  evaluationCriteria: string[];
+}
+
+export interface IdeaResearchPlaybookSnapshot {
+  id: string;
+  title: string;
+  summary: string;
+  skillIds: string[];
+  skillSnapshots: IdeaResearchSkillSnapshot[];
+  outputSections: string[];
+  evaluationCriteria: string[];
+  sourceRefs: string[];
+  safetyNotes: string[];
+}
+
 export interface IdeaResearchSignal {
   id: string;
   label: string;
@@ -805,6 +869,7 @@ export interface IdeaResearchDossier {
     recommendation: IdeaResearchRecommendation;
     rationale: string;
   };
+  researchPlaybook?: IdeaResearchPlaybookSnapshot;
   projectPackageIntent: {
     canCreateDraft: boolean;
     blockers: string[];

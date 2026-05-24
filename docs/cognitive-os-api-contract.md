@@ -25,7 +25,7 @@ Current backend-owned hard boundaries:
 - `GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` and `POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` read and create channel Daily Diff facts backed by the mutable `cognitive_diffs` resource table.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/ai-roles` adds a channel AI role, appends an IM action-card message, writes an audit event, and persists the normalized resource mutation batch.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision` accepts or rejects a pending invitation and persists the membership state change.
-- `POST /api/workspaces/:workspaceId/agent-runtime/run` now returns and persists an `AgentRuntimeRun` with task kind, actor, scope refs, output refs, audit event id, risk level and approval status.
+- `POST /api/workspaces/:workspaceId/agent-runtime/run` now returns and persists an `AgentRuntimeRun` with task kind, actor, scope refs, output refs, audit event id, risk level and approval status. `idea_research` runs include `research-playbook:*` in `inputRefs`.
 - `POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision` closes human approval outbox rows and persists the affected target resources, including channel member governance changes, `ActionItem` approval/rejection state, knowledge interaction review state, related Signals and audit events.
 - `POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion` turns an approved Daily Diff action into a traceable `IdeaRecord`, completes the source `ActionItem`, creates a candidate knowledge packet and writes the `cognitive_diff.idea_created` audit event.
 - `POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue` turns a Validation Lab experiment card into a traceable `ActionItem`, preserving `origin.sourceRefs` and persisting the action plus audit event through resource mutation batches.
@@ -52,6 +52,8 @@ Important normalized resources:
 | `project_initiation_packages` | `ProjectInitiationPackage` | approval required | Generated from Idea and opportunity traceability; direct writes are rejected unless through command/resource mutation. |
 | `agent_runtime_runs` | `AgentRuntimeRun` | append-only audit | Durable AI runtime facts. |
 | `agent_traces` | `AgentTrace` | read model | Generated projection for AI role, tools, approval policy and handoff. |
+
+`IdeaResearchDossier` includes an optional `researchPlaybook` snapshot containing the recommended playbook id, skill snapshots, output sections, evaluation criteria and source refs. This makes the research method auditable without requiring the backend to execute arbitrary external skill code.
 | `workflow_outbox_items` | `WorkflowOutboxItem` | outbox worker | All external side effects are queued, retried and dead-lettered here. |
 
 Current implementation status:
