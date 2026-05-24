@@ -18,6 +18,7 @@ import type {
   Channel,
   ChannelKnowledgePacket,
   ChannelMessage,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerResultPacket,
@@ -73,6 +74,7 @@ import {
 } from '../src/domain/channelParticipants';
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
 import { createBackendChannelMessage } from '../src/domain/channelMessages';
+import { createDailyCognitiveDiff } from '../src/domain/dailyCognitiveDiffs';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
   applyProjectManagementStatusCallback,
@@ -461,6 +463,40 @@ const loadChannelParticipantMutationSnapshot = async (
   };
 };
 
+const loadDailyCognitiveDiffSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'cognitive_diffs'),
+    repository.list(workspaceId, 'external_information_scan_runs'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+  };
+};
+
 const loadExternalScannerResultSnapshot = async (
   repository: CognitiveOsResourceRepository,
   store: WorkspaceStore,
@@ -514,6 +550,7 @@ const loadAgentRuntimeSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    cognitiveDiffs,
     externalInformationScanRuns,
     externalInformationSources,
     ideas,
@@ -526,6 +563,7 @@ const loadAgentRuntimeSnapshot = async (
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'cognitive_diffs'),
     repository.list(workspaceId, 'external_information_scan_runs'),
     repository.list(workspaceId, 'external_information_sources'),
     repository.list(workspaceId, 'ideas'),
@@ -540,6 +578,7 @@ const loadAgentRuntimeSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    cognitiveDiffs,
     externalInformationScanRuns,
     externalInformationSources,
     ideas,
@@ -971,6 +1010,43 @@ const persistChannelMessageResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-message-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistDailyCognitiveDiffResources = async ({
+  auditEvent,
+  diff,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  diff: CognitiveDiff;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-daily-cognitive-diff-${diff.id}`,
+    idempotencyKey: `resource-batch:daily-cognitive-diff:${workspaceId}:${diff.id}`,
+    operation: '生成频道每日认知变化',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-daily-cognitive-diff-${diff.id}`,
+        'cognitive_diffs',
+        diff,
+        diff.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-daily-cognitive-diff-audit-${auditEvent.id}`,
         'audit_events',
         auditEvent,
         auditEvent.id,
@@ -2576,6 +2652,77 @@ export function createCognitiveOsBackendService(
         return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
       }
 
+      const dailyCognitiveDiffCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/daily-diffs$/,
+      );
+      if (dailyCognitiveDiffCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [dailyCognitiveDiffCreateMatch[1], dailyCognitiveDiffCreateMatch[2]];
+        const snapshot = await loadDailyCognitiveDiffSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        try {
+          const result = createDailyCognitiveDiff({
+            actor,
+            channel,
+            channelMessages: snapshot.channelMessages,
+            cognitiveDiffs: snapshot.cognitiveDiffs,
+            externalInformationScanRuns: snapshot.externalInformationScanRuns,
+            now: now(),
+          });
+          const receipt = await persistDailyCognitiveDiffResources({
+            auditEvent: result.auditEvent,
+            diff: result.diff,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            diff: result.diff,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              cognitiveDiffs: [
+                result.diff,
+                ...snapshot.cognitiveDiffs.filter((diff) => diff.id !== result.diff.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Daily cognitive diff failed.' }, 400);
+        }
+      }
+
       const channelMessageCreateMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages$/,
       );
@@ -3162,6 +3309,12 @@ export function createCognitiveOsBackendService(
         if (resourceName === 'messages') {
           return jsonResponse(
             (await resourceRepository.list(workspaceId, 'channel_messages')).filter((item) => item.channelId === channelId),
+          );
+        }
+
+        if (resourceName === 'daily-diffs') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'cognitive_diffs')).filter((item) => item.channelId === channelId),
           );
         }
 

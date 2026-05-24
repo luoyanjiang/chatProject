@@ -20,6 +20,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -44,6 +45,7 @@ export const resourceTableNames = [
   'channels',
   'channel_members',
   'channel_messages',
+  'cognitive_diffs',
   'signals',
   'opportunities',
   'ideas',
@@ -77,6 +79,7 @@ export type ResourceRowByTable = {
   channels: Channel;
   channel_members: ChannelMember;
   channel_messages: ChannelMessage;
+  cognitive_diffs: CognitiveDiff;
   signals: Signal;
   opportunities: Opportunity;
   ideas: IdeaRecord;
@@ -302,6 +305,7 @@ export function buildResourceDatabaseFromSnapshot({
       ),
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
+      cognitive_diffs: toTable('cognitive_diffs', resources.cognitiveDiffs),
       channels: toTable('channels', resources.channels),
       signals: toTable('signals', resources.signals),
       opportunities: toTable('opportunities', resources.opportunities),
@@ -375,6 +379,10 @@ const nativeCollectionAccessors = {
   channel_messages: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMessages,
     set: (snapshot: CognitiveOsSnapshot, rows: ChannelMessage[]) => ({ ...snapshot, channelMessages: rows }),
+  },
+  cognitive_diffs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.cognitiveDiffs,
+    set: (snapshot: CognitiveOsSnapshot, rows: CognitiveDiff[]) => ({ ...snapshot, cognitiveDiffs: rows }),
   },
   channels: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channels,

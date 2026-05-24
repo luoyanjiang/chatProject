@@ -30,6 +30,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels', summary: 'List channels.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'List channel messages.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'Create an auditable channel message.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'List channel daily cognitive diffs.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'Create a channel daily cognitive diff.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/ideas', summary: 'List channel ideas.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'List normalized resource table rows.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_traces', summary: 'List generated AgentTrace read model rows.' },

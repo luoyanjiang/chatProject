@@ -854,6 +854,65 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('creates daily cognitive diffs through the backend resource boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T16:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-daily-diff-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T16:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-daily-diff-resource/channels/channel-sales/daily-diffs', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      diff: { channelId: string; evidenceCount: number; id: string; suggestedAction: string; type: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceDiffs = await resourceRepository.list('ws-daily-diff-resource', 'cognitive_diffs');
+    const resourceAuditEvents = await resourceRepository.list('ws-daily-diff-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-daily-diff-resource',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.diff).toMatchObject({
+      channelId: 'channel-sales',
+      id: 'diff-channel-sales-2026-05-21',
+      type: 'Shifted',
+    });
+    expect(payload.diff.evidenceCount).toBeGreaterThan(0);
+    expect(payload.diff.suggestedAction).toContain('频道管理员');
+    expect(payload.auditEvent).toMatchObject({
+      action: 'cognitive_diff.created',
+      targetId: payload.diff.id,
+      targetType: 'CognitiveDiff',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-daily-cognitive-diff-${payload.diff.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceDiffs.find((diff) => diff.id === payload.diff.id)).toMatchObject({
+      channelId: 'channel-sales',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.created');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-daily-cognitive-diff-${payload.diff.id}`,
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.cognitiveDiffs.find((diff) => diff.id === payload.diff.id)).toMatchObject({
+      channelId: 'channel-sales',
+    });
+  });
+
   it('persists direct channel invitations through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

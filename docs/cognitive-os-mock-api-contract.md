@@ -81,6 +81,7 @@ interface CognitiveOsMockApi {
 | `channels` | `Channel` | command controlled | `GET /api/workspaces/:workspaceId/channels` |
 | `channel_members` | `ChannelMember` | approval required | `POST /api/workspaces/:workspaceId/channels/:channelId/members` |
 | `channel_messages` | `ChannelMessage` | append-only audit | `POST /api/workspaces/:workspaceId/channels/:channelId/messages` |
+| `cognitive_diffs` | `CognitiveDiff` | command controlled | `POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` |
 | `actions` | `ActionItem` | approval required | `PATCH /api/workspaces/:workspaceId/actions/:actionId/decision` |
 | `knowledge_candidates` | `KnowledgeCandidate` | approval required | `GET /api/workspaces/:workspaceId/knowledge-candidates` |
 | `channel_knowledge_packets` | `ChannelKnowledgePacket` | approval required | `POST /api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId/review` |

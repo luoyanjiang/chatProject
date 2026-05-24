@@ -23,6 +23,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -162,6 +163,13 @@ export interface CognitiveOsBackendChannelMessageResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   message: ChannelMessage;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendDailyCognitiveDiffResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  diff: CognitiveDiff;
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
@@ -319,6 +327,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'channels'
   | 'channel_members'
   | 'channel_messages'
+  | 'cognitive_diffs'
   | 'signals'
   | 'opportunities'
   | 'ideas'
@@ -352,57 +361,59 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
       ? ChannelMember
       : TableName extends 'channel_messages'
         ? ChannelMessage
-        : TableName extends 'signals'
-          ? Signal
-          : TableName extends 'opportunities'
-            ? Opportunity
-            : TableName extends 'ideas'
-              ? IdeaRecord
-              : TableName extends 'project_initiation_packages'
-                ? ProjectInitiationPackage
-                : TableName extends 'project_handoff_payloads'
-                  ? ProjectHandoffPayload
-                  : TableName extends 'post_launch_review_sessions'
-                    ? PostLaunchReviewSession
-                    : TableName extends 'actions'
-                      ? ActionItem
-                      : TableName extends 'knowledge_interaction_records'
-                        ? KnowledgeInteractionRecord
-                        : TableName extends 'knowledge_candidates'
-                          ? KnowledgeCandidate
-                          : TableName extends 'channel_knowledge_packets'
-                            ? ChannelKnowledgePacket
-                            : TableName extends 'external_information_sources'
-                              ? ExternalInformationSource
-                              : TableName extends 'external_scanner_jobs'
-                                ? ExternalScannerJob
-                                : TableName extends 'external_information_scan_runs'
-                                  ? ExternalInformationScanRun
-                                  : TableName extends 'production_work_orders'
-                                    ? ProductionWorkOrder
-                                    : TableName extends 'work_order_learning_entries'
-                                      ? WorkOrderLearningEntry
-                                      : TableName extends 'workflow_outbox_items'
-                                        ? WorkflowOutboxItem
-                                        : TableName extends 'workflow_outbox_worker_runs'
-                                          ? WorkflowOutboxWorkerRun
-                                          : TableName extends 'backend_worker_cycles'
-                                            ? BackendWorkerCycleRun
-                                            : TableName extends 'backend_resource_mutation_receipts'
-                                              ? BackendResourceMutationBatchReceipt
-                                              : TableName extends 'agent_runtime_runs'
-                                                ? AgentRuntimeRun
-                                                : TableName extends 'agent_traces'
-                                                  ? AgentTrace
-                                                  : TableName extends 'connector_configs'
-                                                    ? ProjectManagementConnectorConfig
-                                                    : TableName extends 'connector_requests'
-                                                      ? ProjectManagementConnectorRequest
-                                                      : TableName extends 'connector_jobs'
-                                                        ? ProjectManagementConnectorJob
-                                                        : TableName extends 'audit_events'
-                                                          ? AuditEvent
-                                                          : unknown;
+        : TableName extends 'cognitive_diffs'
+          ? CognitiveDiff
+          : TableName extends 'signals'
+            ? Signal
+            : TableName extends 'opportunities'
+              ? Opportunity
+              : TableName extends 'ideas'
+                ? IdeaRecord
+                : TableName extends 'project_initiation_packages'
+                  ? ProjectInitiationPackage
+                  : TableName extends 'project_handoff_payloads'
+                    ? ProjectHandoffPayload
+                    : TableName extends 'post_launch_review_sessions'
+                      ? PostLaunchReviewSession
+                      : TableName extends 'actions'
+                        ? ActionItem
+                        : TableName extends 'knowledge_interaction_records'
+                          ? KnowledgeInteractionRecord
+                          : TableName extends 'knowledge_candidates'
+                            ? KnowledgeCandidate
+                            : TableName extends 'channel_knowledge_packets'
+                              ? ChannelKnowledgePacket
+                              : TableName extends 'external_information_sources'
+                                ? ExternalInformationSource
+                                : TableName extends 'external_scanner_jobs'
+                                  ? ExternalScannerJob
+                                  : TableName extends 'external_information_scan_runs'
+                                    ? ExternalInformationScanRun
+                                    : TableName extends 'production_work_orders'
+                                      ? ProductionWorkOrder
+                                      : TableName extends 'work_order_learning_entries'
+                                        ? WorkOrderLearningEntry
+                                        : TableName extends 'workflow_outbox_items'
+                                          ? WorkflowOutboxItem
+                                          : TableName extends 'workflow_outbox_worker_runs'
+                                            ? WorkflowOutboxWorkerRun
+                                            : TableName extends 'backend_worker_cycles'
+                                              ? BackendWorkerCycleRun
+                                              : TableName extends 'backend_resource_mutation_receipts'
+                                                ? BackendResourceMutationBatchReceipt
+                                                : TableName extends 'agent_runtime_runs'
+                                                  ? AgentRuntimeRun
+                                                  : TableName extends 'agent_traces'
+                                                    ? AgentTrace
+                                                    : TableName extends 'connector_configs'
+                                                      ? ProjectManagementConnectorConfig
+                                                      : TableName extends 'connector_requests'
+                                                        ? ProjectManagementConnectorRequest
+                                                        : TableName extends 'connector_jobs'
+                                                          ? ProjectManagementConnectorJob
+                                                          : TableName extends 'audit_events'
+                                                            ? AuditEvent
+                                                            : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
@@ -450,6 +461,14 @@ export interface CognitiveOsBackendResourceApi {
       kind?: ChannelMessage['kind'];
     },
   ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  listAllCognitiveDiffs: () => Promise<CognitiveDiff[]>;
+  listCognitiveDiffs: (channelId: string) => Promise<CognitiveDiff[]>;
+  createDailyCognitiveDiff: (
+    channelId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendDailyCognitiveDiffResponse>;
   listAllIdeas: () => Promise<IdeaRecord[]>;
   listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
   listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
@@ -575,6 +594,11 @@ const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: str
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
   )}/messages`;
+
+const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/daily-diffs`;
 
 const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
@@ -949,6 +973,16 @@ export function createCognitiveOsBackendResourceApi(
     createChannelMessage: async (channelId, input) =>
       readJson<CognitiveOsBackendChannelMessageResponse>(
         await fetchFn(channelMessagePath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      ),
+    listAllCognitiveDiffs: () => load<CognitiveDiff[]>('/resources/cognitive_diffs'),
+    listCognitiveDiffs: (channelId) =>
+      load<CognitiveDiff[]>(`/channels/${encodeURIComponent(channelId)}/daily-diffs`),
+    createDailyCognitiveDiff: async (channelId, input) =>
+      readJson<CognitiveOsBackendDailyCognitiveDiffResponse>(
+        await fetchFn(dailyCognitiveDiffPath(options.baseUrl, workspaceId, channelId), {
           method: 'POST',
           ...writeJson(input),
         }),

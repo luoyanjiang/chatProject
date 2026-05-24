@@ -13,6 +13,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   AgentRuntimeRun,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -34,6 +35,7 @@ export interface BackendResourceHydrationInput {
   channels?: Channel[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
+  cognitiveDiffs?: CognitiveDiff[];
   connectorConfigs?: ProjectManagementConnectorConfig[];
   connectorRequests?: ProjectManagementConnectorRequest[];
   externalInformationScanRuns?: ExternalInformationScanRun[];
@@ -60,6 +62,7 @@ const resourceStartupTables = [
   'channels',
   'channel_members',
   'channel_messages',
+  'cognitive_diffs',
   'signals',
   'opportunities',
   'ideas',
@@ -130,6 +133,7 @@ export async function loadBackendResourceHydrationInput(
     channels,
     channelMembers,
     channelMessages,
+    cognitiveDiffs,
     signals,
     opportunities,
     ideas,
@@ -146,6 +150,7 @@ export async function loadBackendResourceHydrationInput(
     Channel[],
     ChannelMember[],
     ChannelMessage[],
+    CognitiveDiff[],
     Signal[],
     Opportunity[],
     IdeaRecord[],
@@ -165,6 +170,7 @@ export async function loadBackendResourceHydrationInput(
     channels,
     channelMembers,
     channelMessages,
+    cognitiveDiffs,
     connectorConfigs,
     connectorRequests,
     externalInformationScanRuns,
@@ -195,6 +201,7 @@ export function hydrateSnapshotWithBackendResources(
     channels: resources.channels ?? snapshot.channels,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
+    cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,
     connectorConfigs: buildConnectorConfigMap(snapshot, resources.connectorConfigs),
     connectorRequests: buildConnectorRequestMap(resources.connectorRequests) ?? snapshot.connectorRequests,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,

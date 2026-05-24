@@ -237,6 +237,7 @@ describe('backend resource hydration', () => {
           channel_members: snapshot.channelMembers,
           channel_messages: snapshot.channelMessages,
           channels: snapshot.channels,
+          cognitive_diffs: snapshot.cognitiveDiffs,
           connector_configs: Object.values(snapshot.connectorConfigs),
           connector_requests: Object.values(snapshot.connectorRequests),
           backend_resource_mutation_receipts: [resourceMutationReceipt],
@@ -308,6 +309,7 @@ describe('backend resource hydration', () => {
 
     expect(resources.channels).toEqual(snapshot.channels);
     expect(resources.channelMembers).toEqual(snapshot.channelMembers);
+    expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.actions).toEqual(snapshot.actions);
     expect(resources.signals).toEqual(snapshot.signals);
     expect(resources.opportunities).toEqual(snapshot.opportunities);
@@ -326,6 +328,7 @@ describe('backend resource hydration', () => {
       'channels',
       'channel_members',
       'channel_messages',
+      'cognitive_diffs',
       'signals',
       'opportunities',
       'ideas',

@@ -12,6 +12,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
@@ -74,6 +75,7 @@ export interface BackendResourceProjection {
   channels: Channel[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
+  cognitiveDiffs: CognitiveDiff[];
   signals: Signal[];
   opportunities: Opportunity[];
   ideas: IdeaRecord[];
@@ -110,6 +112,7 @@ export function projectBackendResources(
     channels: snapshot.channels,
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
+    cognitiveDiffs: snapshot.cognitiveDiffs,
     signals: snapshot.signals,
     opportunities: snapshot.opportunities,
     ideas: ideas.length > 0 ? ideas : snapshot.ideas,
@@ -184,6 +187,20 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'append_only_audit',
       persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间和 AI 插话类型。',
+    },
+    {
+      key: 'cognitive_diffs',
+      aggregateRoot: 'CognitiveDiff',
+      collectionName: 'cognitive_diffs',
+      parentKey: 'channels',
+      count: resources.cognitiveDiffs.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+        detail: '/api/workspaces/:workspaceId/resources/cognitive_diffs/:diffId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'Daily Diff 是频道每日认知变化事实，保存主题变化、证据数量、置信度和建议动作。',
     },
     {
       key: 'signals',
@@ -495,15 +512,17 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
   return [
     {
       capability: 'channels',
-      resources: ['channels', 'channel_members', 'channel_messages'],
+      resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],
-      notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、知识包和 Idea 候选。'],
+      notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、Daily Diff、知识包和 Idea 候选。'],
     },
     {
       capability: 'knowledge',

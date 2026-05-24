@@ -145,6 +145,7 @@ describe('backend resource boundary', () => {
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
     expect(resources.postLaunchReviewSessions.map((item) => item.id)).toContain('review-session-pip-idea-roi');
     expect(resources.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.signals).toEqual(snapshot.signals);
     expect(resources.opportunities).toEqual(snapshot.opportunities);
     expect(resources.externalInformationSources).toHaveLength(snapshot.externalInformationSources.length);
@@ -208,6 +209,13 @@ describe('backend resource boundary', () => {
       parentKey: 'channels',
       collectionName: 'channel_messages',
       count: snapshot.channelMessages.length,
+    });
+    expect(byKey.get('cognitive_diffs')).toMatchObject({
+      aggregateRoot: 'CognitiveDiff',
+      parentKey: 'channels',
+      collectionName: 'cognitive_diffs',
+      count: snapshot.cognitiveDiffs.length,
+      writeModel: 'command_controlled',
     });
     expect(byKey.get('ideas')).toMatchObject({
       aggregateRoot: 'IdeaRecord',
@@ -339,9 +347,11 @@ describe('backend resource boundary', () => {
       expect.arrayContaining([
         expect.objectContaining({
           capability: 'channels',
+          resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels',
             'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),
         expect.objectContaining({

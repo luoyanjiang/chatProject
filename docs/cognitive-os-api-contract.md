@@ -22,6 +22,7 @@ Current backend-owned hard boundaries:
 - `GET /api/workspaces/:workspaceId/resources/agent_traces` returns the generated `AgentTrace` read model derived from `AgentRuntimeRun` and channel AI roles. It is read-only and explains tool calls, approval policy, risk level and next handoff action.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations` creates a pending human channel invitation, appends an IM action-card message and writes an audit event.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/messages` creates an auditable channel IM message, writes `ChannelMessage` and `AuditEvent`, and persists the mutation receipt through the normalized resource boundary.
+- `GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` and `POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` read and create channel Daily Diff facts backed by the mutable `cognitive_diffs` resource table.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/ai-roles` adds a channel AI role, appends an IM action-card message, writes an audit event, and persists the normalized resource mutation batch.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision` accepts or rejects a pending invitation and persists the membership state change.
 - `POST /api/workspaces/:workspaceId/agent-runtime/run` now returns and persists an `AgentRuntimeRun` with task kind, actor, scope refs, output refs, audit event id, risk level and approval status.
@@ -39,6 +40,7 @@ Important normalized resources:
 | Resource | Aggregate | Write model | Notes |
 | --- | --- | --- | --- |
 | `signals` | `Signal` | command controlled | External scanner, knowledge callbacks and learning impact create opportunity signals with permission scope. |
+| `cognitive_diffs` | `CognitiveDiff` | command controlled | Channel Daily Diff facts with theme change, evidence count, confidence and recommended action. |
 | `opportunities` | `Opportunity` | approval required | Aggregates signals, ontology refs, hypotheses and knowledge interactions before Idea/project conversion. |
 | `project_initiation_packages` | `ProjectInitiationPackage` | approval required | Generated from Idea and opportunity traceability; direct writes are rejected unless through command/resource mutation. |
 | `agent_runtime_runs` | `AgentRuntimeRun` | append-only audit | Durable AI runtime facts. |

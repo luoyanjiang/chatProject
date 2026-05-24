@@ -712,6 +712,23 @@ describe('cognitive os backend api client', () => {
             snapshot,
           });
         }
+        if (String(input).endsWith('/channels/channel-sales/daily-diffs') && init?.method === 'GET') {
+          return jsonResponse(snapshot.cognitiveDiffs.filter((diff) => diff.channelId === 'channel-sales'));
+        }
+        if (String(input).endsWith('/channels/channel-sales/daily-diffs') && init?.method === 'POST') {
+          return jsonResponse({
+            auditEvent: {
+              action: 'cognitive_diff.created',
+              id: 'audit-daily-diff-resource-api',
+            },
+            diff: {
+              channelId: 'channel-sales',
+              id: 'diff-channel-sales-2026-05-21',
+              title: '频道判断更新',
+            },
+            snapshot,
+          });
+        }
         if (String(input).endsWith('/worker-operations')) {
           return jsonResponse({
             backendWorkerCycles: [],
@@ -790,6 +807,10 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       content: '把这条讨论写入频道资源边界。',
     });
+    const cognitiveDiffs = await resourceApi.listCognitiveDiffs('channel-sales');
+    const createdDiff = await resourceApi.createDailyCognitiveDiff('channel-sales', {
+      actorId: 'member-sales-owner',
+    });
     const workerOperations = await resourceApi.listWorkerOperations();
     const innovationOperations = await resourceApi.listInnovationOperations();
 
@@ -799,6 +820,11 @@ describe('cognitive os backend api client', () => {
     expect(postedMessage.message).toMatchObject({
       authorId: 'member-sales-owner',
       content: '把这条讨论写入频道资源边界。',
+    });
+    expect(cognitiveDiffs.every((diff) => diff.channelId === 'channel-sales')).toBe(true);
+    expect(createdDiff.diff).toMatchObject({
+      channelId: 'channel-sales',
+      id: 'diff-channel-sales-2026-05-21',
     });
     expect(workerOperations).toEqual({
       backendWorkerCycles: [],
@@ -841,6 +867,14 @@ describe('cognitive os backend api client', () => {
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/messages',
+        method: 'POST',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
         method: 'POST',
       },
       {
