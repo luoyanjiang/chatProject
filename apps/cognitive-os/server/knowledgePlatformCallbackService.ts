@@ -1,4 +1,9 @@
 import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
+import {
+  createKnowledgeCallbackSignature,
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+} from './knowledgeCallbackSecurity';
 
 export interface KnowledgePlatformCallbackRelayOptions {
   workspaceId: string;
@@ -6,6 +11,8 @@ export interface KnowledgePlatformCallbackRelayOptions {
   callback: KnowledgePlatformCallback;
   actor?: string;
   fetchFn?: typeof fetch;
+  sharedSecret?: string;
+  timestamp?: string;
 }
 
 export interface KnowledgePlatformCallbackRelayResult {
@@ -33,20 +40,33 @@ export async function runKnowledgePlatformCallbackRelay({
   backendBaseUrl,
   callback,
   fetchFn = fetch,
+  sharedSecret,
+  timestamp = new Date().toISOString(),
   workspaceId,
 }: KnowledgePlatformCallbackRelayOptions): Promise<KnowledgePlatformCallbackRelayResult> {
   const callbackUrl = `${trimTrailingSlash(backendBaseUrl)}/api/workspaces/${encodeURIComponent(
     workspaceId,
   )}/commands/knowledge-platform-callback`;
+  const body = JSON.stringify({
+    actor,
+    callback,
+  });
   const response = await fetchFn(callbackUrl, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
+      ...(sharedSecret
+        ? {
+            [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+              body,
+              secret: sharedSecret,
+              timestamp,
+            }),
+            [knowledgeCallbackTimestampHeader]: timestamp,
+          }
+        : {}),
     },
-    body: JSON.stringify({
-      actor,
-      callback,
-    }),
+    body,
   });
 
   return {

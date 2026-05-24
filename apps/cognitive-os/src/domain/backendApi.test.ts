@@ -269,6 +269,18 @@ describe('cognitive os backend api client', () => {
         occurredAt: '2026-05-23T10:12:00.000Z',
       },
     });
+    await commandApi.runCommand({
+      type: 'project_management_status_callback',
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-1',
+        targetSystem: 'plane',
+        projectPackageId: 'pip-idea-roi',
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:00:00.000Z',
+      },
+    });
 
     expect(requests).toEqual([
       {
@@ -319,6 +331,21 @@ describe('cognitive os backend api client', () => {
             ontologyRefs: ['ontology:roi-proof'],
             sourceRefs: ['idea:idea-roi'],
             occurredAt: '2026-05-23T10:12:00.000Z',
+          },
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/project-management-status-callback',
+        method: 'POST',
+        body: {
+          actor: 'plane-webhook',
+          callback: {
+            id: 'pm-status-1',
+            targetSystem: 'plane',
+            projectPackageId: 'pip-idea-roi',
+            externalProjectId: 'plane-project-roi',
+            status: 'needs_review',
+            occurredAt: '2026-05-24T09:00:00.000Z',
           },
         },
       },

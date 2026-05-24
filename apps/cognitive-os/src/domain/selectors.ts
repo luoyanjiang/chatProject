@@ -1140,10 +1140,12 @@ export type ProjectQualityGateContext = Pick<
 >;
 
 const knowledgeConflictKeywords = ['冲突', 'conflict', 'contradiction', '不一致'];
+const activeKnowledgeConflictStatuses = new Set<KnowledgeInteractionRecord['status']>(['received', 'proposed', 'failed']);
 
 const hasKnowledgeConflictSignal = (record: KnowledgeInteractionRecord) =>
-  record.status === 'failed' ||
-  knowledgeConflictKeywords.some((keyword) => record.summary.toLocaleLowerCase().includes(keyword));
+  activeKnowledgeConflictStatuses.has(record.status) &&
+  (record.status === 'failed' ||
+    knowledgeConflictKeywords.some((keyword) => record.summary.toLocaleLowerCase().includes(keyword)));
 
 const hasSharedKnowledgeRef = (recordRefs: string[], projectRefs: Set<string>) =>
   recordRefs.some((ref) => projectRefs.has(ref));

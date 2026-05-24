@@ -160,6 +160,7 @@ describe('governance approval decisions', () => {
       snapshot: {
         ...snapshot,
         knowledgeInteractionRecords: [interactionRecord],
+        signals: [signal],
         workflowOutboxItems: [approvalItem],
       },
     });
@@ -167,6 +168,11 @@ describe('governance approval decisions', () => {
     expect(result.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
       id: interactionRecord.id,
       status: 'approved',
+      updatedAt: '2026-05-22T10:05:00.000Z',
+    });
+    expect(result.snapshot.signals[0]).toMatchObject({
+      id: signal.id,
+      status: 'triaged',
       updatedAt: '2026-05-22T10:05:00.000Z',
     });
     expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({

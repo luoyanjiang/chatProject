@@ -7,7 +7,7 @@ This contract is generated in code by `server/apiContract.ts` and exposed at:
 Core endpoint groups:
 
 - `resources`: channels, messages, ideas, normalized resource table reads and mutable resource writes.
-- `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, learning sync, learning impact, and knowledge-platform callbacks.
+- `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, learning sync, learning impact, knowledge-platform callbacks, and project-management status callbacks.
 - `external-scanner`: independent scanner webhook and source reads.
 - `agent-runtime`: deterministic AI runtime tasks.
 - `identity`: channel context and scoped admin approval tokens.
@@ -25,7 +25,8 @@ Current backend-owned hard boundaries:
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision` accepts or rejects a pending invitation and persists the membership state change.
 - `POST /api/workspaces/:workspaceId/agent-runtime/run` now returns and persists an `AgentRuntimeRun` with task kind, actor, scope refs, output refs, audit event id, risk level and approval status.
 - `POST /api/workspaces/:workspaceId/commands/learning-impact` applies a post-launch review back into the opportunity lifecycle by updating Idea status, Opportunity review state, review-derived Signals and an append-only audit event.
-- `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` receives knowledge platform callbacks such as ontology conflicts, knowledge gaps, similar cases and reusable patterns. It writes a `KnowledgeInteractionRecord`, generates permission-scoped Signals, links the Opportunity when provided, and queues human approval for conflict callbacks.
+- `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` receives knowledge platform callbacks such as ontology conflicts, knowledge gaps, similar cases and reusable patterns. It writes a `KnowledgeInteractionRecord`, generates permission-scoped Signals, links the Opportunity when provided, queues human approval for conflict callbacks, verifies optional HMAC signatures, and returns `idempotentReplay` for duplicate callback ids.
+- `POST /api/workspaces/:workspaceId/commands/project-management-status-callback` receives Plane/Jira/Feishu-style project status callbacks. It updates the matching connector job receipt, external project/document ids, production work order statuses, handoff sent state, Idea production state and audit event.
 - `GET /api/workspaces/:workspaceId/operations/innovation` returns the innovation operations slice: Signal, Opportunity, knowledge interaction and AgentTrace summary plus failure signals with owner role, affected object, retryability and severity.
 
 Important normalized resources:
@@ -42,5 +43,6 @@ Important normalized resources:
 Current implementation status:
 
 - The generated API contract is built by [apiContract.ts](../apps/cognitive-os/server/apiContract.ts) and uses capability contracts from [backendResources.ts](../apps/cognitive-os/src/domain/backendResources.ts).
-- `learning-impact`, `knowledge-platform-callback`, `agent_traces`, and `operations/innovation` are backed by service tests in [backendService.test.ts](../apps/cognitive-os/server/backendService.test.ts).
+- `learning-impact`, `knowledge-platform-callback`, `project-management-status-callback`, `agent_traces`, and `operations/innovation` are backed by service tests in [backendService.test.ts](../apps/cognitive-os/server/backendService.test.ts).
 - Knowledge platform conflicts can block project submission through `knowledgeConflictRefs`; the Package view displays the concrete conflict ids.
+- Approved or rejected knowledge conflict callbacks close their human approval outbox item, update the `KnowledgeInteractionRecord`, triage or dismiss the generated risk Signal, and remove resolved conflicts from project package quality gates.

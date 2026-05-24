@@ -23,6 +23,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/ai-roles',
         '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         '/api/workspaces/:workspaceId/commands/learning-impact',
+        '/api/workspaces/:workspaceId/commands/project-management-status-callback',
         '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',
         '/api/external-scanner/webhooks/results',

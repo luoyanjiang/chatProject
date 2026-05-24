@@ -106,3 +106,37 @@ Suggested next tasks:
 - Add backend idempotent replay test for duplicate `knowledge-platform-callback` payloads.
 - Extend the approval detail drawer with knowledge-specific fields: ontology refs, source refs, generated signal, and affected Opportunity.
 - Add a post-approval effect for approved knowledge conflicts: mark generated risk Signal as triaged and unblock quality gate when the conflict is resolved.
+
+## Follow-up Progress: Productionized Callback and Handoff Loop
+
+Additional implementation after the suggested next tasks:
+
+- Added signed knowledge callback support.
+  - `KNOWLEDGE_CALLBACK_SHARED_SECRET`
+  - `x-cognitive-os-timestamp`
+  - `x-cognitive-os-signature`
+  - HMAC SHA-256 over `timestamp.body`
+- Added duplicate knowledge callback idempotent replay.
+  - duplicate callback ids return `idempotentReplay: true`
+  - resource mutation receipts record replay count
+  - duplicate callbacks do not create duplicate Signals or approval outbox items
+- Closed the knowledge conflict approval effect.
+  - approved knowledge callbacks mark the generated Signal `triaged`
+  - rejected knowledge callbacks mark the generated Signal `dismissed`
+  - approved/rejected conflict interactions no longer block project package quality gates
+  - operations now surfaces knowledge callbacks older than 24 hours as critical review risks
+- Added project management status callback.
+  - `POST /api/workspaces/:workspaceId/commands/project-management-status-callback`
+  - updates connector job receipt, external project/document ids, work order status, handoff sent state, Idea production state and audit event
+- Frontend hardening.
+  - local/demo-only "接收示例回调" button is hidden outside Vite dev or `VITE_COGNITIVE_OS_ENABLE_DEMO_TOOLS=true`
+  - approval detail drawer now shows knowledge callback context: knowledge base ref, Opportunity, generated Signal, ontology refs and source refs
+
+Latest verification:
+
+- `npm test`: 49 files, 302 tests passed.
+- `npm run lint`: passed.
+- `npm run build`: passed.
+- `git diff --check`: passed.
+- Playwright smoke:
+  - `/tmp/cognitive-os-production-loop-hardening.png`

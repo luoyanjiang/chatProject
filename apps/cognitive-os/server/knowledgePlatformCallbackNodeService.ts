@@ -35,10 +35,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const backendBaseUrl = process.env.COGNITIVE_OS_BACKEND_URL ?? 'http://127.0.0.1:4180';
   const workspaceId = process.env.COGNITIVE_OS_WORKSPACE_ID ?? 'default';
   const actor = process.env.COGNITIVE_OS_KNOWLEDGE_ACTOR ?? 'Knowledge OS';
+  const sharedSecret = process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
   const result = await runKnowledgePlatformCallbackRelay({
     actor,
     backendBaseUrl,
     callback: parseCallback(),
+    sharedSecret,
     workspaceId,
   });
 

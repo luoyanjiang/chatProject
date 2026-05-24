@@ -1517,6 +1517,18 @@ describe('evaluateProjectQualityGate', () => {
     expect(conflictRefs).toEqual(['knowledge-interaction-conflict']);
     expect(gate.canCreateDraft).toBe(false);
     expect(gate.blockers).toContain('知识库冲突已清理');
+
+    expect(
+      resolveProjectKnowledgeConflictRefs({
+        idea,
+        interactions: interactions.map((interaction) =>
+          interaction.id === 'knowledge-interaction-conflict'
+            ? { ...interaction, status: 'approved' }
+            : interaction,
+        ),
+        opportunity,
+      }),
+    ).toEqual([]);
   });
 });
 

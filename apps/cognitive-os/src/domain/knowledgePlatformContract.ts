@@ -109,6 +109,10 @@ const compactId = (value: string) =>
 
 const unique = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
 
+export const toKnowledgeCallbackInteractionId = (callbackId: string) => `knowledge-interaction-${compactId(callbackId)}`;
+
+export const toKnowledgeCallbackSignalId = (callbackId: string) => `signal-knowledge-callback-${compactId(callbackId)}`;
+
 const ontologyDictionary: Array<{ pattern: RegExp; ref: string }> = [
   { pattern: /预算|审批|委员会/, ref: 'ontology:budget-approval' },
   { pattern: /ROI|roi|价值证明/, ref: 'ontology:roi-proof' },
@@ -280,7 +284,7 @@ export function handleKnowledgePlatformCallback(
   const blockers = callback.kind === 'ontologyConflictDetected' ? [callback.summary] : [];
   const sourceChannelId = callback.channelId ?? snapshot.channels[0]?.id;
   const signal: Signal = {
-    id: `signal-knowledge-callback-${compactId(callback.id)}`,
+    id: toKnowledgeCallbackSignalId(callback.id),
     title: callback.summary,
     summary: callback.summary,
     signalType: shape.signalType,
@@ -314,7 +318,7 @@ export function handleKnowledgePlatformCallback(
 
   return {
     interactionRecord: buildInteractionRecord({
-      id: `knowledge-interaction-${compactId(callback.id)}`,
+      id: toKnowledgeCallbackInteractionId(callback.id),
       direction: 'knowledge_to_cognitive_os',
       status: 'received',
       summary: callback.summary,

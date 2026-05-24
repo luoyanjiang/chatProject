@@ -189,6 +189,7 @@ const buildFailureSignals = (
   knowledgeInteractions: KnowledgeInteractionRecord[],
   opportunities: Opportunity[],
   signals: Signal[],
+  now: string,
 ): WorkerOperationsFailureSignal[] => {
   const opportunityLabels = opportunityLabelById(opportunities);
   const outboxSignals = workflowOutboxItems
@@ -279,6 +280,25 @@ const buildFailureSignals = (
       source: 'knowledge_platform' as const,
       reason: interaction.summary,
     }));
+  const staleKnowledgePlatformSignals = knowledgeInteractions
+    .filter(
+      (interaction) =>
+        ['received', 'proposed'].includes(interaction.status) &&
+        Date.parse(interaction.updatedAt) <= Date.parse(now) - 24 * 60 * 60 * 1000,
+    )
+    .map((interaction) => ({
+      id: `stale-${interaction.id}`,
+      label: 'knowledge platform · pending review overdue',
+      affectedObjectLabel:
+        (interaction.opportunityId ? opportunityLabels.get(interaction.opportunityId) : undefined) ??
+        interaction.knowledgeBaseRef ??
+        interaction.id,
+      ownerRole: '频道管理员',
+      retryable: false,
+      severity: 'critical' as const,
+      source: 'knowledge_platform' as const,
+      reason: `知识回调超过 24 小时未完成审批：${interaction.summary}`,
+    }));
   const restrictedInnovationSignals = signals
     .filter(
       (signal) =>
@@ -304,6 +324,7 @@ const buildFailureSignals = (
     ...backendResourceSignals,
     ...backendResourceReceiptSignals,
     ...knowledgePlatformSignals,
+    ...staleKnowledgePlatformSignals,
     ...restrictedInnovationSignals,
   ].slice(0, 8);
 };
@@ -583,6 +604,7 @@ export function buildWorkerOperationsOverview({
       knowledgeInteractions,
       opportunities,
       signals,
+      now,
     ),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
     approvalHistory: buildApprovalHistory(workflowOutboxItems),

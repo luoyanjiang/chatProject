@@ -363,6 +363,42 @@ describe('worker operations overview', () => {
     );
   });
 
+  it('surfaces stale knowledge callbacks that have not been reviewed', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      knowledgeInteractions: [
+        {
+          id: 'knowledge-interaction-stale',
+          direction: 'knowledge_to_cognitive_os',
+          status: 'received',
+          summary: '知识平台发现本体冲突，等待频道管理员确认。',
+          ontologyRefs: ['ontology:budget-approval'],
+          opportunityId: snapshot.opportunities[0].id,
+          sourceRefs: ['opportunity:opp-budget-roi'],
+          createdAt: '2026-05-21T08:00:00.000Z',
+          updatedAt: '2026-05-21T08:00:00.000Z',
+        },
+      ],
+      now: '2026-05-22T09:00:00.000Z',
+      opportunities: snapshot.opportunities,
+      signals: [],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.failureSignals).toEqual([
+      expect.objectContaining({
+        id: 'stale-knowledge-interaction-stale',
+        label: 'knowledge platform · pending review overdue',
+        ownerRole: '频道管理员',
+        source: 'knowledge_platform',
+        severity: 'critical',
+      }),
+    ]);
+  });
+
   it('overlays backend innovation operations without dropping infrastructure failures', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const failedOutbox = transitionWorkflowOutboxItem(

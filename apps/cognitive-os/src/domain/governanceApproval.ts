@@ -112,6 +112,7 @@ const applyKnowledgeInteractionReview = (
   now: string,
 ): CognitiveOsSnapshot => {
   const interaction = snapshot.knowledgeInteractionRecords.find((record) => record.id === item.sourceId);
+  const signalId = payloadText(item.payload, 'signalId');
 
   if (!interaction) {
     throw new Error('Knowledge interaction approval target was not found.');
@@ -128,6 +129,17 @@ const applyKnowledgeInteractionReview = (
           }
         : record,
     ),
+    signals: signalId
+      ? snapshot.signals.map((signal) =>
+          signal.id === signalId
+            ? {
+                ...signal,
+                status: decision === 'approve' ? 'triaged' : 'dismissed',
+                updatedAt: now,
+              }
+            : signal,
+        )
+      : snapshot.signals,
   };
 };
 

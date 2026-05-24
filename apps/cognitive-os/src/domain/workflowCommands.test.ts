@@ -246,6 +246,8 @@ describe('workflow commands', () => {
     ).toContain(interactionId);
     expect(appliedAgain.patch.knowledgeInteractionRecords.filter((record) => record.id === interactionId)).toHaveLength(1);
     expect(appliedAgain.patch.signalRows.filter((signal) => signal.id === signalId)).toHaveLength(1);
+    expect(appliedAgain.idempotentReplay).toBe(true);
+    expect(appliedAgain.outboxItems).toEqual([]);
     expect(applied.auditEvent).toMatchObject({
       action: 'knowledge.callback_received',
       targetId: interactionId,

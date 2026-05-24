@@ -26,6 +26,11 @@ import {
 import type { KnowledgeInteractionRecord, Signal } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
+  createKnowledgeCallbackSignature,
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+} from './knowledgeCallbackSecurity';
+import {
   SnapshotResourceRepository,
   type CognitiveOsResourceRepository,
   type ResourceRowByTable,
@@ -1583,6 +1588,7 @@ describe('cognitive os backend service', () => {
         'ws-knowledge-approval-resource': {
           ...snapshot,
           knowledgeInteractionRecords: [interactionRecord],
+          signals: [signal],
         },
       },
       now: () => '2026-05-21T12:10:00.000Z',
@@ -1593,6 +1599,7 @@ describe('cognitive os backend service', () => {
     await resourceRepository.seedWorkspace('ws-knowledge-approval-resource', {
       ...snapshot,
       knowledgeInteractionRecords: [interactionRecord],
+      signals: [signal],
     });
     await resourceRepository.upsert('ws-knowledge-approval-resource', 'workflow_outbox_items', approvalItem);
     const service = createCognitiveOsBackendService({
@@ -1625,6 +1632,7 @@ describe('cognitive os backend service', () => {
       'ws-knowledge-approval-resource',
       'workflow_outbox_items',
     );
+    const resourceSignals = await resourceRepository.list('ws-knowledge-approval-resource', 'signals');
 
     expect(response.status).toBe(200);
     expect(payload.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
@@ -1640,6 +1648,9 @@ describe('cognitive os backend service', () => {
     });
     expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
       status: 'succeeded',
+    });
+    expect(resourceSignals.find((item) => item.id === signal.id)).toMatchObject({
+      status: 'triaged',
     });
   });
 
@@ -2028,6 +2039,118 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
     expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
+
+  it('receives project management status callbacks and persists production progress', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-status-callback': workspaceSnapshot,
+      },
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-status-callback', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-callback/commands/project-management-status-callback', {
+        actor: 'plane-webhook',
+        callback: {
+          id: 'pm-status-idea-roi-1',
+          targetSystem: 'plane',
+          projectPackageId: projectPackage.packageId,
+          externalProjectId: 'plane-project-roi',
+          status: 'needs_review',
+          summary: 'Plane 已完成上线任务，进入复盘。',
+          occurredAt: '2026-05-24T09:10:00.000Z',
+          externalItemStatuses: [
+            {
+              externalKey: workOrders[0].taskId,
+              externalId: 'plane-item-1',
+              status: 'done',
+            },
+          ],
+          externalDocumentIds: [
+            {
+              externalKey: handoff.documents[0].externalKey,
+              externalId: 'plane-page-1',
+            },
+          ],
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      idempotentReplay?: boolean;
+      receipt: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceConnectorJobs = await resourceRepository.list('ws-project-status-callback', 'connector_jobs');
+    const resourceWorkOrders = await resourceRepository.list('ws-project-status-callback', 'production_work_orders');
+    const resourceIdeas = await resourceRepository.list('ws-project-status-callback', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-project-status-callback', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.idempotentReplay).toBeUndefined();
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_callback_received',
+      targetId: job.id,
+    });
+    expect(payload.snapshot.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'plane-project-roi',
+      },
+    });
+    expect(payload.snapshot.workOrderOverrides[workOrders[0].id]).toMatchObject({
+      status: 'completed',
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:plane']).toBe('sent');
+    expect(resourceConnectorJobs.find((item) => item.id === job.id)).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'plane-project-roi',
+      },
+    });
+    expect(resourceWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
+      status: 'completed',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'In Production',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain(
+      'project_management.status_callback_received',
+    );
   });
 
   it('runs a queued Plane connector job through the real Plane adapter and persists the receipt', async () => {
@@ -2869,6 +2992,114 @@ describe('cognitive os backend service', () => {
       kind: 'human_approval',
       sourceId: interactionId,
       sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
+
+  it('requires a valid knowledge platform callback signature when a shared secret is configured', async () => {
+    const body = JSON.stringify({
+      actor: 'knowledge-webhook',
+      callback: {
+        id: 'callback-gap-roi',
+        kind: 'knowledgeGapConfirmed',
+        channelId: 'channel-sales',
+        summary: '知识库确认 ROI 证明材料仍缺少行业样本。',
+        ontologyRefs: ['ontology:roi-proof'],
+        sourceRefs: ['idea:idea-roi'],
+        occurredAt: '2026-05-24T08:00:00.000Z',
+      },
+    });
+    const timestamp = '2026-05-24T08:01:00.000Z';
+    const service = createCognitiveOsBackendService({
+      knowledgeCallbackSharedSecret: 'shared-secret',
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-knowledge-signed/commands/knowledge-platform-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-knowledge-signed/commands/knowledge-platform-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'shared-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
+  it('returns an idempotent replay for duplicate knowledge platform callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-callback-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+    const callback = {
+      id: 'callback-conflict-budget-approval',
+      kind: 'ontologyConflictDetected',
+      channelId: 'channel-sales',
+      opportunityId: 'opp-budget-roi',
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+      occurredAt: '2026-05-23T10:12:00.000Z',
+    };
+    const requestBody = {
+      actor: 'knowledge-webhook',
+      callback,
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback-replay/commands/knowledge-platform-callback', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback-replay/commands/knowledge-platform-callback', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean; outboxItems: unknown[] }>(first);
+    const secondPayload = await readJson<{ idempotentReplay?: boolean; outboxItems: unknown[] }>(second);
+    const interactions = await resourceRepository.list(
+      'ws-knowledge-callback-replay',
+      'knowledge_interaction_records',
+    );
+    const receipts = await resourceRepository.list(
+      'ws-knowledge-callback-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBeUndefined();
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.outboxItems).toHaveLength(1);
+    expect(interactions.filter((record) => record.id === 'knowledge-interaction-callback-conflict-budget-approval')).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      idempotencyKey:
+        'resource-batch:knowledge-platform-callback:ws-knowledge-callback-replay:callback-conflict-budget-approval',
+      replayCount: 1,
     });
   });
 

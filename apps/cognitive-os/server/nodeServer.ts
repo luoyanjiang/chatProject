@@ -15,6 +15,7 @@ export interface CognitiveOsNodeServerOptions {
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  knowledgeCallbackSharedSecret?: string;
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
@@ -67,6 +68,8 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workspaceSlug: options.planeWorkspaceSlug ?? process.env.PLANE_WORKSPACE_SLUG,
     apiKey: options.planeApiKey ?? process.env.PLANE_API_KEY,
   };
+  const knowledgeCallbackSharedSecret =
+    options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
@@ -86,6 +89,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
+    knowledgeCallbackSharedSecret,
     planeConnector,
     now,
     resourceRepository,

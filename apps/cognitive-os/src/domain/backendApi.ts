@@ -12,6 +12,7 @@ import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { InnovationOperationsReadModel } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
+import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type {
   AuditEvent,
   AgentRuntimeRun,
@@ -120,12 +121,18 @@ export type CognitiveOsBackendWorkflowCommand =
       type: 'knowledge_platform_callback';
       actor?: string;
       callback: KnowledgePlatformCallback;
+    }
+  | {
+      type: 'project_management_status_callback';
+      actor?: string;
+      callback: ProjectManagementStatusCallback;
     };
 
 export interface CognitiveOsBackendWorkflowCommandResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   effects: WorkflowEffect[];
+  idempotentReplay?: boolean;
   outboxItems: WorkflowOutboxItem[];
 }
 
@@ -498,6 +505,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     learning_sync: 'learning-sync',
     learning_impact: 'learning-impact',
     knowledge_platform_callback: 'knowledge-platform-callback',
+    project_management_status_callback: 'project-management-status-callback',
   };
 
   return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
@@ -644,6 +652,13 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   }
 
   if (command.type === 'knowledge_platform_callback') {
+    return {
+      actor: command.actor,
+      callback: command.callback,
+    };
+  }
+
+  if (command.type === 'project_management_status_callback') {
     return {
       actor: command.actor,
       callback: command.callback,

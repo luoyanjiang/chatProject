@@ -20,7 +20,11 @@ import {
   type WorkflowOutboxItem,
 } from './workflowOutbox';
 import type { CognitiveOsSnapshot } from './mockApi';
-import { handleKnowledgePlatformCallback, type KnowledgePlatformCallback } from './knowledgePlatformContract';
+import {
+  handleKnowledgePlatformCallback,
+  toKnowledgeCallbackInteractionId,
+  type KnowledgePlatformCallback,
+} from './knowledgePlatformContract';
 import type {
   ActionItem,
   AuditEvent,
@@ -66,6 +70,7 @@ export interface WorkflowCommandResult<Patch> {
   patch: Patch;
   auditEvent: AuditEvent;
   effects: WorkflowEffect[];
+  idempotentReplay?: boolean;
   outboxItems: WorkflowOutboxItem[];
 }
 
@@ -386,6 +391,31 @@ export function applyKnowledgePlatformCallback({
   opportunityRows: Opportunity[];
   signalRows: Signal[];
 }> {
+  const interactionId = toKnowledgeCallbackInteractionId(callback.id);
+  const existingInteraction = knowledgeInteractionRecords.find((record) => record.id === interactionId);
+
+  if (existingInteraction) {
+    return {
+      patch: {
+        knowledgeInteractionRecords,
+        opportunityRows,
+        signalRows,
+      },
+      auditEvent: {
+        id: `audit-knowledge-callback-replay-${callback.id}`,
+        action: 'knowledge.callback_received',
+        actor,
+        targetId: existingInteraction.id,
+        targetType: 'KnowledgeInteractionRecord',
+        summary: `${actor}重复接收知识平台回调：${callback.kind}，已按幂等规则复用既有记录`,
+        createdAt: callback.occurredAt,
+      },
+      effects: [{ type: 'open_view', view: existingInteraction.status === 'received' ? 'actions' : 'knowledge' }],
+      idempotentReplay: true,
+      outboxItems: [],
+    };
+  }
+
   const result = handleKnowledgePlatformCallback(callback, snapshot);
   const signalIds = result.signals.map((signal) => signal.id);
   const opportunityRowsWithInteraction = result.interactionRecord.opportunityId

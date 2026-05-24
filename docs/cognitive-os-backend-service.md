@@ -12,7 +12,8 @@
 - 执行 Backend Worker cycle，统一扫描 workspace outbox 与 connector jobs，并持久化 worker run。
 - 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、失败重试和 dead-letter。
 - 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
-- 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint。
+- 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint，并支持 HMAC 签名校验。
+- 接收项目管理平台状态回写，把外部项目、任务、文档进度同步回 connector job、生产工单和复盘入口。
 - 可选使用文件型 workspace store，把原型状态持久化到本地 JSON 文件，便于后端服务重启后继续工作。
 
 ## 启动
@@ -37,6 +38,7 @@ WORKSPACE_STORE_FILE=.cognitive-os/workspaces.json
 GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
 GENERIC_PM_CONNECTOR_TOKEN=optional-token
 BACKEND_WORKER_INTERVAL_MS=30000
+KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
@@ -85,6 +87,7 @@ POST /api/workspaces/:workspaceId/commands/work-order-transition
 POST /api/workspaces/:workspaceId/commands/learning-sync
 POST /api/workspaces/:workspaceId/commands/learning-impact
 POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 GET  /api/workflow-outbox?workspaceId=:workspaceId
 GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId
 POST /api/workflow-outbox/run-batch
@@ -182,10 +185,52 @@ npm run knowledge-callback
 COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
 COGNITIVE_OS_WORKSPACE_ID=default
 COGNITIVE_OS_KNOWLEDGE_ACTOR="Knowledge OS"
+KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
 COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON='{"id":"callback-gap-roi","kind":"knowledgeGapConfirmed","channelId":"channel-sales","summary":"知识库确认 ROI 证明仍缺少行业样本。","ontologyRefs":["ontology:roi-proof"],"sourceRefs":["idea:idea-roi"],"occurredAt":"2026-05-24T08:00:00.000Z"}'
 ```
 
 不提供 `COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON` 时，relay 会生成一个默认 `knowledgeGapConfirmed` 回调，便于联调。
+
+如果后端设置了 `KNOWLEDGE_CALLBACK_SHARED_SECRET`，知识平台回调必须带：
+
+```text
+x-cognitive-os-timestamp: 2026-05-24T08:01:00.000Z
+x-cognitive-os-signature: v1=<hex hmac sha256 over "timestamp.body">
+```
+
+重复的 knowledge callback 会按 callback id 命中幂等重放，返回 `idempotentReplay: true`，不会重复生成 Signal、审批 outbox 或资源写入批次。
+
+项目管理平台状态回写 body：
+
+```json
+{
+  "actor": "plane-webhook",
+  "callback": {
+    "id": "pm-status-idea-roi-1",
+    "targetSystem": "plane",
+    "projectPackageId": "pip-idea-roi",
+    "externalProjectId": "plane-project-roi",
+    "status": "needs_review",
+    "summary": "Plane 已完成上线任务，进入复盘。",
+    "occurredAt": "2026-05-24T09:10:00.000Z",
+    "externalItemStatuses": [
+      {
+        "externalKey": "pip-idea-roi-task-metric-1",
+        "externalId": "plane-item-1",
+        "status": "done"
+      }
+    ],
+    "externalDocumentIds": [
+      {
+        "externalKey": "pip-idea-roi-page-project-brief",
+        "externalId": "plane-page-1"
+      }
+    ]
+  }
+}
+```
+
+`status` 支持 `created`、`in_progress`、`launched`、`measuring`、`needs_review`、`blocked`、`failed`。任务状态支持 `todo`、`in_progress`、`done`、`blocked`。
 
 `POST /api/workflow-outbox/run-batch` body：
 

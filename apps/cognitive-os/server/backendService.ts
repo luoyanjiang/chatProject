@@ -73,6 +73,10 @@ import {
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
+  applyProjectManagementStatusCallback,
+  type ProjectManagementStatusCallback,
+} from '../src/domain/projectManagementStatusCallback';
+import {
   runGenericProjectManagementAdapter,
   type GenericProjectManagementAdapterConfig,
 } from './connectors/genericProjectManagementAdapter';
@@ -90,6 +94,11 @@ import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } 
 import { buildCognitiveOsApiContract } from './apiContract';
 import { buildPostLaunchReviewBundle } from './learningLoopService';
 import {
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+  verifyKnowledgeCallbackSignature,
+} from './knowledgeCallbackSecurity';
+import {
   SnapshotResourceRepository,
   resourceTableNames,
   type CognitiveOsResourceRepository,
@@ -100,6 +109,7 @@ import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 export interface CognitiveOsBackendServiceOptions {
   store?: WorkspaceStore;
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
@@ -112,7 +122,8 @@ export interface CognitiveOsBackendService {
 const defaultWorkspaceId = 'default';
 
 const corsHeaders = {
-  'access-control-allow-headers': 'content-type, authorization, idempotency-key',
+  'access-control-allow-headers':
+    'content-type, authorization, idempotency-key, x-cognitive-os-signature, x-cognitive-os-timestamp',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-origin': '*',
 };
@@ -135,6 +146,11 @@ const emptyResponse = (status = 204) =>
 const readJsonBody = async <T>(request: Request): Promise<T | undefined> => {
   const text = await request.text();
 
+  return parseJsonBodyText<T>(text);
+};
+
+const parseJsonBodyText = <T>(text: string): T | undefined => {
+
   if (!text.trim()) {
     return undefined;
   }
@@ -148,6 +164,16 @@ const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string 
 const decisionValues = new Set(['approve', 'reject']);
 const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
 const targetSystemValues = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
+const projectManagementStatusCallbackStatuses = new Set<ProjectManagementStatusCallback['status']>([
+  'blocked',
+  'created',
+  'failed',
+  'in_progress',
+  'launched',
+  'measuring',
+  'needs_review',
+]);
+const projectManagementExternalItemStatuses = new Set(['todo', 'in_progress', 'done', 'blocked']);
 const workOrderTransitionValues = new Set<ProductionWorkOrderTransition>(['approve', 'start', 'complete']);
 const agentRuntimeTaskKindValues = new Set<CognitiveOsAgentRuntimeTaskKind>([
   'daily_summary',
@@ -224,6 +250,42 @@ const isKnowledgePlatformCallback = (value: unknown): value is KnowledgePlatform
     Array.isArray(callback.sourceRefs) &&
     callback.sourceRefs.every((ref) => typeof ref === 'string') &&
     typeof callback.occurredAt === 'string'
+  );
+};
+
+const isProjectManagementStatusCallback = (value: unknown): value is ProjectManagementStatusCallback => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const callback = value as Partial<ProjectManagementStatusCallback>;
+
+  return (
+    typeof callback.id === 'string' &&
+    isProjectManagementTargetSystem(callback.targetSystem) &&
+    typeof callback.projectPackageId === 'string' &&
+    typeof callback.status === 'string' &&
+    projectManagementStatusCallbackStatuses.has(callback.status as ProjectManagementStatusCallback['status']) &&
+    typeof callback.occurredAt === 'string' &&
+    (callback.externalItemStatuses === undefined ||
+      (Array.isArray(callback.externalItemStatuses) &&
+        callback.externalItemStatuses.every(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            typeof item.externalKey === 'string' &&
+            typeof item.status === 'string' &&
+            projectManagementExternalItemStatuses.has(item.status),
+        ))) &&
+    (callback.externalDocumentIds === undefined ||
+      (Array.isArray(callback.externalDocumentIds) &&
+        callback.externalDocumentIds.every(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            typeof item.externalKey === 'string' &&
+            typeof item.externalId === 'string',
+        )))
   );
 };
 
@@ -349,6 +411,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
     channelMessages,
     channels,
     knowledgeInteractionRecords,
+    signals,
     workflowOutboxItems,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
@@ -357,6 +420,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
     repository.list(workspaceId, 'knowledge_interaction_records'),
+    repository.list(workspaceId, 'signals'),
     repository.list(workspaceId, 'workflow_outbox_items'),
   ]);
 
@@ -367,6 +431,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
     channelMessages,
     channels,
     knowledgeInteractionRecords,
+    signals,
     workflowOutboxItems,
   };
 };
@@ -761,6 +826,39 @@ const loadConnectorJobRunSnapshot = async (
     connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
     connectorRequests: mergeRowsByExistingRecordId(snapshot.connectorRequests, connectorRequests),
     ideas,
+  };
+};
+
+const loadProjectManagementStatusCallbackSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, connectorJobs, connectorRequests, ideas, projectPackages, productionWorkOrders] =
+    await Promise.all([
+      store.getSnapshot(workspaceId),
+      repository.list(workspaceId, 'audit_events'),
+      repository.list(workspaceId, 'connector_jobs'),
+      repository.list(workspaceId, 'connector_requests'),
+      repository.list(workspaceId, 'ideas'),
+      repository.list(workspaceId, 'project_initiation_packages'),
+      repository.list(workspaceId, 'production_work_orders'),
+    ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    connectorRequests: mergeRowsByExistingRecordId(snapshot.connectorRequests, connectorRequests),
+    ideas,
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
   };
 };
 
@@ -1576,9 +1674,26 @@ const persistKnowledgePlatformCallbackResources = async ({
     throw new Error(`Knowledge interaction ${interactionId} was not found in callback result.`);
   }
 
+  const batchId = `resource-batch-knowledge-platform-callback-${callbackId}`;
+  const idempotencyKey = `resource-batch:knowledge-platform-callback:${workspaceId}:${callbackId}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: result.auditEvent.createdAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+      idempotentReplay: true,
+    };
+  }
+
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
-    id: `resource-batch-knowledge-platform-callback-${callbackId}`,
-    idempotencyKey: `resource-batch:knowledge-platform-callback:${workspaceId}:${callbackId}`,
+    id: batchId,
+    idempotencyKey,
     operation: '接收知识平台回调',
     startedAt: result.auditEvent.createdAt,
     steps: [
@@ -1623,7 +1738,10 @@ const persistKnowledgePlatformCallbackResources = async ({
 
   await persistResourceMutationReceipt(repository, workspaceId, receipt);
 
-  return receipt;
+  return {
+    receipt,
+    idempotentReplay: false,
+  };
 };
 
 const persistConnectorJobRunResources = async ({
@@ -1686,6 +1804,90 @@ const persistConnectorJobRunResources = async ({
   return receipt;
 };
 
+const persistProjectManagementStatusCallbackResources = async ({
+  callback,
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  callback: ProjectManagementStatusCallback;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyProjectManagementStatusCallback>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousConnectorJobsById = new Map(Object.values(snapshot.connectorJobs).map((job) => [job.id, job]));
+  const previousIdeasById = new Map(snapshot.ideas.map((idea) => [idea.id, idea]));
+  const previousWorkOrdersById = new Map(Object.values(snapshot.workOrderOverrides).map((workOrder) => [workOrder.id, workOrder]));
+  const changedConnectorJobs = Object.values(result.patch.connectorJobs).filter((job) =>
+    hasResourceChanged(previousConnectorJobsById.get(job.id), job),
+  );
+  const changedIdeas = result.patch.ideaRows.filter((idea) =>
+    hasResourceChanged(previousIdeasById.get(idea.id), idea),
+  );
+  const changedWorkOrders = Object.values(result.patch.workOrderOverrides).filter((workOrder) =>
+    hasResourceChanged(previousWorkOrdersById.get(workOrder.id), workOrder),
+  );
+  const batchId = `resource-batch-project-management-status-${callback.id}`;
+  const idempotencyKey = `resource-batch:project-management-status:${workspaceId}:${callback.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: callback.occurredAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+      idempotentReplay: true,
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '接收项目管理平台状态回写',
+    startedAt: callback.occurredAt,
+    steps: [
+      ...changedConnectorJobs.map((job) =>
+        createUpsertResourceMutationStep(
+          `upsert-project-status-connector-job-${job.id}`,
+          'connector_jobs',
+          job,
+          job.id,
+        ),
+      ),
+      ...changedIdeas.map((idea) =>
+        createUpsertResourceMutationStep(`upsert-project-status-idea-${idea.id}`, 'ideas', idea, idea.id),
+      ),
+      ...changedWorkOrders.map((workOrder) =>
+        createUpsertResourceMutationStep(
+          `upsert-project-status-work-order-${workOrder.id}`,
+          'production_work_orders',
+          workOrder,
+          workOrder.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-project-status-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return {
+    receipt,
+    idempotentReplay: false,
+  };
+};
+
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
   result,
@@ -1702,6 +1904,7 @@ const persistGovernanceApprovalDecisionResources = async ({
     snapshot.knowledgeInteractionRecords.map((record) => [record.id, record]),
   );
   const previousMembersById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
+  const previousSignalsById = new Map(snapshot.signals.map((signal) => [signal.id, signal]));
   const channelId =
     typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
   const changedChannel = channelId ? result.snapshot.channels.find((channel) => channel.id === channelId) : undefined;
@@ -1714,6 +1917,11 @@ const persistGovernanceApprovalDecisionResources = async ({
     const previous = previousKnowledgeInteractionsById.get(record.id);
 
     return !previous || hasResourceChanged(previous, record);
+  });
+  const changedSignals = result.snapshot.signals.filter((signal) => {
+    const previous = previousSignalsById.get(signal.id);
+
+    return !previous || hasResourceChanged(previous, signal);
   });
   const batchId = `resource-batch-governance-approval-${result.outboxItem.id}`;
   const steps: BackendResourceMutationStep[] = [
@@ -1747,6 +1955,14 @@ const persistGovernanceApprovalDecisionResources = async ({
         'knowledge_interaction_records',
         record,
         record.id,
+      ),
+    ),
+    ...changedSignals.map((signal) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-signal-${signal.id}`,
+        'signals',
+        signal,
+        signal.id,
       ),
     ),
     ...(result.message
@@ -2076,6 +2292,7 @@ export function createCognitiveOsBackendService(
   const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
   const now = options.now ?? (() => new Date().toISOString());
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
+  const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
 
   return {
     handle: async (request) => {
@@ -3077,10 +3294,31 @@ export function createCognitiveOsBackendService(
         /^\/api\/workspaces\/([^/]+)\/commands\/knowledge-platform-callback$/,
       );
       if (knowledgePlatformCallbackMatch && request.method === 'POST') {
-        const body = await readJsonBody<{
+        const rawBody = await request.text();
+        if (knowledgeCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: knowledgeCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<{
           actor?: string;
           callback?: unknown;
-        }>(request);
+        }>(rawBody);
 
         if (!isKnowledgePlatformCallback(body?.callback)) {
           return jsonResponse({ error: 'A valid knowledge platform callback is required.' }, 400);
@@ -3099,7 +3337,7 @@ export function createCognitiveOsBackendService(
         const interactionId = result.auditEvent.targetId;
 
         try {
-          const receipt = await persistKnowledgePlatformCallbackResources({
+          const persistResult = await persistKnowledgePlatformCallbackResources({
             callbackId: body.callback.id,
             interactionId,
             repository: resourceRepository,
@@ -3107,19 +3345,24 @@ export function createCognitiveOsBackendService(
             workspaceId,
           });
           const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
-          const updatedSnapshot = {
-            ...snapshot,
-            ...snapshotPatch,
-            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-          };
+          const replayedOutboxItems = snapshot.workflowOutboxItems.filter((item) => item.sourceId === interactionId);
+          const updatedSnapshot =
+            result.idempotentReplay || persistResult.idempotentReplay
+              ? snapshot
+              : {
+                  ...snapshot,
+                  ...snapshotPatch,
+                  workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+                  auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+                };
 
           return jsonResponse({
             snapshot: updatedSnapshot,
             auditEvent: result.auditEvent,
             effects: result.effects,
-            outboxItems: result.outboxItems,
-            receipt,
+            idempotentReplay: result.idempotentReplay || persistResult.idempotentReplay || undefined,
+            outboxItems: result.idempotentReplay ? replayedOutboxItems : result.outboxItems,
+            receipt: persistResult.receipt,
           });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
@@ -3130,6 +3373,90 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse(
             { error: error instanceof Error ? error.message : 'Knowledge platform callback failed.' },
+            400,
+          );
+        }
+      }
+
+      const projectManagementStatusCallbackMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/project-management-status-callback$/,
+      );
+      if (projectManagementStatusCallbackMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          callback?: unknown;
+        }>(request);
+
+        if (!isProjectManagementStatusCallback(body?.callback)) {
+          return jsonResponse({ error: 'A valid project management status callback is required.' }, 400);
+        }
+
+        const callback = body.callback;
+        const workspaceId = projectManagementStatusCallbackMatch[1];
+        const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find(
+          (item) => buildProjectInitiationPackage(item).packageId === callback.projectPackageId,
+        );
+
+        if (!idea) {
+          return jsonResponse({ error: `Project package ${callback.projectPackageId} was not found.` }, 404);
+        }
+
+        const projectPackage = {
+          ...buildProjectInitiationPackage(idea),
+          status: snapshot.projectStatuses[idea.id] ?? buildProjectInitiationPackage(idea).status,
+        };
+        const pipeline = buildProductionPipeline(projectPackage);
+        const generatedWorkOrders = buildProductionWorkOrders(pipeline);
+        const productionWorkOrders = generatedWorkOrders.map(
+          (workOrder) => snapshot.workOrderOverrides[workOrder.id] ?? workOrder,
+        );
+        const result = applyProjectManagementStatusCallback({
+          actor: body.actor ?? `${callback.targetSystem}-webhook`,
+          callback,
+          connectorJobs: snapshot.connectorJobs,
+          connectorRequests: snapshot.connectorRequests,
+          handoffStatuses: snapshot.handoffStatuses,
+          ideaRows: snapshot.ideas,
+          productionWorkOrders,
+          projectPackage,
+          workOrderOverrides: snapshot.workOrderOverrides,
+        });
+
+        try {
+          const persistResult = await persistProjectManagementStatusCallbackResources({
+            callback,
+            repository: resourceRepository,
+            result,
+            snapshot,
+            workspaceId,
+          });
+          const updatedSnapshot =
+            persistResult.idempotentReplay
+              ? snapshot
+              : {
+                  ...snapshot,
+                  ...normalizeWorkflowPatchForSnapshot(result.patch),
+                  auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+                };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: persistResult.idempotentReplay || undefined,
+            outboxItems: [],
+            receipt: persistResult.receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Project management status callback failed.' },
             400,
           );
         }

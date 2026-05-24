@@ -843,7 +843,8 @@ export interface AuditEvent {
     | 'learning.synced'
     | 'learning.impact_applied'
     | 'learning.action_promoted'
-    | 'knowledge.callback_received';
+    | 'knowledge.callback_received'
+    | 'project_management.status_callback_received';
   actor: string;
   targetId: string;
   targetType:

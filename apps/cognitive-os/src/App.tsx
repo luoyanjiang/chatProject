@@ -468,6 +468,8 @@ const cognitiveOsApiOptions = {
   workspaceId: import.meta.env.VITE_COGNITIVE_OS_WORKSPACE_ID,
 };
 const cognitiveOsApiMode = resolveCognitiveOsApiMode(cognitiveOsApiOptions);
+const cognitiveOsDemoToolsEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_COGNITIVE_OS_ENABLE_DEMO_TOOLS === 'true';
 const cognitiveOsApi = createCognitiveOsClientApi(cognitiveOsApiOptions);
 const cognitiveOsCommandApi =
   cognitiveOsApiMode.mode === 'backend'
@@ -3330,6 +3332,7 @@ function App() {
             knowledgeInteractions={knowledgeInteractionInboxRows}
             learningEntries={workOrderLearningEntries}
             learningSummary={workOrderLearningSummary}
+            demoToolsEnabled={cognitiveOsDemoToolsEnabled}
             organizationScope={isChannelPrimaryWorkspace ? selectedChannelScope : organizationScope}
             organizationScopeLabel={isChannelPrimaryWorkspace ? selectedChannel.name : organizationScopeLabel}
             userChannelPreferences={userChannelPreferences}
@@ -6208,6 +6211,7 @@ function IdeaWorkspacePanel({
 function KnowledgeSyncView({
   candidates,
   channels,
+  demoToolsEnabled,
   knowledgeInteractions,
   learningEntries,
   learningSummary,
@@ -6224,6 +6228,7 @@ function KnowledgeSyncView({
 }: {
   candidates: KnowledgeCandidate[];
   channels: Channel[];
+  demoToolsEnabled: boolean;
   knowledgeInteractions: KnowledgeInteractionInboxRow[];
   learningEntries: WorkOrderLearningEntry[];
   learningSummary: WorkOrderLearningSummary;
@@ -6287,11 +6292,13 @@ function KnowledgeSyncView({
         <p className="body-copy">
           低风险认知变化自动同步到临时区；Idea、模式、假设和执行经验进入候选区或专题知识区，等待管理员确认。
         </p>
-        <div className="workflow-actions">
-          <button className="secondary-action" onClick={onSimulateKnowledgeCallback} type="button">
-            接收示例回调
-          </button>
-        </div>
+        {demoToolsEnabled && (
+          <div className="workflow-actions">
+            <button className="secondary-action" onClick={onSimulateKnowledgeCallback} type="button">
+              接收示例回调
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="panel wide">
@@ -7792,6 +7799,18 @@ function ConnectorJobsView({
       ? selectedApprovalPayload.requestPayload
       : selectedApprovalPayload;
   const selectedApprovalIsClosed = Boolean(selectedApprovalHistory);
+  const selectedApprovalOntologyRefs = Array.isArray(selectedApprovalPayload.ontologyRefs)
+    ? selectedApprovalPayload.ontologyRefs.filter((ref): ref is string => typeof ref === 'string')
+    : [];
+  const selectedApprovalSourceRefs = Array.isArray(selectedApprovalPayload.sourceRefs)
+    ? selectedApprovalPayload.sourceRefs.filter((ref): ref is string => typeof ref === 'string')
+    : [];
+  const selectedApprovalSignalId =
+    typeof selectedApprovalPayload.signalId === 'string' ? selectedApprovalPayload.signalId : undefined;
+  const selectedApprovalOpportunityId =
+    typeof selectedApprovalPayload.opportunityId === 'string' ? selectedApprovalPayload.opportunityId : undefined;
+  const selectedApprovalKnowledgeBaseRef =
+    typeof selectedApprovalPayload.knowledgeBaseRef === 'string' ? selectedApprovalPayload.knowledgeBaseRef : undefined;
 
   const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
     setSelectedApprovalId(approvalId);
@@ -8697,6 +8716,21 @@ function ConnectorJobsView({
                 ['处理人', selectedApprovalHistory.reviewedBy],
                 ['处理时间', selectedApprovalHistory.reviewedAt],
                 ['拒绝原因', selectedApprovalHistory.rejectionReason ?? '无'],
+              ]}
+            />
+          </section>
+        )}
+
+        {selectedApproval.sourceType === 'KnowledgeInteractionRecord' && (
+          <section className="rail-section">
+            <h2>知识回调上下文</h2>
+            <StructuredList
+              items={[
+                ['知识库引用', selectedApprovalKnowledgeBaseRef ?? 'Knowledge OS'],
+                ['关联机会', selectedApprovalOpportunityId ?? '未绑定'],
+                ['生成信号', selectedApprovalSignalId ?? '未生成'],
+                ['本体引用', selectedApprovalOntologyRefs.join('、') || '无'],
+                ['来源引用', selectedApprovalSourceRefs.join('、') || '无'],
               ]}
             />
           </section>
