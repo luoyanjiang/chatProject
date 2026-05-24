@@ -3126,16 +3126,59 @@ export function createCognitiveOsBackendService(
       const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
       if (workerOperationsMatch && request.method === 'GET') {
         const workspaceId = workerOperationsMatch[1];
+        const [
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          knowledgeInteractions,
+          now: now(),
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
 
         return jsonResponse({
-          agentRuntimeRuns: await resourceRepository.list(workspaceId, 'agent_runtime_runs'),
-          auditEvents: await resourceRepository.list(workspaceId, 'audit_events'),
-          backendResourceMutationReceipts: await resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
-          backendWorkerCycles: await resourceRepository.list(workspaceId, 'backend_worker_cycles'),
-          connectorJobs: await resourceRepository.list(workspaceId, 'connector_jobs'),
-          productionWorkOrders: await resourceRepository.list(workspaceId, 'production_work_orders'),
-          workflowOutboxItems: await resourceRepository.list(workspaceId, 'workflow_outbox_items'),
-          workflowOutboxWorkerRuns: await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          overview,
+          productionWorkOrders,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
         });
       }
 

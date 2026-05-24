@@ -15,6 +15,7 @@ import {
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildWorkOrderLearningEntries,
+  runProjectManagementConnectorJob,
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
@@ -2164,6 +2165,78 @@ describe('cognitive os backend service', () => {
     expect(workerOperationsPayload.productionWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
       status: 'completed',
     });
+  });
+
+  it('returns a computed worker operations overview for project status callback SLA', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'plane'),
+    );
+    const acceptedJob = {
+      ...runProjectManagementConnectorJob(
+        buildProjectManagementConnectorJob(request),
+        request,
+        'connector-worker',
+      ).item,
+      updatedAt: '2026-05-22T08:00:00.000Z',
+    };
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': acceptedJob,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-worker-operations-overview', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-operations-overview/worker-operations'),
+    );
+    const payload = await readJson<{
+      overview?: {
+        failureSignals: Array<{ id: string; source: string }>;
+        health: string;
+        projectStatusSummary: {
+          callbackOverdue: number;
+          syncedProjects: number;
+          waitingForCallback: number;
+        };
+      };
+    }>(response);
+
+    expect(payload.overview).toMatchObject({
+      health: 'attention',
+      projectStatusSummary: {
+        callbackOverdue: 1,
+        syncedProjects: 1,
+        waitingForCallback: 1,
+      },
+    });
+    expect(payload.overview?.failureSignals).toEqual([
+      expect.objectContaining({
+        id: `project-status-overdue-${acceptedJob.id}`,
+        source: 'project_status',
+      }),
+    ]);
   });
 
   it('requires valid signatures for project management status callbacks when configured', async () => {

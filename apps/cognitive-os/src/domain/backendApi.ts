@@ -10,7 +10,7 @@ import type { WorkflowEffect } from './workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
-import type { InnovationOperationsReadModel } from './workerOperations';
+import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type {
@@ -294,6 +294,7 @@ export interface CognitiveOsBackendWorkerOperations {
   auditEvents: AuditEvent[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  overview?: WorkerOperationsOverview;
   productionWorkOrders: ProductionWorkOrder[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];

@@ -37,7 +37,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'PATCH', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Patch a mutable normalized resource row.' },
           { method: 'DELETE', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Delete a mutable normalized resource row.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/resource-mutations/run-batch', summary: 'Run an auditable normalized resource mutation batch.' },
-          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation read model.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation resources plus the computed operations overview.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/operations/innovation', summary: 'Load innovation operations summary and drilldown signals.' },
         ],
       },
