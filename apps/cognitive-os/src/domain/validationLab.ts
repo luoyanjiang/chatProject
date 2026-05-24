@@ -1,5 +1,5 @@
 import type { HypothesisLedgerViewModel, IdeaDetailViewModel } from './ideaDetailView';
-import type { IdeaRecord, IdeaResearchDossier, IdeaResearchRecommendation } from './types';
+import type { ActionItem, IdeaRecord, IdeaResearchDossier, IdeaResearchRecommendation } from './types';
 
 export type ValidationDossierStatus = 'draft' | 'ready_for_review' | 'confirmed' | 'rejected';
 export type ExperimentCardStatus = 'proposed' | 'approved' | 'running' | 'completed' | 'rejected';
@@ -62,6 +62,20 @@ export interface ValidationDossierReviewResult {
   dossier: ValidationDossier;
   canAdvanceIdea: boolean;
   blocker?: string;
+}
+
+export function buildValidationExperimentAction({
+  card,
+}: {
+  card: ExperimentCard;
+}): ActionItem {
+  return {
+    id: `action-${card.id}`,
+    priority: 'P1',
+    riskLevel: 'L1',
+    status: 'Suggested',
+    title: `运行验证实验：${card.title}`,
+  };
 }
 
 const compactId = (value: string) =>

@@ -15,6 +15,7 @@ import {
 } from './selectors';
 import { buildIdeaDetailViewModel } from './ideaDetailView';
 import {
+  buildValidationExperimentAction,
   buildValidationDossier,
   reviewValidationDossier,
 } from './validationLab';
@@ -287,5 +288,27 @@ describe('validation lab', () => {
     expect(dossier.counterEvidence).toContain('counter_evidence:ce-budget-sample');
     expect(dossier.counterEvidence).not.toContain('risk:idea-roi:1');
     expect(dossier.risks).toContain('客户可能不信任 ROI 模板中的假设');
+  });
+
+  it('turns an experiment card into a stable action queue item', () => {
+    const action = buildValidationExperimentAction({
+      card: {
+        dossierId: 'validation-dossier-idea-roi',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        id: 'experiment-validation-dossier-idea-roi-1',
+        method: '围绕“预算审批阶段推进率”设计小范围试点。',
+        status: 'proposed',
+        successMetric: '预算审批阶段推进率',
+        title: '验证假设：销售能稳定记录审批结果',
+      },
+    });
+
+    expect(action).toEqual({
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+    });
   });
 });

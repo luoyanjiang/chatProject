@@ -427,6 +427,12 @@
   font-size: 13px;
 }
 
+.secondary-action.compact {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .primary-action:disabled {
   cursor: not-allowed;
   color: #64748b;
@@ -2723,6 +2729,10 @@ meter {
 
 .validation-section,
 .experiment-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: start;
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border);
@@ -2770,6 +2780,10 @@ meter {
 .validation-section p,
 .experiment-card p {
   margin: 0;
+}
+
+.experiment-card p {
+  grid-column: 1 / -1;
 }
 
 .experiment-card-list {

@@ -849,6 +849,7 @@ export interface AuditEvent {
     | 'idea.owner_assigned'
     | 'idea_candidate.accepted'
     | 'idea_candidate.rejected'
+    | 'validation_experiment.action_queued'
     | 'idea_research.completed'
     | 'work_order.approved'
     | 'work_order.started'

@@ -175,7 +175,12 @@ import {
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
 } from './domain/opportunityRadar';
-import { buildValidationDossier, type ValidationDossierSectionSource } from './domain/validationLab';
+import {
+  buildValidationDossier,
+  buildValidationExperimentAction,
+  type ExperimentCard,
+  type ValidationDossierSectionSource,
+} from './domain/validationLab';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -2719,6 +2724,30 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
+    const action = buildValidationExperimentAction({ card });
+
+    if (actions.some((item) => item.id === action.id)) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const compactNow = normalizeSignalSourceId(now);
+    setActions((current) => [action, ...current]);
+    addAuditEvent(
+      {
+        id: `audit-validation-experiment-action-queued-${action.id}-${compactNow}`,
+        action: 'validation_experiment.action_queued',
+        actor: activeWorkflowIdea.ownerName ?? '产品负责人',
+        targetId: action.id,
+        targetType: 'ActionItem',
+        summary: `${activeWorkflowIdea.ownerName ?? '产品负责人'} 将验证实验加入行动队列：${card.title}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
   const handleRunIdeaAgentResearch = () => {
     if (cognitiveOsCommandApi) {
       void cognitiveOsCommandApi
@@ -3832,6 +3861,7 @@ function App() {
             onJoinChannel={handleJoinChannel}
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
+            onQueueExperimentAction={handleQueueValidationExperimentAction}
             onRunAiResearch={handleRunIdeaAgentResearch}
             onSendIdeaMessage={handleIdeaDiscussionMessageSend}
             onToggleFollowChannel={handleToggleFollowChannel}
@@ -6298,6 +6328,7 @@ function IdeaCenterView({
   onJoinChannel,
   onOpenPackage,
   onOrganizationScopeChange,
+  onQueueExperimentAction,
   onRunAiResearch,
   onSendIdeaMessage,
   onToggleFollowChannel,
@@ -6330,6 +6361,7 @@ function IdeaCenterView({
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onQueueExperimentAction: (card: ExperimentCard) => void;
   onRunAiResearch: () => void;
   onSendIdeaMessage: (content: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
@@ -6415,6 +6447,7 @@ function IdeaCenterView({
         onCompleteResearch={onCompleteResearch}
         onExtractIdeaMessage={onExtractIdeaMessage}
         onOpenPackage={onOpenPackage}
+        onQueueExperimentAction={onQueueExperimentAction}
         onRunAiResearch={onRunAiResearch}
         onSendIdeaMessage={onSendIdeaMessage}
         onSelectTab={setActiveIdeaTab}
@@ -6628,6 +6661,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch,
   onExtractIdeaMessage,
   onOpenPackage,
+  onQueueExperimentAction,
   onRunAiResearch,
   onSendIdeaMessage,
   onSelectTab,
@@ -6651,6 +6685,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch: () => void;
   onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onOpenPackage: () => void;
+  onQueueExperimentAction: (card: ExperimentCard) => void;
   onRunAiResearch: () => void;
   onSendIdeaMessage: (content: string) => void;
   onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
@@ -6855,6 +6890,9 @@ function IdeaWorkspacePanel({
                     <strong>{card.title}</strong>
                     <span>{card.status} · {card.successMetric}</span>
                   </div>
+                  <button className="secondary-action compact" onClick={() => onQueueExperimentAction(card)} type="button">
+                    加入行动队列
+                  </button>
                   <p>{card.method}</p>
                 </article>
               ))}

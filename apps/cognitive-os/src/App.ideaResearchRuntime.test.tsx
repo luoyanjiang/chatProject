@@ -140,4 +140,55 @@ describe('App Idea research runtime', () => {
     expect(await screen.findByText('来源 idea:idea-roi · evidence:ev-1')).toBeTruthy();
     expect(await screen.findByText('来源 idea:idea-roi · risk:idea-roi:1')).toBeTruthy();
   });
+
+  it('queues a validation experiment card as an action item', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+
+    await userEvent.click((await screen.findAllByRole('button', { name: '加入行动队列' }))[0]);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{ id: string; priority: string; riskLevel: string; status: string; title: string }>;
+        auditEvents?: Array<{ action: string; targetType: string }>;
+      };
+      expect(saved.actions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'action-experiment-validation-dossier-idea-roi-1',
+            priority: 'P1',
+            riskLevel: 'L1',
+            status: 'Suggested',
+            title: expect.stringContaining('运行验证实验：'),
+          }),
+        ]),
+      );
+      expect(saved.auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'validation_experiment.action_queued',
+            targetType: 'ActionItem',
+          }),
+        ]),
+      );
+    });
+  });
 });
