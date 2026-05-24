@@ -231,6 +231,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyCognitiveDiffActionPromotion,
+  applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
@@ -877,6 +878,13 @@ function App() {
   const selectedOrganizationIdea =
     organizationScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? organizationScopedIdeas[0] ?? selectedIdea;
   const activeWorkflowIdea = isChannelPrimaryWorkspace ? selectedChannelIdea : selectedOrganizationIdea;
+  const activeIdeaOwnerCandidates = channelMemberRows.filter(
+    (member) =>
+      member.channelId === activeWorkflowIdea.sourceChannelId &&
+      member.kind === 'human' &&
+      member.invitationStatus !== 'pending' &&
+      member.invitationStatus !== 'rejected',
+  );
   const organizationScopedKnowledgeCandidates = filterRowsByOrganizationScope(
     knowledgeCandidates,
     organizationScope,
@@ -2524,12 +2532,43 @@ function App() {
     handleCompleteIdeaResearch();
   };
 
-  const handleAssignIdeaOwner = () => {
-    const ownerName = channelWorkspace.admins[0]?.name ?? selectedChannel.name;
-
-    setIdeaRows((current) =>
-      current.map((idea) => (idea.id === activeWorkflowIdea.id ? { ...idea, ownerName } : idea)),
+  const handleAssignIdeaOwner = (ownerMemberId: string) => {
+    const sourceChannelMembers = channelMemberRows.filter(
+      (member) => member.channelId === activeWorkflowIdea.sourceChannelId,
     );
+    const actor = sourceChannelMembers.find((member) => member.kind === 'human' && member.isAdmin);
+    const owner = sourceChannelMembers.find((member) => member.id === ownerMemberId);
+
+    if (!actor || !owner) {
+      return;
+    }
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'idea_owner_assignment',
+        actor: actor.name,
+        ideaId: activeWorkflowIdea.id,
+        ownerMemberId,
+      })
+    ) {
+      return;
+    }
+
+    try {
+      const result = applyIdeaOwnerAssignment({
+        actor: actor.name,
+        channelMembers: channelMemberRows,
+        idea: activeWorkflowIdea,
+        ideaRows,
+        ownerMemberId,
+      });
+
+      setIdeaRows(result.patch.ideaRows);
+      applyWorkflowEffects(result.effects);
+      addAuditEvent(result.auditEvent, { openPanel: false });
+    } catch {
+      return;
+    }
   };
 
   const setActiveIdeaLifecycleStatus = (status: IdeaRecord['status']) => {
@@ -3039,7 +3078,13 @@ function App() {
     }
 
     if (nextAction === 'assign_owner') {
-      handleAssignIdeaOwner();
+      const defaultOwnerMemberId =
+        activeIdeaOwnerCandidates.find((candidate) => candidate.name === activeWorkflowIdea.ownerName)?.id ??
+        activeIdeaOwnerCandidates[0]?.id;
+
+      if (defaultOwnerMemberId) {
+        handleAssignIdeaOwner(defaultOwnerMemberId);
+      }
       openWorkspaceView('ideas', { preserveOrganizationScope: true });
       return;
     }
@@ -3549,6 +3594,7 @@ function App() {
             selectedIdea={activeWorkflowIdea}
             selectedIdeaId={activeWorkflowIdea.id}
             userChannelPreferences={userChannelPreferences}
+            ownerCandidates={activeIdeaOwnerCandidates}
             onAssignOwner={handleAssignIdeaOwner}
             onCompleteResearch={handleCompleteIdeaResearch}
             onJoinChannel={handleJoinChannel}
@@ -5995,6 +6041,7 @@ function IdeaCenterView({
   selectedIdea,
   selectedIdeaId,
   userChannelPreferences,
+  ownerCandidates,
   onAssignOwner,
   onCompleteResearch,
   onJoinChannel,
@@ -6024,7 +6071,8 @@ function IdeaCenterView({
   selectedIdea: IdeaRecord;
   selectedIdeaId: string;
   userChannelPreferences: Record<string, UserChannelPreference>;
-  onAssignOwner: () => void;
+  ownerCandidates: ChannelMember[];
+  onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
@@ -6108,6 +6156,7 @@ function IdeaCenterView({
           handoffTargetSystem={handoffTargetSystem}
           postLaunchAnalysis={postLaunchAnalysis}
           productionStatusRecord={productionStatusRecord}
+          ownerCandidates={ownerCandidates}
           onAssignOwner={onAssignOwner}
           onCompleteResearch={onCompleteResearch}
           onOpenPackage={onOpenPackage}
@@ -6118,6 +6167,48 @@ function IdeaCenterView({
         reviewSession={reviewSession}
       />
     </section>
+  );
+}
+
+function IdeaOwnerAssignmentControl({
+  currentOwnerMemberId,
+  defaultOwnerMemberId,
+  ownerCandidates,
+  onAssignOwner,
+}: {
+  currentOwnerMemberId: string;
+  defaultOwnerMemberId: string;
+  ownerCandidates: ChannelMember[];
+  onAssignOwner: (ownerMemberId: string) => void;
+}) {
+  const [draftOwnerMemberId, setDraftOwnerMemberId] = useState(defaultOwnerMemberId);
+
+  return (
+    <>
+      <label className="inline-field">
+        <span>Owner</span>
+        <select
+          aria-label="选择 Idea Owner"
+          disabled={ownerCandidates.length === 0}
+          onChange={(event) => setDraftOwnerMemberId(event.target.value)}
+          value={draftOwnerMemberId}
+        >
+          {ownerCandidates.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {candidate.name} · {candidate.role}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        className="secondary-action"
+        disabled={!draftOwnerMemberId || draftOwnerMemberId === currentOwnerMemberId}
+        onClick={() => onAssignOwner(draftOwnerMemberId)}
+        type="button"
+      >
+        确认指派 Owner
+      </button>
+    </>
   );
 }
 
@@ -6133,6 +6224,7 @@ function IdeaWorkspacePanel({
   handoffTargetSystem,
   postLaunchAnalysis,
   productionStatusRecord,
+  ownerCandidates,
   onAssignOwner,
   onCompleteResearch,
   onOpenPackage,
@@ -6153,7 +6245,8 @@ function IdeaWorkspacePanel({
   handoffTargetSystem: ProjectManagementTargetSystem;
   postLaunchAnalysis: PostLaunchAnalysisModel;
   productionStatusRecord: ProductionSystemStatusRecord;
-  onAssignOwner: () => void;
+  ownerCandidates: ChannelMember[];
+  onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
   onOpenPackage: () => void;
   onRunAiResearch: () => void;
@@ -6164,6 +6257,9 @@ function IdeaWorkspacePanel({
 }) {
   const lifecycleStage = resolveIdeaLifecycleStage(idea.status);
   const ownerName = ideaDetail.header.ownerName;
+  const persistedOwnerCandidate = ownerCandidates.find((candidate) => candidate.name === idea.ownerName);
+  const currentOwnerMemberId = persistedOwnerCandidate?.id ?? '';
+  const defaultDraftOwnerMemberId = persistedOwnerCandidate?.id ?? ownerCandidates[0]?.id ?? '';
   const externalDocumentIdsByKey = new Map(
     connectorReceipt?.externalDocumentIds?.map((document) => [document.externalKey, document.externalId]) ?? [],
   );
@@ -6208,9 +6304,13 @@ function IdeaWorkspacePanel({
             ]}
           />
           <div className="package-actions">
-            <button className="secondary-action" onClick={onAssignOwner} type="button">
-              指定频道管理员为 Owner
-            </button>
+            <IdeaOwnerAssignmentControl
+              currentOwnerMemberId={currentOwnerMemberId}
+              defaultOwnerMemberId={defaultDraftOwnerMemberId}
+              key={`${idea.id}:${defaultDraftOwnerMemberId}`}
+              ownerCandidates={ownerCandidates}
+              onAssignOwner={onAssignOwner}
+            />
             <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
               AI 辅助调研
             </button>

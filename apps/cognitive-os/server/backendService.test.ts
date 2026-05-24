@@ -3094,6 +3094,68 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.idea_created');
   });
 
+  it('persists Idea owner assignment through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-idea-owner-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-idea-owner-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-resource/commands/idea-owner-assignment', {
+        ideaId: idea.id,
+        ownerMemberId: 'member-product',
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-idea-owner-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-idea-owner-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'idea.owner_assigned',
+      targetId: idea.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-idea-owner-assignment-${idea.id}-member-product`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('idea.owner_assigned');
+  });
+
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {
     const { channel, candidate, snapshot } = buildChannelCommandFixtures(
       createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
@@ -3120,11 +3182,21 @@ describe('cognitive os backend service', () => {
         actor: '产品经理',
       }),
     );
+    const ownerResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-denied/commands/idea-owner-assignment', {
+        ideaId: 'idea-roi',
+        ownerMemberId: 'member-product',
+        actor: '产品经理',
+      }),
+    );
     const actionPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
       actionResponse,
     );
     const ideaPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
       ideaResponse,
+    );
+    const ownerPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
+      ownerResponse,
     );
     const reloaded = await store.getSnapshot('ws-governance-denied');
 
@@ -3135,6 +3207,11 @@ describe('cognitive os backend service', () => {
     });
     expect(ideaResponse.status).toBe(403);
     expect(ideaPayload.governanceDecision).toMatchObject({
+      allowed: false,
+      requiredRole: 'channel_admin',
+    });
+    expect(ownerResponse.status).toBe(403);
+    expect(ownerPayload.governanceDecision).toMatchObject({
       allowed: false,
       requiredRole: 'channel_admin',
     });

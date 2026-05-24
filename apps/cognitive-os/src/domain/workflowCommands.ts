@@ -30,6 +30,7 @@ import type {
   AuditEvent,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
+  ChannelMember,
   CognitiveDiff,
   IdeaRecord,
   IdeaResearchDossier,
@@ -346,6 +347,58 @@ export function applyChannelIdeaCandidateReview({
       { type: 'focus_idea', ideaId: result.item.idea.id },
       { type: 'open_view', view: 'ideas' },
     ],
+    outboxItems: [],
+  };
+}
+
+const ideaStatusesThatStartResearch = new Set<IdeaRecord['status']>(['Raw Idea', 'Enriched Idea']);
+
+export function applyIdeaOwnerAssignment({
+  actor,
+  channelMembers,
+  idea,
+  ideaRows,
+  ownerMemberId,
+}: {
+  actor: string;
+  channelMembers: ChannelMember[];
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
+  ownerMemberId: string;
+}): WorkflowCommandResult<{
+  ideaRows: IdeaRecord[];
+}> {
+  const owner = channelMembers.find((member) => member.id === ownerMemberId);
+
+  if (!owner || owner.kind !== 'human' || owner.channelId !== idea.sourceChannelId) {
+    throw new Error('Idea owner must be a human member of the source channel.');
+  }
+
+  const nextIdea: IdeaRecord = {
+    ...idea,
+    ownerName: owner.name,
+    status: ideaStatusesThatStartResearch.has(idea.status) ? 'Researching' : idea.status,
+  };
+  const idempotentReplay = idea.ownerName === owner.name && idea.status === nextIdea.status;
+
+  return {
+    patch: {
+      ideaRows: upsertById(ideaRows, nextIdea),
+    },
+    auditEvent: {
+      id: `audit-idea-owner-assigned-${idea.id}-${owner.id}`,
+      action: 'idea.owner_assigned',
+      actor,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+      summary: `${actor} 将 Idea Owner 指派给 ${owner.name}：${idea.title}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    idempotentReplay,
     outboxItems: [],
   };
 }

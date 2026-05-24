@@ -48,6 +48,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         group: 'commands',
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion', summary: 'Promote an approved Daily Diff action into an Idea candidate.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/idea-owner-assignment', summary: 'Assign a human channel member as Idea owner.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/channel-idea-candidate-review', summary: 'Review an AI-generated channel idea.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/idea-research-complete', summary: 'Complete idea research.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-submit', summary: 'Submit a project package.' },

@@ -41,6 +41,7 @@ import {
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
   applyIdeaResearchCompletion,
+  applyIdeaOwnerAssignment,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProductionWorkOrderTransition,
@@ -565,6 +566,26 @@ const loadApprovedActionIdeaPromotionSnapshot = async (
     cognitiveDiffs,
     ideas,
     knowledgeCandidates,
+  };
+};
+
+const loadIdeaOwnerAssignmentSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, channelMembers, ideas] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'ideas'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    ideas,
   };
 };
 
@@ -1454,6 +1475,51 @@ const persistApprovedActionIdeaPromotionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-action-idea-promotion-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistIdeaOwnerAssignmentResources = async ({
+  ideaId,
+  ownerMemberId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  ideaId: string;
+  ownerMemberId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyIdeaOwnerAssignment>;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in owner assignment result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-idea-owner-assignment-${ideaId}-${ownerMemberId}`,
+    idempotencyKey: `resource-batch:idea-owner-assignment:${workspaceId}:${ideaId}:${ownerMemberId}`,
+    operation: '指派 Idea Owner',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-idea-owner-assignment-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-idea-owner-assignment-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -2391,7 +2457,7 @@ const parseResourceMutationBatchSteps = (
   return { steps };
 };
 
-const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
+const normalizeWorkflowPatchForSnapshot = <Patch extends Record<string, unknown>>(patch: Patch) => {
   const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
     ideaRows?: CognitiveOsSnapshot['ideas'];
     opportunityRows?: CognitiveOsSnapshot['opportunities'];
@@ -4102,6 +4168,81 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Action Idea promotion failed.' }, 400);
+        }
+      }
+
+      const ideaOwnerAssignmentMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/idea-owner-assignment$/,
+      );
+      if (ideaOwnerAssignmentMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          ideaId?: string;
+          ownerMemberId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.ownerMemberId) {
+          return jsonResponse({ error: 'ideaId and ownerMemberId are required.' }, 400);
+        }
+
+        const workspaceId = ideaOwnerAssignmentMatch[1];
+        const snapshot = await loadIdeaOwnerAssignmentSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? 'channel-admin';
+        const governanceDecision = evaluateGovernanceEnforcement({
+          operation: 'idea_owner_assignment',
+          actor,
+          channelId: idea.sourceChannelId,
+          channelMembers: snapshot.channelMembers,
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        try {
+          const result = applyIdeaOwnerAssignment({
+            actor,
+            channelMembers: snapshot.channelMembers,
+            idea,
+            ideaRows: snapshot.ideas,
+            ownerMemberId: body.ownerMemberId,
+          });
+          const receipt = await persistIdeaOwnerAssignmentResources({
+            ideaId: body.ideaId,
+            ownerMemberId: body.ownerMemberId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Idea owner assignment failed.' }, 400);
         }
       }
 

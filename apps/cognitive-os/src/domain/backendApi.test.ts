@@ -239,6 +239,12 @@ describe('cognitive os backend api client', () => {
       actor: '销售负责人',
     });
     await commandApi.runCommand({
+      type: 'idea_owner_assignment',
+      ideaId: 'idea-roi',
+      ownerMemberId: 'member-product',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
       type: 'channel_idea_candidate_review',
       channelId: 'channel-sales',
       decision: 'accept',
@@ -293,6 +299,15 @@ describe('cognitive os backend api client', () => {
         method: 'POST',
         body: {
           actionId: 'action-diff-channel-sales-2026-05-24',
+          actor: '销售负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/idea-owner-assignment',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          ownerMemberId: 'member-product',
           actor: '销售负责人',
         },
       },

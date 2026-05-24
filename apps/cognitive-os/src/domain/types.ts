@@ -837,6 +837,7 @@ export interface AuditEvent {
     | 'opportunity.idea_created'
     | 'opportunity.dismissed'
     | 'opportunity.archived'
+    | 'idea.owner_assigned'
     | 'idea_candidate.accepted'
     | 'idea_candidate.rejected'
     | 'idea_research.completed'

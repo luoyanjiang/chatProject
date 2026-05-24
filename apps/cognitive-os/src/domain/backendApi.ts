@@ -70,6 +70,12 @@ export type CognitiveOsBackendWorkflowCommand =
       actor?: string;
     }
   | {
+      type: 'idea_owner_assignment';
+      ideaId: string;
+      ownerMemberId: string;
+      actor?: string;
+    }
+  | {
       type: 'action_decision';
       actionId: string;
       channelId?: string;
@@ -539,6 +545,7 @@ const snapshotPath = (baseUrl: string, workspaceId: string) =>
 const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsBackendWorkflowCommand) => {
   const endpointByType: Record<CognitiveOsBackendWorkflowCommand['type'], string> = {
     approved_action_idea_promotion: 'approved-action-idea-promotion',
+    idea_owner_assignment: 'idea-owner-assignment',
     action_decision: 'action-decision',
     channel_knowledge_packet_review: 'channel-knowledge-packet-review',
     channel_idea_candidate_review: 'channel-idea-candidate-review',
@@ -644,6 +651,14 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'approved_action_idea_promotion') {
     return {
       actionId: command.actionId,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'idea_owner_assignment') {
+    return {
+      ideaId: command.ideaId,
+      ownerMemberId: command.ownerMemberId,
       actor: command.actor,
     };
   }

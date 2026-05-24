@@ -20,6 +20,7 @@ import {
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyCognitiveDiffActionPromotion,
+  applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
@@ -28,7 +29,7 @@ import {
   applyProductionWorkOrderTransition,
   applyWorkOrderLearningSync,
 } from './workflowCommands';
-import type { ActionItem, CognitiveDiff } from './types';
+import type { ActionItem, CognitiveDiff, IdeaRecord } from './types';
 
 describe('workflow commands', () => {
   const buildChannelCandidate = () => {
@@ -304,6 +305,81 @@ describe('workflow commands', () => {
 
     expect(acceptedAgain.patch.ideaRows.filter((idea) => idea.id === candidate.idea.id)).toHaveLength(1);
     expect(acceptedAgain.patch.knowledgeCandidates.filter((item) => item.id === `kc-${candidate.idea.id}`)).toHaveLength(1);
+  });
+
+  it('assigns a human channel member as Idea owner idempotently', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea: IdeaRecord = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea',
+    };
+    const owner = snapshot.channelMembers.find(
+      (member) => member.channelId === idea.sourceChannelId && member.kind === 'human' && member.name === '产品经理',
+    )!;
+
+    const assigned = applyIdeaOwnerAssignment({
+      actor: '销售负责人',
+      channelMembers: snapshot.channelMembers,
+      idea,
+      ideaRows: [idea],
+      ownerMemberId: owner.id,
+    });
+    const assignedAgain = applyIdeaOwnerAssignment({
+      actor: '销售负责人',
+      channelMembers: snapshot.channelMembers,
+      idea: assigned.patch.ideaRows[0],
+      ideaRows: assigned.patch.ideaRows,
+      ownerMemberId: owner.id,
+    });
+
+    expect(assigned.patch.ideaRows[0]).toMatchObject({
+      id: idea.id,
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(assigned.auditEvent).toMatchObject({
+      action: 'idea.owner_assigned',
+      actor: '销售负责人',
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    });
+    expect(assigned.effects).toEqual([
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ]);
+    expect(assignedAgain.idempotentReplay).toBe(true);
+    expect(assignedAgain.patch.ideaRows.filter((item) => item.id === idea.id)).toHaveLength(1);
+  });
+
+  it('rejects Idea owner assignment to AI or cross-channel members', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const aiMember = snapshot.channelMembers.find(
+      (member) => member.channelId === idea.sourceChannelId && member.kind === 'ai',
+    )!;
+    const crossChannelMember = snapshot.channelMembers.find(
+      (member) => member.channelId !== idea.sourceChannelId && member.kind === 'human',
+    )!;
+
+    expect(() =>
+      applyIdeaOwnerAssignment({
+        actor: '销售负责人',
+        channelMembers: snapshot.channelMembers,
+        idea,
+        ideaRows: snapshot.ideas,
+        ownerMemberId: aiMember.id,
+      }),
+    ).toThrow('Idea owner must be a human member of the source channel.');
+    expect(() =>
+      applyIdeaOwnerAssignment({
+        actor: '销售负责人',
+        channelMembers: snapshot.channelMembers,
+        idea,
+        ideaRows: snapshot.ideas,
+        ownerMemberId: crossChannelMember.id,
+      }),
+    ).toThrow('Idea owner must be a human member of the source channel.');
   });
 
   it('approves a channel knowledge packet for knowledge sync and routes to knowledge output', () => {

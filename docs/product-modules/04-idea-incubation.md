@@ -89,6 +89,8 @@ Do Not Proceed
 驳回或归档
 ```
 
+Owner 指派必须选择来源频道内的人类成员，并由频道管理员确认；系统通过 `idea-owner-assignment` 命令写入 `ownerName`、`idea.owner_assigned` 审计事件，Raw / Enriched Idea 在指派后进入 Researching。
+
 频道成员反馈：
 
 ```text
