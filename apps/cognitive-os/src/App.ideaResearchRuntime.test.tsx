@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -14,6 +14,7 @@ describe('App Idea research runtime', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllEnvs();
     window.localStorage.clear();
   });
@@ -112,5 +113,31 @@ describe('App Idea research runtime', () => {
     const restoredIdeaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
     await userEvent.click(within(restoredIdeaDetailTabs).getByRole('button', { name: 'AI 调研' }));
     expect(await screen.findByText('confirmed')).toBeTruthy();
+  });
+
+  it('shows validation dossier source refs in the AI research tab', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+
+    expect(await screen.findByText('来源 idea:idea-roi · evidence:ev-1')).toBeTruthy();
+    expect(await screen.findByText('来源 idea:idea-roi · risk:idea-roi:1')).toBeTruthy();
   });
 });

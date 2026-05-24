@@ -2753,6 +2753,20 @@ meter {
   line-height: 1.5;
 }
 
+.validation-section li span,
+.validation-section li small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.validation-section li small {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .validation-section p,
 .experiment-card p {
   margin: 0;

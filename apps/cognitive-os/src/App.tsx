@@ -175,7 +175,7 @@ import {
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
 } from './domain/opportunityRadar';
-import { buildValidationDossier } from './domain/validationLab';
+import { buildValidationDossier, type ValidationDossierSectionSource } from './domain/validationLab';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -5325,7 +5325,17 @@ function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; mod
   );
 }
 
-function ValidationSection({ items, title }: { items: string[]; title: string }) {
+function ValidationSection({
+  items,
+  sources = [],
+  title,
+}: {
+  items: string[];
+  sources?: ValidationDossierSectionSource[];
+  title: string;
+}) {
+  const sourceRefsByLabel = new Map(sources.map((source) => [source.label, source.sourceRefs]));
+
   return (
     <section className="validation-section">
       <h4>{title}</h4>
@@ -5333,9 +5343,16 @@ function ValidationSection({ items, title }: { items: string[]; title: string })
         <p>暂无</p>
       ) : (
         <ul>
-          {items.slice(0, 4).map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          {items.slice(0, 4).map((item) => {
+            const sourceRefs = sourceRefsByLabel.get(item) ?? [];
+
+            return (
+              <li key={item}>
+                <span>{item}</span>
+                {sourceRefs.length > 0 && <small>来源 {sourceRefs.join(' · ')}</small>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -6815,13 +6832,21 @@ function IdeaWorkspacePanel({
               <span>{validationDossier.status}</span>
             </div>
             <div className="validation-section-grid" role="group" aria-label="验证档案分区">
-              <ValidationSection title="事实" items={validationDossier.facts} />
-              <ValidationSection title="证据主张" items={validationDossier.evidenceBackedClaims} />
-              <ValidationSection title="AI 推断" items={validationDossier.aiInferences} />
-              <ValidationSection title="未知问题" items={validationDossier.openQuestions} />
-              <ValidationSection title="反证" items={validationDossier.counterEvidence} />
-              <ValidationSection title="风险" items={validationDossier.risks} />
-              <ValidationSection title="建议" items={[validationDossier.recommendation.rationale]} />
+              <ValidationSection title="事实" items={validationDossier.facts} sources={validationDossier.sectionSources.facts} />
+              <ValidationSection
+                title="证据主张"
+                items={validationDossier.evidenceBackedClaims}
+                sources={validationDossier.sectionSources.evidenceBackedClaims}
+              />
+              <ValidationSection title="AI 推断" items={validationDossier.aiInferences} sources={validationDossier.sectionSources.aiInferences} />
+              <ValidationSection title="未知问题" items={validationDossier.openQuestions} sources={validationDossier.sectionSources.openQuestions} />
+              <ValidationSection title="反证" items={validationDossier.counterEvidence} sources={validationDossier.sectionSources.counterEvidence} />
+              <ValidationSection title="风险" items={validationDossier.risks} sources={validationDossier.sectionSources.risks} />
+              <ValidationSection
+                title="建议"
+                items={[validationDossier.recommendation.rationale]}
+                sources={validationDossier.sectionSources.recommendation}
+              />
             </div>
             <div className="experiment-card-list">
               {validationDossier.experimentCards.map((card) => (

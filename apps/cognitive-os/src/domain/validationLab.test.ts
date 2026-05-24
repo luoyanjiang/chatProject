@@ -67,6 +67,84 @@ describe('validation lab', () => {
     expect(dossier.experimentCards.map((card) => card.status)).toContain('proposed');
   });
 
+  it('keeps source refs for validation facts, claims, counter evidence, and risks', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const ideaWithCounterEvidence = {
+      ...idea,
+      counterEvidence: [
+        {
+          id: 'ce-no-roi-material-needed',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          strength: 0.64,
+        },
+      ],
+    };
+    const researchDossier = buildIdeaResearchDossier(ideaWithCounterEvidence, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+
+    const dossier = buildValidationDossier({
+      idea: ideaWithCounterEvidence,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [
+            {
+              id: 'hyp-idea-roi-asm-1',
+              opportunityId: idea.id,
+              statement: '行业化 ROI 材料能提高 champion 内部推动能力',
+              status: 'supported',
+              evidenceRefs: ['ev-1'],
+              ontologyRefs: ['knowledge-budget-approval'],
+              createdAt: '2026-05-23T11:00:00.000Z',
+              updatedAt: '2026-05-23T11:00:00.000Z',
+              counterEvidenceRefs: [],
+              reactionSummary: {
+                support: 1,
+                questions: 0,
+                counterEvidence: 0,
+              },
+            },
+          ],
+          counterEvidenceCount: 0,
+          supportedCount: 1,
+          unresolvedCount: 0,
+        },
+      },
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier.sectionSources.facts).toEqual(
+      expect.arrayContaining([
+        {
+          label: '3 个客户反馈内部审批材料不足',
+          sourceRefs: ['idea:idea-roi', 'evidence:ev-1'],
+        },
+      ]),
+    );
+    expect(dossier.sectionSources.evidenceBackedClaims).toEqual(
+      expect.arrayContaining([
+        {
+          label: '行业化 ROI 材料能提高 champion 内部推动能力',
+          sourceRefs: ['hypothesis:hyp-idea-roi-asm-1', 'evidence:ev-1', 'knowledge:knowledge-budget-approval'],
+        },
+      ]),
+    );
+    expect(dossier.sectionSources.counterEvidence).toEqual([
+      {
+        label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+        sourceRefs: ['idea:idea-roi', 'counter_evidence:ce-no-roi-material-needed'],
+      },
+    ]);
+    expect(dossier.sectionSources.risks).toEqual(
+      expect.arrayContaining([
+        {
+          label: '客户可能不信任 ROI 模板中的假设',
+          sourceRefs: ['idea:idea-roi', 'risk:idea-roi:1'],
+        },
+      ]),
+    );
+  });
+
   it('requires human confirmation before a dossier can advance Idea state', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

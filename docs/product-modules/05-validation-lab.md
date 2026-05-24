@@ -61,6 +61,8 @@ Validation Lab 使用结构化评估板，而不是长文报告。
 
 验证档案状态与来源调研论证状态保持一致：`ready_for_human_review` 映射为 `ready_for_review`，人类确认后的 `completed` 映射为 `confirmed`，被驳回的调研映射为 `rejected`。这样用户从立项包回到 AI 调研页时，可以清楚看到该论证是否已经被确认。
 
+验证档案的每个板块条目都必须保留 `sourceRefs`，例如 `idea:*`、`evidence:*`、`hypothesis:*`、`counter_evidence:*`、`risk:*`、`knowledge:*` 和 `idea-research-dossier:*`。页面先以“来源 …”展示这些 refs，后续可升级为可点击展开的证据链、知识平台引用或原始讨论消息。
+
 ## 5. ExperimentCard
 
 ```ts

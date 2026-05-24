@@ -3,6 +3,19 @@ import type { IdeaRecord, IdeaResearchDossier, IdeaResearchRecommendation } from
 
 export type ValidationDossierStatus = 'draft' | 'ready_for_review' | 'confirmed' | 'rejected';
 export type ExperimentCardStatus = 'proposed' | 'approved' | 'running' | 'completed' | 'rejected';
+export type ValidationDossierSectionKey =
+  | 'facts'
+  | 'evidenceBackedClaims'
+  | 'aiInferences'
+  | 'openQuestions'
+  | 'counterEvidence'
+  | 'risks'
+  | 'recommendation';
+
+export interface ValidationDossierSectionSource {
+  label: string;
+  sourceRefs: string[];
+}
 
 export interface ExperimentCard {
   id: string;
@@ -25,6 +38,7 @@ export interface ValidationDossier {
   openQuestions: string[];
   counterEvidence: string[];
   risks: string[];
+  sectionSources: Record<ValidationDossierSectionKey, ValidationDossierSectionSource[]>;
   recommendation: {
     decision: IdeaResearchRecommendation;
     rationale: string;
@@ -63,6 +77,14 @@ const validationStatusByResearchStatus: Record<IdeaResearchDossier['status'], Va
   ready_for_human_review: 'ready_for_review',
   rejected: 'rejected',
 };
+
+const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+const prefixRef = (prefix: string, value: string) => (value.includes(':') ? value : `${prefix}:${value}`);
+
+const makeSource = (label: string, sourceRefs: string[]): ValidationDossierSectionSource => ({
+  label,
+  sourceRefs: uniqueStrings(sourceRefs),
+});
 
 const buildExperimentCards = ({
   dossierId,
@@ -119,34 +141,76 @@ export function buildValidationDossier({
       hypothesis.counterEvidenceRefs.filter((ref) => ref.startsWith('counter_evidence:')),
     ) ?? [];
   const structuredCounterEvidence = (idea.counterEvidence ?? []).map((counterEvidence) => counterEvidence.label);
+  const facts = [
+    `来源频道：${idea.sourceChannelId}`,
+    `当前状态：${idea.status}`,
+    ...idea.evidence.map((evidence) => evidence.label),
+  ];
+  const evidenceBackedClaims = [
+    ...supportedHypotheses.map((hypothesis) => hypothesis.statement),
+    ...researchDossier.keyFindings.slice(0, 2),
+  ];
+  const aiInferences = [
+    researchDossier.feasibility.rationale,
+    ...(ideaDetail.maturity ? [`成熟度 ${ideaDetail.maturity.overall}/100。`] : []),
+  ];
+  const counterEvidence = [...structuredCounterEvidence, ...counterEvidenceFromHypotheses];
+  const recommendationRationale =
+    unresolvedHypotheses.length > 0
+      ? `仍有 ${unresolvedHypotheses.length} 个假设需要实验验证。`
+      : researchDossier.feasibility.rationale;
+  const sectionSources: ValidationDossier['sectionSources'] = {
+    facts: [
+      makeSource(`来源频道：${idea.sourceChannelId}`, [`channel:${idea.sourceChannelId}`]),
+      makeSource(`当前状态：${idea.status}`, [`idea:${idea.id}`]),
+      ...idea.evidence.map((evidence) =>
+        makeSource(evidence.label, [`idea:${idea.id}`, `evidence:${evidence.id}`]),
+      ),
+    ],
+    evidenceBackedClaims: [
+      ...supportedHypotheses.map((hypothesis) =>
+        makeSource(hypothesis.statement, [
+          `hypothesis:${hypothesis.id}`,
+          ...hypothesis.evidenceRefs.map((ref) => prefixRef('evidence', ref)),
+          ...hypothesis.ontologyRefs.map((ref) => prefixRef('knowledge', ref)),
+        ]),
+      ),
+      ...researchDossier.keyFindings.slice(0, 2).map((finding) =>
+        makeSource(finding, [`idea-research-dossier:${researchDossier.id}`]),
+      ),
+    ],
+    aiInferences: [
+      makeSource(researchDossier.feasibility.rationale, [`idea-research-dossier:${researchDossier.id}`]),
+      ...(ideaDetail.maturity ? [makeSource(`成熟度 ${ideaDetail.maturity.overall}/100。`, [`idea-maturity:${idea.id}`])] : []),
+    ],
+    openQuestions: researchDossier.researchQuestions.map((question) =>
+      makeSource(question, [`idea-research-dossier:${researchDossier.id}`]),
+    ),
+    counterEvidence: [
+      ...(idea.counterEvidence ?? []).map((item) =>
+        makeSource(item.label, [`idea:${idea.id}`, `counter_evidence:${item.id}`]),
+      ),
+      ...counterEvidenceFromHypotheses.map((ref) => makeSource(ref, [ref])),
+    ],
+    risks: idea.risks.map((risk, index) => makeSource(risk, [`idea:${idea.id}`, `risk:${idea.id}:${index + 1}`])),
+    recommendation: [makeSource(recommendationRationale, [`idea-research-dossier:${researchDossier.id}`])],
+  };
 
   return {
     id: dossierId,
     ideaId: idea.id,
     title: `${idea.title}验证档案`,
     status: validationStatusByResearchStatus[researchDossier.status],
-    facts: [
-      `来源频道：${idea.sourceChannelId}`,
-      `当前状态：${idea.status}`,
-      ...idea.evidence.map((evidence) => evidence.label),
-    ],
-    evidenceBackedClaims: [
-      ...supportedHypotheses.map((hypothesis) => hypothesis.statement),
-      ...researchDossier.keyFindings.slice(0, 2),
-    ],
-    aiInferences: [
-      researchDossier.feasibility.rationale,
-      ...(ideaDetail.maturity ? [`成熟度 ${ideaDetail.maturity.overall}/100。`] : []),
-    ],
+    facts,
+    evidenceBackedClaims,
+    aiInferences,
     openQuestions: researchDossier.researchQuestions,
-    counterEvidence: [...structuredCounterEvidence, ...counterEvidenceFromHypotheses],
+    counterEvidence,
     risks: idea.risks,
+    sectionSources,
     recommendation: {
       decision: researchDossier.feasibility.recommendation,
-      rationale:
-        unresolvedHypotheses.length > 0
-          ? `仍有 ${unresolvedHypotheses.length} 个假设需要实验验证。`
-          : researchDossier.feasibility.rationale,
+      rationale: recommendationRationale,
     },
     experimentCards: buildExperimentCards({
       dossierId,
