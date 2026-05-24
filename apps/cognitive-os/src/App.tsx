@@ -177,7 +177,6 @@ import {
 } from './domain/opportunityRadar';
 import {
   buildValidationDossier,
-  buildValidationExperimentAction,
   type ExperimentCard,
   type ValidationDossierSectionSource,
 } from './domain/validationLab';
@@ -243,6 +242,7 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
   type WorkflowEffect,
 } from './domain/workflowCommands';
@@ -2725,26 +2725,33 @@ function App() {
   };
 
   const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
-    const action = buildValidationExperimentAction({ card, idea: activeWorkflowIdea });
+    const result = applyValidationExperimentActionQueue({
+      actions,
+      actor: activeWorkflowIdea.ownerName ?? '产品负责人',
+      card,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+    });
+    const action = result.patch.actions.find((item) => item.id === `action-${card.id}`);
 
-    if (actions.some((item) => item.id === action.id)) {
+    if (!action || result.idempotentReplay) {
       return;
     }
 
-    const now = new Date().toISOString();
-    const compactNow = normalizeSignalSourceId(now);
-    setActions((current) => [action, ...current]);
-    addAuditEvent(
+    setActions(result.patch.actions);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
       {
-        id: `audit-validation-experiment-action-queued-${action.id}-${compactNow}`,
-        action: 'validation_experiment.action_queued',
-        actor: activeWorkflowIdea.ownerName ?? '产品负责人',
-        targetId: action.id,
-        targetType: 'ActionItem',
-        summary: `${activeWorkflowIdea.ownerName ?? '产品负责人'} 将验证实验加入行动队列：${card.title}`,
-        createdAt: now,
+        operation: '推进验证实验到行动队列',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
       },
-      { openPanel: false },
     );
   };
 

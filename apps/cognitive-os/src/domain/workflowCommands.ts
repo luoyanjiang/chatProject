@@ -19,6 +19,7 @@ import {
   createProjectHandoffOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
+import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
 import type { CognitiveOsSnapshot } from './mockApi';
 import {
   handleKnowledgePlatformCallback,
@@ -94,6 +95,7 @@ const updateIdeaStatus = (
 });
 
 const highRiskApprovalLevels = new Set<ActionItem['riskLevel']>(['L2', 'L3', 'L4']);
+const compactAuditIdPart = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => ({
   id: `kc-${idea.id}`,
@@ -178,6 +180,43 @@ export function applyCognitiveDiffActionPromotion({
     outboxItems: !exists && requiresApproval
       ? [createActionApprovalOutboxItem(action, actor, 'approve', new Date(0).toISOString(), { channelId: diff.channelId })]
       : [],
+  };
+}
+
+export function applyValidationExperimentActionQueue({
+  actions,
+  actor,
+  card,
+  idea,
+  now = new Date(0).toISOString(),
+}: {
+  actions: ActionItem[];
+  actor: string;
+  card: ExperimentCard;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const action = buildValidationExperimentAction({ card, idea });
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-validation-experiment-action-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'validation_experiment.action_queued',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor} 将验证实验加入行动队列：${card.title}`,
+      createdAt: now,
+    },
+    effects: [],
+    idempotentReplay: exists,
+    outboxItems: [],
   };
 }
 

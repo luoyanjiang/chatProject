@@ -27,6 +27,7 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
 } from './workflowCommands';
 import type { ActionItem, CognitiveDiff, IdeaRecord } from './types';
@@ -196,6 +197,54 @@ describe('workflow commands', () => {
       }),
     ]);
     expect(promotedAgain.outboxItems).toEqual([]);
+  });
+
+  it('queues a validation experiment action through a workflow command idempotently', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const card = {
+      dossierId: 'validation-dossier-idea-roi',
+      hypothesisId: 'hyp-idea-roi-asm-2',
+      id: 'experiment-validation-dossier-idea-roi-1',
+      method: '围绕“预算审批阶段推进率”设计小范围试点。',
+      status: 'proposed' as const,
+      successMetric: '预算审批阶段推进率',
+      title: '验证假设：销售能稳定记录审批结果',
+    };
+
+    const queued = applyValidationExperimentActionQueue({
+      actions: snapshot.actions,
+      actor: '销售负责人',
+      card,
+      idea,
+      now: '2026-05-24T08:30:00.000Z',
+    });
+    const queuedAgain = applyValidationExperimentActionQueue({
+      actions: queued.patch.actions,
+      actor: '销售负责人',
+      card,
+      idea,
+      now: '2026-05-24T08:31:00.000Z',
+    });
+
+    expect(queued.patch.actions[0]).toMatchObject({
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        sourceRefs: expect.arrayContaining(['idea:idea-roi', 'validation-dossier:validation-dossier-idea-roi']),
+        type: 'ValidationExperiment',
+      }),
+      status: 'Suggested',
+    });
+    expect(queued.auditEvent).toMatchObject({
+      action: 'validation_experiment.action_queued',
+      actor: '销售负责人',
+      targetId: 'action-experiment-validation-dossier-idea-roi-1',
+      targetType: 'ActionItem',
+    });
+    expect(queued.idempotentReplay).toBe(false);
+    expect(queuedAgain.idempotentReplay).toBe(true);
+    expect(queuedAgain.patch.actions).toHaveLength(queued.patch.actions.length);
   });
 
   it('turns an approved Daily Diff action into an idea candidate idempotently', () => {
