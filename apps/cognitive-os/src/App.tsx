@@ -442,6 +442,16 @@ const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'p
   running: 'accent',
   completed: 'positive',
 };
+const projectStatusReadinessTone: Record<
+  WorkerOperationsOverview['projectStatusProjects'][number]['readiness'],
+  'neutral' | 'accent' | 'positive' | 'warn'
+> = {
+  blocked: 'warn',
+  failed: 'warn',
+  in_progress: 'accent',
+  ready_for_review: 'positive',
+  waiting_for_callback: 'neutral',
+};
 const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: string }> = [
   { key: 'generic', label: '通用' },
   { key: 'plane', label: 'Plane' },
@@ -8054,6 +8064,36 @@ function ConnectorJobsView({
           <span>就绪口径 外部项目 + 工单 + 文档</span>
           <span>处理角色 项目交接管理员</span>
         </div>
+        {operationsOverview.projectStatusProjects.length === 0 ? (
+          <p className="body-copy">暂无项目状态回写明细。外部项目系统完成首次 callback 后会显示项目、工单、文档和下一步动作。</p>
+        ) : (
+          <div className="worker-cycle-list">
+            {operationsOverview.projectStatusProjects.map((project) => (
+              <article className="connector-job-row" key={project.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{project.externalProjectId ?? project.id}</h3>
+                      <p>
+                        {project.targetSystem} · {project.latestCallbackAt ?? '等待回写'}
+                      </p>
+                    </div>
+                    <Badge tone={projectStatusReadinessTone[project.readiness]}>{project.readiness}</Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>状态 {project.status}</span>
+                    <span>
+                      工单 {project.completedWorkOrders}/{project.totalWorkOrders}
+                    </span>
+                    <span>文档 {project.documentSyncRate}%</span>
+                    <span>{project.nextAction}</span>
+                    {project.blockedReason && <span>原因 {project.blockedReason}</span>}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="panel wide">

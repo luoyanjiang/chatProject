@@ -254,7 +254,7 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 
 如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
 
-后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、工单完成度和文档同步率；阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。
+后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、工单完成度和文档同步率；同时保留项目级明细，显示外部项目、目标系统、工单/文档进度、复盘就绪状态、阻塞原因和下一步动作。阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。
 
 `POST /api/workflow-outbox/run-batch` body：
 

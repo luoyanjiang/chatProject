@@ -452,6 +452,33 @@ describe('worker operations overview', () => {
       syncedProjects: 1,
       totalWorkOrders: completedWorkOrders.length,
     });
+    expect(overview.projectStatusProjects).toEqual([
+      expect.objectContaining({
+        blockedReason: 'Jira 回写显示上线验收被阻塞。',
+        completedWorkOrders: completedWorkOrders.length,
+        documentSyncRate: 0,
+        externalProjectId: 'jira-pip-idea-roi',
+        id: blockedJiraJob.id,
+        latestCallbackAt: '2026-05-24T09:05:00.000Z',
+        nextAction: '排查外部项目阻塞原因',
+        readiness: 'blocked',
+        status: 'blocked',
+        targetSystem: 'jira',
+        totalWorkOrders: completedWorkOrders.length,
+      }),
+      expect.objectContaining({
+        completedWorkOrders: completedWorkOrders.length,
+        documentSyncRate: 100,
+        externalProjectId: planeJob.receipt?.externalProjectId,
+        id: planeJob.id,
+        latestCallbackAt: '2026-05-24T09:00:00.000Z',
+        nextAction: '生成复盘分析并邀请项目成员',
+        readiness: 'ready_for_review',
+        status: 'accepted',
+        targetSystem: 'plane',
+        totalWorkOrders: completedWorkOrders.length,
+      }),
+    ]);
     expect(overview.failureSignals).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
