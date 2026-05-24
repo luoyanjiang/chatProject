@@ -17,6 +17,7 @@ import type {
   AuditEvent,
   Channel,
   ChannelKnowledgePacket,
+  ChannelMessage,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerResultPacket,
@@ -71,6 +72,7 @@ import {
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
+import { createBackendChannelMessage } from '../src/domain/channelMessages';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
   applyProjectManagementStatusCallback,
@@ -935,6 +937,43 @@ const persistChannelInvitationResources = async ({
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message:${workspaceId}:${message.id}`,
+    operation: '发送频道消息',
+    startedAt: message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
       ),
     ],
   });
@@ -2535,6 +2574,78 @@ export function createCognitiveOsBackendService(
         const channel = await resourceRepository.get(channelDetailMatch[1], 'channels', channelDetailMatch[2]);
 
         return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
+      }
+
+      const channelMessageCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages$/,
+      );
+      if (channelMessageCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          content?: string;
+          kind?: ChannelMessage['kind'];
+        }>(request);
+
+        if (!body?.actorId || !body.content) {
+          return jsonResponse({ error: 'actorId and content are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelMessageCreateMatch[1], channelMessageCreateMatch[2]];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        try {
+          const result = createBackendChannelMessage({
+            actor,
+            channel,
+            content: body.content,
+            kind: body.kind,
+            now: now(),
+          });
+          const receipt = await persistChannelMessageResources({
+            auditEvent: result.auditEvent,
+            message: result.message,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
+        }
       }
 
       const channelInvitationCreateMatch = pathname.match(

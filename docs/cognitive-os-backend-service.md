@@ -89,6 +89,7 @@ POST /api/workspaces/:workspaceId/commands/learning-sync
 POST /api/workspaces/:workspaceId/commands/learning-impact
 POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 POST /api/workspaces/:workspaceId/commands/project-management-status-callback
+POST /api/workspaces/:workspaceId/channels/:channelId/messages
 GET  /api/workflow-outbox?workspaceId=:workspaceId
 GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId
 POST /api/workflow-outbox/run-batch

@@ -698,6 +698,20 @@ describe('cognitive os backend api client', () => {
         if (String(input).endsWith('/channels/channel-sales/project-packages')) {
           return jsonResponse([{ packageId: 'pip-idea-roi', ideaId: 'idea-roi' }]);
         }
+        if (String(input).endsWith('/channels/channel-sales/messages') && init?.method === 'POST') {
+          return jsonResponse({
+            auditEvent: {
+              action: 'channel.message_sent',
+              id: 'audit-message-resource-api',
+            },
+            message: {
+              authorId: 'member-sales-owner',
+              content: '把这条讨论写入频道资源边界。',
+              id: 'message-resource-api-posted',
+            },
+            snapshot,
+          });
+        }
         if (String(input).endsWith('/worker-operations')) {
           return jsonResponse({
             backendWorkerCycles: [],
@@ -772,12 +786,20 @@ describe('cognitive os backend api client', () => {
     const channels = await resourceApi.listChannels();
     const ideas = await resourceApi.listIdeas('channel-sales');
     const projectPackages = await resourceApi.listProjectPackages('channel-sales');
+    const postedMessage = await resourceApi.createChannelMessage('channel-sales', {
+      actorId: 'member-sales-owner',
+      content: '把这条讨论写入频道资源边界。',
+    });
     const workerOperations = await resourceApi.listWorkerOperations();
     const innovationOperations = await resourceApi.listInnovationOperations();
 
     expect(channels.map((channel) => channel.id)).toContain('channel-sales');
     expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
     expect(projectPackages).toEqual([expect.objectContaining({ packageId: 'pip-idea-roi' })]);
+    expect(postedMessage.message).toMatchObject({
+      authorId: 'member-sales-owner',
+      content: '把这条讨论写入频道资源边界。',
+    });
     expect(workerOperations).toEqual({
       backendWorkerCycles: [],
       connectorJobs: [],
@@ -816,6 +838,10 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/project-packages',
         method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/messages',
+        method: 'POST',
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',

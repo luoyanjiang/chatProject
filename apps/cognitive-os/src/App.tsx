@@ -1658,6 +1658,25 @@ function App() {
       return undefined;
     }
 
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .createChannelMessage(selectedChannel.id, {
+          actorId: humanActor.id,
+          content: trimmedContent,
+        })
+        .then((response) => {
+          setChannelMessageRows((current) =>
+            current.some((message) => message.id === response.message.id)
+              ? current
+              : [...current, response.message],
+          );
+          addAuditEvent(response.auditEvent);
+        })
+        .catch(() => undefined);
+
+      return undefined;
+    }
+
     const result = composeChannelMessage({
       channel: selectedChannel,
       content: trimmedContent,

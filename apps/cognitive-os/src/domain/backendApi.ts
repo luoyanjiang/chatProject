@@ -158,6 +158,13 @@ export interface CognitiveOsBackendChannelInvitationResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelMessageResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendGovernanceApprovalDecisionResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvents: AuditEvent[];
@@ -435,6 +442,14 @@ export interface CognitiveOsBackendResourceApi {
   listChannelMembers: (channelId: string) => Promise<ChannelMember[]>;
   listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
+  createChannelMessage: (
+    channelId: string,
+    input: {
+      actorId: string;
+      content: string;
+      kind?: ChannelMessage['kind'];
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
   listAllIdeas: () => Promise<IdeaRecord[]>;
   listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
   listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
@@ -555,6 +570,11 @@ const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: 
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
   )}/invitations`;
+
+const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages`;
 
 const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
@@ -926,6 +946,13 @@ export function createCognitiveOsBackendResourceApi(
     listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
       load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
+    createChannelMessage: async (channelId, input) =>
+      readJson<CognitiveOsBackendChannelMessageResponse>(
+        await fetchFn(channelMessagePath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      ),
     listAllIdeas: () => load<IdeaRecord[]>('/resources/ideas'),
     listIdeas: (channelId) => load<IdeaRecord[]>(`/channels/${encodeURIComponent(channelId)}/ideas`),
     listProjectPackages: (channelId) =>

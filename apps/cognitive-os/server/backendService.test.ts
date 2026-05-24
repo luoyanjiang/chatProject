@@ -796,6 +796,64 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: { authorId: string; content: string; id: string; kind: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-channel-message-resource',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      authorId: 'member-sales-owner',
+      content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
+      kind: 'message',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_sent',
+      targetId: payload.message.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-${payload.message.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      content: payload.message.content,
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_sent');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-message-${payload.message.id}`,
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.channelMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      content: payload.message.content,
+    });
+  });
+
   it('persists direct channel invitations through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
