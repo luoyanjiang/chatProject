@@ -6879,7 +6879,7 @@ function IdeaWorkspacePanel({
           </div>
           <div className="package-actions">
             <button className="secondary-action" disabled={!canCompleteResearch} onClick={onCompleteResearch} type="button">
-              {canCompleteResearch ? '确认调研论证' : '论证已确认'}
+              {canCompleteResearch ? '确认验证档案' : '验证档案已确认'}
             </button>
             <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
               运行 Agent Runtime

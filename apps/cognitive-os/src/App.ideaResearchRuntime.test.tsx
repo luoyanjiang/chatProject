@@ -80,8 +80,9 @@ describe('App Idea research runtime', () => {
     const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
     await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
     await screen.findByText('ready_for_review');
+    expect(screen.getAllByRole('button', { name: '确认调研论证' })).toHaveLength(1);
 
-    await userEvent.click(screen.getAllByRole('button', { name: '确认调研论证' }).at(-1)!);
+    await userEvent.click(await screen.findByRole('button', { name: '确认验证档案' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
