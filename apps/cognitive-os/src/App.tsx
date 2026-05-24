@@ -316,6 +316,7 @@ import type {
 
 type ViewKey = WorkspaceViewKey;
 type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
+type IdeaDiscussionExtractionState = Record<IdeaDiscussionExtractionKind, boolean>;
 
 interface ConnectorJobRecord {
   key: string;
@@ -355,6 +356,36 @@ const ideaDiscussionExtractionLabelByKind: Record<IdeaDiscussionExtractionKind, 
 };
 
 const stripIdeaTracePrefix = (content: string) => content.replace(/^\[Idea:[^\]]+\]\s*/, '').trim();
+
+const normalizeSignalSourceId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const buildIdeaDiscussionExtractionRefs = (message: ChannelMessage) => {
+  const label = stripIdeaTracePrefix(message.content);
+  const normalizedMessageId = normalizeSignalSourceId(message.id);
+
+  return {
+    assumptionId: `asm-${normalizedMessageId}`,
+    counterEvidenceLabel: `反证：${label}`,
+    evidenceId: `ev-${normalizedMessageId}`,
+    label,
+    normalizedMessageId,
+    riskLabel: `风险：${label}`,
+  };
+};
+
+const resolveIdeaDiscussionExtractionState = (
+  idea: IdeaRecord,
+  message: ChannelMessage,
+): IdeaDiscussionExtractionState => {
+  const refs = buildIdeaDiscussionExtractionRefs(message);
+
+  return {
+    assumption: idea.assumptions.some((assumption) => assumption.id === refs.assumptionId),
+    counter_evidence: idea.risks.includes(refs.counterEvidenceLabel),
+    evidence: idea.evidence.some((evidence) => evidence.id === refs.evidenceId),
+    risk: idea.risks.includes(refs.riskLabel),
+  };
+};
 
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
@@ -1819,19 +1850,14 @@ function App() {
     message: ChannelMessage,
     extractionKind: IdeaDiscussionExtractionKind,
   ) => {
-    const extractedLabel = stripIdeaTracePrefix(message.content);
-    if (!extractedLabel) {
+    const refs = buildIdeaDiscussionExtractionRefs(message);
+    if (!refs.label || resolveIdeaDiscussionExtractionState(activeWorkflowIdea, message)[extractionKind]) {
       return;
     }
 
-    const compactNow = new Date().toISOString().replace(/[^a-zA-Z0-9_-]/g, '-');
-    const normalizedMessageId = message.id.replace(/[^a-zA-Z0-9_-]/g, '-');
-    const evidenceId = `ev-${normalizedMessageId}`;
-    const assumptionId = `asm-${normalizedMessageId}`;
-    const riskLabel =
-      extractionKind === 'counter_evidence'
-        ? `反证：${extractedLabel}`
-        : `风险：${extractedLabel}`;
+    const now = new Date().toISOString();
+    const compactNow = normalizeSignalSourceId(now);
+    const riskLabel = extractionKind === 'counter_evidence' ? refs.counterEvidenceLabel : refs.riskLabel;
 
     setIdeaRows((current) =>
       current.map((idea) => {
@@ -1840,7 +1866,7 @@ function App() {
         }
 
         if (extractionKind === 'evidence') {
-          if (idea.evidence.some((evidence) => evidence.id === evidenceId)) {
+          if (idea.evidence.some((evidence) => evidence.id === refs.evidenceId)) {
             return idea;
           }
 
@@ -1849,8 +1875,8 @@ function App() {
             evidence: [
               ...idea.evidence,
               {
-                id: evidenceId,
-                label: extractedLabel,
+                id: refs.evidenceId,
+                label: refs.label,
                 strength: 0.68,
               },
             ],
@@ -1858,7 +1884,7 @@ function App() {
         }
 
         if (extractionKind === 'assumption') {
-          if (idea.assumptions.some((assumption) => assumption.id === assumptionId)) {
+          if (idea.assumptions.some((assumption) => assumption.id === refs.assumptionId)) {
             return idea;
           }
 
@@ -1867,8 +1893,8 @@ function App() {
             assumptions: [
               ...idea.assumptions,
               {
-                id: assumptionId,
-                label: extractedLabel,
+                id: refs.assumptionId,
+                label: refs.label,
                 status: 'unverified',
               },
             ],
@@ -1888,13 +1914,13 @@ function App() {
 
     addAuditEvent(
       {
-        id: `audit-idea-discussion-extracted-${activeWorkflowIdea.id}-${normalizedMessageId}-${extractionKind}-${compactNow}`,
+        id: `audit-idea-discussion-extracted-${activeWorkflowIdea.id}-${refs.normalizedMessageId}-${extractionKind}-${compactNow}`,
         action: 'idea.discussion_extracted',
         actor: message.authorName,
         targetId: activeWorkflowIdea.id,
         targetType: 'IdeaRecord',
-        summary: `${message.authorName} 将讨论消息提取为${ideaDiscussionExtractionLabelByKind[extractionKind]}：${extractedLabel}`,
-        createdAt: new Date().toISOString(),
+        summary: `${message.authorName} 将讨论消息提取为${ideaDiscussionExtractionLabelByKind[extractionKind]}：${refs.label}`,
+        createdAt: now,
       },
       { openPanel: false },
     );
@@ -6454,28 +6480,39 @@ function IdeaDiscussionComposer({ onSendMessage }: { onSendMessage: (content: st
 }
 
 function IdeaDiscussionMessageCard({
+  idea,
   message,
   onExtractMessage,
 }: {
+  idea: IdeaRecord;
   message: ChannelMessage;
   onExtractMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
 }) {
+  const extractionState = resolveIdeaDiscussionExtractionState(idea, message);
+  const renderExtractionButton = (extractionKind: IdeaDiscussionExtractionKind) => {
+    const label = ideaDiscussionExtractionLabelByKind[extractionKind];
+    const isExtracted = extractionState[extractionKind];
+
+    return (
+      <button
+        className={isExtracted ? 'ghost-action extracted' : 'ghost-action'}
+        disabled={isExtracted}
+        onClick={() => onExtractMessage(message, extractionKind)}
+        type="button"
+      >
+        {isExtracted ? `已提取${label}` : `提取为${label}`}
+      </button>
+    );
+  };
+
   return (
     <div className="idea-discussion-message-row" role="group" aria-label={`讨论消息：${message.content}`}>
       <ChannelMessageBubble message={message} onOpenSummary={() => undefined} />
       <div className="message-actions idea-extraction-actions" aria-label="提取讨论信号">
-        <button className="ghost-action" onClick={() => onExtractMessage(message, 'evidence')} type="button">
-          提取为证据
-        </button>
-        <button className="ghost-action" onClick={() => onExtractMessage(message, 'assumption')} type="button">
-          提取为假设
-        </button>
-        <button className="ghost-action" onClick={() => onExtractMessage(message, 'counter_evidence')} type="button">
-          提取为反证
-        </button>
-        <button className="ghost-action" onClick={() => onExtractMessage(message, 'risk')} type="button">
-          提取为风险
-        </button>
+        {renderExtractionButton('evidence')}
+        {renderExtractionButton('assumption')}
+        {renderExtractionButton('counter_evidence')}
+        {renderExtractionButton('risk')}
       </div>
     </div>
   );
@@ -6596,6 +6633,7 @@ function IdeaWorkspacePanel({
           <div className="message-stream im-stream compact-list">
             {ideaDetail.discussion.messages.map((message) => (
               <IdeaDiscussionMessageCard
+                idea={idea}
                 key={message.id}
                 message={message}
                 onExtractMessage={onExtractIdeaMessage}

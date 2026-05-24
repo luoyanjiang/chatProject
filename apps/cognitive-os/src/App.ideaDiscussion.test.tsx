@@ -90,6 +90,13 @@ describe('App Idea discussion', () => {
     await userEvent.click(within(messageGroup).getByRole('button', { name: '提取为风险' }));
 
     await waitFor(() => {
+      expect(within(messageGroup).getByRole('button', { name: '已提取证据' }).hasAttribute('disabled')).toBe(true);
+      expect(within(messageGroup).getByRole('button', { name: '已提取假设' }).hasAttribute('disabled')).toBe(true);
+      expect(within(messageGroup).getByRole('button', { name: '已提取反证' }).hasAttribute('disabled')).toBe(true);
+      expect(within(messageGroup).getByRole('button', { name: '已提取风险' }).hasAttribute('disabled')).toBe(true);
+    });
+
+    await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
         auditEvents?: Array<{ action: string; targetId: string }>;
         ideas?: Array<{

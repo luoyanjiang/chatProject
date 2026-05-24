@@ -1970,6 +1970,12 @@
   margin: 0 0 2px 48px;
 }
 
+.idea-extraction-actions .ghost-action.extracted {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
 .compact-list {
   gap: 8px;
 }
