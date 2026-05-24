@@ -207,6 +207,34 @@ const isProjectStatusCallbackJob = (
 
 const projectStatusExpectedDocumentCount = 3;
 
+const pipelineIdFromProjectStatusJob = (job: ProjectManagementConnectorJob) =>
+  job.adapterPayloadId.match(/handoff-(pipeline-.+)$/)?.[1];
+
+const projectStatusWorkOrdersForJob = (
+  job: ProjectManagementConnectorJob,
+  productionWorkOrders: ProductionWorkOrder[],
+) => {
+  const pipelineId = pipelineIdFromProjectStatusJob(job);
+  const externalItemKeys = new Set((job.receipt?.externalItemIds ?? []).map((item) => item.externalKey));
+
+  return productionWorkOrders.filter(
+    (workOrder) =>
+      (pipelineId && workOrder.pipelineId === pipelineId) ||
+      externalItemKeys.has(workOrder.taskId) ||
+      externalItemKeys.has(workOrder.id),
+  );
+};
+
+const isProjectStatusReadyForReview = (
+  job: ProjectManagementConnectorJob,
+  productionWorkOrders: ProductionWorkOrder[],
+) => {
+  const workOrders = projectStatusWorkOrdersForJob(job, productionWorkOrders);
+  const documentsSynced = (job.receipt?.externalDocumentIds.length ?? 0) >= projectStatusExpectedDocumentCount;
+
+  return workOrders.length > 0 && workOrders.every((workOrder) => workOrder.status === 'completed') && documentsSynced;
+};
+
 const summarizeProjectStatusOperations = ({
   auditEvents,
   connectorJobs,
@@ -230,11 +258,7 @@ const summarizeProjectStatusOperations = ({
   );
   const documentSyncRate =
     totalExpectedDocuments === 0 ? 0 : Math.min(100, Math.round((syncedDocumentCount / totalExpectedDocuments) * 100));
-  const allWorkOrdersCompleted = productionWorkOrders.length > 0 && completedWorkOrders === productionWorkOrders.length;
-  const readyForReview =
-    allWorkOrdersCompleted && documentSyncRate === 100
-      ? syncedJobs.length
-      : 0;
+  const readyForReview = syncedJobs.filter((job) => isProjectStatusReadyForReview(job, productionWorkOrders)).length;
 
   return {
     callbacksReceived: callbackEvents.length,

@@ -936,6 +936,27 @@ function App() {
   const productionPipeline = buildProductionPipeline(projectPackage);
   const baseWorkOrders = buildProductionWorkOrders(productionPipeline);
   const productionWorkOrders = baseWorkOrders.map((workOrder) => workOrderOverrides[workOrder.id] ?? workOrder);
+  const workspaceProductionWorkOrderMap = new Map<string, ProductionWorkOrder>(
+    Object.values(workOrderOverrides).map((workOrder) => [workOrder.id, workOrder]),
+  );
+  for (const idea of ideaRows) {
+    const ideaOpportunity = opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(idea.id));
+    const ideaSignals = signalRows.filter((signal) => signal.relatedIdeaIds.includes(idea.id));
+    const draftPackage = buildProjectInitiationPackage(idea, {
+      opportunity: ideaOpportunity,
+      signals: ideaSignals,
+    });
+    const workspacePackage: ProjectInitiationPackage = {
+      ...draftPackage,
+      status: projectStatuses[idea.id] ?? draftPackage.status,
+    };
+    const workspacePipeline = buildProductionPipeline(workspacePackage);
+
+    for (const workOrder of buildProductionWorkOrders(workspacePipeline)) {
+      workspaceProductionWorkOrderMap.set(workOrder.id, workOrderOverrides[workOrder.id] ?? workOrder);
+    }
+  }
+  const workspaceProductionWorkOrders = [...workspaceProductionWorkOrderMap.values()];
   const baseLearningEntries = buildWorkOrderLearningEntries(productionWorkOrders);
   const workOrderLearningEntries = baseLearningEntries.map((entry) => learningEntryOverrides[entry.id] ?? entry);
   const workOrderLearningSummary = summarizeWorkOrderLearningEntries(workOrderLearningEntries);
@@ -1124,7 +1145,7 @@ function App() {
     knowledgeInteractions: knowledgeInteractionRecords,
     now: new Date().toISOString(),
     opportunities: opportunityRows,
-    productionWorkOrders,
+    productionWorkOrders: workspaceProductionWorkOrders,
     signals: signalRows,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,

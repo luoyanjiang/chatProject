@@ -468,6 +468,83 @@ describe('worker operations overview', () => {
     );
   });
 
+  it('counts review readiness per synced project instead of requiring every workspace work order to be complete', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const firstIdea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const secondIdea =
+      snapshot.ideas.find((item) => item.id !== firstIdea.id) ??
+      ({
+        ...firstIdea,
+        id: 'idea-second-project',
+        title: '第二个未完成项目',
+      });
+    const firstPackage = {
+      ...buildProjectInitiationPackage(firstIdea),
+      status: 'approved' as const,
+    };
+    const secondPackage = {
+      ...buildProjectInitiationPackage(secondIdea),
+      status: 'approved' as const,
+    };
+    const firstPipeline = buildProductionPipeline(firstPackage);
+    const secondPipeline = buildProductionPipeline(secondPackage);
+    const firstWorkOrders = buildProductionWorkOrders(firstPipeline).map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+    const secondWorkOrders = buildProductionWorkOrders(secondPipeline);
+    const firstRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(firstPackage, firstPipeline), 'plane'),
+    );
+    const secondRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(secondPackage, secondPipeline), 'jira'),
+    );
+    const firstJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(firstRequest),
+      firstRequest,
+      'connector-worker',
+    ).item;
+    const secondJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(secondRequest),
+      secondRequest,
+      'connector-worker',
+    ).item;
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [
+        {
+          id: 'audit-project-management-status-ready-project',
+          action: 'project_management.status_callback_received',
+          actor: 'plane-webhook',
+          targetId: firstJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'plane-webhook接收 plane 项目状态回写：needs_review',
+          createdAt: '2026-05-24T09:00:00.000Z',
+        },
+        {
+          id: 'audit-project-management-status-incomplete-project',
+          action: 'project_management.status_callback_received',
+          actor: 'jira-webhook',
+          targetId: secondJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'jira-webhook接收 jira 项目状态回写：launched',
+          createdAt: '2026-05-24T09:05:00.000Z',
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [firstJob, secondJob],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: [...firstWorkOrders, ...secondWorkOrders],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary.readyForReview).toBe(1);
+    expect(overview.projectStatusSummary.syncedProjects).toBe(2);
+    expect(overview.projectStatusSummary.completedWorkOrders).toBe(firstWorkOrders.length);
+    expect(overview.projectStatusSummary.totalWorkOrders).toBe(firstWorkOrders.length + secondWorkOrders.length);
+  });
+
   it('surfaces stale knowledge callbacks that have not been reviewed', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const overview = buildWorkerOperationsOverview({
