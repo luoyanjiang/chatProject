@@ -1565,12 +1565,14 @@ export function transitionActionItem(
   actionItem: ActionItem,
   decision: 'approve' | 'reject',
   actor: string,
+  options: { rejectionReason?: string } = {},
 ): TransitionResult<ActionItem> {
   const approved = decision === 'approve';
   const item: ActionItem = {
     ...actionItem,
     status: approved ? 'Approved' : 'Rejected',
   };
+  const reasonSuffix = !approved && options.rejectionReason ? `，原因：${options.rejectionReason}` : '';
 
   return {
     item,
@@ -1579,7 +1581,7 @@ export function transitionActionItem(
       actor,
       actionItem.id,
       'ActionItem',
-      `${actor}${approved ? '批准' : '驳回'}行动项：${actionItem.title}`,
+      `${actor}${approved ? '批准' : '驳回'}行动项：${actionItem.title}${reasonSuffix}`,
     ),
   };
 }

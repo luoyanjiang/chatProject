@@ -115,6 +115,7 @@ const applyActionItemReview = (
   actor: ChannelMember,
   decision: GovernanceApprovalDecision,
   now: string,
+  rejectionReason?: string,
 ): {
   auditEvent: AuditEvent;
   snapshot: CognitiveOsSnapshot;
@@ -126,7 +127,7 @@ const applyActionItemReview = (
     throw new Error('Action approval target was not found.');
   }
 
-  const result = transitionActionItem(action, decision, actor.name);
+  const result = transitionActionItem(action, decision, actor.name, { rejectionReason });
   const auditEvent: AuditEvent = {
     ...result.auditEvent,
     id: `audit-${item.id}-action-${decision}-${compactTimestamp(now)}`,
@@ -348,7 +349,7 @@ export function applyGovernanceApprovalDecision({
   });
 
   if (item.sourceType === 'ActionItem') {
-    const actionReview = applyActionItemReview(snapshot, item, actor, decision, now);
+    const actionReview = applyActionItemReview(snapshot, item, actor, decision, now, normalizedRejectionReason);
 
     return {
       auditEvents: [approvalAuditEvent, actionReview.auditEvent],
