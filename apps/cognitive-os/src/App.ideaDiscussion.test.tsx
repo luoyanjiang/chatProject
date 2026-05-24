@@ -156,5 +156,13 @@ describe('App Idea discussion', () => {
     expect(within(signalSummary).getByText(/来自讨论消息/)).toBeTruthy();
     expect(within(signalSummary).getByRole('heading', { name: '风险' })).toBeTruthy();
     expect(within(signalSummary).getByText('风险：预算委员会行业样本已出现三次明确需求')).toBeTruthy();
+
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+    const validationSections = await screen.findByRole('group', { name: '验证档案分区' });
+    expect(within(validationSections).getByRole('heading', { name: '反证' })).toBeTruthy();
+    expect(within(validationSections).getByText('预算委员会行业样本已出现三次明确需求')).toBeTruthy();
+    expect(within(validationSections).getByRole('heading', { name: '风险' })).toBeTruthy();
+    expect(within(validationSections).getByText('风险：预算委员会行业样本已出现三次明确需求')).toBeTruthy();
   });
 });
