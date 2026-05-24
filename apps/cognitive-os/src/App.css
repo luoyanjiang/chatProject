@@ -1958,6 +1958,18 @@
   font-size: 12px;
 }
 
+.idea-discussion-message-row {
+  display: grid;
+  gap: 6px;
+}
+
+.idea-extraction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 2px 48px;
+}
+
 .compact-list {
   gap: 8px;
 }

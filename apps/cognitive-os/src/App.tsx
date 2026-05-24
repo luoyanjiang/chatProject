@@ -315,6 +315,7 @@ import type {
 } from './domain/types';
 
 type ViewKey = WorkspaceViewKey;
+type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
 
 interface ConnectorJobRecord {
   key: string;
@@ -345,6 +346,15 @@ const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
   'Member name is required.': '请输入成员姓名。',
 };
+
+const ideaDiscussionExtractionLabelByKind: Record<IdeaDiscussionExtractionKind, string> = {
+  assumption: '假设',
+  counter_evidence: '反证',
+  evidence: '证据',
+  risk: '风险',
+};
+
+const stripIdeaTracePrefix = (content: string) => content.replace(/^\[Idea:[^\]]+\]\s*/, '').trim();
 
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
@@ -1803,6 +1813,91 @@ function App() {
     if (result.auditEvent) {
       addAuditEvent(result.auditEvent);
     }
+  };
+
+  const handleIdeaDiscussionMessageExtraction = (
+    message: ChannelMessage,
+    extractionKind: IdeaDiscussionExtractionKind,
+  ) => {
+    const extractedLabel = stripIdeaTracePrefix(message.content);
+    if (!extractedLabel) {
+      return;
+    }
+
+    const compactNow = new Date().toISOString().replace(/[^a-zA-Z0-9_-]/g, '-');
+    const normalizedMessageId = message.id.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const evidenceId = `ev-${normalizedMessageId}`;
+    const assumptionId = `asm-${normalizedMessageId}`;
+    const riskLabel =
+      extractionKind === 'counter_evidence'
+        ? `反证：${extractedLabel}`
+        : `风险：${extractedLabel}`;
+
+    setIdeaRows((current) =>
+      current.map((idea) => {
+        if (idea.id !== activeWorkflowIdea.id) {
+          return idea;
+        }
+
+        if (extractionKind === 'evidence') {
+          if (idea.evidence.some((evidence) => evidence.id === evidenceId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            evidence: [
+              ...idea.evidence,
+              {
+                id: evidenceId,
+                label: extractedLabel,
+                strength: 0.68,
+              },
+            ],
+          };
+        }
+
+        if (extractionKind === 'assumption') {
+          if (idea.assumptions.some((assumption) => assumption.id === assumptionId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            assumptions: [
+              ...idea.assumptions,
+              {
+                id: assumptionId,
+                label: extractedLabel,
+                status: 'unverified',
+              },
+            ],
+          };
+        }
+
+        if (idea.risks.includes(riskLabel)) {
+          return idea;
+        }
+
+        return {
+          ...idea,
+          risks: [...idea.risks, riskLabel],
+        };
+      }),
+    );
+
+    addAuditEvent(
+      {
+        id: `audit-idea-discussion-extracted-${activeWorkflowIdea.id}-${normalizedMessageId}-${extractionKind}-${compactNow}`,
+        action: 'idea.discussion_extracted',
+        actor: message.authorName,
+        targetId: activeWorkflowIdea.id,
+        targetType: 'IdeaRecord',
+        summary: `${message.authorName} 将讨论消息提取为${ideaDiscussionExtractionLabelByKind[extractionKind]}：${extractedLabel}`,
+        createdAt: new Date().toISOString(),
+      },
+      { openPanel: false },
+    );
   };
 
   const applyChannelParticipantMutation = (result: ReturnType<typeof inviteHumanMemberToChannel>) => {
@@ -3689,6 +3784,7 @@ function App() {
             ownerCandidates={activeIdeaOwnerCandidates}
             onAssignOwner={handleAssignIdeaOwner}
             onCompleteResearch={handleCompleteIdeaResearch}
+            onExtractIdeaMessage={handleIdeaDiscussionMessageExtraction}
             onJoinChannel={handleJoinChannel}
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
@@ -6137,6 +6233,7 @@ function IdeaCenterView({
   ownerCandidates,
   onAssignOwner,
   onCompleteResearch,
+  onExtractIdeaMessage,
   onJoinChannel,
   onOpenPackage,
   onOrganizationScopeChange,
@@ -6168,6 +6265,7 @@ function IdeaCenterView({
   ownerCandidates: ChannelMember[];
   onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
+  onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
@@ -6245,19 +6343,20 @@ function IdeaCenterView({
         channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
         idea={selectedIdea}
         ideaDetail={ideaDetail}
-          connectorReceipt={connectorReceipt}
-          handoffOperationTimeline={handoffOperationTimeline}
-          handoffPayload={handoffPayload}
-          handoffTargetSystem={handoffTargetSystem}
-          postLaunchAnalysis={postLaunchAnalysis}
-          productionStatusRecord={productionStatusRecord}
-          ownerCandidates={ownerCandidates}
-          onAssignOwner={onAssignOwner}
-          onCompleteResearch={onCompleteResearch}
-          onOpenPackage={onOpenPackage}
-          onRunAiResearch={onRunAiResearch}
-          onSendIdeaMessage={onSendIdeaMessage}
-          onSelectTab={setActiveIdeaTab}
+        connectorReceipt={connectorReceipt}
+        handoffOperationTimeline={handoffOperationTimeline}
+        handoffPayload={handoffPayload}
+        handoffTargetSystem={handoffTargetSystem}
+        postLaunchAnalysis={postLaunchAnalysis}
+        productionStatusRecord={productionStatusRecord}
+        ownerCandidates={ownerCandidates}
+        onAssignOwner={onAssignOwner}
+        onCompleteResearch={onCompleteResearch}
+        onExtractIdeaMessage={onExtractIdeaMessage}
+        onOpenPackage={onOpenPackage}
+        onRunAiResearch={onRunAiResearch}
+        onSendIdeaMessage={onSendIdeaMessage}
+        onSelectTab={setActiveIdeaTab}
         researchDossier={researchDossier}
         reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
         reviewSession={reviewSession}
@@ -6354,6 +6453,34 @@ function IdeaDiscussionComposer({ onSendMessage }: { onSendMessage: (content: st
   );
 }
 
+function IdeaDiscussionMessageCard({
+  message,
+  onExtractMessage,
+}: {
+  message: ChannelMessage;
+  onExtractMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
+}) {
+  return (
+    <div className="idea-discussion-message-row" role="group" aria-label={`讨论消息：${message.content}`}>
+      <ChannelMessageBubble message={message} onOpenSummary={() => undefined} />
+      <div className="message-actions idea-extraction-actions" aria-label="提取讨论信号">
+        <button className="ghost-action" onClick={() => onExtractMessage(message, 'evidence')} type="button">
+          提取为证据
+        </button>
+        <button className="ghost-action" onClick={() => onExtractMessage(message, 'assumption')} type="button">
+          提取为假设
+        </button>
+        <button className="ghost-action" onClick={() => onExtractMessage(message, 'counter_evidence')} type="button">
+          提取为反证
+        </button>
+        <button className="ghost-action" onClick={() => onExtractMessage(message, 'risk')} type="button">
+          提取为风险
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function IdeaWorkspacePanel({
   activeTab,
   canCompleteResearch,
@@ -6369,6 +6496,7 @@ function IdeaWorkspacePanel({
   ownerCandidates,
   onAssignOwner,
   onCompleteResearch,
+  onExtractIdeaMessage,
   onOpenPackage,
   onRunAiResearch,
   onSendIdeaMessage,
@@ -6391,6 +6519,7 @@ function IdeaWorkspacePanel({
   ownerCandidates: ChannelMember[];
   onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
+  onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onOpenPackage: () => void;
   onRunAiResearch: () => void;
   onSendIdeaMessage: (content: string) => void;
@@ -6466,7 +6595,11 @@ function IdeaWorkspacePanel({
         <div className="idea-discussion-workspace">
           <div className="message-stream im-stream compact-list">
             {ideaDetail.discussion.messages.map((message) => (
-              <ChannelMessageBubble key={message.id} message={message} onOpenSummary={() => undefined} />
+              <IdeaDiscussionMessageCard
+                key={message.id}
+                message={message}
+                onExtractMessage={onExtractIdeaMessage}
+              />
             ))}
             <article className="message">
               <div className="avatar">{ownerName.slice(0, 1)}</div>
