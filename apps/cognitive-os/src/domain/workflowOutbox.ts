@@ -229,6 +229,7 @@ export function createActionApprovalOutboxItem(
   approver: string,
   decision: 'approve' | 'reject',
   now = new Date(0).toISOString(),
+  options: { channelId?: string } = {},
 ): WorkflowOutboxItem {
   return createOutboxItem({
     idSuffix: action.id,
@@ -243,9 +244,12 @@ export function createActionApprovalOutboxItem(
       actionId: action.id,
       actionTitle: action.title,
       approver,
+      ...(options.channelId ? { channelId: options.channelId } : {}),
       decision,
       riskLevel: action.riskLevel,
       priority: action.priority,
+      targetId: action.id,
+      targetType: 'ActionItem',
     },
   });
 }

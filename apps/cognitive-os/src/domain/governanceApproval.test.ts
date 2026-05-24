@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { applyGovernanceApprovalDecision } from './governanceApproval';
-import { createGovernanceApprovalOutboxItem, createKnowledgeCallbackReviewOutboxItem } from './workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from './types';
+import {
+  createActionApprovalOutboxItem,
+  createGovernanceApprovalOutboxItem,
+  createKnowledgeCallbackReviewOutboxItem,
+} from './workflowOutbox';
+import type { ActionItem, KnowledgeInteractionRecord, Signal } from './types';
 
 describe('governance approval decisions', () => {
   it('executes a blocked channel invitation when a channel admin approves it', () => {
@@ -187,6 +191,52 @@ describe('governance approval decisions', () => {
       targetId: interactionRecord.id,
       targetType: 'KnowledgeInteractionRecord',
     });
+  });
+
+  it('approves a high-risk action approval request and marks the action approved', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-high-risk-2026-05-24',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      '销售负责人',
+      'approve',
+      '2026-05-22T10:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        actions: [action],
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    expect(result.snapshot.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Approved',
+    });
+    expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
+      status: 'succeeded',
+      payload: expect.objectContaining({
+        approvalDecision: 'approved',
+        reviewedBy: '销售负责人',
+      }),
+    });
+    expect(result.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_approved',
+      'action.approved',
+    ]);
   });
 
   it('requires a rejection reason before closing a blocked governance request', () => {

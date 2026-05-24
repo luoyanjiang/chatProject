@@ -144,7 +144,9 @@ export function applyCognitiveDiffActionPromotion({
     },
     effects: [{ type: 'open_view', view: 'actions' }],
     idempotentReplay: exists,
-    outboxItems: !exists && requiresApproval ? [createActionApprovalOutboxItem(action, actor, 'approve')] : [],
+    outboxItems: !exists && requiresApproval
+      ? [createActionApprovalOutboxItem(action, actor, 'approve', new Date(0).toISOString(), { channelId: diff.channelId })]
+      : [],
   };
 }
 

@@ -6,6 +6,7 @@ import {
   type ChannelParticipantMutationResult,
 } from './channelParticipants';
 import type { CognitiveOsSnapshot } from './mockApi';
+import { transitionActionItem } from './selectors';
 import type { AuditEvent, ChannelMember, ChannelMessage } from './types';
 import { transitionWorkflowOutboxItem, type WorkflowOutboxItem } from './workflowOutbox';
 
@@ -81,6 +82,8 @@ const buildApprovalAuditEvent = ({
   const auditTargetType =
     item.sourceType === 'KnowledgeInteractionRecord'
       ? 'KnowledgeInteractionRecord'
+      : item.sourceType === 'ActionItem'
+        ? 'ActionItem'
       : targetType === 'ChannelMember'
         ? 'ChannelMember'
         : 'Channel';
@@ -101,9 +104,43 @@ const buildApprovalAuditEvent = ({
 };
 
 const supportedApprovalSourceTypes = new Set<WorkflowOutboxItem['sourceType']>([
+  'ActionItem',
   'GovernanceDecision',
   'KnowledgeInteractionRecord',
 ]);
+
+const applyActionItemReview = (
+  snapshot: CognitiveOsSnapshot,
+  item: WorkflowOutboxItem,
+  actor: ChannelMember,
+  decision: GovernanceApprovalDecision,
+  now: string,
+): {
+  auditEvent: AuditEvent;
+  snapshot: CognitiveOsSnapshot;
+} => {
+  const actionId = payloadText(item.payload, 'actionId') ?? item.sourceId;
+  const action = snapshot.actions.find((record) => record.id === actionId);
+
+  if (!action) {
+    throw new Error('Action approval target was not found.');
+  }
+
+  const result = transitionActionItem(action, decision, actor.name);
+  const auditEvent: AuditEvent = {
+    ...result.auditEvent,
+    id: `audit-${item.id}-action-${decision}-${compactTimestamp(now)}`,
+    createdAt: now,
+  };
+
+  return {
+    auditEvent,
+    snapshot: {
+      ...snapshot,
+      actions: snapshot.actions.map((record) => (record.id === action.id ? result.item : record)),
+    },
+  };
+};
 
 const applyKnowledgeInteractionReview = (
   snapshot: CognitiveOsSnapshot,
@@ -286,7 +323,9 @@ export function applyGovernanceApprovalDecision({
     throw new Error('Governance approval request is already closed.');
   }
 
-  const channelId = payloadText(item.payload, 'channelId');
+  const channelId =
+    payloadText(item.payload, 'channelId') ??
+    (item.sourceType === 'ActionItem' ? snapshot.uiState.selectedChannelId : undefined);
   const actor = snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
 
   if (!actor?.isAdmin) {
@@ -307,6 +346,20 @@ export function applyGovernanceApprovalDecision({
     now,
     rejectionReason: normalizedRejectionReason,
   });
+
+  if (item.sourceType === 'ActionItem') {
+    const actionReview = applyActionItemReview(snapshot, item, actor, decision, now);
+
+    return {
+      auditEvents: [approvalAuditEvent, actionReview.auditEvent],
+      outboxItem: closedItem,
+      snapshot: {
+        ...actionReview.snapshot,
+        workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+        auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent, actionReview.auditEvent]),
+      },
+    };
+  }
 
   if (item.sourceType === 'KnowledgeInteractionRecord') {
     const snapshotWithKnowledgeReview = applyKnowledgeInteractionReview(snapshot, item, decision, now);
