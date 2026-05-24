@@ -609,7 +609,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
       resources: ['channel_members', 'actions', 'audit_events'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
-        'POST /api/approvals/high-risk-actions',
+        'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         'GET /api/workspaces/:workspaceId/audit-events',
       ],
       notes: ['治理 API 负责频道管理员确认、AI 角色权限、跨频道推荐许可和高风险审批链。'],

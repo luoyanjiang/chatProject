@@ -132,7 +132,7 @@ GET /api/workflow-outbox/worker-runs
 POST /api/agent-runs
 POST /api/human-approval-records
 GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy
-POST /api/approvals/high-risk-actions
+POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision
 GET /api/health
 GET /api/workspaces/:workspaceId/backend-resources
 POST /api/connectors/generic/projects

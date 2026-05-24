@@ -404,7 +404,7 @@ describe('backend resource boundary', () => {
           capability: 'governance',
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
-            'POST /api/approvals/high-risk-actions',
+            'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
           ]),
         }),
       ]),
