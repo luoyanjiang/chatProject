@@ -24,7 +24,7 @@ import {
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
-import type { ActionItem, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
+import type { ActionItem, CognitiveDiff, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   createKnowledgeCallbackSignature,
@@ -3003,6 +3003,95 @@ describe('cognitive os backend service', () => {
       status: 'NeedsHuman',
     });
     expect(legacySnapshot.workflowOutboxItems).toHaveLength(0);
+  });
+
+  it('persists approved Daily Diff action to Idea promotion through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-backend-idea-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.92,
+      evidenceCount: 11,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const action: ActionItem = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      actions: [action],
+      cognitiveDiffs: [diff],
+      ideas: snapshot.ideas.filter((idea) => idea.id !== `idea-${diff.id}`),
+      knowledgeCandidates: [],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-action-idea-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-action-idea-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-idea-resource/commands/approved-action-idea-promotion', {
+        actionId: action.id,
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-action-idea-resource', 'actions');
+    const resourceIdeas = await resourceRepository.list('ws-action-idea-resource', 'ideas');
+    const resourceKnowledgeCandidates = await resourceRepository.list(
+      'ws-action-idea-resource',
+      'knowledge_candidates',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-action-idea-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(payload.snapshot.ideas.find((idea) => idea.id === `idea-${diff.id}`)).toMatchObject({
+      sourceChannelId: 'channel-sales',
+      status: 'Raw Idea',
+      title: diff.title,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'cognitive_diff.idea_created',
+      targetId: `idea-${diff.id}`,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-action-idea-promotion-${action.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(resourceIdeas.find((idea) => idea.id === `idea-${diff.id}`)).toMatchObject({
+      title: diff.title,
+    });
+    expect(resourceKnowledgeCandidates.find((item) => item.id === `kc-idea-${diff.id}`)).toMatchObject({
+      type: 'IdeaRecord',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.idea_created');
   });
 
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {

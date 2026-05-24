@@ -234,6 +234,11 @@ describe('cognitive os backend api client', () => {
     });
 
     await commandApi.runCommand({
+      type: 'approved_action_idea_promotion',
+      actionId: 'action-diff-channel-sales-2026-05-24',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
       type: 'channel_idea_candidate_review',
       channelId: 'channel-sales',
       decision: 'accept',
@@ -283,6 +288,14 @@ describe('cognitive os backend api client', () => {
     });
 
     expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/approved-action-idea-promotion',
+        method: 'POST',
+        body: {
+          actionId: 'action-diff-channel-sales-2026-05-24',
+          actor: '销售负责人',
+        },
+      },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/channel-idea-candidate-review',
         method: 'POST',

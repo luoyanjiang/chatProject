@@ -65,6 +65,11 @@ export interface CognitiveOsClientApiOptions {
 
 export type CognitiveOsBackendWorkflowCommand =
   | {
+      type: 'approved_action_idea_promotion';
+      actionId: string;
+      actor?: string;
+    }
+  | {
       type: 'action_decision';
       actionId: string;
       channelId?: string;
@@ -533,6 +538,7 @@ const snapshotPath = (baseUrl: string, workspaceId: string) =>
 
 const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsBackendWorkflowCommand) => {
   const endpointByType: Record<CognitiveOsBackendWorkflowCommand['type'], string> = {
+    approved_action_idea_promotion: 'approved-action-idea-promotion',
     action_decision: 'action-decision',
     channel_knowledge_packet_review: 'channel-knowledge-packet-review',
     channel_idea_candidate_review: 'channel-idea-candidate-review',
@@ -635,6 +641,13 @@ const postLaunchReviewPath = (
   )}?targetSystem=${encodeURIComponent(targetSystem)}`;
 
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
+  if (command.type === 'approved_action_idea_promotion') {
+    return {
+      actionId: command.actionId,
+      actor: command.actor,
+    };
+  }
+
   if (command.type === 'action_decision') {
     return {
       actionId: command.actionId,

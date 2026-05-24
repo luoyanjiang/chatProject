@@ -80,4 +80,68 @@ describe('App Daily Diff action promotion', () => {
       });
     });
   });
+
+  it('turns an approved Daily Diff action into an Idea from the action queue', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-approved-idea-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.91,
+      evidenceCount: 11,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const action = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: [action, ...snapshot.actions],
+        cognitiveDiffs: [diff, ...snapshot.cognitiveDiffs],
+        ideas: snapshot.ideas.filter((idea) => idea.id !== `idea-${diff.id}`),
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelSmartLink: 'actions',
+          activeView: 'actions',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByText(`确认 Daily Diff：${diff.title}`);
+    await userEvent.click(await screen.findByRole('button', { name: /转为 Idea/ }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{ id: string; status: string }>;
+        ideas?: Array<{ id: string; sourceChannelId: string; status: string; title: string }>;
+        knowledgeCandidates?: Array<{ id: string; type: string }>;
+        uiState?: { activeView?: string; selectedIdeaId?: string };
+      };
+      expect(saved.actions?.find((item) => item.id === action.id)).toMatchObject({
+        status: 'Completed',
+      });
+      expect(saved.ideas?.find((idea) => idea.id === `idea-${diff.id}`)).toMatchObject({
+        sourceChannelId: 'channel-sales',
+        status: 'Raw Idea',
+        title: diff.title,
+      });
+      expect(saved.knowledgeCandidates?.find((item) => item.id === `kc-idea-${diff.id}`)).toMatchObject({
+        type: 'IdeaRecord',
+      });
+      expect(saved.uiState).toMatchObject({
+        activeView: 'ideas',
+        selectedIdeaId: `idea-${diff.id}`,
+      });
+    });
+  });
 });

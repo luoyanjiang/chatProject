@@ -227,6 +227,7 @@ import {
 } from './domain/selectors';
 import {
   applyActionDecision,
+  applyApprovedActionIdeaPromotion,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyCognitiveDiffActionPromotion,
@@ -1624,15 +1625,21 @@ function App() {
   };
 
   const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
+    let focusIdeaId: string | undefined;
+
     effects.forEach((effect) => {
       if (effect.type === 'focus_idea') {
-        setSelectedIdeaId(effect.ideaId);
+        focusIdeaId = effect.ideaId;
       }
 
       if (effect.type === 'open_view') {
-        openWorkspaceView(effect.view);
+        openWorkspaceView(effect.view, focusIdeaId ? { focusIdeaId } : undefined);
       }
     });
+
+    if (focusIdeaId) {
+      setSelectedIdeaId(focusIdeaId);
+    }
   };
 
   const runBackendWorkflowCommand = (command: CognitiveOsBackendWorkflowCommand) => {
@@ -2250,6 +2257,46 @@ function App() {
           resourceTable: 'actions/audit_events',
         },
       );
+    }
+  };
+
+  const handlePromoteApprovedActionToIdea = (actionId: string) => {
+    const action = actions.find((item) => item.id === actionId);
+    const diffId = actionId.startsWith('action-') ? actionId.replace(/^action-/, '') : undefined;
+    const diff = diffId ? cognitiveDiffRows.find((item) => item.id === diffId) : undefined;
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!action || !diff || !actor) {
+      return;
+    }
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'approved_action_idea_promotion',
+        actionId,
+        actor: actor.name,
+      })
+    ) {
+      return;
+    }
+
+    try {
+      const result = applyApprovedActionIdeaPromotion({
+        action,
+        actions,
+        actor: actor.name,
+        diff,
+        ideaRows,
+        knowledgeCandidates,
+      });
+
+      setActions(result.patch.actions);
+      setIdeaRows(result.patch.ideaRows);
+      setKnowledgeCandidates(result.patch.knowledgeCandidates);
+      applyWorkflowEffects(result.effects);
+      addAuditEvent(result.auditEvent, { openPanel: false });
+    } catch {
+      return;
     }
   };
 
@@ -3437,6 +3484,7 @@ function App() {
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+            onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
             onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
             onRemoveMember={handleRemoveChannelMember}
             onSelectTab={handleChannelTabSelect}
@@ -3471,9 +3519,11 @@ function App() {
         {activeView === 'actions' && (
           <ActionQueueView
             actions={visibleActions}
+            cognitiveDiffs={cognitiveDiffRows}
             riskFilter={riskFilter}
             setRiskFilter={setRiskFilter}
             onDecision={handleActionDecision}
+            onPromoteToIdea={handlePromoteApprovedActionToIdea}
           />
         )}
         {activeView === 'ideas' && channelScopedIdeas.length === 0 && (
@@ -4019,6 +4069,7 @@ function ChannelsView({
   onDecideInvitation,
   onInviteMember,
   onQueueExternalScanJob,
+  onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onRemoveMember,
   onSelectTab,
@@ -4051,6 +4102,7 @@ function ChannelsView({
   ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
@@ -4741,6 +4793,7 @@ function ChannelsView({
             onCreateExternalSource={onCreateExternalSource}
             onCreateDailyDiff={onCreateDailyDiff}
             onQueueExternalScanJob={onQueueExternalScanJob}
+            onPromoteApprovedActionToIdea={onPromoteApprovedActionToIdea}
             onPromoteDailyDiffAction={onPromoteDailyDiffAction}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
@@ -4771,6 +4824,7 @@ function ChannelSmartPanel({
   onCreateExternalSource,
   onCreateDailyDiff,
   onQueueExternalScanJob,
+  onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -4793,6 +4847,7 @@ function ChannelSmartPanel({
   onCreateExternalSource: () => void;
   onCreateDailyDiff: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -4800,6 +4855,8 @@ function ChannelSmartPanel({
   topics: Topic[];
   workspace: ChannelWorkspace;
 }) {
+  const diffIds = new Set(diffs.map((diff) => diff.id));
+
   if (activeTab === 'ideas') {
     return (
       <>
@@ -4863,6 +4920,11 @@ function ChannelSmartPanel({
             <article className="smart-mini-row" key={action.id}>
               <strong>{action.title}</strong>
               <span>{action.status} · {action.priority} · {action.riskLevel}</span>
+              {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
+                <button className="primary-action compact" onClick={() => onPromoteApprovedActionToIdea(action.id)} type="button">
+                  转为 Idea
+                </button>
+              )}
             </article>
           ))}
         </div>
@@ -5688,15 +5750,21 @@ function OpportunityRadarView({
 
 function ActionQueueView({
   actions,
+  cognitiveDiffs,
   riskFilter,
   setRiskFilter,
   onDecision,
+  onPromoteToIdea,
 }: {
   actions: ActionItem[];
+  cognitiveDiffs: CognitiveDiff[];
   riskFilter: RiskLevel;
   setRiskFilter: (riskLevel: RiskLevel) => void;
   onDecision: (actionId: string, decision: 'approve' | 'reject') => void;
+  onPromoteToIdea: (actionId: string) => void;
 }) {
+  const diffIds = new Set(cognitiveDiffs.map((diff) => diff.id));
+
   return (
     <section className="panel full-panel">
       <PanelHeader icon={ListChecks} title="AI 行动队列" detail="自动触发动作的治理入口" />
@@ -5732,6 +5800,13 @@ function ActionQueueView({
                 </button>
                 <button className="ghost-action" onClick={() => onDecision(action.id, 'reject')} type="button">
                   驳回
+                </button>
+              </div>
+            )}
+            {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
+              <div className="workflow-actions">
+                <button className="primary-action compact" onClick={() => onPromoteToIdea(action.id)} type="button">
+                  转为 Idea
                 </button>
               </div>
             )}

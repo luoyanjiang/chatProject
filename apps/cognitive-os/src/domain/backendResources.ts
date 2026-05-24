@@ -549,6 +549,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
         'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
         'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+        'POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
         'GET /api/workspaces/:workspaceId/channels/:channelId/project-packages',
         'POST /api/workspaces/:workspaceId/commands/project-submit',
         'POST /api/workspaces/:workspaceId/commands/project-approve',

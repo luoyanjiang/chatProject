@@ -16,6 +16,7 @@ import {
 } from './selectors';
 import {
   applyActionDecision,
+  applyApprovedActionIdeaPromotion,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyCognitiveDiffActionPromotion,
@@ -194,6 +195,74 @@ describe('workflow commands', () => {
       }),
     ]);
     expect(promotedAgain.outboxItems).toEqual([]);
+  });
+
+  it('turns an approved Daily Diff action into an idea candidate idempotently', () => {
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-budget-committee-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.92,
+      evidenceCount: 11,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const action: ActionItem = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+
+    const promoted = applyApprovedActionIdeaPromotion({
+      action,
+      actions: [action],
+      actor: '销售负责人',
+      diff,
+      ideaRows: [],
+      knowledgeCandidates: [],
+    });
+    const promotedAgain = applyApprovedActionIdeaPromotion({
+      action: promoted.patch.actions[0],
+      actions: promoted.patch.actions,
+      actor: '销售负责人',
+      diff,
+      ideaRows: promoted.patch.ideaRows,
+      knowledgeCandidates: promoted.patch.knowledgeCandidates,
+    });
+
+    expect(promoted.patch.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Completed',
+    });
+    expect(promoted.patch.ideaRows).toHaveLength(1);
+    expect(promoted.patch.ideaRows[0]).toMatchObject({
+      id: `idea-${diff.id}`,
+      sourceChannelId: 'channel-sales',
+      status: 'Raw Idea',
+      title: diff.title,
+    });
+    expect(promoted.patch.knowledgeCandidates).toEqual([
+      expect.objectContaining({
+        id: `kc-idea-${diff.id}`,
+        reviewStatus: 'pending_human_review',
+        targetZone: '候选区',
+        type: 'IdeaRecord',
+      }),
+    ]);
+    expect(promoted.auditEvent).toMatchObject({
+      action: 'cognitive_diff.idea_created',
+      targetId: `idea-${diff.id}`,
+      targetType: 'IdeaRecord',
+    });
+    expect(promoted.effects).toEqual([
+      { type: 'focus_idea', ideaId: `idea-${diff.id}` },
+      { type: 'open_view', view: 'ideas' },
+    ]);
+    expect(promotedAgain.patch.ideaRows.filter((idea) => idea.id === `idea-${diff.id}`)).toHaveLength(1);
+    expect(promotedAgain.patch.knowledgeCandidates.filter((item) => item.id === `kc-idea-${diff.id}`)).toHaveLength(1);
+    expect(promotedAgain.idempotentReplay).toBe(true);
   });
 
   it('accepts a channel idea candidate and returns an idempotent state patch plus navigation effects', () => {

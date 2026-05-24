@@ -37,6 +37,7 @@ import {
 } from '../src/domain/workflowOutbox';
 import {
   applyActionDecision,
+  applyApprovedActionIdeaPromotion,
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
   applyIdeaResearchCompletion,
@@ -540,6 +541,30 @@ const loadActionDecisionSnapshot = async (
     auditEvents,
     channelMembers,
     workflowOutboxItems,
+  };
+};
+
+const loadApprovedActionIdeaPromotionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, cognitiveDiffs, ideas, knowledgeCandidates] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'cognitive_diffs'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    cognitiveDiffs,
+    ideas,
+    knowledgeCandidates,
   };
 };
 
@@ -1370,6 +1395,65 @@ const persistActionDecisionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-action-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistApprovedActionIdeaPromotionResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyApprovedActionIdeaPromotion>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+  const idea = result.patch.ideaRows.find((item) => item.id === result.auditEvent.targetId);
+  const knowledgeCandidate = idea
+    ? result.patch.knowledgeCandidates.find((item) => item.id === `kc-${idea.id}`)
+    : undefined;
+
+  if (!action || !idea || !knowledgeCandidate) {
+    throw new Error(`Approved action ${actionId} did not produce a complete Idea promotion result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-action-idea-promotion-${actionId}`,
+    idempotencyKey: `resource-batch:action-idea-promotion:${workspaceId}:${actionId}`,
+    operation: '将已批准行动升级为 Idea',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-knowledge-candidate-${knowledgeCandidate.id}`,
+        'knowledge_candidates',
+        knowledgeCandidate,
+        knowledgeCandidate.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -3949,6 +4033,75 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Action decision failed.' }, 400);
+        }
+      }
+
+      const approvedActionIdeaPromotionMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/approved-action-idea-promotion$/,
+      );
+      if (approvedActionIdeaPromotionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actionId?: string;
+          actor?: string;
+        }>(request);
+
+        if (!body?.actionId) {
+          return jsonResponse({ error: 'actionId is required.' }, 400);
+        }
+
+        const workspaceId = approvedActionIdeaPromotionMatch[1];
+        const snapshot = await loadApprovedActionIdeaPromotionSnapshot(resourceRepository, store, workspaceId);
+        const action = snapshot.actions.find((item) => item.id === body.actionId);
+        const diffId = body.actionId.startsWith('action-') ? body.actionId.replace(/^action-/, '') : undefined;
+        const diff = diffId ? snapshot.cognitiveDiffs.find((item) => item.id === diffId) : undefined;
+
+        if (!action) {
+          return jsonResponse({ error: `Action ${body.actionId} was not found.` }, 404);
+        }
+
+        if (!diff) {
+          return jsonResponse({ error: `Daily Diff for ${body.actionId} was not found.` }, 404);
+        }
+
+        const result = applyApprovedActionIdeaPromotion({
+          action,
+          actions: snapshot.actions,
+          actor: body.actor ?? 'channel-admin',
+          diff,
+          ideaRows: snapshot.ideas,
+          knowledgeCandidates: snapshot.knowledgeCandidates,
+        });
+
+        try {
+          const receipt = await persistApprovedActionIdeaPromotionResources({
+            actionId: body.actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Action Idea promotion failed.' }, 400);
         }
       }
 

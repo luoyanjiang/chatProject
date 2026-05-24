@@ -107,6 +107,36 @@ const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => (
   targetZone: '候选区',
 });
 
+const createIdeaFromApprovedDiffAction = (diff: CognitiveDiff, action: ActionItem): IdeaRecord => ({
+  id: `idea-${diff.id}`,
+  title: diff.title,
+  status: 'Raw Idea',
+  ownerName: undefined,
+  summary: `${diff.suggestedAction} 来自 Daily Diff，已有 ${diff.evidenceCount} 条证据，置信度 ${Math.round(
+    diff.confidence * 100,
+  )}%。`,
+  sourceChannelId: diff.channelId,
+  relatedTopicIds: [],
+  evidence: [
+    {
+      id: `ev-${diff.id}`,
+      label: `Daily Diff：${diff.title}，证据 ${diff.evidenceCount} 条`,
+      strength: diff.confidence,
+    },
+  ],
+  assumptions: [
+    {
+      id: `asm-${diff.id}`,
+      label: `${action.title} 可以转化为可验证的业务机会`,
+      status: 'unverified',
+    },
+  ],
+  successMetrics: ['Idea 可行性调研通过率', '相关频道反馈质量'],
+  risks: ['证据来自 Daily Diff 聚合，需要 Owner 在 Idea 详情页补充反例、边界和量化影响。'],
+  knowledgeLinks: [`cognitive-diff:${diff.id}`],
+  productType: '运营实验型',
+});
+
 export function applyCognitiveDiffActionPromotion({
   actions,
   actor,
@@ -147,6 +177,65 @@ export function applyCognitiveDiffActionPromotion({
     outboxItems: !exists && requiresApproval
       ? [createActionApprovalOutboxItem(action, actor, 'approve', new Date(0).toISOString(), { channelId: diff.channelId })]
       : [],
+  };
+}
+
+export function applyApprovedActionIdeaPromotion({
+  action,
+  actions,
+  actor,
+  diff,
+  ideaRows,
+  knowledgeCandidates,
+}: {
+  action: ActionItem;
+  actions: ActionItem[];
+  actor: string;
+  diff: CognitiveDiff;
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}> {
+  if (action.id !== `action-${diff.id}`) {
+    throw new Error('Action does not belong to the provided Daily Diff.');
+  }
+
+  if (action.status !== 'Approved' && action.status !== 'Completed') {
+    throw new Error('Only approved Daily Diff actions can be promoted to Idea.');
+  }
+
+  const idea = createIdeaFromApprovedDiffAction(diff, action);
+  const completedAction: ActionItem = {
+    ...action,
+    status: 'Completed',
+  };
+  const ideaExists = ideaRows.some((item) => item.id === idea.id);
+  const knowledgeCandidate = createIdeaKnowledgeCandidate(idea);
+
+  return {
+    patch: {
+      actions: actions.map((item) => (item.id === action.id ? completedAction : item)),
+      ideaRows: upsertById(ideaRows, idea),
+      knowledgeCandidates: upsertById(knowledgeCandidates, knowledgeCandidate),
+    },
+    auditEvent: {
+      id: `audit-cognitive-diff-idea-created-${diff.id}`,
+      action: 'cognitive_diff.idea_created',
+      actor,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+      summary: `${actor}将已批准的 Daily Diff 行动升级为 Idea：${idea.title}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    idempotentReplay: ideaExists,
+    outboxItems: [],
   };
 }
 

@@ -368,6 +368,7 @@ describe('backend resource boundary', () => {
             'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
             'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
             'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+            'POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
             'POST /api/workspaces/:workspaceId/commands/project-approve',
             'POST /api/workspaces/:workspaceId/commands/learning-impact',
           ]),
