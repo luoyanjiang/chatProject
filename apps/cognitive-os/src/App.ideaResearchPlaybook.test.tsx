@@ -71,4 +71,73 @@ describe('App idea research playbook', () => {
       );
     });
   });
+
+  it('shows actionable research tasks and queues one into the action list', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+
+    const taskPanel = await screen.findByRole('group', { name: 'Playbook 调研任务' });
+    expect(within(taskPanel).getByText('市场格局研究：行业化 ROI 证明材料')).toBeTruthy();
+    expect(within(taskPanel).getAllByText(/知识平台/).length).toBeGreaterThan(0);
+    expect(within(taskPanel).getAllByText(/外部扫描/).length).toBeGreaterThan(0);
+
+    await userEvent.click(within(taskPanel).getAllByRole('button', { name: '加入调研队列' })[0]);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{
+          id: string;
+          origin?: { ideaId?: string; playbookId?: string; researchTaskId?: string; sourceRefs?: string[]; type?: string };
+          status: string;
+          title: string;
+        }>;
+        auditEvents?: Array<{ action: string; targetType: string }>;
+      };
+      expect(saved.actions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            origin: expect.objectContaining({
+              ideaId: idea.id,
+              playbookId: 'business-feasibility-deep-dive',
+              researchTaskId: expect.stringMatching(/^research-task-/),
+              sourceRefs: expect.arrayContaining([
+                `idea:${idea.id}`,
+                'research-playbook:business-feasibility-deep-dive',
+                'external-scan-digest:channel-sales',
+              ]),
+              type: 'ResearchPlaybookTask',
+            }),
+            status: 'Suggested',
+            title: expect.stringContaining('执行调研任务：市场格局研究'),
+          }),
+        ]),
+      );
+      expect(saved.auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'research_playbook_task.action_queued',
+            targetType: 'ActionItem',
+          }),
+        ]),
+      );
+    });
+  });
 });

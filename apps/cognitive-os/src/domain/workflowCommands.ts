@@ -20,6 +20,7 @@ import {
   type WorkflowOutboxItem,
 } from './workflowOutbox';
 import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
+import { buildResearchPlaybookTaskAction, type ResearchPlaybookTask } from './researchPlaybooks';
 import type { CognitiveOsSnapshot } from './mockApi';
 import {
   handleKnowledgePlatformCallback,
@@ -212,6 +213,43 @@ export function applyValidationExperimentActionQueue({
       targetId: action.id,
       targetType: 'ActionItem',
       summary: `${actor} 将验证实验加入行动队列：${card.title}`,
+      createdAt: now,
+    },
+    effects: [],
+    idempotentReplay: exists,
+    outboxItems: [],
+  };
+}
+
+export function applyResearchPlaybookTaskActionQueue({
+  actions,
+  actor,
+  idea,
+  now = new Date(0).toISOString(),
+  task,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+  task: ResearchPlaybookTask;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const action = buildResearchPlaybookTaskAction({ idea, task });
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-research-playbook-task-action-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'research_playbook_task.action_queued',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor} 将 Playbook 调研任务加入行动队列：${task.title}`,
       createdAt: now,
     },
     effects: [],

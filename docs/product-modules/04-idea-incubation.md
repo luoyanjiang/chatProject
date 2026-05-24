@@ -97,6 +97,8 @@ Idea 讨论页采用 IM 形态，消息写回来源频道的 `ChannelMessage`，
 
 AI 辅助调研必须生成可回放的 `AgentRuntimeRun`。本地模式下也要写入 `agentRuntimeRuns`，记录 `taskKind=idea_research`、输入 Idea/证据/知识引用/`research-playbook:*` 和输出调研 dossier；后端模式下走 Agent Runtime API 持久化。`research-playbook:*` 表示本次调研采用的研究技能组合，例如商业可行性深评估、轻量机会初筛、技术可行性评估或反方审查。
 
+AI 调研页会根据 Playbook 生成调研任务队列。任务可以单独加入行动队列，形成 `ResearchPlaybookTask` 来源的 `ActionItem`，用于追踪外部扫描、知识平台查询、本体对齐、项目/业务数据验证和人工确认。
+
 频道成员反馈：
 
 ```text

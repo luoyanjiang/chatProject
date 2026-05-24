@@ -1,12 +1,62 @@
 import type {
+  ActionItem,
   IdeaRecord,
   IdeaResearchDossier,
   IdeaResearchPlaybookSnapshot,
+  Priority,
   ResearchPlaybookTemplate,
+  ResearchSkillAllowedTool,
+  ResearchSkillCategory,
   ResearchSkillTemplate,
+  RiskLevel,
 } from './types';
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter(Boolean))];
+
+export type ResearchSourceRouteKind =
+  | 'knowledge_platform'
+  | 'external_scan'
+  | 'ontology_context'
+  | 'project_data'
+  | 'human_review';
+
+export interface ResearchSourceRoute {
+  kind: ResearchSourceRouteKind;
+  label: string;
+  inputRef: string;
+  query: string;
+  permission: 'channel_scoped' | 'requires_admin_confirmation' | 'human_confirmed';
+}
+
+export interface ResearchPlaybookTask {
+  id: string;
+  playbookId: string;
+  skillId: string;
+  skillName: string;
+  category: ResearchSkillCategory;
+  title: string;
+  summary: string;
+  ownerRole: string;
+  priority: Priority;
+  riskLevel: RiskLevel;
+  sourceRoutes: ResearchSourceRoute[];
+  inputRefs: string[];
+  outputRefs: string[];
+  acceptanceCriteria: string[];
+  requiresHumanApproval: boolean;
+}
+
+export interface ResearchPlaybookExecutionPlan {
+  id: string;
+  ideaId: string;
+  dossierId: string;
+  playbookId: string;
+  title: string;
+  status: 'planned';
+  tasks: ResearchPlaybookTask[];
+  sourceCoverage: Record<ResearchSourceRouteKind, number>;
+  humanApprovalRequired: boolean;
+}
 
 const researchSkills: ResearchSkillTemplate[] = [
   {
@@ -235,5 +285,178 @@ export function buildIdeaResearchPlaybookSnapshot(
       ...playbook.safetyNotes,
       ...selectedSkills.flatMap((skill) => skill.safetyNotes),
     ]),
+  };
+}
+
+const sourceRouteLabelByTool: Record<ResearchSkillAllowedTool, string> = {
+  external_scan_digest: '外部扫描摘要',
+  human_review: '人工确认',
+  internal_knowledge: '知识平台',
+  ontology_context: '领域本体',
+  project_data: '项目/业务数据',
+};
+
+const sourceRouteKindByTool: Record<ResearchSkillAllowedTool, ResearchSourceRouteKind> = {
+  external_scan_digest: 'external_scan',
+  human_review: 'human_review',
+  internal_knowledge: 'knowledge_platform',
+  ontology_context: 'ontology_context',
+  project_data: 'project_data',
+};
+
+const sourceRoutePermissionByTool: Record<ResearchSkillAllowedTool, ResearchSourceRoute['permission']> = {
+  external_scan_digest: 'requires_admin_confirmation',
+  human_review: 'human_confirmed',
+  internal_knowledge: 'channel_scoped',
+  ontology_context: 'channel_scoped',
+  project_data: 'requires_admin_confirmation',
+};
+
+const ownerRoleByCategory: Record<ResearchSkillCategory, string> = {
+  counter_evidence: 'AI 反方审查员',
+  evidence_review: 'AI 研究员',
+  feasibility_scorecard: 'AI 项目转译员',
+  hypothesis_generation: 'AI 研究员',
+  market_landscape: 'AI 研究员',
+  source_router: 'AI 本体联络员',
+};
+
+const priorityByCategory: Record<ResearchSkillCategory, Priority> = {
+  counter_evidence: 'P1',
+  evidence_review: 'P1',
+  feasibility_scorecard: 'P1',
+  hypothesis_generation: 'P1',
+  market_landscape: 'P1',
+  source_router: 'P2',
+};
+
+const routeInputRef = ({
+  dossier,
+  idea,
+  tool,
+}: {
+  dossier: IdeaResearchDossier;
+  idea: IdeaRecord;
+  tool: ResearchSkillAllowedTool;
+}) => {
+  if (tool === 'external_scan_digest') return `external-scan-digest:${idea.sourceChannelId}`;
+  if (tool === 'human_review') return `human-review:${idea.ownerName ?? 'idea-owner'}`;
+  if (tool === 'ontology_context') return `ontology-context:${idea.sourceChannelId}`;
+  if (tool === 'project_data') return `project-data:${dossier.targetProjectPackageId}`;
+
+  return idea.knowledgeLinks[0] ? `knowledge:${idea.knowledgeLinks[0]}` : `knowledge-query:${idea.id}`;
+};
+
+const buildSourceRoutes = ({
+  dossier,
+  idea,
+  skill,
+}: {
+  dossier: IdeaResearchDossier;
+  idea: IdeaRecord;
+  skill: IdeaResearchPlaybookSnapshot['skillSnapshots'][number];
+}): ResearchSourceRoute[] =>
+  skill.allowedTools.map((tool) => ({
+    kind: sourceRouteKindByTool[tool],
+    label: sourceRouteLabelByTool[tool],
+    inputRef: routeInputRef({ dossier, idea, tool }),
+    query: `围绕“${idea.title}”执行${skill.name}，输出${skill.outputRefs.length}类结果。`,
+    permission: sourceRoutePermissionByTool[tool],
+  }));
+
+const emptySourceCoverage = (): Record<ResearchSourceRouteKind, number> => ({
+  external_scan: 0,
+  human_review: 0,
+  knowledge_platform: 0,
+  ontology_context: 0,
+  project_data: 0,
+});
+
+export function buildResearchPlaybookExecutionPlan({
+  dossier,
+  idea,
+}: {
+  dossier: IdeaResearchDossier;
+  idea: IdeaRecord;
+}): ResearchPlaybookExecutionPlan {
+  const playbook = dossier.researchPlaybook ?? buildIdeaResearchPlaybookSnapshot(idea, dossier);
+  const baseInputRefs = [
+    `idea:${idea.id}`,
+    `idea-research-dossier:${dossier.id}`,
+    `research-playbook:${playbook.id}`,
+  ];
+  const tasks = playbook.skillSnapshots.map((skill) => {
+    const sourceRoutes = buildSourceRoutes({ dossier, idea, skill });
+    const inputRefs = uniqueStrings([
+      ...baseInputRefs,
+      `research-skill:${skill.id}`,
+      ...sourceRoutes.map((route) => route.inputRef),
+      ...skill.sourceSkillRefs,
+      ...idea.evidence.map((evidence) => `evidence:${evidence.id}`),
+    ]);
+
+    return {
+      id: `research-task-${dossier.id}-${skill.id}`,
+      playbookId: playbook.id,
+      skillId: skill.id,
+      skillName: skill.name,
+      category: skill.category,
+      title: `${skill.name}：${idea.title}`,
+      summary: skill.description,
+      ownerRole: ownerRoleByCategory[skill.category],
+      priority: priorityByCategory[skill.category],
+      riskLevel: skill.riskLevel,
+      sourceRoutes,
+      inputRefs,
+      outputRefs: [...skill.outputRefs],
+      acceptanceCriteria: uniqueStrings([...skill.evaluationCriteria.slice(0, 4), ...playbook.outputSections.slice(0, 2)]),
+      requiresHumanApproval: skill.riskLevel === 'L2' || skill.riskLevel === 'L3' || skill.riskLevel === 'L4',
+    };
+  });
+  const sourceCoverage = tasks.reduce((coverage, task) => {
+    task.sourceRoutes.forEach((route) => {
+      coverage[route.kind] += 1;
+    });
+
+    return coverage;
+  }, emptySourceCoverage());
+
+  return {
+    id: `research-plan-${dossier.id}-${playbook.id}`,
+    ideaId: idea.id,
+    dossierId: dossier.id,
+    playbookId: playbook.id,
+    title: `${playbook.title}执行计划`,
+    status: 'planned',
+    tasks,
+    sourceCoverage,
+    humanApprovalRequired: tasks.some((task) => task.requiresHumanApproval),
+  };
+}
+
+export function buildResearchPlaybookTaskAction({
+  idea,
+  task,
+}: {
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  task: ResearchPlaybookTask;
+}): ActionItem {
+  return {
+    id: `action-${task.id}`,
+    origin: {
+      channelId: idea.sourceChannelId,
+      dossierId: task.inputRefs.find((ref) => ref.startsWith('idea-research-dossier:'))?.replace('idea-research-dossier:', ''),
+      ideaId: idea.id,
+      label: `Playbook 调研 · ${idea.title}`,
+      playbookId: task.playbookId,
+      researchTaskId: task.id,
+      skillId: task.skillId,
+      sourceRefs: task.inputRefs,
+      type: 'ResearchPlaybookTask',
+    },
+    priority: task.priority,
+    riskLevel: task.riskLevel,
+    status: 'Suggested',
+    title: `执行调研任务：${task.title}`,
   };
 }

@@ -179,6 +179,11 @@ import {
 } from './domain/opportunityRadar';
 import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
 import {
+  buildResearchPlaybookExecutionPlan,
+  type ResearchPlaybookExecutionPlan,
+  type ResearchPlaybookTask,
+} from './domain/researchPlaybooks';
+import {
   buildValidationDossier,
   type ExperimentCard,
   type ValidationDossierSectionSource,
@@ -245,6 +250,7 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
   type WorkflowEffect,
@@ -2900,6 +2906,38 @@ function App() {
     );
   };
 
+  const handleQueueResearchPlaybookTaskAction = (task: ResearchPlaybookTask) => {
+    const actor = task.ownerRole;
+    const result = applyResearchPlaybookTaskActionQueue({
+      actions,
+      actor,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+      task,
+    });
+    const action = result.patch.actions.find((item) => item.id === `action-${task.id}`);
+
+    if (!action || result.idempotentReplay) {
+      return;
+    }
+
+    setActions(result.patch.actions);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
+      {
+        operation: '推进 Playbook 调研任务到行动队列',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
+      },
+    );
+  };
+
   const handleRunIdeaAgentResearch = () => {
     if (cognitiveOsCommandApi) {
       void cognitiveOsCommandApi
@@ -4024,6 +4062,7 @@ function App() {
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
             onQueueExperimentAction={handleQueueValidationExperimentAction}
+            onQueueResearchTaskAction={handleQueueResearchPlaybookTaskAction}
             onRunAiResearch={handleRunIdeaAgentResearch}
             onSendIdeaMessage={handleIdeaDiscussionMessageSend}
             onToggleFollowChannel={handleToggleFollowChannel}
@@ -5657,6 +5696,47 @@ function ResearchPlaybookPanel({ playbook }: { playbook: IdeaResearchPlaybookSna
   );
 }
 
+function ResearchTaskQueuePanel({
+  plan,
+  onQueueResearchTaskAction,
+}: {
+  plan: ResearchPlaybookExecutionPlan;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
+}) {
+  return (
+    <section className="research-task-panel" role="group" aria-label="Playbook 调研任务">
+      <div className="channel-card-header compact">
+        <ListChecks size={17} aria-hidden="true" />
+        <h3>Playbook 调研任务</h3>
+        <span>{plan.tasks.length} 个任务 · {plan.humanApprovalRequired ? '含人工确认' : '自动低风险'}</span>
+      </div>
+      <div className="research-task-grid">
+        {plan.tasks.map((task) => (
+          <article className="research-task-card" key={task.id}>
+            <div className="research-task-card-main">
+              <div>
+                <strong>{task.title}</strong>
+                <span>{task.ownerRole} · {task.priority} · {task.riskLevel}</span>
+              </div>
+              <button className="secondary-action compact" onClick={() => onQueueResearchTaskAction(task)} type="button">
+                加入调研队列
+              </button>
+            </div>
+            <p>{task.summary}</p>
+            <div className="research-playbook-tags" aria-label={`${task.title}来源路由`}>
+              {task.sourceRoutes.map((route) => (
+                <span key={`${task.id}:${route.kind}:${route.inputRef}`}>
+                  {route.label}
+                </span>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ValidationSection({
   items,
   sources = [],
@@ -6729,6 +6809,7 @@ function IdeaCenterView({
   onOpenPackage,
   onOrganizationScopeChange,
   onQueueExperimentAction,
+  onQueueResearchTaskAction,
   onRunAiResearch,
   onSendIdeaMessage,
   onToggleFollowChannel,
@@ -6762,6 +6843,7 @@ function IdeaCenterView({
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
   onQueueExperimentAction: (card: ExperimentCard) => void;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
   onSendIdeaMessage: (content: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
@@ -6848,6 +6930,7 @@ function IdeaCenterView({
         onExtractIdeaMessage={onExtractIdeaMessage}
         onOpenPackage={onOpenPackage}
         onQueueExperimentAction={onQueueExperimentAction}
+        onQueueResearchTaskAction={onQueueResearchTaskAction}
         onRunAiResearch={onRunAiResearch}
         onSendIdeaMessage={onSendIdeaMessage}
         onSelectTab={setActiveIdeaTab}
@@ -7062,6 +7145,7 @@ function IdeaWorkspacePanel({
   onExtractIdeaMessage,
   onOpenPackage,
   onQueueExperimentAction,
+  onQueueResearchTaskAction,
   onRunAiResearch,
   onSendIdeaMessage,
   onSelectTab,
@@ -7086,6 +7170,7 @@ function IdeaWorkspacePanel({
   onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onOpenPackage: () => void;
   onQueueExperimentAction: (card: ExperimentCard) => void;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
   onSendIdeaMessage: (content: string) => void;
   onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
@@ -7107,6 +7192,10 @@ function IdeaWorkspacePanel({
     idea,
     ideaDetail,
     researchDossier,
+  });
+  const researchExecutionPlan = buildResearchPlaybookExecutionPlan({
+    dossier: researchDossier,
+    idea,
   });
 
   return (
@@ -7261,6 +7350,7 @@ function IdeaWorkspacePanel({
       {activeTab === 'research' && (
         <>
           {researchDossier.researchPlaybook && <ResearchPlaybookPanel playbook={researchDossier.researchPlaybook} />}
+          <ResearchTaskQueuePanel plan={researchExecutionPlan} onQueueResearchTaskAction={onQueueResearchTaskAction} />
           <div className="validation-dossier">
             <div className="channel-card-header compact">
               <ShieldCheck size={17} aria-hidden="true" />

@@ -27,7 +27,7 @@ export type ActionStatus =
   | 'Expired'
   | 'Archived';
 
-export type ActionOriginType = 'DailyDiff' | 'ValidationExperiment' | 'LearningReview' | 'Manual';
+export type ActionOriginType = 'DailyDiff' | 'ValidationExperiment' | 'ResearchPlaybookTask' | 'LearningReview' | 'Manual';
 
 export interface ActionOrigin {
   type: ActionOriginType;
@@ -38,6 +38,9 @@ export interface ActionOrigin {
   dossierId?: string;
   experimentId?: string;
   hypothesisId?: string;
+  playbookId?: string;
+  researchTaskId?: string;
+  skillId?: string;
 }
 
 export type AssumptionStatus =
@@ -949,6 +952,7 @@ export interface AuditEvent {
     | 'idea_candidate.accepted'
     | 'idea_candidate.rejected'
     | 'validation_experiment.action_queued'
+    | 'research_playbook_task.action_queued'
     | 'idea_research.completed'
     | 'work_order.approved'
     | 'work_order.started'

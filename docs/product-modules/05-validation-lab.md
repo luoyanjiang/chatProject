@@ -88,6 +88,15 @@ Playbook 是面向具体 Idea 的技能组合，而不是长报告模板。默�
 
 每个 `IdeaResearchDossier` 保存当次推荐 Playbook 的快照，包含技能、评估标准、输出分区和来源引用。这样后续即使技能模板升级，历史调研仍可回放当时的研究口径。
 
+Playbook 不只展示研究方法，还会生成可执行调研任务计划。每个任务对应一个研究技能，并包含：
+
+- 负责人角色：AI 研究员、AI 反方审查员、AI 本体联络员或 AI 项目转译员。
+- 来源路由：知识平台、外部扫描摘要、领域本体、项目/业务数据、人工确认。
+- 输入引用：`idea:*`、`idea-research-dossier:*`、`research-playbook:*`、`research-skill:*`、`external-scan-digest:*`、`knowledge:*` 等。
+- 验收标准：来自技能和 Playbook 的评估标准，例如 TAM/SAM/SOM、可证伪假设、反证、ROI、数据可采集性。
+
+用户或 AI 可以把某个 Playbook 调研任务加入行动队列，生成 `ActionItem.origin.type = ResearchPlaybookTask`。这让外部扫描、知识平台查询、本体对齐、业务数据验证等调研工作进入统一运营面板，而不是停留在静态报告里。
+
 ## 4. 页面设计
 
 Validation Lab 使用结构化评估板，而不是长文报告。
@@ -159,6 +168,7 @@ AI 必须显式标记：
 - AI 调研引用外部信息必须保留来源和时间。
 - 外部 `SKILL.md` 只能作为方法论参考；导入真实 skill 前必须经过安全扫描、权限映射和管理员确认。
 - `AgentRuntimeRun.inputRefs` 必须包含 `research-playbook:*`，保证后台运营能解释一次调研采用了什么研究路径。
+- Playbook 调研任务进入行动队列后必须保留 `researchTaskId`、`playbookId`、`skillId` 和完整 `sourceRefs`。
 
 ## 8. 验收标准
 

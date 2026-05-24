@@ -27,9 +27,11 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
 } from './workflowCommands';
+import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
 import type { ActionItem, CognitiveDiff, IdeaRecord } from './types';
 
 describe('workflow commands', () => {
@@ -240,6 +242,62 @@ describe('workflow commands', () => {
       action: 'validation_experiment.action_queued',
       actor: '销售负责人',
       targetId: 'action-experiment-validation-dossier-idea-roi-1',
+      targetType: 'ActionItem',
+    });
+    expect(queued.idempotentReplay).toBe(false);
+    expect(queuedAgain.idempotentReplay).toBe(true);
+    expect(queuedAgain.patch.actions).toHaveLength(queued.patch.actions.length);
+  });
+
+  it('queues a research playbook task as a traceable action item idempotently', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      '2026-05-24T08:00:00.000Z',
+    );
+    const plan = buildResearchPlaybookExecutionPlan({ dossier, idea });
+    const task = plan.tasks.find((item) => item.skillId === 'market-landscape-research') ?? plan.tasks[0];
+
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:35:00.000Z',
+      task,
+    });
+    const queuedAgain = applyResearchPlaybookTaskActionQueue({
+      actions: queued.patch.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:36:00.000Z',
+      task,
+    });
+
+    expect(queued.patch.actions[0]).toMatchObject({
+      id: `action-${task.id}`,
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        playbookId: 'business-feasibility-deep-dive',
+        researchTaskId: task.id,
+        skillId: 'market-landscape-research',
+        sourceRefs: expect.arrayContaining([
+          `idea:${idea.id}`,
+          `idea-research-dossier:${dossier.id}`,
+          'research-playbook:business-feasibility-deep-dive',
+          'external-scan-digest:channel-sales',
+        ]),
+        type: 'ResearchPlaybookTask',
+      }),
+      status: 'Suggested',
+      title: '执行调研任务：市场格局研究：行业化 ROI 证明材料',
+    });
+    expect(queued.auditEvent).toMatchObject({
+      action: 'research_playbook_task.action_queued',
+      actor: 'AI 研究员',
+      targetId: `action-${task.id}`,
       targetType: 'ActionItem',
     });
     expect(queued.idempotentReplay).toBe(false);
