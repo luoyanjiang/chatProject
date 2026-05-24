@@ -1,18 +1,22 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import type { CognitiveDiff } from './domain/types';
 
 describe('App Daily Diff action promotion', () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-daily-diff-action');
+    window.localStorage.clear();
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    window.localStorage.clear();
   });
 
   it('promotes a channel Daily Diff suggestion into the channel action queue', async () => {
@@ -26,5 +30,54 @@ describe('App Daily Diff action promotion', () => {
     expect(await screen.findByRole('heading', { name: '行动建议' })).toBeTruthy();
     expect(await screen.findByText(/确认 Daily Diff：/)).toBeTruthy();
     expect(screen.getByText(/Suggested · P1 · L1/)).toBeTruthy();
+  });
+
+  it('queues human approval when a high-risk Daily Diff suggestion is promoted', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const highRiskDiff: CognitiveDiff = {
+      id: 'diff-channel-sales-high-risk-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.93,
+      evidenceCount: 12,
+      suggestedAction: '频道管理员确认是否触发跨部门预算委员会专项推进。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: snapshot.actions.filter((action) => action.id !== `action-${highRiskDiff.id}`),
+        cognitiveDiffs: [highRiskDiff, ...snapshot.cognitiveDiffs],
+        uiState: {
+          ...snapshot.uiState,
+          activeChannelSmartLink: 'diff',
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+        workflowOutboxItems: [],
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByText('预算委员会阻塞信号显著升温');
+    const promoteButtons = await screen.findAllByRole('button', { name: /转入行动队列/ });
+    await userEvent.click(promoteButtons[0]);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{ id: string; riskLevel: string; status: string }>;
+        workflowOutboxItems?: Array<{ kind: string; sourceId: string; status: string }>;
+      };
+      expect(saved.actions?.find((action) => action.id === `action-${highRiskDiff.id}`)).toMatchObject({
+        riskLevel: 'L2',
+        status: 'NeedsHuman',
+      });
+      expect(saved.workflowOutboxItems?.find((item) => item.sourceId === `action-${highRiskDiff.id}`)).toMatchObject({
+        kind: 'human_approval',
+        status: 'queued',
+      });
+    });
   });
 });

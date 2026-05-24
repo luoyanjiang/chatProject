@@ -15,6 +15,7 @@ import {
   buildProjectManagementConnectorRequest,
 } from './selectors';
 import {
+  persistActionPromotionResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
@@ -25,10 +26,12 @@ import {
   runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
+import { createActionApprovalOutboxItem } from './workflowOutbox';
 import type {
   CognitiveOsBackendResourceMutationBatchRequest,
   CognitiveOsBackendResourceTableName,
 } from './backendApi';
+import type { ActionItem, AuditEvent } from './types';
 
 const createRecordingApi = () => {
   const calls: Array<{
@@ -461,6 +464,38 @@ describe('backend resource mutations', () => {
     ]);
     expect(calls[0]).toMatchObject({ row: sourceResult.source });
     expect(calls[2]).toMatchObject({ row: jobResult.job });
+  });
+
+  it('persists action promotion with approval outbox when provided', async () => {
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-high-risk',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const auditEvent: AuditEvent = {
+      id: 'audit-action-diff-channel-sales-high-risk',
+      action: 'cognitive_diff.action_promoted',
+      actor: '销售负责人',
+      createdAt: '2026-05-24T08:00:00.000Z',
+      summary: '销售负责人将 Daily Diff 建议转入行动队列',
+      targetId: action.id,
+      targetType: 'ActionItem',
+    };
+    const approvalOutboxItem = createActionApprovalOutboxItem(action, '销售负责人', 'approve', '2026-05-24T08:00:00.000Z');
+    const { api, calls } = createRecordingApi();
+
+    await persistActionPromotionResources(api, {
+      action,
+      auditEvent,
+      outboxItems: [approvalOutboxItem],
+    });
+
+    expect(calls.map((call) => call.tableName)).toEqual(['actions', 'workflow_outbox_items', 'audit_events']);
+    expect(calls[0]).toMatchObject({ row: action });
+    expect(calls[1]).toMatchObject({ row: approvalOutboxItem });
+    expect(calls[2]).toMatchObject({ row: auditEvent });
   });
 
   it('persists connector configs and queued connector job resources', async () => {

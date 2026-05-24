@@ -153,6 +153,45 @@ describe('workflow commands', () => {
     expect(promoted.effects).toEqual([{ type: 'open_view', view: 'actions' }]);
   });
 
+  it('promotes a high-risk Daily Diff suggestion into human approval', () => {
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-high-risk-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.93,
+      evidenceCount: 12,
+      suggestedAction: '频道管理员确认是否触发跨部门预算委员会专项推进。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+
+    const promoted = applyCognitiveDiffActionPromotion({
+      actions: [],
+      actor: '销售负责人',
+      diff,
+    });
+    const promotedAgain = applyCognitiveDiffActionPromotion({
+      actions: promoted.patch.actions,
+      actor: '销售负责人',
+      diff,
+    });
+
+    expect(promoted.patch.actions[0]).toMatchObject({
+      id: `action-${diff.id}`,
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+    });
+    expect(promoted.outboxItems).toEqual([
+      expect.objectContaining({
+        kind: 'human_approval',
+        sourceId: `action-${diff.id}`,
+        sourceType: 'ActionItem',
+        targetSystem: 'human-approval',
+        status: 'queued',
+      }),
+    ]);
+    expect(promotedAgain.outboxItems).toEqual([]);
+  });
+
   it('accepts a channel idea candidate and returns an idempotent state patch plus navigation effects', () => {
     const { candidate, snapshot } = buildChannelCandidate();
 

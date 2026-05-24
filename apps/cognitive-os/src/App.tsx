@@ -2232,6 +2232,7 @@ function App() {
     const promotedAction = result.patch.actions.find((action) => action.id === `action-${diff.id}`);
 
     setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
     applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent, { openPanel: false });
 
@@ -2241,6 +2242,7 @@ function App() {
           persistActionPromotionResources(api, {
             action: promotedAction,
             auditEvent: result.auditEvent,
+            outboxItems: result.outboxItems,
           }),
         {
           operation: '推进 Daily Diff 建议到行动队列',

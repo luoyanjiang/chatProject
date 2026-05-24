@@ -118,12 +118,14 @@ export function applyCognitiveDiffActionPromotion({
 }): WorkflowCommandResult<{
   actions: ActionItem[];
 }> {
+  const riskLevel: ActionItem['riskLevel'] = diff.confidence >= 0.9 || diff.evidenceCount >= 10 ? 'L2' : 'L1';
+  const requiresApproval = highRiskApprovalLevels.has(riskLevel);
   const action: ActionItem = {
     id: `action-${diff.id}`,
     title: `确认 Daily Diff：${diff.title}`,
-    riskLevel: diff.confidence >= 0.9 || diff.evidenceCount >= 10 ? 'L2' : 'L1',
+    riskLevel,
     priority: diff.type === 'Rising' || diff.type === 'Shifted' ? 'P1' : 'P2',
-    status: 'Suggested',
+    status: requiresApproval ? 'NeedsHuman' : 'Suggested',
   };
   const exists = actions.some((item) => item.id === action.id);
 
@@ -142,7 +144,7 @@ export function applyCognitiveDiffActionPromotion({
     },
     effects: [{ type: 'open_view', view: 'actions' }],
     idempotentReplay: exists,
-    outboxItems: [],
+    outboxItems: !exists && requiresApproval ? [createActionApprovalOutboxItem(action, actor, 'approve')] : [],
   };
 }
 

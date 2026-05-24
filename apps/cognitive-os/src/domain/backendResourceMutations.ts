@@ -19,6 +19,7 @@ import type {
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
 } from './types';
+import type { WorkflowOutboxItem } from './workflowOutbox';
 
 export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'deleteResource' | 'patchResource' | 'upsertResource'> &
   Partial<Pick<CognitiveOsBackendResourceApi, 'runResourceMutationBatch'>>;
@@ -385,6 +386,7 @@ export async function persistActionPromotionResources(
   result: {
     action: ActionItem;
     auditEvent: AuditEvent;
+    outboxItems?: WorkflowOutboxItem[];
   },
   options: BackendResourceMutationOptions = {},
 ) {
@@ -395,6 +397,9 @@ export async function persistActionPromotionResources(
     startedAt: options.startedAt,
     steps: [
       createUpsertResourceStep(`upsert-action-${result.action.id}`, 'actions', result.action, result.action.id),
+      ...(result.outboxItems ?? []).map((item) =>
+        createUpsertResourceStep(`upsert-outbox-item-${item.id}`, 'workflow_outbox_items', item, item.id),
+      ),
       createAuditEventStep(result.auditEvent),
     ],
   });
