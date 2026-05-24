@@ -598,5 +598,14 @@ describe('backend automation worker', () => {
       taskKind: 'idea_research',
     });
     expect(reloaded.agentRuntimeRuns[0].id).toContain(`agent-run-research-playbook-task-${task.id}`);
+    expect(reloaded.actions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(reloaded.auditEvents[0]).toMatchObject({
+      action: 'research_playbook_task.action_completed',
+      actor: 'agent-runtime-worker',
+      targetId: action.id,
+      targetType: 'ActionItem',
+    });
   });
 });

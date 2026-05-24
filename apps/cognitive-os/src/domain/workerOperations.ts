@@ -74,7 +74,7 @@ export interface ResourceMutationAuditTrailEntry {
   idempotencyKey: string;
 }
 
-export interface ValidationExperimentActionOperationsSummary {
+export interface ActionOperationsSummary {
   total: number;
   suggested: number;
   needsHuman: number;
@@ -82,6 +82,8 @@ export interface ValidationExperimentActionOperationsSummary {
   blocked: number;
   completed: number;
 }
+
+export type ValidationExperimentActionOperationsSummary = ActionOperationsSummary;
 
 export interface ProjectStatusOperationsSummary {
   callbacksReceived: number;
@@ -127,6 +129,7 @@ export interface WorkerOperationsOverview {
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
   validationExperimentSummary: ValidationExperimentActionOperationsSummary;
+  researchPlaybookTaskSummary: ActionOperationsSummary;
   recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   resourceMutationAuditTrail: ResourceMutationAuditTrailEntry[];
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
@@ -636,18 +639,19 @@ const summarizeResourceMutationReceipts = (
   };
 };
 
-const summarizeValidationExperimentActions = (
+const summarizeActionsByOriginType = (
   actions: ActionItem[],
-): ValidationExperimentActionOperationsSummary => {
-  const validationActions = actions.filter((action) => action.origin?.type === 'ValidationExperiment');
+  originType: NonNullable<ActionItem['origin']>['type'],
+): ActionOperationsSummary => {
+  const filteredActions = actions.filter((action) => action.origin?.type === originType);
 
   return {
-    total: validationActions.length,
-    suggested: validationActions.filter((action) => action.status === 'Suggested').length,
-    needsHuman: validationActions.filter((action) => action.status === 'NeedsHuman').length,
-    running: validationActions.filter((action) => action.status === 'Approved' || action.status === 'Running').length,
-    blocked: validationActions.filter((action) => action.status === 'Blocked').length,
-    completed: validationActions.filter((action) => action.status === 'Completed').length,
+    total: filteredActions.length,
+    suggested: filteredActions.filter((action) => action.status === 'Suggested').length,
+    needsHuman: filteredActions.filter((action) => action.status === 'NeedsHuman').length,
+    running: filteredActions.filter((action) => action.status === 'Approved' || action.status === 'Running').length,
+    blocked: filteredActions.filter((action) => action.status === 'Blocked').length,
+    completed: filteredActions.filter((action) => action.status === 'Completed').length,
   };
 };
 
@@ -851,7 +855,8 @@ export function buildWorkerOperationsOverview({
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
-  const validationExperimentSummary = summarizeValidationExperimentActions(actions);
+  const validationExperimentSummary = summarizeActionsByOriginType(actions, 'ValidationExperiment');
+  const researchPlaybookTaskSummary = summarizeActionsByOriginType(actions, 'ResearchPlaybookTask');
   const projectStatusSummary = summarizeProjectStatusOperations({
     auditEvents,
     connectorJobs,
@@ -907,6 +912,7 @@ export function buildWorkerOperationsOverview({
     agentRuntimeSummary,
     resourceMutationSummary,
     validationExperimentSummary,
+    researchPlaybookTaskSummary,
     recentResourceMutationReceipts,
     resourceMutationAuditTrail,
     outboxSummary,

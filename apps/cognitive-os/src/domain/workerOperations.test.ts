@@ -398,6 +398,76 @@ describe('worker operations overview', () => {
     });
   });
 
+  it('summarizes research playbook task actions for operations follow-up', () => {
+    const researchActions: ActionItem[] = [
+      {
+        id: 'action-research-task-market',
+        origin: {
+          channelId: 'channel-sales',
+          dossierId: 'ird-idea-roi-1970-01-01',
+          ideaId: 'idea-roi',
+          label: 'Playbook 调研 · 行业化 ROI 证明材料',
+          playbookId: 'business-feasibility-deep-dive',
+          researchTaskId: 'research-task-market',
+          skillId: 'market-landscape-research',
+          sourceRefs: ['idea:idea-roi', 'research-playbook:business-feasibility-deep-dive'],
+          type: 'ResearchPlaybookTask',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Suggested',
+        title: '执行调研任务：市场格局研究',
+      },
+      {
+        id: 'action-research-task-evidence',
+        origin: {
+          channelId: 'channel-sales',
+          ideaId: 'idea-roi',
+          label: 'Playbook 调研 · 行业化 ROI 证明材料',
+          playbookId: 'business-feasibility-deep-dive',
+          researchTaskId: 'research-task-evidence',
+          skillId: 'evidence-review',
+          sourceRefs: ['idea:idea-roi'],
+          type: 'ResearchPlaybookTask',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Completed',
+        title: '执行调研任务：证据综述',
+      },
+      {
+        id: 'action-validation-control',
+        origin: {
+          label: '验证实验 · 控制组',
+          sourceRefs: ['idea:idea-roi'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P2',
+        riskLevel: 'L1',
+        status: 'Completed',
+        title: '运行验证实验：控制组',
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      actions: researchActions,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.researchPlaybookTaskSummary).toEqual({
+      blocked: 0,
+      completed: 1,
+      needsHuman: 0,
+      running: 0,
+      suggested: 1,
+      total: 2,
+    });
+  });
+
   it('summarizes innovation objects and folds knowledge failures into the unified failure list', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const restrictedSignal = {

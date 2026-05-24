@@ -953,6 +953,7 @@ export interface AuditEvent {
     | 'idea_candidate.rejected'
     | 'validation_experiment.action_queued'
     | 'research_playbook_task.action_queued'
+    | 'research_playbook_task.action_completed'
     | 'idea_research.completed'
     | 'work_order.approved'
     | 'work_order.started'

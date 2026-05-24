@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -18,6 +18,7 @@ describe('App worker operations panel', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllEnvs();
     window.localStorage.clear();
   });
@@ -143,6 +144,9 @@ describe('App worker operations panel', () => {
     render(<App />);
 
     expect(await screen.findByText('Workflow Outbox')).toBeTruthy();
+    expect(screen.getByText('Playbook 调研行动')).toBeTruthy();
+    expect(screen.getByText('调研总数 1')).toBeTruthy();
+    expect(screen.getByText('调研待处理 1')).toBeTruthy();
     expect(screen.getByText(`调研任务 ${task.id}`)).toBeTruthy();
     expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
     expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();

@@ -75,6 +75,8 @@ Playbook 调研任务进入行动队列后，后台运营面板需要把它显�
 - 技能 id：`skillId`
 - 来源引用：`sourceRefs`
 - Worker 成功后的 `AgentRuntimeRun` 输入/输出引用
+- 对应 `ActionItem` 的状态桶：调研总数、待处理、待审批、运行中、阻塞、完成
+- Worker 成功后的行动闭环：来源行动标记为 `Completed`，并产生 `research_playbook_task.action_completed` 审计事件
 
 这样管理员能判断任务是卡在队列、worker、Agent Runtime，还是后续知识/外部扫描依赖。
 

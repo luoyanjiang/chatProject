@@ -9295,6 +9295,32 @@ function ConnectorJobsView({
             <strong>{operationsOverview.validationExperimentSummary.completed}</strong>
           </div>
         </div>
+        <div className="connector-job-summary worker-summary validation-action-summary">
+          <div>
+            <span>Playbook 调研行动</span>
+            <strong>调研总数 {operationsOverview.researchPlaybookTaskSummary.total}</strong>
+          </div>
+          <div>
+            <span>调研待处理</span>
+            <strong>调研待处理 {operationsOverview.researchPlaybookTaskSummary.suggested}</strong>
+          </div>
+          <div>
+            <span>待审批</span>
+            <strong>{operationsOverview.researchPlaybookTaskSummary.needsHuman}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{operationsOverview.researchPlaybookTaskSummary.running}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>阻塞 {operationsOverview.researchPlaybookTaskSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>调研完成 {operationsOverview.researchPlaybookTaskSummary.completed}</strong>
+          </div>
+        </div>
       </div>
 
       <div className="panel wide">

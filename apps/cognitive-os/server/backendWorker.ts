@@ -12,7 +12,9 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
+  ActionItem,
   AgentRuntimeRun,
+  AuditEvent,
   BackendWorkerCycleRun,
   BackendWorkerWorkspaceResult,
   ProjectManagementConnectorRequest,
@@ -75,6 +77,38 @@ const payloadStringArray = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
+
+const completeResearchPlaybookTaskAction = ({
+  action,
+  now,
+  outboxItem,
+  triggeredBy,
+}: {
+  action: ActionItem;
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  triggeredBy: string;
+}): { action: ActionItem; auditEvent: AuditEvent } => {
+  const researchTaskId = payloadString(outboxItem.payload.researchTaskId) ?? action.origin?.researchTaskId ?? action.id;
+  const skillName = payloadString(outboxItem.payload.skillName) ?? action.origin?.skillId ?? 'Playbook 调研任务';
+  const completedAction: ActionItem = {
+    ...action,
+    status: 'Completed',
+  };
+
+  return {
+    action: completedAction,
+    auditEvent: {
+      id: `audit-research-playbook-task-action-completed-${compactId(action.id)}-${compactId(now)}`,
+      action: 'research_playbook_task.action_completed',
+      actor: triggeredBy,
+      createdAt: now,
+      summary: `${triggeredBy} 完成 Playbook 调研任务：${skillName}（${researchTaskId}）`,
+      targetId: action.id,
+      targetType: 'ActionItem',
+    },
+  };
+};
 
 const buildResearchPlaybookTaskAgentRuntimeRun = ({
   now,
@@ -204,6 +238,7 @@ const applyAgentRunOutboxSideEffects = ({
   let workOrderOverrides = snapshot.workOrderOverrides;
   let auditEvents = snapshot.auditEvents;
   let agentRuntimeRuns = snapshot.agentRuntimeRuns;
+  let actions = snapshot.actions;
 
   for (const itemResult of outboxResult.run.itemResults) {
     if (itemResult.kind !== 'agent_run' || itemResult.status !== 'succeeded') {
@@ -219,7 +254,24 @@ const applyAgentRunOutboxSideEffects = ({
         })
       : undefined;
 
-    if (researchRun) {
+    if (researchRun && outboxItem) {
+      const action = actions.find((item) => item.id === outboxItem?.sourceId);
+      if (action) {
+        const completed = completeResearchPlaybookTaskAction({
+          action,
+          now,
+          outboxItem,
+          triggeredBy,
+        });
+        actions = [
+          completed.action,
+          ...actions.filter((item) => item.id !== completed.action.id),
+        ];
+        auditEvents = [
+          completed.auditEvent,
+          ...auditEvents.filter((event) => event.id !== completed.auditEvent.id),
+        ].slice(0, 50);
+      }
       agentRuntimeRuns = [
         researchRun,
         ...agentRuntimeRuns.filter((run) => run.id !== researchRun.id),
@@ -253,10 +305,13 @@ const applyAgentRunOutboxSideEffects = ({
     auditEvents = [auditEvent, ...auditEvents.filter((event) => event.id !== auditEvent.id)].slice(0, 50);
   }
 
-  return workOrderOverrides === snapshot.workOrderOverrides && agentRuntimeRuns === snapshot.agentRuntimeRuns
+  return workOrderOverrides === snapshot.workOrderOverrides &&
+    agentRuntimeRuns === snapshot.agentRuntimeRuns &&
+    actions === snapshot.actions
     ? snapshot
     : {
         ...snapshot,
+        actions,
         agentRuntimeRuns,
         auditEvents,
         workOrderOverrides,
@@ -410,6 +465,9 @@ const buildWorkerResourceMutationSteps = (
   ),
   ...snapshot.agentRuntimeRuns.map((run) =>
     createWorkerUpsertStep(`upsert-agent-runtime-run-${run.id}`, 'agent_runtime_runs', run, run.id),
+  ),
+  ...snapshot.actions.map((action) =>
+    createWorkerUpsertStep(`upsert-action-${action.id}`, 'actions', action, action.id),
   ),
   ...Object.values(snapshot.connectorRequests).map((request) =>
     createWorkerUpsertStep(`upsert-connector-request-${request.id}`, 'connector_requests', request, request.id),
