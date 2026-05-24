@@ -9,13 +9,16 @@ import {
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
   buildProductionWorkOrders,
+  buildIdeaResearchDossier,
 } from '../src/domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
 import {
   createActionApprovalOutboxItem,
   createAgentRunOutboxItem,
   createProjectHandoffOutboxItem,
   transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
+import { applyResearchPlaybookTaskActionQueue } from '../src/domain/workflowCommands';
 import {
   MemoryResourceDatabaseAdapter,
   SnapshotSeededResourceDatabaseRepository,
@@ -539,5 +542,61 @@ describe('backend automation worker', () => {
       actor: 'agent-runtime-worker',
       targetId: startedWorkOrder.id,
     });
+  });
+
+  it('materializes agent runtime runs for successful research playbook task outbox items', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-24T09:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:40:00.000Z',
+      task,
+    });
+    const action = queued.patch.actions.find((item) => item.id === `action-${task.id}`)!;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-task-agent-run': {
+          ...snapshot,
+          actions: [action, ...snapshot.actions],
+          workflowOutboxItems: queued.outboxItems,
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      now: () => now,
+      triggeredBy: 'agent-runtime-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-research-task-agent-run');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(reloaded.workflowOutboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: action.id,
+      sourceType: 'ActionItem',
+      status: 'succeeded',
+    });
+    expect(reloaded.agentRuntimeRuns[0]).toMatchObject({
+      actor: 'AI 研究员',
+      ideaId: idea.id,
+      inputRefs: expect.arrayContaining([
+        `idea:${idea.id}`,
+        `idea-research-dossier:${dossier.id}`,
+        `research-task:${task.id}`,
+        'research-playbook:business-feasibility-deep-dive',
+      ]),
+      outputRefs: task.outputRefs,
+      status: 'succeeded',
+      taskKind: 'idea_research',
+    });
+    expect(reloaded.agentRuntimeRuns[0].id).toContain(`agent-run-research-playbook-task-${task.id}`);
   });
 });

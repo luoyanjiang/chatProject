@@ -68,6 +68,16 @@ dead-letter 重新入队
 可执行操作
 ```
 
+Playbook 调研任务进入行动队列后，后台运营面板需要把它显示为一条 `agent_run` outbox，并露出：
+
+- 调研任务 id：`researchTaskId`
+- Playbook id：`playbookId`
+- 技能 id：`skillId`
+- 来源引用：`sourceRefs`
+- Worker 成功后的 `AgentRuntimeRun` 输入/输出引用
+
+这样管理员能判断任务是卡在队列、worker、Agent Runtime，还是后续知识/外部扫描依赖。
+
 ## 6. 关键运行对象
 
 ```ts

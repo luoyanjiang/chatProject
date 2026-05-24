@@ -175,7 +175,9 @@ POST /api/connector-jobs/:jobId/run
 }
 ```
 
-该命令会生成 `ActionItem.origin.type = ResearchPlaybookTask`，保留 `researchTaskId`、`playbookId`、`skillId` 和 `sourceRefs`，并通过 normalized resource mutation batch 写入 `actions`、`audit_events` 和幂等 receipt。重复点击或重试返回 `idempotentReplay`，不会重复写 action。
+该命令会生成 `ActionItem.origin.type = ResearchPlaybookTask`，保留 `researchTaskId`、`playbookId`、`skillId` 和 `sourceRefs`，并通过 normalized resource mutation batch 写入 `actions`、`workflow_outbox_items`、`audit_events` 和幂等 receipt。重复点击或重试返回 `idempotentReplay`，不会重复写 action 或 outbox。
+
+生成的 outbox 为 `kind=agent_run`、`sourceType=ActionItem`、`targetSystem=agent-runtime`。Backend worker 批次成功消费后，会把该调研任务物化为 `AgentRuntimeRun`，其 `inputRefs` 会包含 `research-task:*`、`research-playbook:*`、`idea-research-dossier:*` 等引用，后台运营面板可直接看到调研任务、Playbook 和技能 id。
 
 ```json
 {

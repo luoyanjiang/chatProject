@@ -17,6 +17,7 @@ import {
   createKnowledgeSyncOutboxItem,
   createLearningSyncOutboxItem,
   createProjectHandoffOutboxItem,
+  createResearchPlaybookTaskAgentRunOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
 import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
@@ -254,7 +255,7 @@ export function applyResearchPlaybookTaskActionQueue({
     },
     effects: [],
     idempotentReplay: exists,
-    outboxItems: [],
+    outboxItems: exists ? [] : [createResearchPlaybookTaskAgentRunOutboxItem(action, task, now)],
   };
 }
 

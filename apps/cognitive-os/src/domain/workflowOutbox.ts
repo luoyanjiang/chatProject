@@ -8,6 +8,7 @@ import type {
   Signal,
   WorkOrderLearningEntry,
 } from './types';
+import type { ResearchPlaybookTask } from './researchPlaybooks';
 import type { GovernanceEnforcementDecision } from './governanceEnforcement';
 
 export type WorkflowOutboxKind = 'knowledge_sync' | 'project_handoff' | 'agent_run' | 'human_approval';
@@ -373,6 +374,42 @@ export function createAgentRunOutboxItem(
       autonomyLevel: workOrder.autonomyLevel,
       requiresHumanApproval: workOrder.requiresHumanApproval,
       expectedArtifactIds: workOrder.expectedArtifacts.map((artifact) => artifact.id),
+    },
+  });
+}
+
+export function createResearchPlaybookTaskAgentRunOutboxItem(
+  action: ActionItem,
+  task: ResearchPlaybookTask,
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  return createOutboxItem({
+    idSuffix: `${action.id}-${task.id}`,
+    kind: 'agent_run',
+    sourceId: action.id,
+    sourceType: 'ActionItem',
+    targetSystem: 'agent-runtime',
+    summary: `排队执行 Playbook 调研任务：${task.title}`,
+    idempotencyKey: `agent_run:research_playbook_task:${action.id}:${task.id}`,
+    now,
+    payload: {
+      actionId: action.id,
+      actionTitle: action.title,
+      agentRole: task.ownerRole,
+      acceptanceCriteria: task.acceptanceCriteria,
+      channelId: action.origin?.channelId,
+      dossierId: action.origin?.dossierId,
+      ideaId: action.origin?.ideaId,
+      outputRefs: task.outputRefs,
+      playbookId: task.playbookId,
+      priority: task.priority,
+      requiresHumanApproval: task.requiresHumanApproval,
+      researchTaskId: task.id,
+      riskLevel: task.riskLevel,
+      skillId: task.skillId,
+      skillName: task.skillName,
+      sourceRefs: action.origin?.sourceRefs ?? task.inputRefs,
+      sourceRoutes: task.sourceRoutes,
     },
   });
 }

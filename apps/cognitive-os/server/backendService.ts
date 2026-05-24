@@ -621,11 +621,12 @@ const loadValidationExperimentActionQueueSnapshot = async (
   store: WorkspaceStore,
   workspaceId: string,
 ): Promise<CognitiveOsSnapshot> => {
-  const [snapshot, actions, auditEvents, ideas] = await Promise.all([
+  const [snapshot, actions, auditEvents, ideas, workflowOutboxItems] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'actions'),
     repository.list(workspaceId, 'audit_events'),
     repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
   ]);
 
   return {
@@ -633,6 +634,7 @@ const loadValidationExperimentActionQueueSnapshot = async (
     actions,
     auditEvents,
     ideas,
+    workflowOutboxItems,
   };
 };
 
@@ -1629,6 +1631,14 @@ const persistResearchPlaybookTaskActionQueueResources = async ({
         'actions',
         action,
         action.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-research-playbook-task-action-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
       ),
       createUpsertResourceMutationStep(
         `upsert-research-playbook-task-action-audit-${result.auditEvent.id}`,
@@ -4412,6 +4422,7 @@ export function createCognitiveOsBackendService(
             workspaceId,
             toResearchPlaybookTaskActionResourceBatchIdempotencyKey(workspaceId, actionId),
           );
+          const replayedOutboxItems = snapshot.workflowOutboxItems.filter((item) => item.sourceId === actionId);
           const receipt = existingReceipt
             ? await recordResourceMutationReceiptReplay({
                 batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
@@ -4427,7 +4438,7 @@ export function createCognitiveOsBackendService(
             auditEvent: result.auditEvent,
             effects: result.effects,
             idempotentReplay: true,
-            outboxItems: result.outboxItems,
+            outboxItems: replayedOutboxItems,
             receipt,
           });
         }
@@ -4443,6 +4454,7 @@ export function createCognitiveOsBackendService(
           const updatedSnapshot = {
             ...snapshot,
             ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
             auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
           };
 

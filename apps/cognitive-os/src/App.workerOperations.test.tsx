@@ -5,7 +5,10 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import { buildIdeaResearchDossier } from './domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
 import type { ActionItem } from './domain/types';
+import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
 
 describe('App worker operations panel', () => {
   beforeEach(() => {
@@ -109,5 +112,39 @@ describe('App worker operations panel', () => {
       screen.getByText('audit_events:audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1'),
     ).toBeTruthy();
     expect(screen.getByText(/重复命中 1 次/)).toBeTruthy();
+  });
+
+  it('shows research playbook task details in workflow outbox operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:40:00.000Z',
+      task,
+    });
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: queued.patch.actions,
+        workflowOutboxItems: queued.outboxItems,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Workflow Outbox')).toBeTruthy();
+    expect(screen.getByText(`调研任务 ${task.id}`)).toBeTruthy();
+    expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
+    expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();
   });
 });

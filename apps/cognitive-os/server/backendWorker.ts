@@ -12,6 +12,7 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
+  AgentRuntimeRun,
   BackendWorkerCycleRun,
   BackendWorkerWorkspaceResult,
   ProjectManagementConnectorRequest,
@@ -67,6 +68,51 @@ const hasDueWorkflowOutboxItems = (items: WorkflowOutboxItem[], now: string) =>
   items.some((item) => item.status === 'queued' || isRetryableWorkflowOutboxFailureDue(item, now));
 
 const projectManagementTargetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
+
+const payloadString = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+const payloadStringArray = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
+
+const buildResearchPlaybookTaskAgentRuntimeRun = ({
+  now,
+  outboxItem,
+  triggeredBy,
+}: {
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  triggeredBy: string;
+}): AgentRuntimeRun | undefined => {
+  const researchTaskId = payloadString(outboxItem.payload.researchTaskId);
+
+  if (outboxItem.sourceType !== 'ActionItem' || !researchTaskId) {
+    return undefined;
+  }
+
+  const sourceRefs = payloadStringArray(outboxItem.payload.sourceRefs);
+  const outputRefs = payloadStringArray(outboxItem.payload.outputRefs);
+  const riskLevel = payloadString(outboxItem.payload.riskLevel);
+
+  return {
+    id: `agent-run-research-playbook-task-${compactId(researchTaskId)}-${compactId(now)}`,
+    taskKind: 'idea_research',
+    actor: payloadString(outboxItem.payload.agentRole) ?? triggeredBy,
+    status: 'succeeded',
+    startedAt: now,
+    completedAt: now,
+    channelId: payloadString(outboxItem.payload.channelId),
+    ideaId: payloadString(outboxItem.payload.ideaId),
+    inputRefs: uniqueStrings([...sourceRefs, `research-task:${researchTaskId}`]),
+    outputRefs: outputRefs.length > 0 ? outputRefs : [`research-output:${researchTaskId}`],
+    riskLevel:
+      riskLevel === 'L0' || riskLevel === 'L1' || riskLevel === 'L2' || riskLevel === 'L3' || riskLevel === 'L4'
+        ? riskLevel
+        : 'L1',
+    approvalStatus: outboxItem.payload.requiresHumanApproval === true ? 'pending' : 'not_required',
+  };
+};
 
 const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
   typeof value === 'string' && projectManagementTargetSystems.includes(value as ProjectManagementTargetSystem);
@@ -157,6 +203,7 @@ const applyAgentRunOutboxSideEffects = ({
 }): CognitiveOsSnapshot => {
   let workOrderOverrides = snapshot.workOrderOverrides;
   let auditEvents = snapshot.auditEvents;
+  let agentRuntimeRuns = snapshot.agentRuntimeRuns;
 
   for (const itemResult of outboxResult.run.itemResults) {
     if (itemResult.kind !== 'agent_run' || itemResult.status !== 'succeeded') {
@@ -164,6 +211,22 @@ const applyAgentRunOutboxSideEffects = ({
     }
 
     const outboxItem = outboxResult.items.find((item) => item.id === itemResult.outboxItemId);
+    const researchRun = outboxItem
+      ? buildResearchPlaybookTaskAgentRuntimeRun({
+          now,
+          outboxItem,
+          triggeredBy,
+        })
+      : undefined;
+
+    if (researchRun) {
+      agentRuntimeRuns = [
+        researchRun,
+        ...agentRuntimeRuns.filter((run) => run.id !== researchRun.id),
+      ].slice(0, 100);
+      continue;
+    }
+
     const workOrderId = typeof outboxItem?.payload.workOrderId === 'string' ? outboxItem.payload.workOrderId : undefined;
     const workOrder = workOrderId ? workOrderOverrides[workOrderId] : undefined;
 
@@ -190,10 +253,11 @@ const applyAgentRunOutboxSideEffects = ({
     auditEvents = [auditEvent, ...auditEvents.filter((event) => event.id !== auditEvent.id)].slice(0, 50);
   }
 
-  return workOrderOverrides === snapshot.workOrderOverrides
+  return workOrderOverrides === snapshot.workOrderOverrides && agentRuntimeRuns === snapshot.agentRuntimeRuns
     ? snapshot
     : {
         ...snapshot,
+        agentRuntimeRuns,
         auditEvents,
         workOrderOverrides,
       };
@@ -343,6 +407,9 @@ const buildWorkerResourceMutationSteps = (
   ),
   ...snapshot.workflowOutboxWorkerRuns.map((run) =>
     createWorkerUpsertStep(`upsert-workflow-outbox-worker-run-${run.id}`, 'workflow_outbox_worker_runs', run, run.id),
+  ),
+  ...snapshot.agentRuntimeRuns.map((run) =>
+    createWorkerUpsertStep(`upsert-agent-runtime-run-${run.id}`, 'agent_runtime_runs', run, run.id),
   ),
   ...Object.values(snapshot.connectorRequests).map((request) =>
     createWorkerUpsertStep(`upsert-connector-request-${request.id}`, 'connector_requests', request, request.id),

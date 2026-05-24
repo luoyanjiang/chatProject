@@ -2941,6 +2941,7 @@ function App() {
     }
 
     setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
     addAuditEvent(result.auditEvent, { openPanel: false });
     persistBackendResourceMutation(
       (api) =>
@@ -9078,6 +9079,9 @@ function ChannelManagementView({
   );
 }
 
+const workflowPayloadString = (value: unknown) =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
 function ConnectorJobsView({
   apiMode,
   agentRoleTemplates,
@@ -9904,7 +9908,12 @@ function ConnectorJobsView({
           <p className="body-copy">暂无待执行自动化意图。批准知识素材、立项或生产工单后会进入这里。</p>
         ) : (
           <div className="connector-job-list">
-            {workflowOutboxItems.map((item) => (
+            {workflowOutboxItems.map((item) => {
+              const researchTaskId = workflowPayloadString(item.payload.researchTaskId);
+              const playbookId = workflowPayloadString(item.payload.playbookId);
+              const skillId = workflowPayloadString(item.payload.skillId);
+
+              return (
               <article className="connector-job-row" key={item.id}>
                 <div className="connector-job-main">
                   <div className="connector-job-heading">
@@ -9926,6 +9935,9 @@ function ConnectorJobsView({
                     <span>下次重试 {item.nextAttemptAt ?? '无'}</span>
                     <span>死信时间 {item.deadLetteredAt ?? '无'}</span>
                     <span>阻塞原因 {item.blockedReason?.message ?? item.lastErrorMessage ?? '无'}</span>
+                    {researchTaskId && <span>调研任务 {researchTaskId}</span>}
+                    {playbookId && <span>Playbook {playbookId}</span>}
+                    {skillId && <span>技能 {skillId}</span>}
                   </div>
                 </div>
                 <div className="workflow-actions connector-job-actions">
@@ -9963,7 +9975,8 @@ function ConnectorJobsView({
                   </button>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

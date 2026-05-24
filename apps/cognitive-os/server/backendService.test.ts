@@ -3406,10 +3406,15 @@ describe('cognitive os backend service', () => {
     );
     const payload = await readJson<{
       auditEvent: { action: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string; sourceType: string }>;
       receipt?: { id: string; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const resourceActions = await resourceRepository.list('ws-research-playbook-task-resource', 'actions');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'workflow_outbox_items',
+    );
     const resourceAuditEvents = await resourceRepository.list(
       'ws-research-playbook-task-resource',
       'audit_events',
@@ -3440,6 +3445,22 @@ describe('cognitive os backend service', () => {
       action: 'research_playbook_task.action_queued',
       targetId: `action-${task.id}`,
     });
+    expect(payload.snapshot.workflowOutboxItems.find((item) => item.sourceId === `action-${task.id}`)).toMatchObject({
+      kind: 'agent_run',
+      sourceType: 'ActionItem',
+      targetSystem: 'agent-runtime',
+      payload: expect.objectContaining({
+        ideaId: idea.id,
+        researchTaskId: task.id,
+        skillId: task.skillId,
+      }),
+    });
+    expect(payload.outboxItems).toHaveLength(1);
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: `action-${task.id}`,
+      sourceType: 'ActionItem',
+    });
     expect(payload.receipt).toMatchObject({
       id: `resource-batch-research-playbook-task-action-${task.id}`,
       status: 'succeeded',
@@ -3450,6 +3471,13 @@ describe('cognitive os backend service', () => {
         type: 'ResearchPlaybookTask',
       }),
       status: 'Suggested',
+    });
+    expect(resourceOutboxItems.find((item) => item.sourceId === `action-${task.id}`)).toMatchObject({
+      kind: 'agent_run',
+      sourceType: 'ActionItem',
+      payload: expect.objectContaining({
+        researchTaskId: task.id,
+      }),
     });
     expect(resourceAuditEvents.map((event) => event.action)).toContain('research_playbook_task.action_queued');
     expect(resourceMutationReceipts[0]).toMatchObject({
@@ -3497,11 +3525,16 @@ describe('cognitive os backend service', () => {
     }>(firstResponse);
     const replayPayload = await readJson<{
       idempotentReplay?: boolean;
+      outboxItems: Array<{ sourceId: string }>;
       receipt?: { id: string; lastReplayBatchId?: string; replayCount?: number; status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(replayResponse);
     const resourceActions = await resourceRepository.list('ws-research-playbook-task-replay', 'actions');
     const resourceAuditEvents = await resourceRepository.list('ws-research-playbook-task-replay', 'audit_events');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-research-playbook-task-replay',
+      'workflow_outbox_items',
+    );
     const resourceMutationReceipts = await resourceRepository.list(
       'ws-research-playbook-task-replay',
       'backend_resource_mutation_receipts',
@@ -3512,6 +3545,10 @@ describe('cognitive os backend service', () => {
     expect(firstPayload.idempotentReplay).toBe(false);
     expect(replayPayload.idempotentReplay).toBe(true);
     expect(replayPayload.snapshot.actions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(replayPayload.outboxItems).toHaveLength(1);
+    expect(replayPayload.outboxItems[0]).toMatchObject({
+      sourceId: `action-${task.id}`,
+    });
     expect(replayPayload.receipt).toMatchObject({
       id: `resource-batch-research-playbook-task-action-${task.id}`,
       replayCount: 1,
@@ -3521,6 +3558,7 @@ describe('cognitive os backend service', () => {
       `resource-batch-research-playbook-task-action-${task.id}-replay-2026-05-24T08-41-00-000Z`,
     );
     expect(resourceActions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(resourceOutboxItems.filter((item) => item.sourceId === `action-${task.id}`)).toHaveLength(1);
     expect(resourceAuditEvents.filter((event) => event.action === 'research_playbook_task.action_queued')).toHaveLength(1);
     expect(resourceMutationReceipts).toHaveLength(1);
     expect(resourceMutationReceipts[0]).toMatchObject({

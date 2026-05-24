@@ -300,9 +300,30 @@ describe('workflow commands', () => {
       targetId: `action-${task.id}`,
       targetType: 'ActionItem',
     });
+    expect(queued.outboxItems).toHaveLength(1);
+    expect(queued.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: `action-${task.id}`,
+      sourceType: 'ActionItem',
+      targetSystem: 'agent-runtime',
+      status: 'queued',
+      payload: expect.objectContaining({
+        agentRole: 'AI 研究员',
+        ideaId: idea.id,
+        playbookId: 'business-feasibility-deep-dive',
+        researchTaskId: task.id,
+        skillId: 'market-landscape-research',
+        sourceRefs: expect.arrayContaining([
+          `idea:${idea.id}`,
+          `idea-research-dossier:${dossier.id}`,
+          'research-playbook:business-feasibility-deep-dive',
+        ]),
+      }),
+    });
     expect(queued.idempotentReplay).toBe(false);
     expect(queuedAgain.idempotentReplay).toBe(true);
     expect(queuedAgain.patch.actions).toHaveLength(queued.patch.actions.length);
+    expect(queuedAgain.outboxItems).toEqual([]);
   });
 
   it('turns an approved Daily Diff action into an idea candidate idempotently', () => {
