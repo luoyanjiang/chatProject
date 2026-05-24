@@ -91,6 +91,10 @@ Do Not Proceed
 
 Owner 指派必须选择来源频道内的人类成员，并由频道管理员确认；系统通过 `idea-owner-assignment` 命令写入 `ownerName`、`idea.owner_assigned` 审计事件，Raw / Enriched Idea 在指派后进入 Researching。
 
+Idea 讨论页采用 IM 形态，消息写回来源频道的 `ChannelMessage`，并自动携带 `[Idea:{ideaId}]` 引用，保证后续知识抽取、复盘和审计可以从频道上下文回溯到具体 Idea。
+
+AI 辅助调研必须生成可回放的 `AgentRuntimeRun`。本地模式下也要写入 `agentRuntimeRuns`，记录 `taskKind=idea_research`、输入 Idea/证据/知识引用和输出调研 dossier；后端模式下走 Agent Runtime API 持久化。
+
 频道成员反馈：
 
 ```text
@@ -118,4 +122,6 @@ AI 不允许仅凭总结直接把 Idea 标记为 Ready for Project。
 - Idea 能展示来源 Opportunity 和证据图。
 - 用户能维护假设账本。
 - 表情反馈能影响 AI 的推荐优先级。
+- Idea 讨论消息能写入来源频道，并保留 Idea 引用。
+- AI 调研动作能生成 AgentRuntimeRun 记录。
 - 成熟度评分能解释每个维度的依据和缺口。

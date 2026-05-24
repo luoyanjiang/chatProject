@@ -1,0 +1,60 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+
+describe('App Idea research runtime', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-idea-research-runtime');
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
+
+  it('persists a local AgentRuntimeRun when AI research is started from Idea detail', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    await userEvent.click(await screen.findByRole('button', { name: 'AI 辅助调研' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        agentRuntimeRuns?: Array<{ ideaId?: string; inputRefs: string[]; outputRefs: string[]; status: string; taskKind: string }>;
+      };
+      expect(saved.agentRuntimeRuns).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            ideaId: idea.id,
+            inputRefs: expect.arrayContaining([`idea:${idea.id}`]),
+            outputRefs: expect.arrayContaining([expect.stringMatching(/^idea-research-dossier:/)]),
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          }),
+        ]),
+      );
+    });
+  });
+});

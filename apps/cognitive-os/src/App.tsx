@@ -1737,6 +1737,74 @@ function App() {
     return result.openSmartLink;
   };
 
+  const handleIdeaDiscussionMessageSend = (content: string) => {
+    const trimmedContent = content.trim();
+    const sourceChannel =
+      channelRows.find((channel) => channel.id === activeWorkflowIdea.sourceChannelId) ?? selectedChannel;
+    const sourceMembers = channelMemberRows.filter((member) => member.channelId === sourceChannel.id);
+    const humanActor = sourceMembers.find((member) => member.kind === 'human' && member.isAdmin) ??
+      sourceMembers.find((member) => member.kind === 'human');
+    const aiActor = sourceMembers.find((member) => member.kind === 'ai');
+
+    if (!trimmedContent || !humanActor) {
+      return;
+    }
+
+    const tracedContent = `[Idea:${activeWorkflowIdea.id}] ${trimmedContent}`;
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
+
+      void cognitiveOsResourceApi
+        .createChannelMessage(sourceChannel.id, {
+          actorId: humanActor.id,
+          content: tracedContent,
+        })
+        .then((response) => {
+          setChannelMessageRows((current) =>
+            current.some((message) => message.id === response.message.id)
+              ? current
+              : [...current, response.message],
+          );
+          addAuditEvent(response.auditEvent);
+
+          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
+            return cognitiveOsCommandApi
+              .runAgentRuntimeTask({
+                actor: aiActor.name,
+                channelId: sourceChannel.id,
+                ideaId: activeWorkflowIdea.id,
+                kind: 'discussion_intervention',
+              })
+              .then((agentResponse) => {
+                applySnapshotToState(agentResponse.snapshot);
+                setIsAiEventPanelOpen(true);
+                setIsAiEventPanelDismissed(false);
+              });
+          }
+
+          return undefined;
+        })
+        .catch(() => undefined);
+
+      return;
+    }
+
+    const result = composeChannelMessage({
+      channel: sourceChannel,
+      content: tracedContent,
+      currentMessageCount: channelMessageRows.filter((message) => message.channelId === sourceChannel.id).length,
+      humanActor,
+      aiActor,
+      now: new Date().toISOString(),
+    });
+
+    setChannelMessageRows((current) => [...current, ...result.messages]);
+    if (result.auditEvent) {
+      addAuditEvent(result.auditEvent);
+    }
+  };
+
   const applyChannelParticipantMutation = (result: ReturnType<typeof inviteHumanMemberToChannel>) => {
     setChannelRows((current) =>
       current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
@@ -2528,6 +2596,30 @@ function App() {
         .catch(() => undefined);
       return;
     }
+
+    const now = new Date().toISOString();
+    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const localAgentRun: AgentRuntimeRun = {
+      id: `agent-run-idea-research-${activeWorkflowIdea.id}-${compactNow}`,
+      actor: 'AI 调研员',
+      approvalStatus: 'not_required',
+      channelId: activeWorkflowIdea.sourceChannelId,
+      completedAt: now,
+      ideaId: activeWorkflowIdea.id,
+      inputRefs: [
+        `idea:${activeWorkflowIdea.id}`,
+        ...activeWorkflowIdea.evidence.map((evidence) => `evidence:${evidence.id}`),
+        ...activeWorkflowIdea.knowledgeLinks.map((knowledgeLink) => `knowledge:${knowledgeLink}`),
+      ],
+      outputRefs: [`idea-research-dossier:${ideaResearchDossier.id}`],
+      riskLevel: 'L1',
+      startedAt: now,
+      status: 'succeeded',
+      taskKind: 'idea_research',
+    };
+    setAgentRuntimeRuns((current) =>
+      current.some((run) => run.id === localAgentRun.id) ? current : [localAgentRun, ...current],
+    );
 
     handleCompleteIdeaResearch();
   };
@@ -3601,6 +3693,7 @@ function App() {
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
             onRunAiResearch={handleRunIdeaAgentResearch}
+            onSendIdeaMessage={handleIdeaDiscussionMessageSend}
             onToggleFollowChannel={handleToggleFollowChannel}
             onTogglePinChannel={handleTogglePinChannel}
             setSelectedIdeaId={setSelectedIdeaId}
@@ -6048,6 +6141,7 @@ function IdeaCenterView({
   onOpenPackage,
   onOrganizationScopeChange,
   onRunAiResearch,
+  onSendIdeaMessage,
   onToggleFollowChannel,
   onTogglePinChannel,
   setSelectedIdeaId,
@@ -6078,6 +6172,7 @@ function IdeaCenterView({
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
   onRunAiResearch: () => void;
+  onSendIdeaMessage: (content: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
   onTogglePinChannel: (channelId: string) => void;
   setSelectedIdeaId: (ideaId: string) => void;
@@ -6161,6 +6256,7 @@ function IdeaCenterView({
           onCompleteResearch={onCompleteResearch}
           onOpenPackage={onOpenPackage}
           onRunAiResearch={onRunAiResearch}
+          onSendIdeaMessage={onSendIdeaMessage}
           onSelectTab={setActiveIdeaTab}
         researchDossier={researchDossier}
         reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
@@ -6212,6 +6308,52 @@ function IdeaOwnerAssignmentControl({
   );
 }
 
+function IdeaDiscussionComposer({ onSendMessage }: { onSendMessage: (content: string) => void }) {
+  const [draftMessage, setDraftMessage] = useState('');
+  const canSend = draftMessage.trim().length > 0;
+
+  const handleSubmit = () => {
+    if (!canSend) {
+      return;
+    }
+
+    onSendMessage(draftMessage);
+    setDraftMessage('');
+  };
+
+  return (
+    <form
+      className="composer idea-discussion-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        handleSubmit();
+      }}
+    >
+      <textarea
+        aria-label="Idea 讨论输入"
+        className="composer-input"
+        onChange={(event) => setDraftMessage(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            handleSubmit();
+          }
+        }}
+        placeholder="补充判断、证据、反例或 @AI 请求调研"
+        rows={2}
+        value={draftMessage}
+      />
+      <div className="composer-tools">
+        <span>消息会写入来源频道，并带上当前 Idea 引用</span>
+        <button className="primary-action" disabled={!canSend} type="submit">
+          发送 Idea 讨论
+          <Send size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function IdeaWorkspacePanel({
   activeTab,
   canCompleteResearch,
@@ -6229,6 +6371,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch,
   onOpenPackage,
   onRunAiResearch,
+  onSendIdeaMessage,
   onSelectTab,
   researchDossier,
   reviewKnowledgeIntakePackage,
@@ -6250,6 +6393,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch: () => void;
   onOpenPackage: () => void;
   onRunAiResearch: () => void;
+  onSendIdeaMessage: (content: string) => void;
   onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
   researchDossier: IdeaResearchDossier;
   reviewKnowledgeIntakePackage: ReviewKnowledgeIntakePackage;
@@ -6319,27 +6463,33 @@ function IdeaWorkspacePanel({
       )}
 
       {activeTab === 'discussion' && (
-        <div className="message-stream im-stream compact-list">
-          <article className="message">
-            <div className="avatar">{ownerName.slice(0, 1)}</div>
-            <div className="message-body">
-              <div className="message-meta">
-                <strong>{ownerName}</strong>
-                <span>Idea Owner · 待确认</span>
+        <div className="idea-discussion-workspace">
+          <div className="message-stream im-stream compact-list">
+            {ideaDetail.discussion.messages.map((message) => (
+              <ChannelMessageBubble key={message.id} message={message} onOpenSummary={() => undefined} />
+            ))}
+            <article className="message">
+              <div className="avatar">{ownerName.slice(0, 1)}</div>
+              <div className="message-body">
+                <div className="message-meta">
+                  <strong>{ownerName}</strong>
+                  <span>Idea Owner · 待确认</span>
+                </div>
+                <p>围绕“{idea.title}”补齐业务判断、反例和推进约束。</p>
               </div>
-              <p>围绕“{idea.title}”补齐业务判断、反例和推进约束。</p>
-            </div>
-          </article>
-          <article className="message ai">
-            <div className="avatar ai-avatar">A</div>
-            <div className="message-body">
-              <div className="message-meta">
-                <strong>AI 调研员</strong>
-                <span>可行性辅助 · {researchDossier.status}</span>
+            </article>
+            <article className="message ai">
+              <div className="avatar ai-avatar">A</div>
+              <div className="message-body">
+                <div className="message-meta">
+                  <strong>AI 调研员</strong>
+                  <span>可行性辅助 · {researchDossier.status}</span>
+                </div>
+                <p>{researchDossier.researchQuestions[0] ?? '等待补充研究问题。'}</p>
               </div>
-              <p>{researchDossier.researchQuestions[0] ?? '等待补充研究问题。'}</p>
-            </div>
-          </article>
+            </article>
+          </div>
+          <IdeaDiscussionComposer onSendMessage={onSendIdeaMessage} />
         </div>
       )}
 
