@@ -186,7 +186,7 @@ export function buildBackendResourceCatalog(
         create: '/api/workspaces/:workspaceId/channels/:channelId/messages',
       },
       writeModel: 'append_only_audit',
-      persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间和 AI 插话类型。',
+      persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间、AI 插话类型和可选引用消息上下文。',
     },
     {
       key: 'cognitive_diffs',

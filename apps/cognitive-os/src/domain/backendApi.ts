@@ -478,6 +478,7 @@ export interface CognitiveOsBackendResourceApi {
       actorId: string;
       content: string;
       kind?: ChannelMessage['kind'];
+      replyToMessageId?: string;
     },
   ) => Promise<CognitiveOsBackendChannelMessageResponse>;
   listAllCognitiveDiffs: () => Promise<CognitiveDiff[]>;

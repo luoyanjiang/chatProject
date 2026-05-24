@@ -241,9 +241,17 @@ export function composeChannelMessage({
   currentMessageCount,
   humanActor,
   now,
+  replyToMessage,
 }: ComposeChannelMessageInput): ChannelMessageCompositionResult {
   const normalizedContent = content.trim();
   const messageNumber = currentMessageCount + 1;
+  const replyContext = replyToMessage
+    ? {
+        replyToMessageId: replyToMessage.id,
+        replyToAuthorName: replyToMessage.authorName,
+        replyToContentPreview: replyToMessage.content.trim(),
+      }
+    : {};
   const humanMessage: ChannelMessage = {
     id: `message-${channel.id}-${messageNumber}`,
     channelId: channel.id,
@@ -254,6 +262,7 @@ export function composeChannelMessage({
     content: normalizedContent,
     createdAt: now,
     kind: 'message',
+    ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);
 

@@ -738,14 +738,16 @@ describe('cognitive os backend api client', () => {
 
   it('loads channel-scoped resources through resource-specific backend endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
-    const requests: Array<{ url: string; method: string }> = [];
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
       baseUrl: 'http://127.0.0.1:4180',
       workspaceId: 'ws-resources',
       fetchFn: async (input, init) => {
+        const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         requests.push({
           url: String(input),
           method: init?.method ?? 'GET',
+          ...(requestBody ? { body: requestBody } : {}),
         });
 
         if (String(input).endsWith('/channels')) {
@@ -865,6 +867,7 @@ describe('cognitive os backend api client', () => {
     const postedMessage = await resourceApi.createChannelMessage('channel-sales', {
       actorId: 'member-sales-owner',
       content: '把这条讨论写入频道资源边界。',
+      replyToMessageId: 'message-sales-1',
     });
     const cognitiveDiffs = await resourceApi.listCognitiveDiffs('channel-sales');
     const createdDiff = await resourceApi.createDailyCognitiveDiff('channel-sales', {
@@ -927,6 +930,11 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/messages',
         method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          content: '把这条讨论写入频道资源边界。',
+          replyToMessageId: 'message-sales-1',
+        },
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
@@ -935,6 +943,9 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
         method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',

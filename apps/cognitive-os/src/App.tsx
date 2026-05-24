@@ -1723,13 +1723,18 @@ function App() {
     setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
   };
 
-  const handleChannelMessageSend = (content: string) => {
+  const handleChannelMessageSend = (content: string, replyToMessageId?: string) => {
     const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     const aiActor = channelWorkspace.aiParticipants[0];
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
       return undefined;
     }
+    const replyToMessage = replyToMessageId
+      ? channelMessageRows.find(
+          (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
+        )
+      : undefined;
 
     if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
       const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
@@ -1738,6 +1743,7 @@ function App() {
         .createChannelMessage(selectedChannel.id, {
           actorId: humanActor.id,
           content: trimmedContent,
+          replyToMessageId: replyToMessage?.id,
         })
         .then((response) => {
           setChannelMessageRows((current) =>
@@ -1775,6 +1781,7 @@ function App() {
       humanActor,
       aiActor,
       now: new Date().toISOString(),
+      replyToMessage,
     });
     setChannelMessageRows((current) => [...current, ...result.messages]);
     if (result.auditEvent) {
@@ -4445,7 +4452,7 @@ function ChannelsView({
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
-  onSendMessage: (content: string) => ChannelSmartLinkKey | undefined;
+  onSendMessage: (content: string, replyToMessageId?: string) => ChannelSmartLinkKey | undefined;
   onUpdateMemberRole: (
     memberId: string,
     role: string,
@@ -4454,6 +4461,7 @@ function ChannelsView({
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
+  const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
   const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -4479,6 +4487,9 @@ function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
   const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
+  const replyToMessage = replyToMessageId
+    ? workspace.messages.find((message) => message.id === replyToMessageId)
+    : undefined;
   const participantCount = memberRosterSummary.total;
   const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
   const canSend = draftMessage.trim().length > 0;
@@ -4499,8 +4510,9 @@ function ChannelsView({
       return;
     }
 
-    const smartLink = onSendMessage(draftMessage);
+    const smartLink = onSendMessage(draftMessage, replyToMessage?.id);
     setDraftMessage('');
+    setReplyToMessageId(undefined);
     if (smartLink) {
       setActiveSmartLink(smartLink);
     }
@@ -4813,6 +4825,7 @@ function ChannelsView({
               message={message}
               key={message.id}
               onOpenSummary={() => setActiveSmartLink('summary')}
+              onReply={() => setReplyToMessageId(message.id)}
             />
           ))}
         </div>
@@ -4824,6 +4837,22 @@ function ChannelsView({
             handleSubmit();
           }}
         >
+          {replyToMessage && (
+            <div className="composer-reply-preview" role="note" aria-label="当前引用消息">
+              <div>
+                <strong>正在引用 {replyToMessage.authorName}</strong>
+                <span>{replyToMessage.content}</span>
+              </div>
+              <button
+                aria-label="取消引用"
+                className="icon-button composer-reply-dismiss"
+                onClick={() => setReplyToMessageId(undefined)}
+                type="button"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <textarea
             aria-label="频道消息输入"
             className="composer-input"
@@ -9921,13 +9950,26 @@ function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquare
   );
 }
 
-function ChannelMessageBubble({ message, onOpenSummary }: { message: ChannelMessage; onOpenSummary: () => void }) {
+function ChannelMessageBubble({
+  message,
+  onOpenSummary,
+  onReply,
+}: {
+  message: ChannelMessage;
+  onOpenSummary: () => void;
+  onReply?: () => void;
+}) {
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const hasActions = canOpenSummary || Boolean(onReply);
 
   return (
-    <article className={message.authorKind === 'ai' ? 'message ai' : 'message'}>
+    <article
+      aria-label={`频道消息：${message.content}`}
+      className={message.authorKind === 'ai' ? 'message ai' : 'message'}
+      role="article"
+    >
       <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
       <div className="message-body">
         <div className="message-meta">
@@ -9935,12 +9977,25 @@ function ChannelMessageBubble({ message, onOpenSummary }: { message: ChannelMess
           <span>{message.authorRole} · {timeLabel}</span>
           {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
         </div>
+        {message.replyToMessageId && (
+          <div className="message-reply-preview" aria-label="引用消息">
+            <strong>引用 {message.replyToAuthorName ?? '原消息'}</strong>
+            {message.replyToContentPreview && <span>{message.replyToContentPreview}</span>}
+          </div>
+        )}
         <p>{message.content}</p>
-        {canOpenSummary && (
+        {hasActions && (
           <div className="message-actions">
-            <button className="ghost-action" onClick={onOpenSummary} type="button">
-              打开每日洞察
-            </button>
+            {canOpenSummary && (
+              <button className="ghost-action" onClick={onOpenSummary} type="button">
+                打开每日洞察
+              </button>
+            )}
+            {onReply && (
+              <button className="ghost-action" onClick={onReply} type="button">
+                引用
+              </button>
+            )}
           </div>
         )}
       </div>

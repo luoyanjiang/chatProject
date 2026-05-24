@@ -2999,6 +2999,7 @@ export function createCognitiveOsBackendService(
           actorId?: string;
           content?: string;
           kind?: ChannelMessage['kind'];
+          replyToMessageId?: string;
         }>(request);
 
         if (!body?.actorId || !body.content) {
@@ -3025,12 +3026,23 @@ export function createCognitiveOsBackendService(
         }
 
         try {
+          const replyToMessage = body.replyToMessageId
+            ? snapshot.channelMessages.find(
+                (message) => message.id === body.replyToMessageId && message.channelId === channelId,
+              )
+            : undefined;
+
+          if (body.replyToMessageId && !replyToMessage) {
+            return jsonResponse({ error: `Reply target ${body.replyToMessageId} was not found in channel ${channelId}.` }, 404);
+          }
+
           const result = createBackendChannelMessage({
             actor,
             channel,
             content: body.content,
             kind: body.kind,
             now: now(),
+            replyToMessage,
           });
           const receipt = await persistChannelMessageResources({
             auditEvent: result.auditEvent,

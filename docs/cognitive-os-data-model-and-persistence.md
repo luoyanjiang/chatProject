@@ -14,7 +14,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | --- | --- | --- | --- |
 | 频道 | `Channel` | IM 工作空间、主题讨论、AI 参与规则入口 | 拥有成员、消息、主题、Daily Diff、行动建议 |
 | 频道成员 | `ChannelMember` | 人类成员、AI 角色、频道管理员 | 绑定频道；管理员控制知识同步与 AI 建议 |
-| 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可触发总结、知识包、Idea 候选 |
+| 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可引用同频道消息；可触发总结、知识包、Idea 候选 |
 | 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
 | 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
 | 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束；通过 `origin` 追溯到 Idea、验证实验、Daily Diff 或复盘来源 |
@@ -72,6 +72,8 @@ interface CognitiveOsSnapshot {
 `ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和知识平台回链。
 
 `uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
+
+`ChannelMessage` 支持 IM 式引用回复：`replyToMessageId` 指向同频道内被引用消息，`replyToAuthorName` 和 `replyToContentPreview` 保存发送当时的轻量上下文快照。这样后续知识抽取、Idea 调研和复盘可以保留人类对话中的“针对哪句话回应”的默会结构，即使原消息后来被归档或迁移也能保留审计上下文。
 
 ## 持久化策略
 

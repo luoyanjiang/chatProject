@@ -80,7 +80,7 @@ interface CognitiveOsMockApi {
 | --- | --- | --- | --- |
 | `channels` | `Channel` | command controlled | `GET /api/workspaces/:workspaceId/channels` |
 | `channel_members` | `ChannelMember` | approval required | `POST /api/workspaces/:workspaceId/channels/:channelId/members` |
-| `channel_messages` | `ChannelMessage` | append-only audit | `POST /api/workspaces/:workspaceId/channels/:channelId/messages` |
+| `channel_messages` | `ChannelMessage` | append-only audit | `POST /api/workspaces/:workspaceId/channels/:channelId/messages`；支持同频道 `replyToMessageId` 引用回复 |
 | `cognitive_diffs` | `CognitiveDiff` | command controlled | `POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` |
 | `actions` | `ActionItem` | approval required | `PATCH /api/workspaces/:workspaceId/actions/:actionId/decision`; action rows should preserve `origin.sourceRefs` for traceability |
 | `knowledge_candidates` | `KnowledgeCandidate` | approval required | `GET /api/workspaces/:workspaceId/knowledge-candidates` |

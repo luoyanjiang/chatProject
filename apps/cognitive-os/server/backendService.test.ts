@@ -854,6 +854,48 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists quoted channel message replies through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const quotedMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-reply-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-reply-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '这条我接一下：先把审批转述场景拆成验证实验。',
+        replyToMessageId: quotedMessage.id,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { summary: string };
+      message: {
+        replyToAuthorName?: string;
+        replyToContentPreview?: string;
+        replyToMessageId?: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-reply-resource', 'channel_messages');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      replyToAuthorName: quotedMessage.authorName,
+      replyToContentPreview: quotedMessage.content,
+      replyToMessageId: quotedMessage.id,
+    });
+    expect(payload.auditEvent.summary).toContain(`引用 ${quotedMessage.authorName} 的消息`);
+    expect(resourceMessages.find((message) => message.id === payload.snapshot.channelMessages[0].id)).toMatchObject({
+      replyToMessageId: quotedMessage.id,
+    });
+  });
+
   it('creates daily cognitive diffs through the backend resource boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

@@ -1063,6 +1063,35 @@ describe('composeChannelMessage', () => {
     expect(result.openSmartLink).toBeUndefined();
   });
 
+  it('preserves quoted message context when composing a reply', () => {
+    const quotedMessage = {
+      id: 'message-channel-sales-2',
+      channelId: channel.id,
+      authorId: 'member-product',
+      authorKind: 'human' as const,
+      authorName: '产品经理',
+      authorRole: '产品',
+      content: '客户希望 ROI 证明材料能被 champion 原样转发给预算委员会。',
+      createdAt: '2026-05-20T11:58:00.000Z',
+      kind: 'message' as const,
+    };
+
+    const result = composeChannelMessage({
+      channel,
+      content: '赞同，先围绕转发场景设计实验。',
+      currentMessageCount: 2,
+      humanActor: human,
+      now: '2026-05-20T12:00:00.000Z',
+      replyToMessage: quotedMessage,
+    });
+
+    expect(result.messages[0]).toMatchObject({
+      replyToAuthorName: '产品经理',
+      replyToContentPreview: '客户希望 ROI 证明材料能被 champion 原样转发给预算委员会。',
+      replyToMessageId: 'message-channel-sales-2',
+    });
+  });
+
   it('adds an AI insight, audit event, and summary jump when the user mentions @AI', () => {
     const result = composeChannelMessage({
       channel,

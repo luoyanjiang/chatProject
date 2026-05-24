@@ -91,6 +91,9 @@ export interface ChannelMessage {
   content: string;
   createdAt: string;
   kind: ChannelMessageKind;
+  replyToMessageId?: string;
+  replyToAuthorName?: string;
+  replyToContentPreview?: string;
 }
 
 export interface ChannelSmartLink {
@@ -429,6 +432,7 @@ export interface ComposeChannelMessageInput {
   humanActor: ChannelMember;
   aiActor?: ChannelMember;
   now: string;
+  replyToMessage?: ChannelMessage;
 }
 
 export interface ChannelMessageCompositionResult {
