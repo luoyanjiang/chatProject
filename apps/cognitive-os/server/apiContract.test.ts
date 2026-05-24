@@ -25,6 +25,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/ai-roles',
         '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
+        '/api/workspaces/:workspaceId/commands/validation-experiment-action-queue',
         '/api/workspaces/:workspaceId/commands/idea-owner-assignment',
         '/api/workspaces/:workspaceId/commands/learning-impact',
         '/api/workspaces/:workspaceId/commands/project-management-status-callback',

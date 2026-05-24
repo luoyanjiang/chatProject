@@ -251,6 +251,20 @@ describe('cognitive os backend api client', () => {
       actor: '销售负责人',
     });
     await commandApi.runCommand({
+      type: 'validation_experiment_action_queue',
+      ideaId: 'idea-roi',
+      card: {
+        dossierId: 'validation-dossier-idea-roi',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        id: 'experiment-validation-dossier-idea-roi-1',
+        method: '围绕“预算审批阶段推进率”设计小范围试点。',
+        status: 'proposed',
+        successMetric: '预算审批阶段推进率',
+        title: '验证假设：销售能稳定记录审批结果',
+      },
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
       type: 'idea_research_complete',
       ideaId: 'idea-roi',
       actor: '产品负责人',
@@ -317,6 +331,23 @@ describe('cognitive os backend api client', () => {
         body: {
           channelId: 'channel-sales',
           decision: 'accept',
+          actor: '销售负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/validation-experiment-action-queue',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          card: {
+            dossierId: 'validation-dossier-idea-roi',
+            hypothesisId: 'hyp-idea-roi-asm-2',
+            id: 'experiment-validation-dossier-idea-roi-1',
+            method: '围绕“预算审批阶段推进率”设计小范围试点。',
+            status: 'proposed',
+            successMetric: '预算审批阶段推进率',
+            title: '验证假设：销售能稳定记录审批结果',
+          },
           actor: '销售负责人',
         },
       },

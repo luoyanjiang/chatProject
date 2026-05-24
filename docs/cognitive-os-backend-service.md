@@ -79,6 +79,7 @@ PUT  /api/workspaces/:workspaceId/snapshot
 PATCH /api/workspaces/:workspaceId/snapshot
 GET  /api/workspaces/:workspaceId/backend-resources
 POST /api/workspaces/:workspaceId/commands/action-decision
+POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue
 POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
 POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
 POST /api/workspaces/:workspaceId/commands/idea-research-complete
@@ -129,6 +130,22 @@ POST /api/connector-jobs/:jobId/run
   "channelId": "channel-sales",
   "decision": "accept",
   "actor": "销售负责人"
+}
+```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "actor": "销售负责人",
+  "card": {
+    "id": "experiment-validation-dossier-idea-roi-1",
+    "dossierId": "validation-dossier-idea-roi",
+    "hypothesisId": "hyp-idea-roi-asm-2",
+    "title": "验证假设：销售能稳定记录审批结果",
+    "method": "围绕预算审批阶段推进率设计小范围试点。",
+    "successMetric": "预算审批阶段推进率",
+    "status": "proposed"
+  }
 }
 ```
 

@@ -48,7 +48,9 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyWorkOrderLearningSync,
+  applyValidationExperimentActionQueue,
 } from '../src/domain/workflowCommands';
+import type { ExperimentCard } from '../src/domain/validationLab';
 import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
 import {
   buildChannelIdeaCandidate,
@@ -294,6 +296,24 @@ const isProjectManagementStatusCallback = (value: unknown): value is ProjectMana
             typeof item.externalKey === 'string' &&
             typeof item.externalId === 'string',
         )))
+  );
+};
+
+const isValidationExperimentCard = (value: unknown): value is ExperimentCard => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const card = value as Partial<ExperimentCard>;
+
+  return (
+    typeof card.id === 'string' &&
+    typeof card.dossierId === 'string' &&
+    typeof card.title === 'string' &&
+    typeof card.method === 'string' &&
+    typeof card.successMetric === 'string' &&
+    typeof card.status === 'string' &&
+    (card.hypothesisId === undefined || typeof card.hypothesisId === 'string')
   );
 };
 
@@ -566,6 +586,26 @@ const loadApprovedActionIdeaPromotionSnapshot = async (
     cognitiveDiffs,
     ideas,
     knowledgeCandidates,
+  };
+};
+
+const loadValidationExperimentActionQueueSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, ideas] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    ideas,
   };
 };
 
@@ -1475,6 +1515,49 @@ const persistApprovedActionIdeaPromotionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-action-idea-promotion-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistValidationExperimentActionQueueResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyValidationExperimentActionQueue>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+
+  if (!action) {
+    throw new Error(`Validation experiment action ${actionId} was not found in queue result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-validation-experiment-action-${actionId}`,
+    idempotencyKey: `resource-batch:validation-experiment-action:${workspaceId}:${actionId}`,
+    operation: '推进验证实验到行动队列',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-validation-experiment-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-validation-experiment-action-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -4099,6 +4182,80 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Action decision failed.' }, 400);
+        }
+      }
+
+      const validationExperimentActionQueueMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/validation-experiment-action-queue$/,
+      );
+      if (validationExperimentActionQueueMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          card?: unknown;
+          ideaId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !isValidationExperimentCard(body.card)) {
+          return jsonResponse({ error: 'ideaId and a valid validation experiment card are required.' }, 400);
+        }
+
+        const workspaceId = validationExperimentActionQueueMatch[1];
+        const snapshot = await loadValidationExperimentActionQueueSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const result = applyValidationExperimentActionQueue({
+          actions: snapshot.actions,
+          actor: body.actor ?? idea.ownerName ?? '产品负责人',
+          card: body.card,
+          idea,
+          now: now(),
+        });
+        const actionId = `action-${body.card.id}`;
+
+        if (result.idempotentReplay) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: result.outboxItems,
+          });
+        }
+
+        try {
+          const receipt = await persistValidationExperimentActionQueueResources({
+            actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Validation experiment action queue failed.' }, 400);
         }
       }
 

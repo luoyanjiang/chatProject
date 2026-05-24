@@ -7,6 +7,7 @@ import {
   type SnapshotStorage,
 } from './mockApi';
 import type { WorkflowEffect } from './workflowCommands';
+import type { ExperimentCard } from './validationLab';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
@@ -92,6 +93,12 @@ export type CognitiveOsBackendWorkflowCommand =
       type: 'channel_idea_candidate_review';
       channelId: string;
       decision: 'accept' | 'reject';
+      actor?: string;
+    }
+  | {
+      type: 'validation_experiment_action_queue';
+      ideaId: string;
+      card: ExperimentCard;
       actor?: string;
     }
   | {
@@ -549,6 +556,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     action_decision: 'action-decision',
     channel_knowledge_packet_review: 'channel-knowledge-packet-review',
     channel_idea_candidate_review: 'channel-idea-candidate-review',
+    validation_experiment_action_queue: 'validation-experiment-action-queue',
     idea_research_complete: 'idea-research-complete',
     project_submit: 'project-submit',
     project_approve: 'project-approve',
@@ -684,6 +692,14 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       channelId: command.channelId,
       decision: command.decision,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'validation_experiment_action_queue') {
+    return {
+      ideaId: command.ideaId,
+      card: command.card,
       actor: command.actor,
     };
   }

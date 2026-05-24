@@ -3094,6 +3094,92 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.idea_created');
   });
 
+  it('persists validation experiment action queueing through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const seededSnapshot = {
+      ...snapshot,
+      actions: snapshot.actions.filter((action) => action.id !== 'action-experiment-validation-dossier-idea-roi-1'),
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-validation-experiment-action-resource': seededSnapshot,
+      },
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-validation-experiment-action-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-validation-experiment-action-resource/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        ideaId: idea.id,
+        card: {
+          dossierId: 'validation-dossier-idea-roi',
+          hypothesisId: 'hyp-idea-roi-asm-2',
+          id: 'experiment-validation-dossier-idea-roi-1',
+          method: '围绕“预算审批阶段推进率”设计小范围试点。',
+          status: 'proposed',
+          successMetric: '预算审批阶段推进率',
+          title: '验证假设：销售能稳定记录审批结果',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-validation-experiment-action-resource', 'actions');
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-validation-experiment-action-resource',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-validation-experiment-action-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-validation-experiment-action-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        sourceRefs: expect.arrayContaining(['idea:idea-roi', 'validation-dossier:validation-dossier-idea-roi']),
+        type: 'ValidationExperiment',
+      }),
+      status: 'Suggested',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'validation_experiment.action_queued',
+      targetId: 'action-experiment-validation-dossier-idea-roi-1',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        type: 'ValidationExperiment',
+      }),
+      status: 'Suggested',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('validation_experiment.action_queued');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.actions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toBeUndefined();
+  });
+
   it('persists Idea owner assignment through resource mutation batches', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = {

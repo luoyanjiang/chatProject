@@ -2725,9 +2725,29 @@ function App() {
   };
 
   const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'validation_experiment_action_queue',
+          actor,
+          card,
+          ideaId: activeWorkflowIdea.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const result = applyValidationExperimentActionQueue({
       actions,
-      actor: activeWorkflowIdea.ownerName ?? '产品负责人',
+      actor,
       card,
       idea: activeWorkflowIdea,
       now: new Date().toISOString(),
