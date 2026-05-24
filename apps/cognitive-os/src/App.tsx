@@ -6344,6 +6344,33 @@ function OpportunityRadarView({
                   ['关联 Idea', activeRow.relatedIdeaIds.length > 0 ? activeRow.relatedIdeaIds.join('、') : '未生成'],
                 ]}
               />
+              {activeRow.signalSummaries.length > 0 && (
+                <div className="opportunity-signal-source-list" role="group" aria-label="机会信号来源">
+                  <div className="section-heading compact-heading">
+                    <div>
+                      <strong>信号来源</strong>
+                      <span>{activeRow.signalSummaries.length} 条可追溯证据</span>
+                    </div>
+                  </div>
+                  {activeRow.signalSummaries.slice(0, 5).map((signal) => (
+                    <article className="opportunity-signal-source-row" key={signal.id}>
+                      <div>
+                        <div className="signal-inbox-meta">
+                          <Badge tone={signal.recommendedAction === 'request_human_review' ? 'warn' : 'accent'}>
+                            {signal.signalType}
+                          </Badge>
+                          <Badge>{Math.round(signal.confidence * 100)}%</Badge>
+                        </div>
+                        <h3>{signal.title}</h3>
+                        <p>{signal.summary}</p>
+                        <span>
+                          {signal.sourceLabel} · 证据 {signal.evidenceRefs.length}
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
               <div className="workflow-actions opportunity-actions">
                 <button className="secondary-action" onClick={() => onAssignOwner(activeRow.id)} type="button">
                   指定 Owner

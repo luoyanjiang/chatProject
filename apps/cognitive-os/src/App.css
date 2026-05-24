@@ -2799,6 +2799,34 @@
   line-height: 1.6;
 }
 
+.opportunity-signal-source-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.opportunity-signal-source-row {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.opportunity-signal-source-row h3 {
+  margin: 8px 0 6px;
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.opportunity-signal-source-row p,
+.opportunity-signal-source-row span {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .opportunity-score-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

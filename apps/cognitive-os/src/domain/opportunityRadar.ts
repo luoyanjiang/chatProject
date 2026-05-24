@@ -23,8 +23,20 @@ export interface OpportunityRadarRow {
   evidenceStrength: number;
   knowledgeSupport: number;
   businessImpact: number;
+  signalSummaries: OpportunityRadarSignalSummary[];
   relatedIdeaIds: string[];
   nextActions: OpportunityRadarAction[];
+}
+
+export interface OpportunityRadarSignalSummary {
+  id: string;
+  title: string;
+  summary: string;
+  signalType: Signal['signalType'];
+  confidence: number;
+  sourceLabel: string;
+  evidenceRefs: string[];
+  recommendedAction: Signal['recommendedAction'];
 }
 
 export interface OpportunitySignalInboxRow {
@@ -131,6 +143,9 @@ export function buildOpportunityRadarRows({
     .filter((opportunity) => includeArchived || !['archived'].includes(opportunity.status))
     .filter((opportunity) => opportunityMatchesScope(opportunity, organizationScope, userChannelPreferences))
     .map((opportunity) => {
+      const linkedSignals = opportunity.signalIds
+        .map((signalId) => signalById.get(signalId))
+        .filter((signal): signal is Signal => !!signal);
       const signalCount =
         opportunity.signalIds.length > 0
           ? opportunity.signalIds.length
@@ -156,6 +171,16 @@ export function buildOpportunityRadarRows({
         evidenceStrength: opportunity.evidenceStrength,
         knowledgeSupport: opportunity.knowledgeSupport,
         businessImpact: opportunity.businessImpact,
+        signalSummaries: linkedSignals.map((signal) => ({
+          id: signal.id,
+          title: signal.title,
+          summary: signal.summary,
+          signalType: signal.signalType,
+          confidence: signal.confidence,
+          sourceLabel: signal.sourceRef.label ?? signal.sourceRef.id,
+          evidenceRefs: signal.evidenceRefs,
+          recommendedAction: signal.recommendedAction,
+        })),
         relatedIdeaIds: opportunity.relatedIdeaIds,
         nextActions: nextActionsForOpportunity(opportunity),
       };

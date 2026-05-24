@@ -60,6 +60,9 @@ describe('App signal to opportunity promotion', () => {
     const signalCard = await screen.findByRole('article', { name: `待聚合 Signal：${pendingSignal.title}` });
     await userEvent.click(within(signalCard).getByRole('button', { name: '生成 Opportunity' }));
 
+    const signalSourceGroup = await screen.findByRole('group', { name: '机会信号来源' });
+    expect(within(signalSourceGroup).getByText(pendingSignal.title)).toBeTruthy();
+
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
         auditEvents?: AuditEvent[];

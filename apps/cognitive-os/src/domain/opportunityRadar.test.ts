@@ -27,6 +27,12 @@ describe('opportunity radar view model', () => {
       heatScore: expect.any(Number),
       primaryChannelId: 'channel-sales',
       signalCount: expect.any(Number),
+      signalSummaries: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'signal-channel-message-message-sales-1',
+          sourceLabel: '销售负责人',
+        }),
+      ]),
       status: 'emerging',
     });
     expect(rows[0].signalCount).toBeGreaterThan(1);
