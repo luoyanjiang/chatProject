@@ -115,7 +115,9 @@ export function buildValidationDossier({
     ideaDetail.hypothesisLedger?.hypotheses.filter((hypothesis) => ['draft', 'researching'].includes(hypothesis.status)) ??
     [];
   const counterEvidenceFromHypotheses =
-    ideaDetail.hypothesisLedger?.hypotheses.flatMap((hypothesis) => hypothesis.counterEvidenceRefs) ?? [];
+    ideaDetail.hypothesisLedger?.hypotheses.flatMap((hypothesis) =>
+      hypothesis.counterEvidenceRefs.filter((ref) => ref.startsWith('counter_evidence:')),
+    ) ?? [];
   const structuredCounterEvidence = (idea.counterEvidence ?? []).map((counterEvidence) => counterEvidence.label);
 
   return {

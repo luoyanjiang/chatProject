@@ -62,7 +62,8 @@ describe('validation lab', () => {
     expect(dossier.evidenceBackedClaims.length).toBeGreaterThan(0);
     expect(dossier.aiInferences.length).toBeGreaterThan(0);
     expect(dossier.openQuestions).toEqual(researchDossier.researchQuestions);
-    expect(dossier.counterEvidence.length).toBeGreaterThan(0);
+    expect(dossier.counterEvidence).not.toEqual(expect.arrayContaining([expect.stringMatching(/^risk:/)]));
+    expect(dossier.risks.length).toBeGreaterThan(0);
     expect(dossier.experimentCards.map((card) => card.status)).toContain('proposed');
   });
 
@@ -167,5 +168,46 @@ describe('validation lab', () => {
 
     expect(dossier.counterEvidence).toEqual(['预算委员会样本中有客户明确表示无需 ROI 材料']);
     expect(dossier.risks).toEqual(['客户可能不信任 ROI 模板中的假设']);
+  });
+
+  it('does not leak hypothesis risk refs into counter evidence', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const researchDossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+
+    const dossier = buildValidationDossier({
+      idea,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [
+            {
+              id: 'hyp-idea-roi-asm-2',
+              opportunityId: idea.id,
+              statement: '销售能稳定记录审批结果',
+              status: 'draft',
+              evidenceRefs: ['ev-1'],
+              ontologyRefs: [],
+              createdAt: '2026-05-23T11:00:00.000Z',
+              updatedAt: '2026-05-23T11:00:00.000Z',
+              counterEvidenceRefs: ['counter_evidence:ce-budget-sample', 'risk:idea-roi:1'],
+              reactionSummary: {
+                support: 0,
+                questions: 1,
+                counterEvidence: 2,
+              },
+            },
+          ],
+          counterEvidenceCount: 2,
+          supportedCount: 0,
+          unresolvedCount: 1,
+        },
+      },
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier.counterEvidence).toContain('counter_evidence:ce-budget-sample');
+    expect(dossier.counterEvidence).not.toContain('risk:idea-roi:1');
+    expect(dossier.risks).toContain('客户可能不信任 ROI 模板中的假设');
   });
 });
