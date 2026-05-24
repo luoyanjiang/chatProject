@@ -2949,6 +2949,7 @@ describe('cognitive os backend service', () => {
     const response = await service.handle(
       jsonRequest('/api/workspaces/ws-action-decision-resource/commands/action-decision', {
         actionId: 'action-3',
+        channelId: 'channel-sales',
         decision: 'approve',
         actor: 'channel-admin',
       }),
@@ -2976,6 +2977,9 @@ describe('cognitive os backend service', () => {
       expect.objectContaining({
         id: 'outbox-human_approval-action-3',
         idempotencyKey: 'human_approval:action-3:approve',
+        payload: expect.objectContaining({
+          channelId: 'channel-sales',
+        }),
       }),
     ]);
     expect(payload.auditEvent).toMatchObject({

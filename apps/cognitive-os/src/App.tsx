@@ -2268,6 +2268,7 @@ function App() {
         type: 'action_decision',
         actionId,
         actor: 'channel-admin',
+        channelId: selectedChannel.id,
         decision,
       })
     ) {
@@ -2283,6 +2284,7 @@ function App() {
       action,
       actions,
       actor: 'channel-admin',
+      channelId: selectedChannel.id,
       decision,
     });
 
@@ -3201,7 +3203,9 @@ function App() {
   });
 
   const resolveGovernanceApprovalActor = (item: WorkflowOutboxItem) => {
-    const channelId = getRecordText(item.payload, 'channelId');
+    const channelId =
+      getRecordText(item.payload, 'channelId') ??
+      (item.sourceType === 'ActionItem' ? selectedChannel.id : undefined);
     return (
       channelMemberRows.find((member) => member.channelId === channelId && member.isAdmin) ??
       channelMemberRows.find((member) => member.channelId === channelId && member.kind === 'human')

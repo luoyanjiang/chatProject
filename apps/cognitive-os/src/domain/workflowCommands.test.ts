@@ -74,6 +74,7 @@ describe('workflow commands', () => {
       actions: [action],
       actor: 'channel-admin',
       action,
+      channelId: 'channel-sales',
       decision: 'approve',
     });
 
@@ -90,6 +91,9 @@ describe('workflow commands', () => {
       sourceType: 'ActionItem',
       targetSystem: 'human-approval',
       status: 'queued',
+      payload: expect.objectContaining({
+        channelId: 'channel-sales',
+      }),
     });
   });
 

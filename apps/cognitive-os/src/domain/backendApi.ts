@@ -67,6 +67,7 @@ export type CognitiveOsBackendWorkflowCommand =
   | {
       type: 'action_decision';
       actionId: string;
+      channelId?: string;
       decision: 'approve' | 'reject';
       actor?: string;
     }
@@ -637,6 +638,7 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'action_decision') {
     return {
       actionId: command.actionId,
+      channelId: command.channelId,
       decision: command.decision,
       actor: command.actor,
     };

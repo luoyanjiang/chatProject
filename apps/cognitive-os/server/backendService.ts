@@ -3882,6 +3882,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           actionId?: string;
           actor?: string;
+          channelId?: string;
           decision?: unknown;
         }>(request);
 
@@ -3913,6 +3914,7 @@ export function createCognitiveOsBackendService(
           action,
           actions: snapshot.actions,
           actor,
+          channelId: body.channelId,
           decision: body.decision,
         });
 

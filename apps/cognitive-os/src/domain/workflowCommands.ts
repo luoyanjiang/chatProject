@@ -154,11 +154,13 @@ export function applyActionDecision({
   action,
   actions,
   actor,
+  channelId,
   decision,
 }: {
   action: ActionItem;
   actions: ActionItem[];
   actor: string;
+  channelId?: string;
   decision: 'approve' | 'reject';
 }): WorkflowCommandResult<{
   actions: ActionItem[];
@@ -172,7 +174,7 @@ export function applyActionDecision({
     },
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'actions' }],
-    outboxItems: requiresApprovalRecord ? [createActionApprovalOutboxItem(action, actor, decision)] : [],
+    outboxItems: requiresApprovalRecord ? [createActionApprovalOutboxItem(action, actor, decision, undefined, { channelId })] : [],
   };
 }
 
