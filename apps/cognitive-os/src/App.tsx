@@ -8054,6 +8054,14 @@ function ConnectorJobsView({
             <strong>{operationsOverview.projectStatusSummary.blockedOrFailed}</strong>
           </div>
           <div>
+            <span>等待回写</span>
+            <strong>{operationsOverview.projectStatusSummary.waitingForCallback}</strong>
+          </div>
+          <div>
+            <span>回写超时</span>
+            <strong>{operationsOverview.projectStatusSummary.callbackOverdue}</strong>
+          </div>
+          <div>
             <span>工单完成</span>
             <strong>
               {operationsOverview.projectStatusSummary.completedWorkOrders}/
@@ -8075,7 +8083,7 @@ function ConnectorJobsView({
           <span>处理角色 项目交接管理员</span>
         </div>
         {operationsOverview.projectStatusProjects.length === 0 ? (
-          <p className="body-copy">暂无项目状态回写明细。外部项目系统完成首次 callback 后会显示项目、工单、文档和下一步动作。</p>
+          <p className="body-copy">暂无项目状态明细。外部项目完成同步或收到 callback 后会显示项目、工单、文档和下一步动作。</p>
         ) : (
           <div className="worker-cycle-list">
             {operationsOverview.projectStatusProjects.map((project) => (

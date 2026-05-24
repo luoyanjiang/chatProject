@@ -77,6 +77,8 @@ export interface ProjectStatusOperationsSummary {
   syncedProjects: number;
   readyForReview: number;
   blockedOrFailed: number;
+  waitingForCallback: number;
+  callbackOverdue: number;
   totalWorkOrders: number;
   completedWorkOrders: number;
   documentSyncRate: number;
@@ -367,10 +369,12 @@ const buildProjectStatusOperationsEntries = ({
 const summarizeProjectStatusOperations = ({
   auditEvents,
   connectorJobs,
+  now,
   productionWorkOrders,
 }: {
   auditEvents: AuditEvent[];
   connectorJobs: ProjectManagementConnectorJob[];
+  now: string;
   productionWorkOrders: ProductionWorkOrder[];
 }): ProjectStatusOperationsSummary => {
   const callbackEvents = projectStatusCallbackEvents(auditEvents);
@@ -388,6 +392,10 @@ const summarizeProjectStatusOperations = ({
   const documentSyncRate =
     totalExpectedDocuments === 0 ? 0 : Math.min(100, Math.round((syncedDocumentCount / totalExpectedDocuments) * 100));
   const readyForReview = syncedJobs.filter((job) => isProjectStatusReadyForReview(job, productionWorkOrders)).length;
+  const waitingForCallback = syncedJobs.filter((job) => !projectStatusJobIds.has(job.id)).length;
+  const callbackOverdue = syncedJobs.filter((job) =>
+    isProjectStatusCallbackOverdue(job, projectStatusJobIds, now),
+  ).length;
 
   return {
     callbacksReceived: callbackEvents.length,
@@ -396,6 +404,8 @@ const summarizeProjectStatusOperations = ({
     blockedOrFailed: projectStatusJobs.filter((job) =>
       ['blocked', 'failed'].includes(job.receipt?.status ?? job.status),
     ).length,
+    waitingForCallback,
+    callbackOverdue,
     totalWorkOrders: productionWorkOrders.length,
     completedWorkOrders,
     documentSyncRate,
@@ -811,6 +821,7 @@ export function buildWorkerOperationsOverview({
   const projectStatusSummary = summarizeProjectStatusOperations({
     auditEvents,
     connectorJobs,
+    now,
     productionWorkOrders,
   });
   const projectStatusProjects = buildProjectStatusOperationsEntries({

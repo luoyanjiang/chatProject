@@ -444,6 +444,7 @@ describe('worker operations overview', () => {
 
     expect(overview.projectStatusSummary).toEqual({
       blockedOrFailed: 1,
+      callbackOverdue: 0,
       callbacksReceived: 2,
       completedWorkOrders: completedWorkOrders.length,
       documentSyncRate: 100,
@@ -451,6 +452,7 @@ describe('worker operations overview', () => {
       readyForReview: 1,
       syncedProjects: 1,
       totalWorkOrders: completedWorkOrders.length,
+      waitingForCallback: 0,
     });
     expect(overview.projectStatusProjects).toEqual([
       expect.objectContaining({
@@ -607,9 +609,11 @@ describe('worker operations overview', () => {
     });
 
     expect(overview.projectStatusSummary).toMatchObject({
+      callbackOverdue: 1,
       callbacksReceived: 0,
       readyForReview: 0,
       syncedProjects: 1,
+      waitingForCallback: 1,
     });
     expect(overview.projectStatusProjects).toEqual([
       expect.objectContaining({
