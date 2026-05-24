@@ -2153,6 +2153,206 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('requires valid signatures for project management status callbacks when configured', async () => {
+    const body = JSON.stringify({
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-signed-1',
+        targetSystem: 'plane',
+        projectPackageId: 'pip-idea-roi',
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:10:00.000Z',
+      },
+    });
+    const timestamp = '2026-05-24T09:10:00.000Z';
+    const service = createCognitiveOsBackendService({
+      projectManagementCallbackSharedSecret: 'project-secret',
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-project-signed/commands/project-management-status-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-project-signed/commands/project-management-status-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'project-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
+  it('replays duplicate project management status callbacks idempotently', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-status-replay', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    const requestBody = {
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-replay-1',
+        targetSystem: 'plane',
+        projectPackageId: projectPackage.packageId,
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:10:00.000Z',
+      },
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-replay/commands/project-management-status-callback', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-replay/commands/project-management-status-callback', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean }>(first);
+    const secondPayload = await readJson<{ idempotentReplay?: boolean }>(second);
+    const receipts = await resourceRepository.list(
+      'ws-project-status-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstPayload.idempotentReplay).toBeUndefined();
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(receipts[0]).toMatchObject({
+      idempotencyKey: 'resource-batch:project-management-status:ws-project-status-replay:pm-status-replay-1',
+      replayCount: 1,
+    });
+  });
+
+  it('builds post-launch review bundles from resourceized project status callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-review-resource': workspaceSnapshot,
+      },
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter();
+    await resourceRepository.seedWorkspace('ws-project-review-resource', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-project-review-resource/commands/project-management-status-callback', {
+        actor: 'plane-webhook',
+        callback: {
+          id: 'pm-status-review-1',
+          targetSystem: 'plane',
+          projectPackageId: projectPackage.packageId,
+          externalProjectId: 'plane-project-roi',
+          status: 'needs_review',
+          occurredAt: '2026-05-24T09:10:00.000Z',
+          externalItemStatuses: workOrders.map((workOrder, index) => ({
+            externalKey: workOrder.taskId,
+            externalId: `plane-item-${index + 1}`,
+            status: 'done',
+          })),
+          externalDocumentIds: handoff.documents.map((document, index) => ({
+            externalKey: document.externalKey,
+            externalId: `plane-page-${index + 1}`,
+          })),
+        },
+      }),
+    );
+    const reviewResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-review-resource/post-launch-reviews/idea-roi?targetSystem=plane'),
+    );
+    const review = await readJson<{
+      analysis: { status: string; overallAchievementRate: number };
+      productionStatus: {
+        documentCompletionRate: number;
+        externalProjectId?: string;
+        status: string;
+        taskCompletionRate: number;
+      };
+    }>(reviewResponse);
+
+    expect(reviewResponse.status).toBe(200);
+    expect(review.productionStatus).toMatchObject({
+      documentCompletionRate: 100,
+      externalProjectId: 'plane-project-roi',
+      status: 'measuring',
+      taskCompletionRate: 100,
+    });
+    expect(review.analysis.status).toBe('ready_for_review');
+    expect(review.analysis.overallAchievementRate).toBeGreaterThan(0);
+  });
+
   it('runs a queued Plane connector job through the real Plane adapter and persists the receipt', async () => {
     const endpoint = await startPlaneEndpoint();
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');

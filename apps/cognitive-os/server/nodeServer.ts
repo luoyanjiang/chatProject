@@ -19,6 +19,7 @@ export interface CognitiveOsNodeServerOptions {
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
+  projectManagementCallbackSharedSecret?: string;
   now?: () => string;
   store?: WorkspaceStore;
   workerIntervalMs?: number;
@@ -70,6 +71,8 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   };
   const knowledgeCallbackSharedSecret =
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
+  const projectManagementCallbackSharedSecret =
+    options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
@@ -91,6 +94,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     genericConnector,
     knowledgeCallbackSharedSecret,
     planeConnector,
+    projectManagementCallbackSharedSecret,
     now,
     resourceRepository,
   });

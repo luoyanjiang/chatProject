@@ -128,6 +128,12 @@ Additional implementation after the suggested next tasks:
 - Added project management status callback.
   - `POST /api/workspaces/:workspaceId/commands/project-management-status-callback`
   - updates connector job receipt, external project/document ids, work order status, handoff sent state, Idea production state and audit event
+  - supports `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET` HMAC validation
+  - includes `npm run pm-status-callback` relay service for independent project management webhook forwarding
+  - duplicate callback ids return `idempotentReplay: true`
+- Post-launch review now reads resourceized runtime state.
+  - connector job receipts, production work orders, project package status and learning entries from the resource repository are reflected in `GET /post-launch-reviews/:ideaId`
+  - project status callbacks can immediately make production analysis ready for review
 - Frontend hardening.
   - local/demo-only "接收示例回调" button is hidden outside Vite dev or `VITE_COGNITIVE_OS_ENABLE_DEMO_TOOLS=true`
   - approval detail drawer now shows knowledge callback context: knowledge base ref, Opportunity, generated Signal, ontology refs and source refs

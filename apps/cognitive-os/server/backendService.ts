@@ -111,6 +111,7 @@ export interface CognitiveOsBackendServiceOptions {
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
+  projectManagementCallbackSharedSecret?: string;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
 }
@@ -851,6 +852,39 @@ const loadProjectManagementStatusCallbackSnapshot = async (
     connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
     connectorRequests: mergeRowsByExistingRecordId(snapshot.connectorRequests, connectorRequests),
     ideas,
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+  };
+};
+
+const loadPostLaunchReviewSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, connectorJobs, ideas, learningEntries, projectPackages, productionWorkOrders] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'connector_jobs'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'production_work_orders'),
+  ]);
+
+  return {
+    ...snapshot,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    ideas,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
     projectStatuses: {
       ...snapshot.projectStatuses,
       ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
@@ -2293,6 +2327,7 @@ export function createCognitiveOsBackendService(
   const now = options.now ?? (() => new Date().toISOString());
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
   const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
+  const projectManagementCallbackSharedSecret = options.projectManagementCallbackSharedSecret?.trim();
 
   return {
     handle: async (request) => {
@@ -3079,7 +3114,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse(
             buildPostLaunchReviewBundle({
               ideaId,
-              snapshot: await store.getSnapshot(workspaceId),
+              snapshot: await loadPostLaunchReviewSnapshot(resourceRepository, store, workspaceId),
               targetSystem,
             }),
           );
@@ -3382,10 +3417,31 @@ export function createCognitiveOsBackendService(
         /^\/api\/workspaces\/([^/]+)\/commands\/project-management-status-callback$/,
       );
       if (projectManagementStatusCallbackMatch && request.method === 'POST') {
-        const body = await readJsonBody<{
+        const rawBody = await request.text();
+        if (projectManagementCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: projectManagementCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<{
           actor?: string;
           callback?: unknown;
-        }>(request);
+        }>(rawBody);
 
         if (!isProjectManagementStatusCallback(body?.callback)) {
           return jsonResponse({ error: 'A valid project management status callback is required.' }, 400);

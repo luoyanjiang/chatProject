@@ -39,6 +39,7 @@ GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
 GENERIC_PM_CONNECTOR_TOKEN=optional-token
 BACKEND_WORKER_INTERVAL_MS=30000
 KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
+PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
@@ -231,6 +232,27 @@ x-cognitive-os-signature: v1=<hex hmac sha256 over "timestamp.body">
 ```
 
 `status` 支持 `created`、`in_progress`、`launched`、`measuring`、`needs_review`、`blocked`、`failed`。任务状态支持 `todo`、`in_progress`、`done`、`blocked`。
+
+项目管理状态 relay 可在 `apps/cognitive-os` 下运行：
+
+```bash
+npm run pm-status-callback
+```
+
+可选环境变量：
+
+```text
+COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
+COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_PM_ACTOR="Plane Webhook"
+COGNITIVE_OS_PM_TARGET_SYSTEM=plane
+COGNITIVE_OS_PM_PROJECT_PACKAGE_ID=pip-idea-roi
+COGNITIVE_OS_PM_EXTERNAL_PROJECT_ID=plane-project-roi
+PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
+COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem":"plane","projectPackageId":"pip-idea-roi","externalProjectId":"plane-project-roi","status":"needs_review","occurredAt":"2026-05-24T09:10:00.000Z"}'
+```
+
+如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
 
 `POST /api/workflow-outbox/run-batch` body：
 
