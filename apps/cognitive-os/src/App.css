@@ -2068,7 +2068,31 @@
   line-height: 1.4;
 }
 
+.action-origin-trace {
+  margin-top: 6px;
+}
+
 .action-origin.refs {
+  overflow-wrap: anywhere;
+}
+
+.action-origin-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.source-ref-chip {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 

@@ -5256,10 +5256,7 @@ function ChannelSmartPanel({
             <article className="smart-mini-row" key={action.id}>
               <strong>{action.title}</strong>
               <span>{action.status} · {action.priority} · {action.riskLevel}</span>
-              {action.origin && <small className="action-origin">来源：{action.origin.label}</small>}
-              {action.origin?.sourceRefs.length ? (
-                <small className="action-origin refs">{action.origin.sourceRefs.slice(0, 2).join(' · ')}</small>
-              ) : null}
+              <ActionOriginTrace compact origin={action.origin} />
               {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
                 <button className="primary-action compact" onClick={() => onPromoteApprovedActionToIdea(action.id)} type="button">
                   转为 Idea
@@ -6143,16 +6140,7 @@ function ActionQueueView({
             <div>
               <strong>{action.title}</strong>
               <span>{action.status}</span>
-              {action.origin && (
-                <small className="action-origin">
-                  来源：{action.origin.label}
-                </small>
-              )}
-              {action.origin?.sourceRefs.length ? (
-                <small className="action-origin refs">
-                  {action.origin.sourceRefs.slice(0, 2).join(' · ')}
-                </small>
-              ) : null}
+              <ActionOriginTrace origin={action.origin} />
             </div>
             <div className="row-badges">
               <Badge>{action.priority}</Badge>
@@ -6181,6 +6169,37 @@ function ActionQueueView({
         ))}
       </div>
     </section>
+  );
+}
+
+function ActionOriginTrace({
+  compact = false,
+  origin,
+}: {
+  compact?: boolean;
+  origin?: ActionItem['origin'];
+}) {
+  if (!origin) {
+    return null;
+  }
+
+  const leadingRefs = origin.sourceRefs.slice(0, 2);
+  const hasFullTrace = origin.sourceRefs.length > leadingRefs.length;
+
+  return (
+    <div className={compact ? 'action-origin-trace compact' : 'action-origin-trace'}>
+      <small className="action-origin">来源：{origin.label}</small>
+      {leadingRefs.length > 0 && <small className="action-origin refs">{leadingRefs.join(' · ')}</small>}
+      {hasFullTrace && (
+        <div className="action-origin-chain" aria-label="完整来源引用">
+          {origin.sourceRefs.map((sourceRef) => (
+            <span className="source-ref-chip" key={sourceRef}>
+              {sourceRef}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

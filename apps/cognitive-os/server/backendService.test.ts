@@ -3180,6 +3180,90 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.actions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toBeUndefined();
   });
 
+  it('replays validation experiment action queueing idempotently without duplicate writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const seededSnapshot = {
+      ...snapshot,
+      actions: snapshot.actions.filter((action) => action.id !== 'action-experiment-validation-dossier-idea-roi-1'),
+    };
+    let currentNow = '2026-05-24T08:30:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-validation-experiment-action-replay': seededSnapshot,
+      },
+      now: () => currentNow,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => currentNow,
+    });
+    await resourceRepository.seedWorkspace('ws-validation-experiment-action-replay', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => currentNow,
+    });
+    const endpoint =
+      '/api/workspaces/ws-validation-experiment-action-replay/commands/validation-experiment-action-queue';
+    const body = {
+      actor: '销售负责人',
+      ideaId: idea.id,
+      card: {
+        dossierId: 'validation-dossier-idea-roi',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        id: 'experiment-validation-dossier-idea-roi-1',
+        method: '围绕“预算审批阶段推进率”设计小范围试点。',
+        status: 'proposed',
+        successMetric: '预算审批阶段推进率',
+        title: '验证假设：销售能稳定记录审批结果',
+      },
+    };
+
+    const firstResponse = await service.handle(jsonRequest(endpoint, body));
+    currentNow = '2026-05-24T08:31:00.000Z';
+    const replayResponse = await service.handle(jsonRequest(endpoint, body));
+    const firstPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstResponse);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; lastReplayBatchId?: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceActions = await resourceRepository.list('ws-validation-experiment-action-replay', 'actions');
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-validation-experiment-action-replay',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-validation-experiment-action-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstResponse.status).toBe(200);
+    expect(replayResponse.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.actions.filter((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toHaveLength(1);
+    expect(replayPayload.receipt).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(replayPayload.receipt?.lastReplayBatchId).toContain(
+      'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+    );
+    expect(resourceActions.filter((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toHaveLength(1);
+    expect(resourceAuditEvents.filter((event) => event.action === 'validation_experiment.action_queued')).toHaveLength(1);
+    expect(resourceMutationReceipts).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      replayCount: 1,
+    });
+  });
+
   it('persists Idea owner assignment through resource mutation batches', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = {

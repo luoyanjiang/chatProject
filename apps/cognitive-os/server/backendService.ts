@@ -1546,7 +1546,7 @@ const persistValidationExperimentActionQueueResources = async ({
 
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
     id: `resource-batch-validation-experiment-action-${actionId}`,
-    idempotencyKey: `resource-batch:validation-experiment-action:${workspaceId}:${actionId}`,
+    idempotencyKey: toValidationExperimentActionResourceBatchIdempotencyKey(workspaceId, actionId),
     operation: '推进验证实验到行动队列',
     startedAt: result.auditEvent.createdAt,
     steps: [
@@ -1569,6 +1569,9 @@ const persistValidationExperimentActionQueueResources = async ({
 
   return receipt;
 };
+
+const toValidationExperimentActionResourceBatchIdempotencyKey = (workspaceId: string, actionId: string) =>
+  `resource-batch:validation-experiment-action:${workspaceId}:${actionId}`;
 
 const persistIdeaOwnerAssignmentResources = async ({
   ideaId,
@@ -4207,22 +4210,39 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const commandNow = now();
         const result = applyValidationExperimentActionQueue({
           actions: snapshot.actions,
           actor: body.actor ?? idea.ownerName ?? '产品负责人',
           card: body.card,
           idea,
-          now: now(),
+          now: commandNow,
         });
         const actionId = `action-${body.card.id}`;
 
         if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toValidationExperimentActionResourceBatchIdempotencyKey(workspaceId, actionId),
+          );
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
           return jsonResponse({
             snapshot,
             auditEvent: result.auditEvent,
             effects: result.effects,
             idempotentReplay: true,
             outboxItems: result.outboxItems,
+            receipt,
           });
         }
 

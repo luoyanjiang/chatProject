@@ -186,5 +186,6 @@ describe('App Daily Diff action promotion', () => {
 
     expect(await screen.findByText('来源：验证实验 · 行业化 ROI 证明材料')).toBeTruthy();
     expect(screen.getByText('idea:idea-roi · validation-dossier:validation-dossier-idea-roi')).toBeTruthy();
+    expect(screen.getByText('validation-experiment:experiment-validation-dossier-idea-roi-1')).toBeTruthy();
   });
 });
