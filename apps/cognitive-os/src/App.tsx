@@ -3504,6 +3504,14 @@ function App() {
             onDecideGovernanceApproval={handleGovernanceApprovalDecision}
             onFailJob={handleFailConnectorJob}
             onMarkConfigured={handleMarkConnectorConfigured}
+            onOpenProjectReview={(ideaId) => {
+              const idea = ideaRows.find((item) => item.id === ideaId);
+              openWorkspaceView('review', {
+                focusIdeaId: ideaId,
+                organizationScope: createSourceChannelOrganizationScope(idea?.sourceChannelId ?? selectedChannel.id),
+                preserveOrganizationScope: true,
+              });
+            }}
             onOpenPipeline={() => openWorkspaceView('pipeline')}
             onOutboxTransition={handleOutboxTransition}
             onRetryJob={handleRetryConnectorJob}
@@ -7762,6 +7770,7 @@ function ConnectorJobsView({
   onDecideGovernanceApproval,
   onFailJob,
   onMarkConfigured,
+  onOpenProjectReview,
   onOpenPipeline,
   onOutboxTransition,
   onRetryJob,
@@ -7797,6 +7806,7 @@ function ConnectorJobsView({
   ) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
+  onOpenProjectReview: (ideaId: string) => void;
   onOpenPipeline: () => void;
   onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
   onRetryJob: (jobKey: string) => void;
@@ -8089,6 +8099,16 @@ function ConnectorJobsView({
                     <span>{project.nextAction}</span>
                     {project.blockedReason && <span>原因 {project.blockedReason}</span>}
                   </div>
+                </div>
+                <div className="workflow-actions connector-job-actions">
+                  <button
+                    className="secondary-action"
+                    disabled={!project.ideaId}
+                    onClick={() => project.ideaId && onOpenProjectReview(project.ideaId)}
+                    type="button"
+                  >
+                    打开复盘
+                  </button>
                 </div>
               </article>
             ))}

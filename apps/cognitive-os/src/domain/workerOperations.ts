@@ -85,6 +85,9 @@ export interface ProjectStatusOperationsSummary {
 
 export interface ProjectStatusOperationsEntry {
   id: string;
+  ideaId?: string;
+  pipelineId?: string;
+  projectPackageId?: string;
   targetSystem: ProjectManagementConnectorJob['targetSystem'];
   status: ProjectManagementConnectorJob['status'] | NonNullable<ProjectManagementConnectorJob['receipt']>['status'];
   readiness: 'ready_for_review' | 'in_progress' | 'blocked' | 'failed' | 'waiting_for_callback';
@@ -225,6 +228,12 @@ const projectStatusExpectedDocumentCount = 3;
 const pipelineIdFromProjectStatusJob = (job: ProjectManagementConnectorJob) =>
   job.adapterPayloadId.match(/handoff-(pipeline-.+)$/)?.[1];
 
+const projectPackageIdFromPipelineId = (pipelineId: string | undefined) =>
+  pipelineId?.replace(/^pipeline-/, '');
+
+const ideaIdFromProjectPackageId = (projectPackageId: string | undefined) =>
+  projectPackageId?.replace(/^pip-/, '');
+
 const projectStatusWorkOrdersForJob = (
   job: ProjectManagementConnectorJob,
   productionWorkOrders: ProductionWorkOrder[],
@@ -308,6 +317,8 @@ const buildProjectStatusOperationsEntries = ({
   return connectorJobs
     .filter((job) => isProjectStatusCallbackJob(job, projectStatusJobIds))
     .map((job) => {
+      const pipelineId = pipelineIdFromProjectStatusJob(job);
+      const projectPackageId = projectPackageIdFromPipelineId(pipelineId);
       const workOrders = projectStatusWorkOrdersForJob(job, productionWorkOrders);
       const completedWorkOrders = workOrders.filter((workOrder) => workOrder.status === 'completed').length;
       const documentSyncRate = documentSyncRateForProjectStatusJob(job);
@@ -315,6 +326,9 @@ const buildProjectStatusOperationsEntries = ({
 
       return {
         id: job.id,
+        ideaId: ideaIdFromProjectPackageId(projectPackageId),
+        pipelineId,
+        projectPackageId,
         targetSystem: job.targetSystem,
         status: job.receipt?.status ?? job.status,
         readiness,
