@@ -2392,8 +2392,25 @@ describe('cognitive os backend service', () => {
       ).item,
       updatedAt: '2026-05-22T08:00:00.000Z',
     };
+    const validationAction: ActionItem = {
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: {
+        channelId: idea.sourceChannelId,
+        dossierId: 'validation-dossier-idea-roi',
+        experimentId: 'experiment-validation-dossier-idea-roi-1',
+        ideaId: idea.id,
+        label: `验证实验 · ${idea.title}`,
+        sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+        type: 'ValidationExperiment',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+    };
     const workspaceSnapshot = {
       ...snapshot,
+      actions: [validationAction, ...snapshot.actions],
       connectorJobs: {
         'idea-roi:plane': acceptedJob,
       },
@@ -2426,6 +2443,10 @@ describe('cognitive os backend service', () => {
           syncedProjects: number;
           waitingForCallback: number;
         };
+        validationExperimentSummary: {
+          suggested: number;
+          total: number;
+        };
       };
     }>(response);
 
@@ -2435,6 +2456,10 @@ describe('cognitive os backend service', () => {
         callbackOverdue: 1,
         syncedProjects: 1,
         waitingForCallback: 1,
+      },
+      validationExperimentSummary: {
+        suggested: 1,
+        total: 1,
       },
     });
     expect(payload.overview?.failureSignals).toEqual([

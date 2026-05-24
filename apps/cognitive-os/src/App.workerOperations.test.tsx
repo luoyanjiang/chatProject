@@ -1,0 +1,113 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import type { ActionItem } from './domain/types';
+
+describe('App worker operations panel', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-worker-operations');
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
+
+  it('shows concrete affected resource ids for resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const validationAction: ActionItem = {
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: {
+        channelId: 'channel-sales',
+        dossierId: 'validation-dossier-idea-roi',
+        experimentId: 'experiment-validation-dossier-idea-roi-1',
+        ideaId: 'idea-roi',
+        label: '验证实验 · 行业化 ROI 证明材料',
+        sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+        type: 'ValidationExperiment',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+    };
+    const blockedValidationAction: ActionItem = {
+      ...validationAction,
+      id: 'action-experiment-validation-dossier-idea-retention-1',
+      origin: {
+        ...validationAction.origin!,
+        experimentId: 'experiment-validation-dossier-idea-retention-1',
+        ideaId: 'idea-retention',
+        label: '验证实验 · 留存提醒',
+        sourceRefs: ['idea:idea-retention'],
+      },
+      status: 'Blocked',
+      title: '运行验证实验：留存提醒',
+    };
+    const receipt: BackendResourceMutationBatchReceipt = {
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      idempotencyKey:
+        'resource-batch:validation-experiment-action:ws-app-worker-operations:action-experiment-validation-dossier-idea-roi-1',
+      operation: '推进验证实验到行动队列',
+      status: 'succeeded',
+      startedAt: '2026-05-24T08:30:00.000Z',
+      completedAt: '2026-05-24T08:30:00.000Z',
+      replayCount: 1,
+      lastReplayBatchId:
+        'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+      succeededCount: 2,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+          operation: 'upsert',
+          resourceId: 'action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'actions',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+        {
+          id: 'upsert-validation-experiment-action-audit-audit-validation-experiment-action-queued',
+          operation: 'upsert',
+          resourceId: 'audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'audit_events',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+      ],
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: [validationAction, blockedValidationAction, ...snapshot.actions],
+        backendResourceMutationReceipts: [receipt],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('资源写入批次')).toBeTruthy();
+    expect(screen.getByText('验证实验行动')).toBeTruthy();
+    expect(screen.getByText('总数 2')).toBeTruthy();
+    expect(screen.getByText('待处理 1')).toBeTruthy();
+    expect(screen.getByText('阻塞 1')).toBeTruthy();
+    expect(screen.getByText('actions:action-experiment-validation-dossier-idea-roi-1')).toBeTruthy();
+    expect(
+      screen.getByText('audit_events:audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1'),
+    ).toBeTruthy();
+    expect(screen.getByText(/重复命中 1 次/)).toBeTruthy();
+  });
+});

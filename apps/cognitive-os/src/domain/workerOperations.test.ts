@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   buildAgentTraceProjection,
@@ -17,7 +18,7 @@ import {
   createKnowledgeCallbackReviewOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from './types';
+import type { ActionItem, KnowledgeInteractionRecord, Signal } from './types';
 import {
   buildWorkerOperationsOverview,
   mergeInnovationOperationsReadModel,
@@ -278,6 +279,123 @@ describe('worker operations overview', () => {
         targetType: 'KnowledgeInteractionRecord',
       }),
     ]);
+  });
+
+  it('keeps concrete affected resource ids in the resource mutation audit trail', () => {
+    const validationActionReceipt: BackendResourceMutationBatchReceipt = {
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      idempotencyKey:
+        'resource-batch:validation-experiment-action:default:action-experiment-validation-dossier-idea-roi-1',
+      operation: '推进验证实验到行动队列',
+      status: 'succeeded',
+      startedAt: '2026-05-24T08:30:00.000Z',
+      completedAt: '2026-05-24T08:30:00.000Z',
+      replayCount: 1,
+      lastReplayBatchId:
+        'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+      succeededCount: 2,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+          operation: 'upsert',
+          resourceId: 'action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'actions',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+        {
+          id: 'upsert-validation-experiment-action-audit-audit-validation-experiment-action-queued',
+          operation: 'upsert',
+          resourceId: 'audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'audit_events',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+      ],
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      backendResourceMutationReceipts: [validationActionReceipt],
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.resourceMutationAuditTrail[0]).toMatchObject({
+      affectedResources: [
+        'actions:action-experiment-validation-dossier-idea-roi-1',
+        'audit_events:audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+      ],
+      replayCount: 1,
+      replayLabel:
+        '重复命中 1 次，最近 resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+    });
+  });
+
+  it('summarizes validation experiment actions for operations follow-up', () => {
+    const validationActions: ActionItem[] = [
+      {
+        id: 'action-experiment-validation-dossier-idea-roi-1',
+        origin: {
+          channelId: 'channel-sales',
+          dossierId: 'validation-dossier-idea-roi',
+          experimentId: 'experiment-validation-dossier-idea-roi-1',
+          ideaId: 'idea-roi',
+          label: '验证实验 · 行业化 ROI 证明材料',
+          sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Suggested',
+        title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+      },
+      {
+        id: 'action-experiment-validation-dossier-idea-retention-1',
+        origin: {
+          channelId: 'channel-c2b',
+          dossierId: 'validation-dossier-idea-retention',
+          experimentId: 'experiment-validation-dossier-idea-retention-1',
+          ideaId: 'idea-retention',
+          label: '验证实验 · 留存提醒',
+          sourceRefs: ['idea:idea-retention'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P0',
+        riskLevel: 'L2',
+        status: 'Blocked',
+        title: '运行验证实验：留存提醒',
+      },
+      {
+        id: 'action-manual-channel-cleanup',
+        priority: 'P2',
+        riskLevel: 'L0',
+        status: 'Running',
+        title: '手动整理频道材料',
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      actions: validationActions,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.validationExperimentSummary).toEqual({
+      blocked: 1,
+      completed: 0,
+      needsHuman: 0,
+      running: 0,
+      suggested: 1,
+      total: 2,
+    });
   });
 
   it('summarizes innovation objects and folds knowledge failures into the unified failure list', () => {

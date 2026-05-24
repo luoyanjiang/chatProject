@@ -4,6 +4,7 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutb
 import { isWorkflowOutboxItemRetryable, summarizeWorkflowOutboxItems } from './workflowOutbox';
 import type {
   AuditEvent,
+  ActionItem,
   AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
@@ -61,6 +62,7 @@ export interface ResourceMutationAuditTrailEntry {
   completedAt: string;
   health: WorkerOperationsHealth;
   affectedTables: string[];
+  affectedResources: string[];
   affectedResourceCount: number;
   succeededCount: number;
   failedCount: number;
@@ -70,6 +72,15 @@ export interface ResourceMutationAuditTrailEntry {
   failedStepLabel?: string;
   skippedStepIds: string[];
   idempotencyKey: string;
+}
+
+export interface ValidationExperimentActionOperationsSummary {
+  total: number;
+  suggested: number;
+  needsHuman: number;
+  running: number;
+  blocked: number;
+  completed: number;
 }
 
 export interface ProjectStatusOperationsSummary {
@@ -115,6 +126,7 @@ export interface WorkerOperationsOverview {
   connectorSummary: ProjectManagementConnectorJobSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
+  validationExperimentSummary: ValidationExperimentActionOperationsSummary;
   recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   resourceMutationAuditTrail: ResourceMutationAuditTrailEntry[];
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
@@ -624,6 +636,21 @@ const summarizeResourceMutationReceipts = (
   };
 };
 
+const summarizeValidationExperimentActions = (
+  actions: ActionItem[],
+): ValidationExperimentActionOperationsSummary => {
+  const validationActions = actions.filter((action) => action.origin?.type === 'ValidationExperiment');
+
+  return {
+    total: validationActions.length,
+    suggested: validationActions.filter((action) => action.status === 'Suggested').length,
+    needsHuman: validationActions.filter((action) => action.status === 'NeedsHuman').length,
+    running: validationActions.filter((action) => action.status === 'Approved' || action.status === 'Running').length,
+    blocked: validationActions.filter((action) => action.status === 'Blocked').length,
+    completed: validationActions.filter((action) => action.status === 'Completed').length,
+  };
+};
+
 const formatResourceMutationStep = (
   step: BackendResourceMutationBatchReceipt['steps'][number] | undefined,
 ) =>
@@ -638,6 +665,9 @@ const buildResourceMutationAuditTrail = (
     .slice(0, 6)
     .map((receipt) => {
       const affectedTables = [...new Set(receipt.steps.map((step) => step.tableName))];
+      const affectedResources = receipt.steps.map(
+        (step) => `${step.tableName}:${step.resourceId ?? step.id}`,
+      );
       const failedStep = receipt.steps.find((step) => step.status === 'failed');
       const replayCount = receipt.replayCount ?? 0;
 
@@ -648,6 +678,7 @@ const buildResourceMutationAuditTrail = (
         completedAt: receipt.completedAt,
         health: receipt.status === 'succeeded' ? 'healthy' : 'critical',
         affectedTables,
+        affectedResources,
         affectedResourceCount: receipt.steps.length,
         succeededCount: receipt.succeededCount,
         failedCount: receipt.failedCount,
@@ -786,6 +817,7 @@ const buildInnovationSummary = ({
 });
 
 export function buildWorkerOperationsOverview({
+  actions = [],
   auditEvents = [],
   agentTraceProjection,
   agentRuntimeRuns = [],
@@ -800,6 +832,7 @@ export function buildWorkerOperationsOverview({
   workflowOutboxItems,
   workflowOutboxWorkerRuns,
 }: {
+  actions?: ActionItem[];
   auditEvents?: AuditEvent[];
   agentTraceProjection?: AgentTraceProjection;
   agentRuntimeRuns?: AgentRuntimeRun[];
@@ -818,6 +851,7 @@ export function buildWorkerOperationsOverview({
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
+  const validationExperimentSummary = summarizeValidationExperimentActions(actions);
   const projectStatusSummary = summarizeProjectStatusOperations({
     auditEvents,
     connectorJobs,
@@ -872,6 +906,7 @@ export function buildWorkerOperationsOverview({
     connectorSummary,
     agentRuntimeSummary,
     resourceMutationSummary,
+    validationExperimentSummary,
     recentResourceMutationReceipts,
     resourceMutationAuditTrail,
     outboxSummary,

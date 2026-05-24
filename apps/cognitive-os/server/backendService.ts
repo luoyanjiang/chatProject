@@ -3659,6 +3659,7 @@ export function createCognitiveOsBackendService(
       if (workerOperationsMatch && request.method === 'GET') {
         const workspaceId = workerOperationsMatch[1];
         const [
+          actions,
           agentRuntimeRuns,
           auditEvents,
           backendResourceMutationReceipts,
@@ -3672,6 +3673,7 @@ export function createCognitiveOsBackendService(
           workflowOutboxItems,
           workflowOutboxWorkerRuns,
         ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
           resourceRepository.list(workspaceId, 'agent_runtime_runs'),
           resourceRepository.list(workspaceId, 'audit_events'),
           resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
@@ -3686,6 +3688,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
         ]);
         const overview = buildWorkerOperationsOverview({
+          actions,
           agentRuntimeRuns,
           agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
           auditEvents,
@@ -3702,6 +3705,7 @@ export function createCognitiveOsBackendService(
         });
 
         return jsonResponse({
+          actions,
           agentRuntimeRuns,
           auditEvents,
           backendResourceMutationReceipts,
@@ -3718,6 +3722,7 @@ export function createCognitiveOsBackendService(
       if (innovationOperationsMatch && request.method === 'GET') {
         const workspaceId = innovationOperationsMatch[1];
         const [
+          actions,
           agentRuntimeRuns,
           auditEvents,
           backendResourceMutationReceipts,
@@ -3730,6 +3735,7 @@ export function createCognitiveOsBackendService(
           workflowOutboxItems,
           workflowOutboxWorkerRuns,
         ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
           resourceRepository.list(workspaceId, 'agent_runtime_runs'),
           resourceRepository.list(workspaceId, 'audit_events'),
           resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
@@ -3743,6 +3749,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
         ]);
         const overview = buildWorkerOperationsOverview({
+          actions,
           agentRuntimeRuns,
           agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
           auditEvents,

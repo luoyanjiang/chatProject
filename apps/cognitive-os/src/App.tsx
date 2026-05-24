@@ -1209,6 +1209,7 @@ function App() {
     [agentRuntimeRuns, channelMemberRows],
   );
   const workerOperationsOverview = buildWorkerOperationsOverview({
+    actions,
     auditEvents,
     agentTraceProjection,
     agentRuntimeRuns,
@@ -8815,6 +8816,32 @@ function ConnectorJobsView({
             <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
           </div>
         </div>
+        <div className="connector-job-summary worker-summary validation-action-summary">
+          <div>
+            <span>验证实验行动</span>
+            <strong>总数 {operationsOverview.validationExperimentSummary.total}</strong>
+          </div>
+          <div>
+            <span>待处理</span>
+            <strong>待处理 {operationsOverview.validationExperimentSummary.suggested}</strong>
+          </div>
+          <div>
+            <span>待审批</span>
+            <strong>{operationsOverview.validationExperimentSummary.needsHuman}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{operationsOverview.validationExperimentSummary.running}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>阻塞 {operationsOverview.validationExperimentSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>{operationsOverview.validationExperimentSummary.completed}</strong>
+          </div>
+        </div>
       </div>
 
       <div className="panel wide">
@@ -9171,6 +9198,15 @@ function ConnectorJobsView({
                       <span>{entry.idempotencyKey}</span>
                     )}
                   </div>
+                  {entry.affectedResources.length > 0 && (
+                    <div className="resource-ref-list" aria-label="受影响资源">
+                      {entry.affectedResources.map((resourceRef) => (
+                        <span className="source-ref-chip" key={resourceRef}>
+                          {resourceRef}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </article>
             ))}

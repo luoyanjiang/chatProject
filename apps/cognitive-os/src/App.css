@@ -2096,6 +2096,13 @@
   overflow-wrap: anywhere;
 }
 
+.resource-ref-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
 .candidate-meta {
   display: flex;
   align-items: center;
