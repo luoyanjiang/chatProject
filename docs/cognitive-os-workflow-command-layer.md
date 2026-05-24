@@ -54,6 +54,7 @@ type WorkflowEffect =
 | `applyChannelIdeaCandidateReview` | 频道管理员确认/驳回 Idea 候选 | 更新候选状态；确认后 upsert Idea 和知识候选 | 聚焦新 Idea 并进入 Idea 中心 |
 | `applyActionDecision` | 频道管理员批准/驳回行动项 | 更新 `actions` | L2/L3/L4 行动生成 human approval outbox |
 | `applyValidationExperimentActionQueue` | Idea 调研页将验证实验加入行动队列 | upsert 带 `origin` 的 `ActionItem` 并写审计事件 | 保持当前页面，后续由行动建议/审批/复盘视图消费 |
+| `applyResearchPlaybookTaskActionQueue` | Idea 调研页将 Playbook 调研任务加入行动队列 | upsert 带 `ResearchPlaybookTask` origin 的 `ActionItem` 并写审计事件 | 保留 `researchTaskId`、`playbookId`、`skillId`、`sourceRefs`，后续由 agent/runtime 或人工调研执行 |
 | `applyIdeaResearchCompletion` | 产品负责人确认 AI 调研论证 | 更新 dossier 状态；更新 Idea 状态 | 进入立项包 |
 | `applyProjectPackageSubmission` | 提交立项审批 | 更新项目状态 | 留在立项包 |
 | `applyProjectPackageApproval` | 批准立项 | 更新项目状态 | 通过后进入生产 Pipeline，并生成项目交接 outbox |

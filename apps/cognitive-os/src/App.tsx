@@ -2908,6 +2908,25 @@ function App() {
 
   const handleQueueResearchPlaybookTaskAction = (task: ResearchPlaybookTask) => {
     const actor = task.ownerRole;
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'research_playbook_task_action_queue',
+          actor,
+          ideaId: activeWorkflowIdea.id,
+          task,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const result = applyResearchPlaybookTaskActionQueue({
       actions,
       actor,

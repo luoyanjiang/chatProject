@@ -95,7 +95,7 @@ Playbook 不只展示研究方法，还会生成可执行调研任务计划。�
 - 输入引用：`idea:*`、`idea-research-dossier:*`、`research-playbook:*`、`research-skill:*`、`external-scan-digest:*`、`knowledge:*` 等。
 - 验收标准：来自技能和 Playbook 的评估标准，例如 TAM/SAM/SOM、可证伪假设、反证、ROI、数据可采集性。
 
-用户或 AI 可以把某个 Playbook 调研任务加入行动队列，生成 `ActionItem.origin.type = ResearchPlaybookTask`。这让外部扫描、知识平台查询、本体对齐、业务数据验证等调研工作进入统一运营面板，而不是停留在静态报告里。
+用户或 AI 可以把某个 Playbook 调研任务加入行动队列，生成 `ActionItem.origin.type = ResearchPlaybookTask`。后端模式下通过 `POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue` 写入 normalized resources，并带幂等 receipt replay。这让外部扫描、知识平台查询、本体对齐、业务数据验证等调研工作进入统一运营面板，而不是停留在静态报告里。
 
 ## 4. 页面设计
 

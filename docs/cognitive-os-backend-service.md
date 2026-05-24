@@ -80,6 +80,7 @@ PATCH /api/workspaces/:workspaceId/snapshot
 GET  /api/workspaces/:workspaceId/backend-resources
 POST /api/workspaces/:workspaceId/commands/action-decision
 POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue
+POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue
 POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
 POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
 POST /api/workspaces/:workspaceId/commands/idea-research-complete
@@ -150,6 +151,31 @@ POST /api/connector-jobs/:jobId/run
   }
 }
 ```
+
+```json
+{
+  "ideaId": "idea-roi",
+  "actor": "AI 研究员",
+  "task": {
+    "id": "research-task-ird-idea-roi-1970-01-01-market-landscape-research",
+    "playbookId": "business-feasibility-deep-dive",
+    "skillId": "market-landscape-research",
+    "skillName": "市场格局研究",
+    "title": "市场格局研究：行业化 ROI 证明材料",
+    "summary": "把市场规模、竞争格局、客户细分和增长驱动拆成可审查的商业机会证据。",
+    "ownerRole": "AI 研究员",
+    "priority": "P1",
+    "riskLevel": "L1",
+    "sourceRoutes": [],
+    "inputRefs": ["idea:idea-roi", "research-playbook:business-feasibility-deep-dive"],
+    "outputRefs": [],
+    "acceptanceCriteria": ["TAM/SAM/SOM", "竞争定位"],
+    "requiresHumanApproval": false
+  }
+}
+```
+
+该命令会生成 `ActionItem.origin.type = ResearchPlaybookTask`，保留 `researchTaskId`、`playbookId`、`skillId` 和 `sourceRefs`，并通过 normalized resource mutation batch 写入 `actions`、`audit_events` 和幂等 receipt。重复点击或重试返回 `idempotentReplay`，不会重复写 action。
 
 ```json
 {

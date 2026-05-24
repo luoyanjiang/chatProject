@@ -11,6 +11,8 @@ import {
   createCognitiveOsClientApi,
   resolveCognitiveOsApiMode,
 } from './backendApi';
+import { buildIdeaResearchDossier } from './selectors';
+import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -198,6 +200,59 @@ describe('cognitive os backend api client', () => {
           ideaId: 'idea-roi',
           actor: 'project-admin',
           targetSystem: 'generic',
+        },
+      },
+    ]);
+  });
+
+  it('queues research playbook tasks through the backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-research-task',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          auditEvent: {
+            id: 'audit-research-task',
+            action: 'research_playbook_task.action_queued',
+            actor: 'AI 研究员',
+            targetId: `action-${task.id}`,
+            targetType: 'ActionItem',
+            summary: '加入调研队列',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [],
+          outboxItems: [],
+        });
+      },
+    });
+
+    await commandApi.runCommand({
+      type: 'research_playbook_task_action_queue',
+      ideaId: idea.id,
+      task,
+      actor: 'AI 研究员',
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-research-task/commands/research-playbook-task-action-queue',
+        method: 'POST',
+        body: {
+          ideaId: idea.id,
+          task,
+          actor: 'AI 研究员',
         },
       },
     ]);

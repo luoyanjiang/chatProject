@@ -29,6 +29,7 @@ Current backend-owned hard boundaries:
 - `POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision` closes human approval outbox rows and persists the affected target resources, including channel member governance changes, `ActionItem` approval/rejection state, knowledge interaction review state, related Signals and audit events.
 - `POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion` turns an approved Daily Diff action into a traceable `IdeaRecord`, completes the source `ActionItem`, creates a candidate knowledge packet and writes the `cognitive_diff.idea_created` audit event.
 - `POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue` turns a Validation Lab experiment card into a traceable `ActionItem`, preserving `origin.sourceRefs` and persisting the action plus audit event through resource mutation batches.
+- `POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue` turns a Research Playbook task into a traceable `ActionItem`, preserving `researchTaskId`, `playbookId`, `skillId` and `origin.sourceRefs`; duplicate requests return `idempotentReplay` and replay the original resource mutation receipt instead of writing duplicate actions.
 - `POST /api/workspaces/:workspaceId/commands/idea-owner-assignment` assigns a human member from the Idea source channel as Owner, advances raw/enriched Ideas into `Researching`, enforces channel-admin approval and persists the `idea.owner_assigned` audit event.
 - `POST /api/workspaces/:workspaceId/commands/learning-impact` applies a post-launch review back into the opportunity lifecycle by updating Idea status, Opportunity review state, review-derived Signals and an append-only audit event.
 - `POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback` receives knowledge platform callbacks such as ontology conflicts, knowledge gaps, similar cases and reusable patterns. It writes a `KnowledgeInteractionRecord`, generates permission-scoped Signals, links the Opportunity when provided, queues human approval for conflict callbacks, verifies optional HMAC signatures, and returns `idempotentReplay` for duplicate callback ids.
@@ -47,7 +48,7 @@ Important normalized resources:
 | --- | --- | --- | --- |
 | `signals` | `Signal` | command controlled | External scanner, knowledge callbacks and learning impact create opportunity signals with permission scope. |
 | `cognitive_diffs` | `CognitiveDiff` | command controlled | Channel Daily Diff facts with theme change, evidence count, confidence and recommended action. |
-| `actions` | `ActionItem` | approval required | Queue items include optional `origin` metadata so validation experiments and review actions remain traceable to source refs. |
+| `actions` | `ActionItem` | approval required | Queue items include optional `origin` metadata so validation experiments, Research Playbook tasks and review actions remain traceable to source refs. |
 | `opportunities` | `Opportunity` | approval required | Aggregates signals, ontology refs, hypotheses and knowledge interactions before Idea/project conversion. |
 | `project_initiation_packages` | `ProjectInitiationPackage` | approval required | Generated from Idea and opportunity traceability; direct writes are rejected unless through command/resource mutation. |
 | `agent_runtime_runs` | `AgentRuntimeRun` | append-only audit | Durable AI runtime facts. |
@@ -59,6 +60,6 @@ Important normalized resources:
 Current implementation status:
 
 - The generated API contract is built by [apiContract.ts](../apps/cognitive-os/server/apiContract.ts) and uses capability contracts from [backendResources.ts](../apps/cognitive-os/src/domain/backendResources.ts).
-- `approved-action-idea-promotion`, `idea-owner-assignment`, `learning-impact`, `knowledge-platform-callback`, `project-management-status-callback`, `agent_traces`, and `operations/innovation` are backed by service tests in [backendService.test.ts](../apps/cognitive-os/server/backendService.test.ts).
+- `approved-action-idea-promotion`, `validation-experiment-action-queue`, `research-playbook-task-action-queue`, `idea-owner-assignment`, `learning-impact`, `knowledge-platform-callback`, `project-management-status-callback`, `agent_traces`, and `operations/innovation` are backed by service tests in [backendService.test.ts](../apps/cognitive-os/server/backendService.test.ts).
 - Knowledge platform conflicts can block project submission through `knowledgeConflictRefs`; the Package view displays the concrete conflict ids.
 - Approved or rejected knowledge conflict callbacks close their human approval outbox item, update the `KnowledgeInteractionRecord`, triage or dismiss the generated risk Signal, and remove resolved conflicts from project package quality gates.

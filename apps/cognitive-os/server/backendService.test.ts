@@ -18,6 +18,7 @@ import {
   runProjectManagementConnectorJob,
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
   createActionApprovalOutboxItem,
@@ -3371,6 +3372,159 @@ describe('cognitive os backend service', () => {
     expect(resourceMutationReceipts).toHaveLength(1);
     expect(resourceMutationReceipts[0]).toMatchObject({
       id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      replayCount: 1,
+    });
+  });
+
+  it('persists research playbook task queueing through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-playbook-task-resource': snapshot,
+      },
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-research-playbook-task-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-playbook-task-resource/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-research-playbook-task-resource', 'actions');
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-research-playbook-task-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === `action-${task.id}`)).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        playbookId: 'business-feasibility-deep-dive',
+        researchTaskId: task.id,
+        skillId: task.skillId,
+        sourceRefs: expect.arrayContaining([
+          `idea:${idea.id}`,
+          `idea-research-dossier:${dossier.id}`,
+          'research-playbook:business-feasibility-deep-dive',
+        ]),
+        type: 'ResearchPlaybookTask',
+      }),
+      status: 'Suggested',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'research_playbook_task.action_queued',
+      targetId: `action-${task.id}`,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === `action-${task.id}`)).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        type: 'ResearchPlaybookTask',
+      }),
+      status: 'Suggested',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('research_playbook_task.action_queued');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.actions.find((item) => item.id === `action-${task.id}`)).toBeUndefined();
+  });
+
+  it('replays research playbook task queueing idempotently without duplicate writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    let currentNow = '2026-05-24T08:40:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-playbook-task-replay': snapshot,
+      },
+      now: () => currentNow,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => currentNow,
+    });
+    await resourceRepository.seedWorkspace('ws-research-playbook-task-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => currentNow,
+    });
+    const endpoint = '/api/workspaces/ws-research-playbook-task-replay/commands/research-playbook-task-action-queue';
+    const body = {
+      actor: 'AI 研究员',
+      ideaId: idea.id,
+      task,
+    };
+
+    const firstResponse = await service.handle(jsonRequest(endpoint, body));
+    currentNow = '2026-05-24T08:41:00.000Z';
+    const replayResponse = await service.handle(jsonRequest(endpoint, body));
+    const firstPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstResponse);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; lastReplayBatchId?: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceActions = await resourceRepository.list('ws-research-playbook-task-replay', 'actions');
+    const resourceAuditEvents = await resourceRepository.list('ws-research-playbook-task-replay', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-research-playbook-task-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstResponse.status).toBe(200);
+    expect(replayResponse.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.actions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(replayPayload.receipt).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(replayPayload.receipt?.lastReplayBatchId).toContain(
+      `resource-batch-research-playbook-task-action-${task.id}-replay-2026-05-24T08-41-00-000Z`,
+    );
+    expect(resourceActions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(resourceAuditEvents.filter((event) => event.action === 'research_playbook_task.action_queued')).toHaveLength(1);
+    expect(resourceMutationReceipts).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
       replayCount: 1,
     });
   });

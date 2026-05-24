@@ -110,6 +110,8 @@ interface CognitiveOsMockApi {
 
 ```ts
 POST /api/workspaces/:workspaceId/commands/action-decision
+POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue
+POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue
 POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
 POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
 POST /api/workspaces/:workspaceId/commands/idea-research-complete

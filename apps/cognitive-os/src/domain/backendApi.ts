@@ -7,6 +7,7 @@ import {
   type SnapshotStorage,
 } from './mockApi';
 import type { WorkflowEffect } from './workflowCommands';
+import type { ResearchPlaybookTask } from './researchPlaybooks';
 import type { ExperimentCard } from './validationLab';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
@@ -99,6 +100,12 @@ export type CognitiveOsBackendWorkflowCommand =
       type: 'validation_experiment_action_queue';
       ideaId: string;
       card: ExperimentCard;
+      actor?: string;
+    }
+  | {
+      type: 'research_playbook_task_action_queue';
+      ideaId: string;
+      task: ResearchPlaybookTask;
       actor?: string;
     }
   | {
@@ -559,6 +566,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     channel_knowledge_packet_review: 'channel-knowledge-packet-review',
     channel_idea_candidate_review: 'channel-idea-candidate-review',
     validation_experiment_action_queue: 'validation-experiment-action-queue',
+    research_playbook_task_action_queue: 'research-playbook-task-action-queue',
     idea_research_complete: 'idea-research-complete',
     project_submit: 'project-submit',
     project_approve: 'project-approve',
@@ -702,6 +710,14 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       ideaId: command.ideaId,
       card: command.card,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'research_playbook_task_action_queue') {
+    return {
+      ideaId: command.ideaId,
+      task: command.task,
       actor: command.actor,
     };
   }

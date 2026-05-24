@@ -47,10 +47,12 @@ import {
   applyProductionWorkOrderTransition,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
+  applyResearchPlaybookTaskActionQueue,
   applyWorkOrderLearningSync,
   applyValidationExperimentActionQueue,
 } from '../src/domain/workflowCommands';
 import type { ExperimentCard } from '../src/domain/validationLab';
+import type { ResearchPlaybookTask } from '../src/domain/researchPlaybooks';
 import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
 import {
   buildChannelIdeaCandidate,
@@ -314,6 +316,31 @@ const isValidationExperimentCard = (value: unknown): value is ExperimentCard => 
     typeof card.successMetric === 'string' &&
     typeof card.status === 'string' &&
     (card.hypothesisId === undefined || typeof card.hypothesisId === 'string')
+  );
+};
+
+const isResearchPlaybookTask = (value: unknown): value is ResearchPlaybookTask => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const task = value as Partial<ResearchPlaybookTask>;
+
+  return (
+    typeof task.id === 'string' &&
+    typeof task.playbookId === 'string' &&
+    typeof task.skillId === 'string' &&
+    typeof task.skillName === 'string' &&
+    typeof task.title === 'string' &&
+    typeof task.summary === 'string' &&
+    typeof task.ownerRole === 'string' &&
+    typeof task.priority === 'string' &&
+    typeof task.riskLevel === 'string' &&
+    Array.isArray(task.sourceRoutes) &&
+    Array.isArray(task.inputRefs) &&
+    Array.isArray(task.outputRefs) &&
+    Array.isArray(task.acceptanceCriteria) &&
+    typeof task.requiresHumanApproval === 'boolean'
   );
 };
 
@@ -1572,6 +1599,53 @@ const persistValidationExperimentActionQueueResources = async ({
 
 const toValidationExperimentActionResourceBatchIdempotencyKey = (workspaceId: string, actionId: string) =>
   `resource-batch:validation-experiment-action:${workspaceId}:${actionId}`;
+
+const persistResearchPlaybookTaskActionQueueResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyResearchPlaybookTaskActionQueue>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+
+  if (!action) {
+    throw new Error(`Research playbook task action ${actionId} was not found in queue result.`);
+  }
+
+  const taskId = action.origin?.researchTaskId ?? actionId.replace(/^action-/, '');
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-research-playbook-task-action-${taskId}`,
+    idempotencyKey: toResearchPlaybookTaskActionResourceBatchIdempotencyKey(workspaceId, actionId),
+    operation: '推进 Playbook 调研任务到行动队列',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-research-playbook-task-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-research-playbook-task-action-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const toResearchPlaybookTaskActionResourceBatchIdempotencyKey = (workspaceId: string, actionId: string) =>
+  `resource-batch:research-playbook-task-action:${workspaceId}:${actionId}`;
 
 const persistIdeaOwnerAssignmentResources = async ({
   ideaId,
@@ -4297,6 +4371,100 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Validation experiment action queue failed.' }, 400);
+        }
+      }
+
+      const researchPlaybookTaskActionQueueMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/research-playbook-task-action-queue$/,
+      );
+      if (researchPlaybookTaskActionQueueMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          ideaId?: string;
+          task?: unknown;
+        }>(request);
+
+        if (!body?.ideaId || !isResearchPlaybookTask(body.task)) {
+          return jsonResponse({ error: 'ideaId and a valid research playbook task are required.' }, 400);
+        }
+
+        const workspaceId = researchPlaybookTaskActionQueueMatch[1];
+        const snapshot = await loadValidationExperimentActionQueueSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const commandNow = now();
+        const result = applyResearchPlaybookTaskActionQueue({
+          actions: snapshot.actions,
+          actor: body.actor ?? body.task.ownerRole ?? idea.ownerName ?? 'AI 研究员',
+          idea,
+          now: commandNow,
+          task: body.task,
+        });
+        const actionId = `action-${body.task.id}`;
+
+        if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toResearchPlaybookTaskActionResourceBatchIdempotencyKey(workspaceId, actionId),
+          );
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        }
+
+        try {
+          const receipt = await persistResearchPlaybookTaskActionQueueResources({
+            actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Research playbook task action queue failed.' },
+            400,
+          );
         }
       }
 
