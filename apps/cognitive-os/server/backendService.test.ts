@@ -2119,6 +2119,13 @@ describe('cognitive os backend service', () => {
     const resourceWorkOrders = await resourceRepository.list('ws-project-status-callback', 'production_work_orders');
     const resourceIdeas = await resourceRepository.list('ws-project-status-callback', 'ideas');
     const resourceAuditEvents = await resourceRepository.list('ws-project-status-callback', 'audit_events');
+    const workerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-callback/worker-operations'),
+    );
+    const workerOperationsPayload = await readJson<{
+      auditEvents: Array<{ action: string }>;
+      productionWorkOrders: Array<{ id: string; status: string }>;
+    }>(workerOperations);
 
     expect(response.status).toBe(200);
     expect(payload.idempotentReplay).toBeUndefined();
@@ -2151,6 +2158,12 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toContain(
       'project_management.status_callback_received',
     );
+    expect(workerOperationsPayload.auditEvents.map((event) => event.action)).toContain(
+      'project_management.status_callback_received',
+    );
+    expect(workerOperationsPayload.productionWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
+      status: 'completed',
+    });
   });
 
   it('requires valid signatures for project management status callbacks when configured', async () => {

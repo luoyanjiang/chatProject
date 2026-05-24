@@ -3129,9 +3129,11 @@ export function createCognitiveOsBackendService(
 
         return jsonResponse({
           agentRuntimeRuns: await resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          auditEvents: await resourceRepository.list(workspaceId, 'audit_events'),
           backendResourceMutationReceipts: await resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
           backendWorkerCycles: await resourceRepository.list(workspaceId, 'backend_worker_cycles'),
           connectorJobs: await resourceRepository.list(workspaceId, 'connector_jobs'),
+          productionWorkOrders: await resourceRepository.list(workspaceId, 'production_work_orders'),
           workflowOutboxItems: await resourceRepository.list(workspaceId, 'workflow_outbox_items'),
           workflowOutboxWorkerRuns: await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
         });

@@ -291,8 +291,10 @@ export interface CognitiveOsBackendCommandApi {
 }
 
 export interface CognitiveOsBackendWorkerOperations {
+  auditEvents: AuditEvent[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  productionWorkOrders: ProductionWorkOrder[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   agentRuntimeRuns: AgentRuntimeRun[];

@@ -10,7 +10,7 @@
 - 承接第一批真实工作流命令：频道知识/Idea 评审、调研完成、行动审批、立项提交/批准、生产工单流转、学习回流。
 - 暴露后端资源目录，帮助从 localStorage 迁移到真实资源表。
 - 执行 Backend Worker cycle，统一扫描 workspace outbox 与 connector jobs，并持久化 worker run。
-- 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、失败重试和 dead-letter。
+- 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、项目状态回写、失败重试和 dead-letter。
 - 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
 - 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint，并支持 HMAC 签名校验。
 - 接收项目管理平台状态回写，把外部项目、任务、文档进度同步回 connector job、生产工单和复盘入口。
@@ -253,6 +253,8 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 ```
 
 如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
+
+后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、工单完成度和文档同步率；阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。
 
 `POST /api/workflow-outbox/run-batch` body：
 

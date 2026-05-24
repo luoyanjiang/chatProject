@@ -20,6 +20,7 @@ import type {
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
+  ProductionWorkOrder,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
@@ -42,6 +43,7 @@ export interface BackendResourceHydrationInput {
   knowledgeInteractionRecords?: KnowledgeInteractionRecord[];
   knowledgeCandidates?: KnowledgeCandidate[];
   opportunities?: Opportunity[];
+  productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
@@ -183,10 +185,13 @@ export function hydrateSnapshotWithBackendResources(
   snapshot: CognitiveOsSnapshot,
   resources: BackendResourceHydrationInput,
 ): CognitiveOsSnapshot {
+  const hydratedProductionWorkOrders =
+    resources.productionWorkOrders ?? resources.workerOperations?.productionWorkOrders;
+
   return {
     ...snapshot,
     actions: resources.actions ?? snapshot.actions,
-    auditEvents: resources.auditEvents ?? snapshot.auditEvents,
+    auditEvents: resources.auditEvents ?? resources.workerOperations?.auditEvents ?? snapshot.auditEvents,
     channels: resources.channels ?? snapshot.channels,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
@@ -199,6 +204,9 @@ export function hydrateSnapshotWithBackendResources(
     knowledgeInteractionRecords: resources.knowledgeInteractionRecords ?? snapshot.knowledgeInteractionRecords,
     knowledgeCandidates: resources.knowledgeCandidates ?? snapshot.knowledgeCandidates,
     opportunities: resources.opportunities ?? snapshot.opportunities,
+    workOrderOverrides: hydratedProductionWorkOrders
+      ? Object.fromEntries(hydratedProductionWorkOrders.map((workOrder) => [workOrder.id, workOrder]))
+      : snapshot.workOrderOverrides,
     signals: resources.signals ?? snapshot.signals,
     agentRuntimeRuns:
       resources.agentRuntimeRuns ?? resources.workerOperations?.agentRuntimeRuns ?? snapshot.agentRuntimeRuns,

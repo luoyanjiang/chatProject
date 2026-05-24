@@ -8,6 +8,8 @@ import {
   buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
+  buildProductionWorkOrders,
+  runProjectManagementConnectorJob,
 } from './selectors';
 import {
   createActionApprovalOutboxItem,
@@ -358,6 +360,109 @@ describe('worker operations overview', () => {
           retryable: false,
           severity: 'critical',
           label: 'restricted signal · request_human_review',
+        }),
+      ]),
+    );
+  });
+
+  it('summarizes project status callbacks and review readiness for operations', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const completedWorkOrders = workOrders.map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const planeRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'plane'),
+    );
+    const planeJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(planeRequest),
+      planeRequest,
+      'connector-worker',
+    ).item;
+    const jiraRequest = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const blockedJiraJob = {
+      ...buildProjectManagementConnectorJob(jiraRequest),
+      id: 'connector-job-status-callback-blocked-jira',
+      status: 'blocked' as const,
+      updatedAt: '2026-05-24T09:05:00.000Z',
+      retryable: false,
+      receipt: {
+        id: 'receipt-status-callback-blocked-jira',
+        requestId: jiraRequest.id,
+        adapterPayloadId: jiraRequest.adapterPayloadId,
+        targetSystem: 'jira' as const,
+        status: 'blocked' as const,
+        idempotencyKey: jiraRequest.idempotencyKey,
+        attempt: 1,
+        submittedAt: '2026-05-24T09:05:00.000Z',
+        externalProjectId: 'jira-pip-idea-roi',
+        externalItemIds: [],
+        externalDocumentIds: [],
+        errorCode: 'PROJECT_STATUS_BLOCKED',
+        errorMessage: 'Jira 回写显示上线验收被阻塞。',
+      },
+      lastErrorCode: 'PROJECT_STATUS_BLOCKED',
+      lastErrorMessage: 'Jira 回写显示上线验收被阻塞。',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [
+        {
+          id: 'audit-project-management-status-plane',
+          action: 'project_management.status_callback_received',
+          actor: 'plane-webhook',
+          targetId: planeJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'plane-webhook接收 plane 项目状态回写：needs_review',
+          createdAt: '2026-05-24T09:00:00.000Z',
+        },
+        {
+          id: 'audit-project-management-status-jira',
+          action: 'project_management.status_callback_received',
+          actor: 'jira-webhook',
+          targetId: blockedJiraJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'jira-webhook接收 jira 项目状态回写：blocked',
+          createdAt: '2026-05-24T09:05:00.000Z',
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [planeJob, blockedJiraJob],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: completedWorkOrders,
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary).toEqual({
+      blockedOrFailed: 1,
+      callbacksReceived: 2,
+      completedWorkOrders: completedWorkOrders.length,
+      documentSyncRate: 100,
+      latestCallbackAt: '2026-05-24T09:05:00.000Z',
+      readyForReview: 1,
+      syncedProjects: 1,
+      totalWorkOrders: completedWorkOrders.length,
+    });
+    expect(overview.failureSignals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          affectedObjectLabel: 'jira-pip-idea-roi',
+          id: 'project-status-connector-job-status-callback-blocked-jira',
+          label: 'project status · blocked',
+          ownerRole: '项目交接管理员',
+          retryable: false,
+          severity: 'critical',
+          source: 'project_status',
+          reason: 'Jira 回写显示上线验收被阻塞。',
         }),
       ]),
     );

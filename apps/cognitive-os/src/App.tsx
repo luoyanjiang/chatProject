@@ -1124,6 +1124,7 @@ function App() {
     knowledgeInteractions: knowledgeInteractionRecords,
     now: new Date().toISOString(),
     opportunities: opportunityRows,
+    productionWorkOrders,
     signals: signalRows,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -7990,6 +7991,48 @@ function ConnectorJobsView({
             ))}
           </div>
         )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={PackageCheck}
+          title="项目状态回写"
+          detail={`${operationsOverview.projectStatusSummary.callbacksReceived} 次回写`}
+        />
+        <div className="connector-job-summary">
+          <div>
+            <span>已同步项目</span>
+            <strong>{operationsOverview.projectStatusSummary.syncedProjects}</strong>
+          </div>
+          <div>
+            <span>复盘就绪</span>
+            <strong>{operationsOverview.projectStatusSummary.readyForReview}</strong>
+          </div>
+          <div>
+            <span>阻塞/失败</span>
+            <strong>{operationsOverview.projectStatusSummary.blockedOrFailed}</strong>
+          </div>
+          <div>
+            <span>工单完成</span>
+            <strong>
+              {operationsOverview.projectStatusSummary.completedWorkOrders}/
+              {operationsOverview.projectStatusSummary.totalWorkOrders}
+            </strong>
+          </div>
+          <div>
+            <span>文档同步</span>
+            <strong>{operationsOverview.projectStatusSummary.documentSyncRate}%</strong>
+          </div>
+          <div>
+            <span>最近回写</span>
+            <strong>{operationsOverview.projectStatusSummary.latestCallbackAt ?? '暂无'}</strong>
+          </div>
+        </div>
+        <div className="connector-job-meta">
+          <span>来源 Plane / Jira / 飞书 callback</span>
+          <span>就绪口径 外部项目 + 工单 + 文档</span>
+          <span>处理角色 项目交接管理员</span>
+        </div>
       </div>
 
       <div className="panel wide">

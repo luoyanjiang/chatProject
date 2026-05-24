@@ -92,6 +92,7 @@ describe('backend resource hydration', () => {
       ideas: snapshot.ideas.slice(0, 1),
       knowledgeCandidates: snapshot.knowledgeCandidates.slice(0, 1),
       workerOperations: {
+        auditEvents: nextAuditEvents,
         backendWorkerCycles: [
           {
             id: 'cycle-resource-api',
@@ -107,6 +108,7 @@ describe('backend resource hydration', () => {
           },
         ],
         connectorJobs: [connectorJob],
+        productionWorkOrders: Object.values(snapshot.workOrderOverrides),
         workflowOutboxItems: [],
         workflowOutboxWorkerRuns: [],
         agentRuntimeRuns: [
@@ -252,8 +254,10 @@ describe('backend resource hydration', () => {
       },
       listWorkerOperations: async () => ({
         agentRuntimeRuns: snapshot.agentRuntimeRuns,
+        auditEvents: snapshot.auditEvents,
         backendWorkerCycles: snapshot.backendWorkerCycles,
         connectorJobs: Object.values(snapshot.connectorJobs),
+        productionWorkOrders: Object.values(snapshot.workOrderOverrides),
         workflowOutboxItems: snapshot.workflowOutboxItems,
         workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
         backendResourceMutationReceipts: [resourceMutationReceipt],
