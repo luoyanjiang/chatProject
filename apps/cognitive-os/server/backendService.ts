@@ -412,6 +412,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
 ): Promise<CognitiveOsSnapshot> => {
   const [
     snapshot,
+    actions,
     auditEvents,
     channelMembers,
     channelMessages,
@@ -421,6 +422,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
     workflowOutboxItems,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
     repository.list(workspaceId, 'audit_events'),
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
@@ -432,6 +434,7 @@ const loadGovernanceApprovalDecisionSnapshot = async (
 
   return {
     ...snapshot,
+    actions,
     auditEvents,
     channelMembers,
     channelMessages,
@@ -2063,6 +2066,7 @@ const persistGovernanceApprovalDecisionResources = async ({
   snapshot: CognitiveOsSnapshot;
   workspaceId: string;
 }) => {
+  const previousActionsById = new Map(snapshot.actions.map((action) => [action.id, action]));
   const previousChannelsById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
   const previousKnowledgeInteractionsById = new Map(
     snapshot.knowledgeInteractionRecords.map((record) => [record.id, record]),
@@ -2072,6 +2076,11 @@ const persistGovernanceApprovalDecisionResources = async ({
   const channelId =
     typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
   const changedChannel = channelId ? result.snapshot.channels.find((channel) => channel.id === channelId) : undefined;
+  const changedActions = result.snapshot.actions.filter((action) => {
+    const previous = previousActionsById.get(action.id);
+
+    return !previous || hasResourceChanged(previous, action);
+  });
   const changedMembers = result.snapshot.channelMembers.filter((member) => {
     const previous = previousMembersById.get(member.id);
 
@@ -2105,6 +2114,14 @@ const persistGovernanceApprovalDecisionResources = async ({
           ),
         ]
       : []),
+    ...changedActions.map((action) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+    ),
     ...changedMembers.map((member) =>
       createUpsertResourceMutationStep(
         `upsert-governance-approval-member-${member.id}`,

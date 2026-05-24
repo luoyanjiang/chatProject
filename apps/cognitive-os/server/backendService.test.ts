@@ -24,7 +24,7 @@ import {
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from '../src/domain/types';
+import type { ActionItem, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   createKnowledgeCallbackSignature,
@@ -1651,6 +1651,95 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
     expect(legacySnapshot.workflowOutboxItems).toEqual([]);
+  });
+
+  it('persists action approval decisions through governance approval resource batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-backend-reject',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      '销售负责人',
+      'approve',
+      '2026-05-21T12:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+    const seededSnapshot = {
+      ...snapshot,
+      actions: [action],
+      workflowOutboxItems: [approvalItem],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-action-approval-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-action-approval-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-action-approval-resource/governance-approvals/${encodeURIComponent(approvalItem.id)}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'reject',
+          rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: Array<{ action: string; summary: string }>;
+      outboxItem: { id: string; status: string; payload: Record<string, unknown> };
+      receipt?: { id: string; status: string };
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-action-approval-resource', 'actions');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-action-approval-resource',
+      'workflow_outbox_items',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-action-approval-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.outboxItem).toMatchObject({
+      id: approvalItem.id,
+      status: 'succeeded',
+      payload: {
+        approvalDecision: 'rejected',
+        rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+        reviewedBy: '销售负责人',
+      },
+    });
+    expect(payload.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_rejected',
+      'action.rejected',
+    ]);
+    expect(payload.auditEvents[1]?.summary).toContain('证据仍集中在单一客户群');
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-governance-approval-${approvalItem.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Rejected',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
+      status: 'succeeded',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['governance.approval_rejected', 'action.rejected']),
+    );
   });
 
   it('persists knowledge callback approval decisions through resource mutation batches', async () => {
