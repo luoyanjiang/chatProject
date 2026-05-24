@@ -94,6 +94,7 @@ import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
 } from './domain/externalSourceGovernance';
+import { createDailyCognitiveDiff } from './domain/dailyCognitiveDiffs';
 import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
@@ -2159,6 +2160,52 @@ function App() {
     setActiveChannelSmartLink('summary');
   };
 
+  const handleCreateChannelDailyDiff = () => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .createDailyCognitiveDiff(selectedChannel.id, {
+          actorId: actor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          const { receipt } = response;
+          if (receipt) {
+            setBackendResourceMutationReceipts((current) =>
+              [receipt, ...current.filter((item) => item.id !== receipt.id)].slice(0, 30),
+            );
+          }
+          setActiveChannelSmartLink('diff');
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = createDailyCognitiveDiff({
+      actor,
+      channel: selectedChannel,
+      channelMessages: channelMessageRows,
+      cognitiveDiffs: cognitiveDiffRows,
+      externalInformationScanRuns: externalInformationScanRunRows,
+      now: new Date().toISOString(),
+    });
+
+    setCognitiveDiffRows((current) =>
+      current.some((diff) => diff.id === result.diff.id)
+        ? current.map((diff) => (diff.id === result.diff.id ? result.diff : diff))
+        : [result.diff, ...current],
+    );
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    setActiveChannelSmartLink('diff');
+  };
+
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
     if (aiEventPanelContext.primarySmartLink) {
@@ -3334,6 +3381,7 @@ function App() {
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
+            onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateExternalSource={handleCreateChannelExternalSource}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
@@ -3914,6 +3962,7 @@ function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateDailyDiff,
   onCreateExternalSource,
   onDecideInvitation,
   onInviteMember,
@@ -3941,6 +3990,7 @@ function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateDailyDiff: () => void;
   onCreateExternalSource: () => void;
   onDecideInvitation: (
     memberId: string,
@@ -4635,6 +4685,7 @@ function ChannelsView({
             knowledgePacket={knowledgePacket}
             learningReview={learningReview}
             onCreateExternalSource={onCreateExternalSource}
+            onCreateDailyDiff={onCreateDailyDiff}
             onQueueExternalScanJob={onQueueExternalScanJob}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
@@ -4663,6 +4714,7 @@ function ChannelSmartPanel({
   knowledgePacket,
   learningReview,
   onCreateExternalSource,
+  onCreateDailyDiff,
   onQueueExternalScanJob,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -4683,6 +4735,7 @@ function ChannelSmartPanel({
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
   onCreateExternalSource: () => void;
+  onCreateDailyDiff: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -4710,6 +4763,12 @@ function ChannelSmartPanel({
           <Activity size={17} aria-hidden="true" />
           <h3>Daily Diff</h3>
           <span>{diffs.length}</span>
+        </div>
+        <div className="workflow-actions source-actions">
+          <button className="secondary-action" onClick={onCreateDailyDiff} type="button">
+            生成 Daily Diff
+            <Activity size={15} aria-hidden="true" />
+          </button>
         </div>
         <DiffRows diffs={diffs} compact />
       </>
@@ -4807,6 +4866,7 @@ function ChannelSmartPanel({
         insight={dailyInsight}
         summary={summary}
         workspace={workspace}
+        onCreateDailyDiff={onCreateDailyDiff}
         onCreateExternalSource={onCreateExternalSource}
         onQueueExternalScanJob={onQueueExternalScanJob}
       />
@@ -4886,6 +4946,7 @@ function ChannelDailyInsightPanel({
   summary,
   workspace,
   onCreateExternalSource,
+  onCreateDailyDiff,
   onQueueExternalScanJob,
 }: {
   externalScannerJobs: ExternalScannerJob[];
@@ -4893,6 +4954,7 @@ function ChannelDailyInsightPanel({
   insight: ChannelDailyInsight;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
+  onCreateDailyDiff: () => void;
   onCreateExternalSource: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
 }) {
@@ -4930,6 +4992,10 @@ function ChannelDailyInsightPanel({
         <div className="source-governance-heading">
           <h4>外部信息源</h4>
           <div className="workflow-actions source-actions">
+            <button className="secondary-action" onClick={onCreateDailyDiff} type="button">
+              生成 Daily Diff
+              <Activity size={15} aria-hidden="true" />
+            </button>
             <button className="secondary-action" onClick={onCreateExternalSource} type="button">
               新增外部信息源
               <Search size={15} aria-hidden="true" />

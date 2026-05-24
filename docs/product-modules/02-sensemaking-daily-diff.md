@@ -66,6 +66,7 @@ interface CognitiveDiff {
 - 相关证据
 - 关联知识和本体
 - 待管理员确认事项
+- 频道管理员可在每日洞察或 Daily Diff 面板手动触发生成，生成后打开本频道 Diff 视图；后续定时任务复用同一后端 Daily Diff 命令边界。
 
 ### 4.2 组织认知变化
 
@@ -122,6 +123,7 @@ AI 需要区分：
 ## 8. 验收标准
 
 - 每个活跃频道每天能生成 Daily Diff。
+- 频道管理员可从频道内一键生成 Daily Diff，系统写入后端资源并回到本频道 Diff 面板。
 - Daily Diff 能关联 Signal、Opportunity、知识平台引用。
 - 管理员能把 diff 中的建议动作转入 Action Queue。
 - 组织级页面能展示跨频道趋势和冲突判断。
