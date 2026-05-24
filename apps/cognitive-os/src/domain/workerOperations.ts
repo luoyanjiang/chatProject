@@ -218,10 +218,24 @@ const projectStatusCallbackEvents = (auditEvents: AuditEvent[]) =>
 const hasProjectStatusReceipt = (job: ProjectManagementConnectorJob) =>
   job.receipt?.errorCode?.startsWith('PROJECT_STATUS_') ?? false;
 
-const isProjectStatusCallbackJob = (
+const isAcceptedExternalProjectJob = (job: ProjectManagementConnectorJob) =>
+  job.receipt?.status === 'accepted' && typeof job.receipt.externalProjectId === 'string';
+
+const projectStatusCallbackSlaMs = 24 * 60 * 60 * 1000;
+
+const isProjectStatusOperationsJob = (
   job: ProjectManagementConnectorJob,
   projectStatusJobIds: Set<string>,
-) => projectStatusJobIds.has(job.id) || hasProjectStatusReceipt(job);
+) => projectStatusJobIds.has(job.id) || hasProjectStatusReceipt(job) || isAcceptedExternalProjectJob(job);
+
+const isProjectStatusCallbackOverdue = (
+  job: ProjectManagementConnectorJob,
+  projectStatusJobIds: Set<string>,
+  now: string,
+) =>
+  isAcceptedExternalProjectJob(job) &&
+  !projectStatusJobIds.has(job.id) &&
+  Date.parse(job.updatedAt) <= Date.parse(now) - projectStatusCallbackSlaMs;
 
 const projectStatusExpectedDocumentCount = 3;
 
@@ -278,11 +292,13 @@ const latestCallbackAtByProjectStatusJobId = (auditEvents: AuditEvent[]) => {
 const projectStatusReadiness = (
   job: ProjectManagementConnectorJob,
   productionWorkOrders: ProductionWorkOrder[],
+  hasStatusCallback: boolean,
 ): ProjectStatusOperationsEntry['readiness'] => {
   const status = job.receipt?.status ?? job.status;
 
   if (status === 'blocked') return 'blocked';
   if (status === 'failed') return 'failed';
+  if (status === 'accepted' && !hasStatusCallback) return 'waiting_for_callback';
   if (isProjectStatusReadyForReview(job, productionWorkOrders)) return 'ready_for_review';
   if (status === 'accepted' || job.status === 'succeeded') return 'in_progress';
   return 'waiting_for_callback';
@@ -293,10 +309,12 @@ const projectStatusNextAction = (
   job: ProjectManagementConnectorJob,
   completedWorkOrders: number,
   totalWorkOrders: number,
+  hasStatusCallback: boolean,
 ): string => {
   if (readiness === 'ready_for_review') return '生成复盘分析并邀请项目成员';
   if (readiness === 'blocked') return '排查外部项目阻塞原因';
   if (readiness === 'failed') return job.retryable ? '等待重试或手动重跑回写' : '人工排查项目状态回写失败';
+  if (isAcceptedExternalProjectJob(job) && !hasStatusCallback) return '催办项目管理系统状态回写';
   if (completedWorkOrders < totalWorkOrders) return '等待生产工单完成';
   if ((job.receipt?.externalDocumentIds.length ?? 0) < projectStatusExpectedDocumentCount) return '补齐外部项目文档回写';
   return '等待项目管理系统下一次状态回写';
@@ -315,14 +333,15 @@ const buildProjectStatusOperationsEntries = ({
   const latestCallbackByJobId = latestCallbackAtByProjectStatusJobId(auditEvents);
 
   return connectorJobs
-    .filter((job) => isProjectStatusCallbackJob(job, projectStatusJobIds))
+    .filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds))
     .map((job) => {
       const pipelineId = pipelineIdFromProjectStatusJob(job);
       const projectPackageId = projectPackageIdFromPipelineId(pipelineId);
+      const hasStatusCallback = projectStatusJobIds.has(job.id);
       const workOrders = projectStatusWorkOrdersForJob(job, productionWorkOrders);
       const completedWorkOrders = workOrders.filter((workOrder) => workOrder.status === 'completed').length;
       const documentSyncRate = documentSyncRateForProjectStatusJob(job);
-      const readiness = projectStatusReadiness(job, productionWorkOrders);
+      const readiness = projectStatusReadiness(job, productionWorkOrders, hasStatusCallback);
 
       return {
         id: job.id,
@@ -338,7 +357,7 @@ const buildProjectStatusOperationsEntries = ({
         documentSyncRate,
         latestCallbackAt: latestCallbackByJobId.get(job.id),
         blockedReason: job.receipt?.errorMessage ?? job.lastErrorMessage,
-        nextAction: projectStatusNextAction(readiness, job, completedWorkOrders, workOrders.length),
+        nextAction: projectStatusNextAction(readiness, job, completedWorkOrders, workOrders.length, hasStatusCallback),
       };
     })
     .sort((left, right) => (right.latestCallbackAt ?? '').localeCompare(left.latestCallbackAt ?? ''))
@@ -356,8 +375,8 @@ const summarizeProjectStatusOperations = ({
 }): ProjectStatusOperationsSummary => {
   const callbackEvents = projectStatusCallbackEvents(auditEvents);
   const projectStatusJobIds = new Set(callbackEvents.map((event) => event.targetId));
-  const callbackJobs = connectorJobs.filter((job) => isProjectStatusCallbackJob(job, projectStatusJobIds));
-  const syncedJobs = callbackJobs.filter(
+  const projectStatusJobs = connectorJobs.filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds));
+  const syncedJobs = projectStatusJobs.filter(
     (job) => job.receipt?.status === 'accepted' && typeof job.receipt.externalProjectId === 'string',
   );
   const completedWorkOrders = productionWorkOrders.filter((workOrder) => workOrder.status === 'completed').length;
@@ -374,7 +393,7 @@ const summarizeProjectStatusOperations = ({
     callbacksReceived: callbackEvents.length,
     syncedProjects: syncedJobs.length,
     readyForReview,
-    blockedOrFailed: callbackJobs.filter((job) =>
+    blockedOrFailed: projectStatusJobs.filter((job) =>
       ['blocked', 'failed'].includes(job.receipt?.status ?? job.status),
     ).length,
     totalWorkOrders: productionWorkOrders.length,
@@ -424,7 +443,7 @@ const buildFailureSignals = (
     }));
   const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
   const projectStatusSignals = connectorJobs
-    .filter((job) => isProjectStatusCallbackJob(job, projectStatusJobIds))
+    .filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds))
     .filter((job) => ['blocked', 'failed'].includes(job.receipt?.status ?? job.status))
     .map((job) => ({
       id: `project-status-${job.id}`,
@@ -436,6 +455,18 @@ const buildFailureSignals = (
       source: 'project_status' as const,
       reason: job.receipt?.errorMessage ?? job.lastErrorMessage ?? '生产系统状态回写需要人工排查',
       nextRetryAt: job.nextRunAt,
+    }));
+  const overdueProjectStatusSignals = connectorJobs
+    .filter((job) => isProjectStatusCallbackOverdue(job, projectStatusJobIds, now))
+    .map((job) => ({
+      id: `project-status-overdue-${job.id}`,
+      label: 'project status · callback overdue',
+      affectedObjectLabel: job.receipt?.externalProjectId ?? job.adapterPayloadId,
+      ownerRole: '项目交接管理员',
+      retryable: false,
+      severity: 'attention' as const,
+      source: 'project_status' as const,
+      reason: '外部项目已同步超过 24 小时但未收到状态回写',
     }));
   const agentSignals = agentRuntimeRuns
     .filter((run) => run.status === 'failed' || run.status === 'blocked')
@@ -540,6 +571,7 @@ const buildFailureSignals = (
     ...outboxSignals,
     ...connectorSignals,
     ...projectStatusSignals,
+    ...overdueProjectStatusSignals,
     ...agentSignals,
     ...backendResourceSignals,
     ...backendResourceReceiptSignals,
@@ -786,6 +818,10 @@ export function buildWorkerOperationsOverview({
     connectorJobs,
     productionWorkOrders,
   });
+  const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
+  const overdueProjectStatusCount = connectorJobs.filter((job) =>
+    isProjectStatusCallbackOverdue(job, projectStatusJobIds, now),
+  ).length;
   const recentResourceMutationReceipts = sortResourceMutationReceipts(backendResourceMutationReceipts).slice(0, 6);
   const resourceMutationAuditTrail = buildResourceMutationAuditTrail(backendResourceMutationReceipts);
   const dueOutboxRetryCount = workflowOutboxItems.filter((item) => isOutboxRetryDue(item, now)).length;
@@ -800,7 +836,8 @@ export function buildWorkerOperationsOverview({
     connectorSummary.retryable > 0 ||
     agentRuntimeSummary.failed > 0 ||
     backendResourceFailureCount > 0 ||
-    failedResourceMutationReceiptCount > 0;
+    failedResourceMutationReceiptCount > 0 ||
+    overdueProjectStatusCount > 0;
   const health: WorkerOperationsHealth =
     manualInterventionCount > 0
       ? 'critical'

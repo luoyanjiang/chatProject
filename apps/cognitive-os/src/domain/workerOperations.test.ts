@@ -575,6 +575,67 @@ describe('worker operations overview', () => {
     expect(overview.projectStatusSummary.totalWorkOrders).toBe(firstWorkOrders.length + secondWorkOrders.length);
   });
 
+  it('surfaces accepted external projects that have not sent a status callback within the SLA', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'plane'),
+    );
+    const job = {
+      ...runProjectManagementConnectorJob(
+        buildProjectManagementConnectorJob(request),
+        request,
+        'connector-worker',
+      ).item,
+      updatedAt: '2026-05-22T08:00:00.000Z',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [],
+      backendWorkerCycles: [],
+      connectorJobs: [job],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: workOrders,
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary).toMatchObject({
+      callbacksReceived: 0,
+      readyForReview: 0,
+      syncedProjects: 1,
+    });
+    expect(overview.projectStatusProjects).toEqual([
+      expect.objectContaining({
+        externalProjectId: 'plane-pip-idea-roi',
+        ideaId: projectPackage.ideaId,
+        latestCallbackAt: undefined,
+        nextAction: '催办项目管理系统状态回写',
+        readiness: 'waiting_for_callback',
+        status: 'accepted',
+      }),
+    ]);
+    expect(overview.health).toBe('attention');
+    expect(overview.failureSignals).toEqual([
+      expect.objectContaining({
+        affectedObjectLabel: 'plane-pip-idea-roi',
+        id: `project-status-overdue-${job.id}`,
+        label: 'project status · callback overdue',
+        ownerRole: '项目交接管理员',
+        retryable: false,
+        severity: 'attention',
+        source: 'project_status',
+        reason: '外部项目已同步超过 24 小时但未收到状态回写',
+      }),
+    ]);
+  });
+
   it('surfaces stale knowledge callbacks that have not been reviewed', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const overview = buildWorkerOperationsOverview({
