@@ -25,6 +25,14 @@ export interface BuildSignalsFromExternalScanRunsInput {
   now?: string;
 }
 
+export interface CreateManualSignalFromChannelMessageInput {
+  actor?: string;
+  channels: Channel[];
+  message: ChannelMessage;
+  now?: string;
+  topics: Topic[];
+}
+
 export interface PromoteSignalsToOpportunityInput {
   id: string;
   title: string;
@@ -223,6 +231,50 @@ export function buildSignalsFromChannelMessages({
         updatedAt: now,
       };
     });
+}
+
+export function createManualSignalFromChannelMessage({
+  actor,
+  channels,
+  message,
+  now = new Date(0).toISOString(),
+  topics,
+}: CreateManualSignalFromChannelMessageInput): Signal {
+  const channel = channels.find((item) => item.id === message.channelId);
+  const signalText = signalTextFromMessage(message);
+  const signalType = classifySignalType(signalText);
+  const confidence = clampScore(Math.max(confidenceFromMessage(message, signalType), 0.8));
+
+  return {
+    id: `signal-manual-channel-message-${compactId(message.id)}`,
+    title: summarizeTitle(channel?.name ?? message.channelId, message.sharedPost?.title ?? message.content),
+    summary: summaryFromMessage(message),
+    signalType,
+    sourceRef: {
+      type: 'channel_message',
+      id: message.id,
+      label: actor ?? message.authorName,
+      occurredAt: message.createdAt,
+    },
+    channelIds: [message.channelId],
+    evidenceRefs: evidenceRefsFromMessage(message),
+    ontologyRefs: deriveOntologyRefs(signalText, topics),
+    confidence,
+    heat: confidence,
+    status: 'new',
+    recommendedAction: recommendedActionFor(signalType, confidence),
+    sensitivity: 'internal',
+    permission: {
+      visibility: 'channel_members',
+      sourceChannelId: message.channelId,
+      requiresSourceChannelAdminConfirmation: false,
+      requiresTargetChannelAdminConfirmation: true,
+    },
+    tags: unique([signalType, channel?.type ?? 'channel', 'manual', message.sharedPost ? 'shared_post' : '']),
+    relatedIdeaIds: [],
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export function buildSignalsFromExternalScanRuns({

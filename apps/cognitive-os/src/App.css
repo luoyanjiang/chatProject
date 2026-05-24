@@ -2105,6 +2105,12 @@
   font-size: 12px;
 }
 
+.message-actions .ghost-action.extracted {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
 .idea-discussion-message-row {
   display: grid;
   gap: 6px;

@@ -175,6 +175,7 @@ import {
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
 } from './domain/opportunityRadar';
+import { createManualSignalFromChannelMessage } from './domain/opportunitySignals';
 import {
   buildValidationDossier,
   type ExperimentCard,
@@ -1130,6 +1131,15 @@ function App() {
     reviewSession: effectivePostLaunchReviewSession,
   });
   const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
+  const signalLinkedChannelMessageIds = useMemo(
+    () =>
+      new Set(
+        signalRows
+          .filter((signal) => signal.sourceRef.type === 'channel_message')
+          .map((signal) => signal.sourceRef.id),
+      ),
+    [signalRows],
+  );
   const channelWorkspace = buildChannelWorkspace(
     selectedChannel,
     channelMemberRows,
@@ -1801,6 +1811,40 @@ function App() {
     }
 
     return result.openSmartLink;
+  };
+
+  const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
+    if (signalLinkedChannelMessageIds.has(message.id)) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const actorName = channelWorkspace.admins[0]?.name ?? '频道管理员';
+    const signal = createManualSignalFromChannelMessage({
+      actor: actorName,
+      channels: channelRows,
+      message,
+      now,
+      topics: topicRows,
+    });
+
+    setSignalRows((current) =>
+      current.some((item) => item.id === signal.id || (item.sourceRef.id === message.id && item.tags.includes('manual')))
+        ? current
+        : [signal, ...current],
+    );
+    addAuditEvent(
+      {
+        id: `audit-signal-manual-marked-${signal.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action: 'signal.manual_marked',
+        actor: actorName,
+        targetId: signal.id,
+        targetType: 'Signal',
+        summary: `${actorName} 将频道消息标记为机会信号：${signal.title}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
   };
 
   const handleIdeaDiscussionMessageSend = (content: string) => {
@@ -3844,6 +3888,7 @@ function App() {
               channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
             }
             learningReview={learningLoopReview}
+            signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
             key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
@@ -3853,6 +3898,7 @@ function App() {
             onCreateExternalSource={handleCreateChannelExternalSource}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
+            onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
             onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
             onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
@@ -4436,6 +4482,7 @@ function ChannelsView({
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
+  signalLinkedChannelMessageIds,
   setActiveSmartLink,
   summary,
   workspace,
@@ -4444,6 +4491,7 @@ function ChannelsView({
   onCreateExternalSource,
   onDecideInvitation,
   onInviteMember,
+  onMarkMessageAsSignal,
   onQueueExternalScanJob,
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
@@ -4468,6 +4516,7 @@ function ChannelsView({
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
+  signalLinkedChannelMessageIds: Set<string>;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
@@ -4479,6 +4528,7 @@ function ChannelsView({
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
+  onMarkMessageAsSignal: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
@@ -4872,14 +4922,20 @@ function ChannelsView({
         </div>
 
         <div className="message-stream im-stream">
-          {workspace.messages.map((message) => (
-            <ChannelMessageBubble
-              message={message}
-              key={message.id}
-              onOpenSummary={() => setActiveSmartLink('summary')}
-              onReply={() => setReplyToMessageId(message.id)}
-            />
-          ))}
+          {workspace.messages.map((message) => {
+            const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
+
+            return (
+              <ChannelMessageBubble
+                isSignalMarked={isSignalLinked}
+                message={message}
+                key={message.id}
+                onMarkSignal={() => onMarkMessageAsSignal(message)}
+                onOpenSummary={() => setActiveSmartLink('summary')}
+                onReply={() => setReplyToMessageId(message.id)}
+              />
+            );
+          })}
         </div>
 
         <form
@@ -10045,18 +10101,22 @@ function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquare
 }
 
 function ChannelMessageBubble({
+  isSignalMarked = false,
   message,
+  onMarkSignal,
   onOpenSummary,
   onReply,
 }: {
+  isSignalMarked?: boolean;
   message: ChannelMessage;
+  onMarkSignal?: () => void;
   onOpenSummary: () => void;
   onReply?: () => void;
 }) {
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
-  const hasActions = canOpenSummary || Boolean(onReply);
+  const hasActions = canOpenSummary || Boolean(onMarkSignal) || Boolean(onReply);
 
   return (
     <article
@@ -10101,6 +10161,16 @@ function ChannelMessageBubble({
             {onReply && (
               <button className="ghost-action" onClick={onReply} type="button">
                 引用
+              </button>
+            )}
+            {onMarkSignal && (
+              <button
+                className={isSignalMarked ? 'ghost-action extracted' : 'ghost-action'}
+                disabled={isSignalMarked}
+                onClick={onMarkSignal}
+                type="button"
+              >
+                {isSignalMarked ? '已标记信号' : '标记为信号'}
               </button>
             )}
           </div>

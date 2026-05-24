@@ -872,6 +872,7 @@ export interface AuditEvent {
     | 'channel_knowledge.rejected'
     | 'external_source.created'
     | 'external_scanner.job_queued'
+    | 'signal.manual_marked'
     | 'opportunity.owner_assigned'
     | 'opportunity.research_requested'
     | 'opportunity.idea_created'
@@ -914,6 +915,7 @@ export interface AuditEvent {
     | 'LearningLoopReview'
     | 'ExternalInformationSource'
     | 'ExternalScannerJob'
+    | 'Signal'
     | 'Opportunity'
     | 'BackendResourceMutation'
     | 'KnowledgeInteractionRecord';
