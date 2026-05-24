@@ -18,7 +18,11 @@ import {
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
 import type { KnowledgeInteractionRecord, Signal } from './types';
-import { buildWorkerOperationsOverview, mergeInnovationOperationsReadModel } from './workerOperations';
+import {
+  buildWorkerOperationsOverview,
+  mergeInnovationOperationsReadModel,
+  resolveEffectiveWorkerOperationsOverview,
+} from './workerOperations';
 
 describe('worker operations overview', () => {
   it('summarizes backend cycles, connector jobs, retryable outbox failures, and dead letters', () => {
@@ -768,6 +772,101 @@ describe('worker operations overview', () => {
     );
     expect(merged.failureSignals.some((signal) => signal.id === 'local-knowledge-failure')).toBe(false);
     expect(merged.failureSignals.some((signal) => signal.id === 'local-restricted-signal')).toBe(false);
+  });
+
+  it('prefers backend-computed worker operations overview before overlaying backend innovation operations', () => {
+    const localOverview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T10:00:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+    const backendOverview = {
+      ...localOverview,
+      health: 'attention' as const,
+      projectStatusSummary: {
+        ...localOverview.projectStatusSummary,
+        callbackOverdue: 1,
+        syncedProjects: 1,
+        waitingForCallback: 1,
+      },
+      failureSignals: [
+        {
+          affectedObjectLabel: 'plane-pip-idea-roi',
+          id: 'project-status-overdue-connector-job-plane',
+          label: 'project status · callback overdue',
+          ownerRole: '项目交接管理员',
+          reason: '外部项目已同步超过 24 小时但未收到状态回写',
+          retryable: false,
+          severity: 'attention' as const,
+          source: 'project_status' as const,
+        },
+      ],
+    };
+
+    const effective = resolveEffectiveWorkerOperationsOverview({
+      backendInnovationOperations: {
+        failureSignals: [
+          {
+            affectedObjectLabel: '知识冲突',
+            id: 'backend-knowledge-failure',
+            label: 'knowledge platform · failed',
+            ownerRole: '知识库联络人',
+            reason: '知识平台本体冲突回调处理失败',
+            retryable: true,
+            severity: 'critical',
+            source: 'knowledge_platform',
+          },
+        ],
+        summary: {
+          agentTraces: {
+            approvalRequired: 0,
+            highRisk: 0,
+            total: 0,
+          },
+          knowledgeInteractions: {
+            failed: 1,
+            pending: 0,
+            synced: 0,
+            total: 1,
+          },
+          opportunities: {
+            archivedOrDismissed: 0,
+            inProject: 0,
+            readyForProject: 0,
+            reviewing: 1,
+            total: 1,
+          },
+          signals: {
+            highHeat: 0,
+            pendingHumanReview: 0,
+            restricted: 0,
+            total: 0,
+          },
+        },
+      },
+      backendWorkerOperationsOverview: backendOverview,
+      localOverview,
+    });
+
+    expect(effective.health).toBe('attention');
+    expect(effective.projectStatusSummary).toMatchObject({
+      callbackOverdue: 1,
+      syncedProjects: 1,
+      waitingForCallback: 1,
+    });
+    expect(effective.failureSignals).toEqual([
+      expect.objectContaining({
+        id: 'project-status-overdue-connector-job-plane',
+        source: 'project_status',
+      }),
+      expect.objectContaining({
+        id: 'backend-knowledge-failure',
+        source: 'knowledge_platform',
+      }),
+    ]);
+    expect(effective.innovationSummary.knowledgeInteractions.failed).toBe(1);
   });
 
   it('surfaces closed governance approvals as a review history', () => {

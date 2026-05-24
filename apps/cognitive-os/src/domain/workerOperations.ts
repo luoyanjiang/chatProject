@@ -921,3 +921,18 @@ export function mergeInnovationOperationsReadModel(
     innovationSummary: readModel.summary,
   };
 }
+
+export function resolveEffectiveWorkerOperationsOverview({
+  backendInnovationOperations,
+  backendWorkerOperationsOverview,
+  localOverview,
+}: {
+  backendInnovationOperations?: InnovationOperationsReadModel;
+  backendWorkerOperationsOverview?: WorkerOperationsOverview;
+  localOverview: WorkerOperationsOverview;
+}): WorkerOperationsOverview {
+  return mergeInnovationOperationsReadModel(
+    backendWorkerOperationsOverview ?? localOverview,
+    backendInnovationOperations,
+  );
+}

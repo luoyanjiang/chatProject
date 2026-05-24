@@ -120,7 +120,7 @@ import {
 } from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
-  mergeInnovationOperationsReadModel,
+  resolveEffectiveWorkerOperationsOverview,
   type InnovationOperationsReadModel,
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
@@ -602,6 +602,9 @@ function App() {
   const [backendInnovationOperations, setBackendInnovationOperations] = useState<
     InnovationOperationsReadModel | undefined
   >();
+  const [backendWorkerOperationsOverview, setBackendWorkerOperationsOverview] = useState<
+    WorkerOperationsOverview | undefined
+  >();
   const [projectApprovalGrants, setProjectApprovalGrants] = useState<Record<string, AdminApprovalToken>>({});
   const [projectApprovalGrantMessages, setProjectApprovalGrantMessages] = useState<Record<string, string>>({});
   const [backendPostLaunchReviewBundles, setBackendPostLaunchReviewBundles] = useState<
@@ -703,11 +706,13 @@ function App() {
           snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
           if (isMounted) {
             setBackendInnovationOperations(backendResources.innovationOperations);
+            setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
           }
         } catch {
           snapshot = loadedSnapshot;
           if (isMounted) {
             setBackendInnovationOperations(undefined);
+            setBackendWorkerOperationsOverview(undefined);
           }
         }
 
@@ -1160,10 +1165,11 @@ function App() {
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
   });
-  const effectiveWorkerOperationsOverview = mergeInnovationOperationsReadModel(
-    workerOperationsOverview,
+  const effectiveWorkerOperationsOverview = resolveEffectiveWorkerOperationsOverview({
     backendInnovationOperations,
-  );
+    backendWorkerOperationsOverview,
+    localOverview: workerOperationsOverview,
+  });
   const externalScannerOperationsOverview = buildExternalScannerOperationsOverview({
     jobs: externalScannerJobRows,
     now: new Date().toISOString(),
@@ -2970,7 +2976,18 @@ function App() {
           workspaceIds: [cognitiveOsApiMode.workspaceId],
         })
         .then(async (cycle) => {
-          const snapshot = await cognitiveOsApi.loadSnapshot();
+          let snapshot = await cognitiveOsApi.loadSnapshot();
+          if (cognitiveOsResourceApi) {
+            try {
+              const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
+              snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
+              setBackendInnovationOperations(backendResources.innovationOperations);
+              setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
+            } catch {
+              setBackendInnovationOperations(undefined);
+              setBackendWorkerOperationsOverview(undefined);
+            }
+          }
           applySnapshotToState(snapshot);
           appendBackendWorkerCycle(cycle);
         })

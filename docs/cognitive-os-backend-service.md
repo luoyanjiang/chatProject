@@ -254,7 +254,7 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 
 如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
 
-`GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。
+`GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
 
 后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、`waitingForCallback`、`callbackOverdue`、工单完成度和文档同步率；同时保留项目级明细，显示外部项目、目标系统、工单/文档进度、复盘就绪状态、阻塞原因和下一步动作。阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。已同步到外部项目管理系统但超过 24 小时没有收到状态 callback 的项目，会被标记为 `waiting_for_callback`，下一步动作为催办状态回写，并把 Worker 运营健康度提升到 `attention`。
 
