@@ -59,6 +59,8 @@ Validation Lab 使用结构化评估板，而不是长文报告。
 
 每个板块都可展开证据来源。反证来自 `CounterEvidence` 和假设账本的反驳引用，风险只保留执行、合规、协作和运营约束，避免把“事实上反驳该 Idea 的信息”和“推进过程中可能发生的问题”混为一谈。
 
+验证档案状态与来源调研论证状态保持一致：`ready_for_human_review` 映射为 `ready_for_review`，人类确认后的 `completed` 映射为 `confirmed`，被驳回的调研映射为 `rejected`。这样用户从立项包回到 AI 调研页时，可以清楚看到该论证是否已经被确认。
+
 ## 5. ExperimentCard
 
 ```ts

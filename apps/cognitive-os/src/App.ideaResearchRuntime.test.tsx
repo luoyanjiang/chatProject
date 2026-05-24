@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -56,5 +56,60 @@ describe('App Idea research runtime', () => {
         ]),
       );
     });
+  });
+
+  it('marks the validation dossier as confirmed after a human confirms AI research', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    const { unmount } = render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+    await screen.findByText('ready_for_review');
+
+    await userEvent.click(screen.getAllByRole('button', { name: '确认调研论证' }).at(-1)!);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        ideaResearchDossierStatuses?: Record<string, string>;
+        ideas?: Array<{ id: string; status: string }>;
+      };
+      expect(Object.values(saved.ideaResearchDossierStatuses ?? {})).toContain('completed');
+      expect(saved.ideas?.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
+    });
+
+    const savedAfterConfirmation = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...savedAfterConfirmation,
+        uiState: {
+          ...savedAfterConfirmation.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    unmount();
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const restoredIdeaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(restoredIdeaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+    expect(await screen.findByText('confirmed')).toBeTruthy();
   });
 });

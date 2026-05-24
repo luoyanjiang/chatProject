@@ -106,6 +106,35 @@ describe('validation lab', () => {
     });
   });
 
+  it('marks the validation dossier as confirmed when the source research dossier is completed', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const researchDossier = {
+      ...buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates),
+      status: 'completed' as const,
+      completedAt: '2026-05-23T11:07:00.000Z',
+    };
+
+    const dossier = buildValidationDossier({
+      idea,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [],
+          counterEvidenceCount: 0,
+          supportedCount: 0,
+          unresolvedCount: 0,
+        },
+      },
+      now: '2026-05-23T11:08:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier).toMatchObject({
+      status: 'confirmed',
+      reviewedAt: '2026-05-23T11:07:00.000Z',
+    });
+  });
+
   it('keeps structured counter evidence separate from operational risks', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

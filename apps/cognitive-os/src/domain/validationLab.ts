@@ -58,6 +58,12 @@ const compactId = (value: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 96);
 
+const validationStatusByResearchStatus: Record<IdeaResearchDossier['status'], ValidationDossierStatus> = {
+  completed: 'confirmed',
+  ready_for_human_review: 'ready_for_review',
+  rejected: 'rejected',
+};
+
 const buildExperimentCards = ({
   dossierId,
   idea,
@@ -116,7 +122,7 @@ export function buildValidationDossier({
     id: dossierId,
     ideaId: idea.id,
     title: `${idea.title}验证档案`,
-    status: 'ready_for_review',
+    status: validationStatusByResearchStatus[researchDossier.status],
     facts: [
       `来源频道：${idea.sourceChannelId}`,
       `当前状态：${idea.status}`,
@@ -147,6 +153,7 @@ export function buildValidationDossier({
       researchDossier,
     }),
     createdAt: now,
+    reviewedAt: researchDossier.completedAt,
   };
 }
 
