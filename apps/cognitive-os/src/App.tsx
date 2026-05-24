@@ -171,11 +171,13 @@ import {
 } from './domain/knowledgeInteractionInbox';
 import {
   buildOpportunityRadarRows,
+  buildOpportunitySignalInboxRows,
   createIdeaFromOpportunity,
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
+  type OpportunitySignalInboxRow,
 } from './domain/opportunityRadar';
-import { createManualSignalFromChannelMessage } from './domain/opportunitySignals';
+import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
 import {
   buildValidationDossier,
   type ExperimentCard,
@@ -966,6 +968,13 @@ function App() {
     signals: signalRows,
     userChannelPreferences,
   });
+  const opportunitySignalInboxRows = buildOpportunitySignalInboxRows({
+    channels: channelRows,
+    opportunities: opportunityRows,
+    organizationScope,
+    signals: signalRows,
+    userChannelPreferences,
+  });
   const selectedOpportunityRow =
     opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId) ?? opportunityRadarRows[0];
   const activeWorkflowOpportunity =
@@ -1660,6 +1669,43 @@ function App() {
       organizationScope: createSourceChannelOrganizationScope(idea.sourceChannelId),
       preserveOrganizationScope: true,
     });
+  };
+
+  const handleCreateOpportunityFromSignal = (signalId: string) => {
+    const signal = signalRows.find((item) => item.id === signalId);
+    if (!signal || opportunityRows.some((opportunity) => opportunity.signalIds.includes(signal.id))) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const baseOpportunityId = `opp-from-${signal.id.replace(/^signal-/, '')}`;
+    const opportunityId = opportunityRows.some((opportunity) => opportunity.id === baseOpportunityId)
+      ? `${baseOpportunityId}-${opportunityRows.length + 1}`
+      : baseOpportunityId;
+    const opportunity = promoteSignalsToOpportunity({
+      id: opportunityId,
+      now,
+      signals: [signal],
+      title: signal.title,
+    });
+
+    setOpportunityRows((current) =>
+      current.some((item) => item.id === opportunity.id || item.signalIds.includes(signal.id))
+        ? current
+        : [opportunity, ...current],
+    );
+    setSignalRows((current) =>
+      current.map((item) =>
+        item.id === signal.id ? { ...item, status: 'promoted_to_opportunity', updatedAt: now } : item,
+      ),
+    );
+    setSelectedOpportunityId(opportunity.id);
+    addOpportunityAuditEvent(
+      opportunity,
+      'opportunity.created_from_signal',
+      `Signal 已生成 Opportunity：${signal.title}`,
+      now,
+    );
   };
 
   const persistBackendResourceMutation = (
@@ -3920,9 +3966,11 @@ function App() {
             organizationScopeLabel={organizationScopeLabel}
             rows={opportunityRadarRows}
             selectedRow={selectedOpportunityRow}
+            signalInboxRows={opportunitySignalInboxRows}
             userChannelPreferences={userChannelPreferences}
             onArchive={handleArchiveOpportunity}
             onAssignOwner={handleAssignOpportunityOwner}
+            onCreateOpportunityFromSignal={handleCreateOpportunityFromSignal}
             onCreateIdea={handleCreateIdeaFromOpportunity}
             onDismiss={handleDismissOpportunity}
             onJoinChannel={handleJoinChannel}
@@ -6112,9 +6160,11 @@ function OpportunityRadarView({
   organizationScopeLabel,
   rows,
   selectedRow,
+  signalInboxRows,
   userChannelPreferences,
   onArchive,
   onAssignOwner,
+  onCreateOpportunityFromSignal,
   onCreateIdea,
   onDismiss,
   onJoinChannel,
@@ -6129,9 +6179,11 @@ function OpportunityRadarView({
   organizationScopeLabel: string;
   rows: OpportunityRadarRow[];
   selectedRow?: OpportunityRadarRow;
+  signalInboxRows: OpportunitySignalInboxRow[];
   userChannelPreferences: Record<string, UserChannelPreference>;
   onArchive: (opportunityId: string) => void;
   onAssignOwner: (opportunityId: string) => void;
+  onCreateOpportunityFromSignal: (signalId: string) => void;
   onCreateIdea: (opportunityId: string) => void;
   onDismiss: (opportunityId: string) => void;
   onJoinChannel: (channelId: string) => void;
@@ -6185,6 +6237,46 @@ function OpportunityRadarView({
           </button>
         ))}
       </div>
+      {signalInboxRows.length > 0 && (
+        <section className="signal-inbox-panel" aria-label="待聚合 Signal">
+          <div className="section-heading compact-heading">
+            <div>
+              <strong>待聚合 Signal</strong>
+              <span>{signalInboxRows.length} 条新信号等待频道管理员判断是否形成 Opportunity</span>
+            </div>
+          </div>
+          <div className="signal-inbox-grid">
+            {signalInboxRows.slice(0, 4).map((signal) => (
+              <article
+                aria-label={`待聚合 Signal：${signal.title}`}
+                className="signal-inbox-card"
+                key={signal.id}
+              >
+                <div>
+                  <div className="signal-inbox-meta">
+                    <Badge tone={signal.recommendedAction === 'request_human_review' ? 'warn' : 'accent'}>
+                      {signal.signalType}
+                    </Badge>
+                    <Badge>{Math.round(signal.confidence * 100)}%</Badge>
+                  </div>
+                  <h3>{signal.title}</h3>
+                  <p>{signal.summary}</p>
+                  <span>
+                    {signal.channelNames.join(' / ')} · {signal.sourceLabel} · 证据 {signal.evidenceCount}
+                  </span>
+                </div>
+                <button
+                  className="primary-action compact"
+                  onClick={() => onCreateOpportunityFromSignal(signal.id)}
+                  type="button"
+                >
+                  生成 Opportunity
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="opportunity-radar-layout">
         <div className="opportunity-radar-list" aria-label="机会列表">
           {visibleRows.length === 0 ? (

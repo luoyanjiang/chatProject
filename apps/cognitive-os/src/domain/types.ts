@@ -873,6 +873,7 @@ export interface AuditEvent {
     | 'external_source.created'
     | 'external_scanner.job_queued'
     | 'signal.manual_marked'
+    | 'opportunity.created_from_signal'
     | 'opportunity.owner_assigned'
     | 'opportunity.research_requested'
     | 'opportunity.idea_created'

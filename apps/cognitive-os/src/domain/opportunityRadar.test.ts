@@ -3,9 +3,11 @@ import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { createFollowedOrganizationScope, createJoinedOrganizationScope } from './workspaceNavigation';
 import {
   buildOpportunityRadarRows,
+  buildOpportunitySignalInboxRows,
   createIdeaFromOpportunity,
   transitionOpportunityForRadar,
 } from './opportunityRadar';
+import { createManualSignalFromChannelMessage } from './opportunitySignals';
 
 describe('opportunity radar view model', () => {
   it('builds scoped opportunity rows with heat, evidence and channel context', () => {
@@ -50,6 +52,44 @@ describe('opportunity radar view model', () => {
 
     expect(rowsForJoined.map((row) => row.id)).toContain('opp-budget-roi');
     expect(rowsForFollowed.map((row) => row.id)).not.toContain('opp-budget-roi');
+  });
+
+  it('lists new signals that are not already grouped into opportunities', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T09:00:00.000Z');
+    const message = {
+      id: 'message-signal-inbox',
+      authorId: 'member-sales-owner',
+      authorKind: 'human' as const,
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '这条先记录，后面可能和新定价说明有关。',
+      createdAt: '2026-05-23T08:55:00.000Z',
+      kind: 'message' as const,
+    };
+    const manualSignal = createManualSignalFromChannelMessage({
+      channels: snapshot.channels,
+      message,
+      now: '2026-05-23T09:00:00.000Z',
+      topics: snapshot.topics,
+    });
+
+    const rows = buildOpportunitySignalInboxRows({
+      channels: snapshot.channels,
+      opportunities: snapshot.opportunities,
+      signals: [manualSignal, ...snapshot.signals],
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+
+    expect(rows.map((row) => row.id)).toContain(manualSignal.id);
+    expect(rows.map((row) => row.id)).not.toContain('signal-channel-message-message-sales-1');
+    expect(rows.find((row) => row.id === manualSignal.id)).toMatchObject({
+      channelNames: ['B2C'],
+      evidenceCount: 1,
+      recommendedAction: 'promote_opportunity',
+      sourceLabel: '销售负责人',
+      status: 'new',
+    });
   });
 
   it('creates an Idea draft from an Opportunity without losing traceability', () => {

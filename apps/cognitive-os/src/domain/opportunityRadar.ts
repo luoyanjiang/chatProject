@@ -27,6 +27,23 @@ export interface OpportunityRadarRow {
   nextActions: OpportunityRadarAction[];
 }
 
+export interface OpportunitySignalInboxRow {
+  id: string;
+  title: string;
+  summary: string;
+  signalType: Signal['signalType'];
+  status: Signal['status'];
+  recommendedAction: Signal['recommendedAction'];
+  channelIds: string[];
+  channelNames: string[];
+  confidence: number;
+  heat: number;
+  evidenceCount: number;
+  ontologyRefCount: number;
+  sourceLabel: string;
+  createdAt: string;
+}
+
 export interface BuildOpportunityRadarRowsInput {
   channels: Channel[];
   opportunities: Opportunity[];
@@ -144,6 +161,41 @@ export function buildOpportunityRadarRows({
       };
     })
     .sort((left, right) => right.heatScore - left.heatScore);
+}
+
+export function buildOpportunitySignalInboxRows({
+  channels,
+  opportunities,
+  organizationScope = defaultScope,
+  signals,
+  userChannelPreferences = {},
+}: BuildOpportunityRadarRowsInput): OpportunitySignalInboxRow[] {
+  const channelById = new Map(channels.map((channel) => [channel.id, channel]));
+  const groupedSignalIds = new Set(opportunities.flatMap((opportunity) => opportunity.signalIds));
+
+  return signals
+    .filter((signal) => signal.status === 'new')
+    .filter((signal) => !groupedSignalIds.has(signal.id))
+    .filter((signal) =>
+      signal.channelIds.some((channelId) => channelMatchesScope(channelId, organizationScope, userChannelPreferences)),
+    )
+    .map((signal) => ({
+      id: signal.id,
+      title: signal.title,
+      summary: signal.summary,
+      signalType: signal.signalType,
+      status: signal.status,
+      recommendedAction: signal.recommendedAction,
+      channelIds: signal.channelIds,
+      channelNames: signal.channelIds.map((channelId) => channelById.get(channelId)?.name ?? channelId),
+      confidence: signal.confidence,
+      heat: signal.heat,
+      evidenceCount: signal.evidenceRefs.length,
+      ontologyRefCount: signal.ontologyRefs.length,
+      sourceLabel: signal.sourceRef.label ?? signal.sourceRef.id,
+      createdAt: signal.createdAt,
+    }))
+    .sort((left, right) => right.heat - left.heat || right.confidence - left.confidence);
 }
 
 export function createIdeaFromOpportunity(
