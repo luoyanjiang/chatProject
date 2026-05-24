@@ -102,6 +102,7 @@ describe('App Idea discussion', () => {
         ideas?: Array<{
           id: string;
           assumptions: Array<{ label: string; status: string }>;
+          counterEvidence?: Array<{ label: string; sourceMessageId?: string; strength: number }>;
           evidence: Array<{ label: string; strength: number }>;
           risks: string[];
         }>;
@@ -123,12 +124,20 @@ describe('App Idea discussion', () => {
           }),
         ]),
       );
+      expect(savedIdea?.counterEvidence).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            label: '预算委员会行业样本已出现三次明确需求',
+            strength: 0.64,
+          }),
+        ]),
+      );
       expect(savedIdea?.risks).toEqual(
         expect.arrayContaining([
-          '反证：预算委员会行业样本已出现三次明确需求',
           '风险：预算委员会行业样本已出现三次明确需求',
         ]),
       );
+      expect(savedIdea?.risks).not.toContain('反证：预算委员会行业样本已出现三次明确需求');
       expect(saved.auditEvents).toEqual(
         expect.arrayContaining([
           expect.objectContaining({

@@ -640,6 +640,13 @@ export interface Evidence {
   strength: number;
 }
 
+export interface CounterEvidence {
+  id: string;
+  label: string;
+  sourceMessageId?: string;
+  strength: number;
+}
+
 export interface Assumption {
   id: string;
   label: string;
@@ -655,6 +662,7 @@ export interface IdeaRecord {
   sourceChannelId: string;
   relatedTopicIds: string[];
   evidence: Evidence[];
+  counterEvidence?: CounterEvidence[];
   assumptions: Assumption[];
   successMetrics: string[];
   risks: string[];

@@ -1242,6 +1242,44 @@ describe('buildProjectInitiationPackage', () => {
     expect(projectPackage.knowledgeLinks[0].id).toBe('knowledge-budget-approval');
   });
 
+  it('carries structured counter evidence into the project evidence graph', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      counterEvidence: [
+        {
+          id: 'ce-no-roi-material-needed',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          strength: 0.64,
+        },
+      ],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'unverified' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    expect(projectPackage.evidenceGraph.nodeRefs).toContain('counter_evidence:ce-no-roi-material-needed');
+    expect(projectPackage.evidenceGraph.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          confidence: 0.64,
+          fromRef: 'counter_evidence:ce-no-roi-material-needed',
+          relationship: 'contradicts',
+          toRef: 'hypothesis:asm-1',
+        }),
+      ]),
+    );
+  });
+
   it('keeps an auditable Signal -> Opportunity -> Idea -> Evidence -> Hypotheses traceability chain', () => {
     const idea: IdeaRecord = {
       id: 'idea-roi',

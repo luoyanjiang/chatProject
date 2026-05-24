@@ -105,4 +105,38 @@ describe('validation lab', () => {
       },
     });
   });
+
+  it('keeps structured counter evidence separate from operational risks', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const ideaWithCounterEvidence = {
+      ...idea,
+      counterEvidence: [
+        {
+          id: 'ce-no-roi-material-needed',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          strength: 0.64,
+        },
+      ],
+      risks: ['客户可能不信任 ROI 模板中的假设'],
+    };
+    const researchDossier = buildIdeaResearchDossier(ideaWithCounterEvidence, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+
+    const dossier = buildValidationDossier({
+      idea: ideaWithCounterEvidence,
+      ideaDetail: {
+        hypothesisLedger: {
+          hypotheses: [],
+          counterEvidenceCount: 0,
+          supportedCount: 0,
+          unresolvedCount: 0,
+        },
+      },
+      now: '2026-05-23T11:05:00.000Z',
+      researchDossier,
+    });
+
+    expect(dossier.counterEvidence).toEqual(['预算委员会样本中有客户明确表示无需 ROI 材料']);
+    expect(dossier.risks).toEqual(['客户可能不信任 ROI 模板中的假设']);
+  });
 });

@@ -1256,6 +1256,7 @@ const buildProjectEvidenceGraph = (
   const hypothesisNodes = traceability.hypothesisIds.map((id) => `hypothesis:${id}`);
   const signalNodes = traceability.signalIds.map((id) => `signal:${id}`);
   const evidenceNodes = traceability.evidenceRefs.map((id) => `evidence:${id}`);
+  const counterEvidenceNodes = (idea.counterEvidence ?? []).map((counterEvidence) => `counter_evidence:${counterEvidence.id}`);
   const knowledgeNodes = traceability.knowledgeLinkIds.map((id) => `knowledge:${id}`);
   const baseLinks = context.evidenceGraph?.links ?? [];
   const evidenceLinks: EvidenceGraphLink[] = traceability.evidenceRefs.flatMap((evidenceId) =>
@@ -1276,6 +1277,15 @@ const buildProjectEvidenceGraph = (
         confidence: 0.8,
       }))
     : [];
+  const counterEvidenceLinks: EvidenceGraphLink[] = (idea.counterEvidence ?? []).flatMap((counterEvidence) =>
+    traceability.hypothesisIds.map((hypothesisId) => ({
+      id: `link-${idea.id}-${counterEvidence.id}-${hypothesisId}`,
+      fromRef: `counter_evidence:${counterEvidence.id}`,
+      toRef: `hypothesis:${hypothesisId}`,
+      relationship: 'contradicts' as const,
+      confidence: counterEvidence.strength,
+    })),
+  );
 
   return {
     id: context.evidenceGraph?.id ?? `graph-${context.opportunity?.id ?? idea.id}`,
@@ -1286,10 +1296,11 @@ const buildProjectEvidenceGraph = (
       ...opportunityNode,
       `idea:${idea.id}`,
       ...evidenceNodes,
+      ...counterEvidenceNodes,
       ...hypothesisNodes,
       ...knowledgeNodes,
     ]),
-    links: [...baseLinks, ...evidenceLinks, ...opportunityLinks],
+    links: [...baseLinks, ...evidenceLinks, ...counterEvidenceLinks, ...opportunityLinks],
     ontologyRefs: uniqueStrings([...(context.evidenceGraph?.ontologyRefs ?? []), ...traceability.ontologyRefs]),
     updatedAt: context.evidenceGraph?.updatedAt ?? context.opportunity?.updatedAt ?? new Date(0).toISOString(),
   };

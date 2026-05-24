@@ -365,7 +365,7 @@ const buildIdeaDiscussionExtractionRefs = (message: ChannelMessage) => {
 
   return {
     assumptionId: `asm-${normalizedMessageId}`,
-    counterEvidenceLabel: `反证：${label}`,
+    counterEvidenceId: `ce-${normalizedMessageId}`,
     evidenceId: `ev-${normalizedMessageId}`,
     label,
     normalizedMessageId,
@@ -381,7 +381,7 @@ const resolveIdeaDiscussionExtractionState = (
 
   return {
     assumption: idea.assumptions.some((assumption) => assumption.id === refs.assumptionId),
-    counter_evidence: idea.risks.includes(refs.counterEvidenceLabel),
+    counter_evidence: (idea.counterEvidence ?? []).some((counterEvidence) => counterEvidence.id === refs.counterEvidenceId),
     evidence: idea.evidence.some((evidence) => evidence.id === refs.evidenceId),
     risk: idea.risks.includes(refs.riskLabel),
   };
@@ -1857,8 +1857,6 @@ function App() {
 
     const now = new Date().toISOString();
     const compactNow = normalizeSignalSourceId(now);
-    const riskLabel = extractionKind === 'counter_evidence' ? refs.counterEvidenceLabel : refs.riskLabel;
-
     setIdeaRows((current) =>
       current.map((idea) => {
         if (idea.id !== activeWorkflowIdea.id) {
@@ -1901,6 +1899,26 @@ function App() {
           };
         }
 
+        if (extractionKind === 'counter_evidence') {
+          if ((idea.counterEvidence ?? []).some((counterEvidence) => counterEvidence.id === refs.counterEvidenceId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            counterEvidence: [
+              ...(idea.counterEvidence ?? []),
+              {
+                id: refs.counterEvidenceId,
+                label: refs.label,
+                sourceMessageId: message.id,
+                strength: 0.64,
+              },
+            ],
+          };
+        }
+
+        const riskLabel = refs.riskLabel;
         if (idea.risks.includes(riskLabel)) {
           return idea;
         }

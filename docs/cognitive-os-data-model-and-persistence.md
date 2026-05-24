@@ -20,7 +20,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束 |
 | 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
 | 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
-| Idea | `IdeaRecord` | 机会、假设、证据、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
+| Idea | `IdeaRecord` | 机会、假设、证据、反证、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
 | Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议和实验建议 | 完成后允许创建立项草案 |
 | 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
 | 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |

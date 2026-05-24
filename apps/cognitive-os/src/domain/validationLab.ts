@@ -110,6 +110,7 @@ export function buildValidationDossier({
     [];
   const counterEvidenceFromHypotheses =
     ideaDetail.hypothesisLedger?.hypotheses.flatMap((hypothesis) => hypothesis.counterEvidenceRefs) ?? [];
+  const structuredCounterEvidence = (idea.counterEvidence ?? []).map((counterEvidence) => counterEvidence.label);
 
   return {
     id: dossierId,
@@ -130,7 +131,7 @@ export function buildValidationDossier({
       ...(ideaDetail.maturity ? [`成熟度 ${ideaDetail.maturity.overall}/100。`] : []),
     ],
     openQuestions: researchDossier.researchQuestions,
-    counterEvidence: [...idea.risks, ...counterEvidenceFromHypotheses],
+    counterEvidence: [...structuredCounterEvidence, ...counterEvidenceFromHypotheses],
     risks: idea.risks,
     recommendation: {
       decision: researchDossier.feasibility.recommendation,
