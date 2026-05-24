@@ -26,10 +26,33 @@ describe('cognitive os mock api', () => {
       selectedIdeaId: 'idea-roi',
     });
     expect(snapshot.projectStatuses).toEqual({});
+    expect(snapshot.channelIdeaCandidateFeedbackCounts).toEqual({});
     expect(snapshot.backendWorkerCycles).toEqual([]);
     expect(snapshot.workflowOutboxItems).toEqual([]);
     expect(snapshot.workflowOutboxWorkerRuns).toEqual([]);
     expect(snapshot.auditEvents).toEqual([]);
+  });
+
+  it('normalizes persisted idea candidate feedback counts', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      channelIdeaCandidateFeedbackCounts: {
+        'cic-channel-sales-2026-05-21': {
+          downvote: 1,
+          evidence: 2,
+          question: 3,
+          request_research: 4,
+          upvote: 5,
+        },
+      },
+    });
+
+    expect(normalized.channelIdeaCandidateFeedbackCounts['cic-channel-sales-2026-05-21']).toEqual({
+      downvote: 1,
+      evidence: 2,
+      question: 3,
+      request_research: 4,
+      upvote: 5,
+    });
   });
 
   it('normalizes partial or stale snapshots without dropping persisted user workflow state', () => {

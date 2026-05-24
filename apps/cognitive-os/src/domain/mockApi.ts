@@ -8,7 +8,11 @@ import {
   ideas,
   topics,
 } from './sampleData';
-import { buildExternalInformationScanRun, buildExternalScannerJob } from './channelInsights';
+import {
+  buildExternalInformationScanRun,
+  buildExternalScannerJob,
+  type IdeaCandidateFeedbackCounts,
+} from './channelInsights';
 import {
   buildSignalsFromChannelMessages,
   buildSignalsFromExternalScanRuns,
@@ -103,6 +107,7 @@ export interface CognitiveOsSnapshot {
   promotedReviewActionIds: Record<string, boolean>;
   channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
   channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  channelIdeaCandidateFeedbackCounts: Record<string, IdeaCandidateFeedbackCounts>;
   ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
@@ -346,6 +351,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     promotedReviewActionIds: {},
     channelKnowledgePacketStatuses: {},
     channelIdeaCandidateStatuses: {},
+    channelIdeaCandidateFeedbackCounts: {},
     ideaResearchDossierStatuses: {},
     connectorConfigs: defaultConnectorConfigs,
     connectorJobs: {},
@@ -409,6 +415,10 @@ export function normalizeCognitiveOsSnapshot(
     channelIdeaCandidateStatuses: recordOr<ChannelIdeaCandidate['reviewStatus']>(
       input.channelIdeaCandidateStatuses,
       base.channelIdeaCandidateStatuses,
+    ),
+    channelIdeaCandidateFeedbackCounts: recordOr<IdeaCandidateFeedbackCounts>(
+      input.channelIdeaCandidateFeedbackCounts,
+      base.channelIdeaCandidateFeedbackCounts,
     ),
     ideaResearchDossierStatuses: recordOr<IdeaResearchDossier['status']>(
       input.ideaResearchDossierStatuses,

@@ -617,6 +617,9 @@ function App() {
   const [channelIdeaCandidateStatuses, setChannelIdeaCandidateStatuses] = useState<
     Record<string, ChannelIdeaCandidate['reviewStatus']>
   >(initialSnapshot.channelIdeaCandidateStatuses);
+  const [channelIdeaCandidateFeedbackCounts, setChannelIdeaCandidateFeedbackCounts] = useState<
+    Record<string, IdeaCandidateFeedbackCounts>
+  >(initialSnapshot.channelIdeaCandidateFeedbackCounts);
   const [ideaResearchDossierStatuses, setIdeaResearchDossierStatuses] = useState<
     Record<string, IdeaResearchDossier['status']>
   >(initialSnapshot.ideaResearchDossierStatuses);
@@ -692,6 +695,7 @@ function App() {
       setPromotedReviewActionIds(snapshot.promotedReviewActionIds);
       setChannelKnowledgePacketStatuses(snapshot.channelKnowledgePacketStatuses);
       setChannelIdeaCandidateStatuses(snapshot.channelIdeaCandidateStatuses);
+      setChannelIdeaCandidateFeedbackCounts(snapshot.channelIdeaCandidateFeedbackCounts);
       setIdeaResearchDossierStatuses(snapshot.ideaResearchDossierStatuses);
       setConnectorConfigs(snapshot.connectorConfigs);
       setConnectorJobs(snapshot.connectorJobs);
@@ -840,6 +844,7 @@ function App() {
       promotedReviewActionIds,
       channelKnowledgePacketStatuses,
       channelIdeaCandidateStatuses,
+      channelIdeaCandidateFeedbackCounts,
       ideaResearchDossierStatuses,
       connectorConfigs,
       connectorJobs,
@@ -860,6 +865,7 @@ function App() {
     activeView,
     auditEvents,
     channelIdeaCandidateStatuses,
+    channelIdeaCandidateFeedbackCounts,
     channelKnowledgePacketStatuses,
     channelMemberRows,
     channelMessageRows,
@@ -2706,6 +2712,20 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleIdeaCandidateFeedback = (reaction: IdeaCandidateFeedbackKind) => {
+    setChannelIdeaCandidateFeedbackCounts((current) => {
+      const currentCounts = current[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts;
+
+      return {
+        ...current,
+        [channelIdeaCandidate.id]: {
+          ...currentCounts,
+          [reaction]: currentCounts[reaction] + 1,
+        },
+      };
+    });
+  };
+
   const handleCompleteIdeaResearch = () => {
     if (
       runBackendWorkflowCommand({
@@ -3577,6 +3597,7 @@ function App() {
     promotedReviewActionIds,
     channelKnowledgePacketStatuses,
     channelIdeaCandidateStatuses,
+    channelIdeaCandidateFeedbackCounts,
     ideaResearchDossierStatuses,
     connectorConfigs,
     connectorJobs,
@@ -3813,6 +3834,9 @@ function App() {
             externalScannerJobs={channelExternalScannerJobs}
             externalSources={channelExternalSources}
             governancePolicy={channelGovernancePolicy}
+            ideaCandidateFeedbackCounts={
+              channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
+            }
             learningReview={learningLoopReview}
             key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
@@ -3831,6 +3855,7 @@ function App() {
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
+            onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
           />
@@ -4401,6 +4426,7 @@ function ChannelsView({
   externalSources,
   governancePolicy,
   ideaCandidate,
+  ideaCandidateFeedbackCounts,
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
@@ -4419,6 +4445,7 @@ function ChannelsView({
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
+  onRecordIdeaCandidateFeedback,
   onSendMessage,
   onUpdateMemberRole,
   showTabbar = true,
@@ -4431,6 +4458,7 @@ function ChannelsView({
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
+  ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
@@ -4452,6 +4480,7 @@ function ChannelsView({
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
+  onRecordIdeaCandidateFeedback: (reaction: IdeaCandidateFeedbackKind) => void;
   onSendMessage: (content: string, replyToMessageId?: string) => ChannelSmartLinkKey | undefined;
   onUpdateMemberRole: (
     memberId: string,
@@ -5153,6 +5182,7 @@ function ChannelsView({
             externalSources={externalSources}
             governancePolicy={governancePolicy}
             ideaCandidate={ideaCandidate}
+            ideaCandidateFeedbackCounts={ideaCandidateFeedbackCounts}
             knowledgeCandidates={knowledgeCandidates}
             knowledgePacket={knowledgePacket}
             learningReview={learningReview}
@@ -5163,6 +5193,7 @@ function ChannelsView({
             onPromoteDailyDiffAction={onPromoteDailyDiffAction}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
+            onRecordIdeaCandidateFeedback={onRecordIdeaCandidateFeedback}
             summary={summary}
             topics={relatedTopics}
             workspace={workspace}
@@ -5184,6 +5215,7 @@ function ChannelSmartPanel({
   externalSources,
   governancePolicy,
   ideaCandidate,
+  ideaCandidateFeedbackCounts,
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
@@ -5194,6 +5226,7 @@ function ChannelSmartPanel({
   onPromoteDailyDiffAction,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
+  onRecordIdeaCandidateFeedback,
   summary,
   topics: relatedTopics,
   workspace,
@@ -5207,6 +5240,7 @@ function ChannelSmartPanel({
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
+  ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
@@ -5217,6 +5251,7 @@ function ChannelSmartPanel({
   onPromoteDailyDiffAction: (diffId: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
+  onRecordIdeaCandidateFeedback: (reaction: IdeaCandidateFeedbackKind) => void;
   summary: ChannelSummarySnapshot;
   topics: Topic[];
   workspace: ChannelWorkspace;
@@ -5231,7 +5266,12 @@ function ChannelSmartPanel({
           <h3>Idea 候选</h3>
           <span>{ideaCandidate.reviewStatus}</span>
         </div>
-        <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} />
+        <IdeaCandidatePreview
+          candidate={ideaCandidate}
+          feedbackCounts={ideaCandidateFeedbackCounts}
+          onReact={onRecordIdeaCandidateFeedback}
+          onReview={onReviewIdeaCandidate}
+        />
       </>
     );
   }
@@ -5362,7 +5402,13 @@ function ChannelSmartPanel({
         onQueueExternalScanJob={onQueueExternalScanJob}
       />
       <KnowledgePacketPreview packet={knowledgePacket} onReview={onReviewKnowledgePacket} compact />
-      <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} compact />
+      <IdeaCandidatePreview
+        candidate={ideaCandidate}
+        feedbackCounts={ideaCandidateFeedbackCounts}
+        onReact={onRecordIdeaCandidateFeedback}
+        onReview={onReviewIdeaCandidate}
+        compact
+      />
     </>
   );
 }
@@ -5851,27 +5897,22 @@ function KnowledgePacketPreview({
 function IdeaCandidatePreview({
   candidate,
   compact = false,
+  feedbackCounts,
+  onReact,
   onReview,
 }: {
   candidate: ChannelIdeaCandidate;
   compact?: boolean;
+  feedbackCounts: IdeaCandidateFeedbackCounts;
+  onReact: (reaction: IdeaCandidateFeedbackKind) => void;
   onReview: (decision: 'accept' | 'reject') => void;
 }) {
   const isSuggested = candidate.reviewStatus === 'suggested';
-  const [feedbackCounts, setFeedbackCounts] = useState<IdeaCandidateFeedbackCounts>({
-    ...emptyIdeaCandidateFeedbackCounts,
-  });
   const feedbackSummary = summarizeIdeaCandidateFeedback(feedbackCounts, candidate.confidence);
   const statusText: Record<ChannelIdeaCandidate['reviewStatus'], string> = {
     suggested: '待频道管理员确认',
     accepted_for_research: '已进入 Idea 池',
     rejected: '已驳回',
-  };
-  const handleReaction = (reaction: IdeaCandidateFeedbackKind) => {
-    setFeedbackCounts((current) => ({
-      ...current,
-      [reaction]: current[reaction] + 1,
-    }));
   };
 
   return (
@@ -5897,7 +5938,7 @@ function IdeaCandidatePreview({
             <button
               className={reaction && reaction.count > 0 ? 'reaction-button active' : 'reaction-button'}
               key={option.key}
-              onClick={() => handleReaction(option.key)}
+              onClick={() => onReact(option.key)}
               type="button"
             >
               {option.label}

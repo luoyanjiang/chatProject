@@ -56,6 +56,7 @@ interface CognitiveOsSnapshot {
   promotedReviewActionIds: Record<string, boolean>;
   channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
   channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  channelIdeaCandidateFeedbackCounts: Record<string, IdeaCandidateFeedbackCounts>;
   ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
@@ -74,6 +75,8 @@ interface CognitiveOsSnapshot {
 `uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
 
 `ChannelMessage` 支持 IM 式引用回复：`replyToMessageId` 指向同频道内被引用消息，`replyToAuthorName` 和 `replyToContentPreview` 保存发送当时的轻量上下文快照。这样后续知识抽取、Idea 调研和复盘可以保留人类对话中的“针对哪句话回应”的默会结构，即使原消息后来被归档或迁移也能保留审计上下文。
+
+`channelIdeaCandidateFeedbackCounts` 保存频道成员对 AI 生成 Idea 候选的赞、踩、疑问、补充证据和请求调研计数。它不是审批状态，但会影响候选 Idea 的置信度提示和优先级标签，后续可作为 AI 调研、管理员判断和机会排序的轻量反馈信号。
 
 ## 持久化策略
 
