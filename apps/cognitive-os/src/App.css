@@ -2241,6 +2241,70 @@
   line-height: 1.5;
 }
 
+.idea-signal-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.idea-signal-column {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.idea-signal-column.evidence {
+  border-color: #bde8df;
+  background: #f0fdfa;
+}
+
+.idea-signal-column.counter-evidence {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.idea-signal-column.risk {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.signal-chip-list {
+  display: grid;
+  gap: 8px;
+}
+
+.signal-chip {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.signal-chip strong,
+.signal-chip span {
+  display: block;
+}
+
+.signal-chip strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.signal-chip span,
+.empty-inline {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.empty-inline {
+  margin: 0;
+}
+
 .hypothesis-list,
 .evidence-graph-list {
   display: grid;
@@ -2264,6 +2328,11 @@
 .evidence-node.risk {
   border-color: #fed7aa;
   background: #fff7ed;
+}
+
+.evidence-node.counter_evidence {
+  border-color: #fecaca;
+  background: #fef2f2;
 }
 
 .review-health {
@@ -3642,6 +3711,7 @@ button:focus-visible {
   .opportunity-radar-layout,
   .opportunity-row,
   .opportunity-score-grid,
+  .idea-signal-summary,
   .idea-maturity-grid,
   .evidence-graph-list,
   .review-summary,

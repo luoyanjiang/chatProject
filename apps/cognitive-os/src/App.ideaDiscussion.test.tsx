@@ -147,5 +147,14 @@ describe('App Idea discussion', () => {
         ]),
       );
     });
+
+    await userEvent.click(await screen.findByRole('button', { name: '证据' }));
+    const signalSummary = await screen.findByRole('group', { name: 'Idea 证据信号分组' });
+    expect(within(signalSummary).getByRole('heading', { name: '支持证据' })).toBeTruthy();
+    expect(within(signalSummary).getAllByText('预算委员会行业样本已出现三次明确需求').length).toBeGreaterThanOrEqual(2);
+    expect(within(signalSummary).getByRole('heading', { name: '反证' })).toBeTruthy();
+    expect(within(signalSummary).getByText(/来自讨论消息/)).toBeTruthy();
+    expect(within(signalSummary).getByRole('heading', { name: '风险' })).toBeTruthy();
+    expect(within(signalSummary).getByText('风险：预算委员会行业样本已出现三次明确需求')).toBeTruthy();
   });
 });
