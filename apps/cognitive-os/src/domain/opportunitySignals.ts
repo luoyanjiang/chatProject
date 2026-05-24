@@ -146,6 +146,29 @@ const summarizeTitle = (channelName: string, content: string) => {
   return `${channelName}：${shortContent}`;
 };
 
+const signalTextFromMessage = (message: ChannelMessage) =>
+  [message.content, message.sharedPost?.title, message.sharedPost?.sourceLabel].filter(Boolean).join(' ');
+
+const summaryFromMessage = (message: ChannelMessage) => {
+  if (!message.sharedPost) {
+    return message.content;
+  }
+
+  return [
+    message.content,
+    `分享：${message.sharedPost.title}`,
+    message.sharedPost.url ? `链接：${message.sharedPost.url}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+};
+
+const evidenceRefsFromMessage = (message: ChannelMessage) =>
+  unique([
+    `message:${message.id}`,
+    message.sharedPost?.url ? `shared-post:${message.sharedPost.url}` : '',
+  ]);
+
 const confidenceFromMessage = (message: ChannelMessage, signalType: SignalType) => {
   const authorBoost = message.authorKind === 'ai' ? 0.04 : 0.08;
   const typeBoost = signalType === 'customer_pain' || signalType === 'idea_seed' ? 0.08 : 0.02;
@@ -162,16 +185,17 @@ export function buildSignalsFromChannelMessages({
   const channelById = new Map(channels.map((channel) => [channel.id, channel]));
 
   return messages
-    .filter((message) => includesAny(message.content, opportunityKeywords))
+    .filter((message) => includesAny(signalTextFromMessage(message), opportunityKeywords))
     .map((message) => {
       const channel = channelById.get(message.channelId);
-      const signalType = classifySignalType(message.content);
+      const signalText = signalTextFromMessage(message);
+      const signalType = classifySignalType(signalText);
       const confidence = confidenceFromMessage(message, signalType);
 
       return {
         id: `signal-channel-message-${compactId(message.id)}`,
-        title: summarizeTitle(channel?.name ?? message.channelId, message.content),
-        summary: message.content,
+        title: summarizeTitle(channel?.name ?? message.channelId, message.sharedPost?.title ?? message.content),
+        summary: summaryFromMessage(message),
         signalType,
         sourceRef: {
           type: 'channel_message',
@@ -180,8 +204,8 @@ export function buildSignalsFromChannelMessages({
           occurredAt: message.createdAt,
         },
         channelIds: [message.channelId],
-        evidenceRefs: [`message:${message.id}`],
-        ontologyRefs: deriveOntologyRefs(message.content, topics),
+        evidenceRefs: evidenceRefsFromMessage(message),
+        ontologyRefs: deriveOntologyRefs(signalText, topics),
         confidence,
         heat: confidence,
         status: 'new',
@@ -193,7 +217,7 @@ export function buildSignalsFromChannelMessages({
           requiresSourceChannelAdminConfirmation: true,
           requiresTargetChannelAdminConfirmation: true,
         },
-        tags: unique([signalType, channel?.type ?? 'channel']),
+        tags: unique([signalType, channel?.type ?? 'channel', message.sharedPost ? 'shared_post' : '']),
         relatedIdeaIds: [],
         createdAt: now,
         updatedAt: now,

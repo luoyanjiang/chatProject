@@ -38,6 +38,40 @@ describe('opportunity signal spine', () => {
     });
   });
 
+  it('turns shared post metadata into opportunity signal evidence', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T08:00:00.000Z');
+    const signals = buildSignalsFromChannelMessages({
+      channels: snapshot.channels,
+      messages: [
+        {
+          id: 'message-shared-post-1',
+          authorId: 'member-sales-owner',
+          authorKind: 'human',
+          authorName: '销售负责人',
+          authorRole: '频道创建者',
+          channelId: 'channel-sales',
+          content: '这篇外部文章值得进入今日判断。',
+          createdAt: '2026-05-23T07:50:00.000Z',
+          kind: 'shared_post',
+          sharedPost: {
+            title: '预算审批 ROI 证明案例',
+            url: 'https://example.com/budget-roi-case',
+          },
+        },
+      ],
+      topics: snapshot.topics,
+      now: '2026-05-23T08:00:00.000Z',
+    });
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      evidenceRefs: ['message:message-shared-post-1', 'shared-post:https://example.com/budget-roi-case'],
+      ontologyRefs: expect.arrayContaining(['topic-budget-approval']),
+      summary: expect.stringContaining('预算审批 ROI 证明案例'),
+      tags: expect.arrayContaining(['shared_post']),
+    });
+  });
+
   it('turns successful external scan run signals into deduplicated signal records', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T08:00:00.000Z');
     const duplicateRun = {

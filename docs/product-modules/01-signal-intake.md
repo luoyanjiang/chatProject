@@ -14,7 +14,7 @@ Signal Intake 负责把频道讨论、外部扫描、知识平台反馈、项目
 ## 3. 输入来源
 
 ```text
-ChannelMessage：频道讨论、AI 插话、行动卡
+ChannelMessage：频道讨论、AI 插话、行动卡、结构化分享帖子和链接
 ExternalScannerResult：独立扫描服务回传的外部信息
 KnowledgeCallback：知识平台返回的知识更新、相似案例、知识缺口
 PostLaunchReview：复盘中暴露的新问题或失败模式

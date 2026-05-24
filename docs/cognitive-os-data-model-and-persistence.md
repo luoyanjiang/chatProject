@@ -76,7 +76,7 @@ interface CognitiveOsSnapshot {
 
 `ChannelMessage` 支持 IM 式引用回复：`replyToMessageId` 指向同频道内被引用消息，`replyToAuthorName` 和 `replyToContentPreview` 保存发送当时的轻量上下文快照。这样后续知识抽取、Idea 调研和复盘可以保留人类对话中的“针对哪句话回应”的默会结构，即使原消息后来被归档或迁移也能保留审计上下文。
 
-频道内分享帖子和链接同样落在 `ChannelMessage`，`kind=shared_post`，并通过 `sharedPost.title`、`sharedPost.url` 和可选 `sourceLabel` 保存结构化上下文。它和普通 IM 一起进入 Daily Diff、Signal 和知识包候选，使“分享了一篇文章/案例”成为 AI 可检索的证据，而不是埋在自然语言里。
+频道内分享帖子和链接同样落在 `ChannelMessage`，`kind=shared_post`，并通过 `sharedPost.title`、`sharedPost.url` 和可选 `sourceLabel` 保存结构化上下文。Signal 生成会同时读取消息正文和分享标题，并把 URL 写入 `shared-post:*` evidence ref；它和普通 IM 一起进入 Daily Diff、Signal 和知识包候选，使“分享了一篇文章/案例”成为 AI 可检索的证据，而不是埋在自然语言里。
 
 `channelIdeaCandidateFeedbackCounts` 保存频道成员对 AI 生成 Idea 候选的赞、踩、疑问、补充证据和请求调研计数。它不是审批状态，但会影响候选 Idea 的置信度提示和优先级标签，后续可作为 AI 调研、管理员判断和机会排序的轻量反馈信号。
 
