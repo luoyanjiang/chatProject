@@ -242,9 +242,17 @@ export function composeChannelMessage({
   humanActor,
   now,
   replyToMessage,
+  sharedPost,
 }: ComposeChannelMessageInput): ChannelMessageCompositionResult {
   const normalizedContent = content.trim();
   const messageNumber = currentMessageCount + 1;
+  const normalizedSharedPost = sharedPost?.title.trim()
+    ? {
+        title: sharedPost.title.trim(),
+        ...(sharedPost.url?.trim() ? { url: sharedPost.url.trim() } : {}),
+        ...(sharedPost.sourceLabel?.trim() ? { sourceLabel: sharedPost.sourceLabel.trim() } : {}),
+      }
+    : undefined;
   const replyContext = replyToMessage
     ? {
         replyToMessageId: replyToMessage.id,
@@ -261,7 +269,8 @@ export function composeChannelMessage({
     authorRole: humanActor.role,
     content: normalizedContent,
     createdAt: now,
-    kind: 'message',
+    kind: normalizedSharedPost ? 'shared_post' : 'message',
+    ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);

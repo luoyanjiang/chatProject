@@ -1,4 +1,4 @@
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage, ChannelMessageKind } from './types';
+import type { AuditEvent, Channel, ChannelMember, ChannelMessage, ChannelMessageKind, ChannelSharedPost } from './types';
 
 export interface ComposeBackendChannelMessageInput {
   actor: ChannelMember;
@@ -7,6 +7,7 @@ export interface ComposeBackendChannelMessageInput {
   kind?: ChannelMessageKind;
   now: string;
   replyToMessage?: ChannelMessage;
+  sharedPost?: ChannelSharedPost;
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -18,8 +19,16 @@ export function createBackendChannelMessage({
   kind = 'message',
   now,
   replyToMessage,
+  sharedPost,
 }: ComposeBackendChannelMessageInput): { auditEvent: AuditEvent; message: ChannelMessage } {
   const normalizedContent = content.trim();
+  const normalizedSharedPost = sharedPost?.title.trim()
+    ? {
+        title: sharedPost.title.trim(),
+        ...(sharedPost.url?.trim() ? { url: sharedPost.url.trim() } : {}),
+        ...(sharedPost.sourceLabel?.trim() ? { sourceLabel: sharedPost.sourceLabel.trim() } : {}),
+      }
+    : undefined;
   const replyContext = replyToMessage
     ? {
         replyToMessageId: replyToMessage.id,
@@ -41,10 +50,12 @@ export function createBackendChannelMessage({
     authorRole: actor.role,
     content: normalizedContent,
     createdAt: now,
-    kind,
+    kind: normalizedSharedPost ? 'shared_post' : kind,
+    ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...replyContext,
   };
   const replySummary = replyToMessage ? `，引用 ${replyToMessage.authorName} 的消息` : '';
+  const sharedPostSummary = normalizedSharedPost ? `，分享帖子「${normalizedSharedPost.title}」` : '';
 
   return {
     auditEvent: {
@@ -53,7 +64,7 @@ export function createBackendChannelMessage({
       actor: actor.name,
       targetId: message.id,
       targetType: 'ChannelMessage',
-      summary: `${actor.name} 在 ${channel.name} 发送频道消息${replySummary}`,
+      summary: `${actor.name} 在 ${channel.name} 发送频道消息${replySummary}${sharedPostSummary}`,
       createdAt: now,
     },
     message,

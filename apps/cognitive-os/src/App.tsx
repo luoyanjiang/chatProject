@@ -1729,7 +1729,11 @@ function App() {
     setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
   };
 
-  const handleChannelMessageSend = (content: string, replyToMessageId?: string) => {
+  const handleChannelMessageSend = (
+    content: string,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => {
     const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     const aiActor = channelWorkspace.aiParticipants[0];
     const trimmedContent = content.trim();
@@ -1750,6 +1754,7 @@ function App() {
           actorId: humanActor.id,
           content: trimmedContent,
           replyToMessageId: replyToMessage?.id,
+          sharedPost,
         })
         .then((response) => {
           setChannelMessageRows((current) =>
@@ -1788,6 +1793,7 @@ function App() {
       aiActor,
       now: new Date().toISOString(),
       replyToMessage,
+      sharedPost,
     });
     setChannelMessageRows((current) => [...current, ...result.messages]);
     if (result.auditEvent) {
@@ -4481,7 +4487,11 @@ function ChannelsView({
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
   onRecordIdeaCandidateFeedback: (reaction: IdeaCandidateFeedbackKind) => void;
-  onSendMessage: (content: string, replyToMessageId?: string) => ChannelSmartLinkKey | undefined;
+  onSendMessage: (
+    content: string,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => ChannelSmartLinkKey | undefined;
   onUpdateMemberRole: (
     memberId: string,
     role: string,
@@ -4491,6 +4501,9 @@ function ChannelsView({
 }) {
   const [draftMessage, setDraftMessage] = useState('');
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
+  const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
+  const [sharedPostTitle, setSharedPostTitle] = useState('');
+  const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
   const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -4521,7 +4534,13 @@ function ChannelsView({
     : undefined;
   const participantCount = memberRosterSummary.total;
   const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
-  const canSend = draftMessage.trim().length > 0;
+  const sharedPost = sharedPostTitle.trim()
+    ? {
+        title: sharedPostTitle.trim(),
+        ...(sharedPostUrl.trim() ? { url: sharedPostUrl.trim() } : {}),
+      }
+    : undefined;
+  const canSend = draftMessage.trim().length > 0 || Boolean(sharedPost);
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
 
@@ -4539,9 +4558,13 @@ function ChannelsView({
       return;
     }
 
-    const smartLink = onSendMessage(draftMessage, replyToMessage?.id);
+    const outgoingContent = draftMessage.trim() || sharedPost?.title || '';
+    const smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
     setDraftMessage('');
     setReplyToMessageId(undefined);
+    setSharedPostTitle('');
+    setSharedPostUrl('');
+    setIsSharedPostPanelOpen(false);
     if (smartLink) {
       setActiveSmartLink(smartLink);
     }
@@ -4882,6 +4905,28 @@ function ChannelsView({
               </button>
             </div>
           )}
+          {isSharedPostPanelOpen && (
+            <div className="composer-share-panel" role="group" aria-label="分享帖子">
+              <label>
+                <span>帖子标题</span>
+                <input
+                  aria-label="帖子标题"
+                  onChange={(event) => setSharedPostTitle(event.target.value)}
+                  placeholder="例如：预算审批场景案例"
+                  value={sharedPostTitle}
+                />
+              </label>
+              <label>
+                <span>帖子链接</span>
+                <input
+                  aria-label="帖子链接"
+                  onChange={(event) => setSharedPostUrl(event.target.value)}
+                  placeholder="https://..."
+                  value={sharedPostUrl}
+                />
+              </label>
+            </div>
+          )}
           <textarea
             aria-label="频道消息输入"
             className="composer-input"
@@ -4898,6 +4943,14 @@ function ChannelsView({
           />
           <div className="composer-tools">
             <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
+            <button
+              className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
+              onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
+              type="button"
+            >
+              分享帖子
+              <FileText size={15} aria-hidden="true" />
+            </button>
             <button className="primary-action" disabled={!canSend} type="submit">
               发送
               <Send size={15} aria-hidden="true" />
@@ -10022,6 +10075,19 @@ function ChannelMessageBubble({
           <div className="message-reply-preview" aria-label="引用消息">
             <strong>引用 {message.replyToAuthorName ?? '原消息'}</strong>
             {message.replyToContentPreview && <span>{message.replyToContentPreview}</span>}
+          </div>
+        )}
+        {message.sharedPost && (
+          <div className="message-shared-post" aria-label="分享帖子">
+            <div>
+              <Badge tone="accent">{message.sharedPost.sourceLabel ?? '分享'}</Badge>
+              <strong>{message.sharedPost.title}</strong>
+            </div>
+            {message.sharedPost.url && (
+              <a href={message.sharedPost.url} rel="noreferrer" target="_blank">
+                {message.sharedPost.url}
+              </a>
+            )}
           </div>
         )}
         <p>{message.content}</p>

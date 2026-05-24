@@ -51,4 +51,29 @@ describe('channel messages', () => {
     });
     expect(result.auditEvent.summary).toContain('引用 产品经理 的消息');
   });
+
+  it('stores shared post context as a structured channel message', () => {
+    const result = createBackendChannelMessage({
+      actor,
+      channel,
+      content: '这篇复盘里提到 champion 转述材料的模板，值得纳入 Daily Diff。',
+      now: '2026-05-24T08:10:00.000Z',
+      sharedPost: {
+        title: '预算委员会 ROI 证明复盘',
+        url: 'https://example.com/roi-review',
+        sourceLabel: '客户社区',
+      },
+    });
+
+    expect(result.message).toMatchObject({
+      content: '这篇复盘里提到 champion 转述材料的模板，值得纳入 Daily Diff。',
+      kind: 'shared_post',
+      sharedPost: {
+        sourceLabel: '客户社区',
+        title: '预算委员会 ROI 证明复盘',
+        url: 'https://example.com/roi-review',
+      },
+    });
+    expect(result.auditEvent.summary).toContain('分享帖子「预算委员会 ROI 证明复盘」');
+  });
 });

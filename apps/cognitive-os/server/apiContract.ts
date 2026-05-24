@@ -29,7 +29,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         endpoints: [
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels', summary: 'List channels.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'List channel messages.' },
-          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'Create an auditable channel message, optionally quoting an existing message in the same channel.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'Create an auditable channel message, optionally quoting an existing message or sharing a structured post in the same channel.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'List channel daily cognitive diffs.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'Create a channel daily cognitive diff.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/ideas', summary: 'List channel ideas.' },

@@ -1092,6 +1092,30 @@ describe('composeChannelMessage', () => {
     });
   });
 
+  it('composes shared posts as structured channel messages', () => {
+    const result = composeChannelMessage({
+      channel,
+      content: '外部文章里有一个很像我们当前问题的预算审批场景。',
+      currentMessageCount: 2,
+      humanActor: human,
+      now: '2026-05-20T12:02:00.000Z',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+        sourceLabel: '外部扫描',
+      },
+    });
+
+    expect(result.messages[0]).toMatchObject({
+      kind: 'shared_post',
+      sharedPost: {
+        sourceLabel: '外部扫描',
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
+    });
+  });
+
   it('adds an AI insight, audit event, and summary jump when the user mentions @AI', () => {
     const result = composeChannelMessage({
       channel,

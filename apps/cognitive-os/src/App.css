@@ -474,6 +474,12 @@
   border: 1px solid var(--border);
 }
 
+.ghost-action.active {
+  color: #0f766e;
+  background: #ecfdf5;
+  border-color: #99f6e4;
+}
+
 .context-strip {
   grid-column: 1 / -1;
   gap: 12px;
@@ -1229,6 +1235,41 @@
   width: 30px;
   min-height: 30px;
   flex: 0 0 auto;
+}
+
+.composer-share-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.composer-share-panel label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.composer-share-panel span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.composer-share-panel input {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
 }
 
 .composer-input {
@@ -2015,6 +2056,38 @@
 .message-reply-preview span {
   overflow-wrap: anywhere;
   color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.message-shared-post {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 2px 0 8px;
+  padding: 10px;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #f0f9ff;
+}
+
+.message-shared-post div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.message-shared-post strong {
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.message-shared-post a {
+  overflow-wrap: anywhere;
+  color: #0369a1;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -3823,7 +3896,8 @@ button:focus-visible {
 
   .scope-preset-grid,
   .scope-channel-row,
-  .invite-grid {
+  .invite-grid,
+  .composer-share-panel {
     grid-template-columns: 1fr;
   }
 
@@ -3963,6 +4037,7 @@ button:focus-visible {
   }
 
   .composer-tools .primary-action,
+  .composer-tools .ghost-action,
   .knowledge-packet-actions .secondary-action,
   .knowledge-packet-actions .ghost-action,
   .idea-candidate-actions .secondary-action,

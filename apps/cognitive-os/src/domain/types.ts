@@ -61,8 +61,20 @@ export interface Channel {
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
-export type ChannelMessageKind = 'message' | 'ai_insight' | 'summary_card' | 'decision_card' | 'action_card';
+export type ChannelMessageKind =
+  | 'message'
+  | 'ai_insight'
+  | 'summary_card'
+  | 'decision_card'
+  | 'action_card'
+  | 'shared_post';
 export type ChannelSmartLinkKey = 'summary' | 'diff' | 'radar' | 'actions' | 'knowledge' | 'review' | 'governance';
+
+export interface ChannelSharedPost {
+  title: string;
+  url?: string;
+  sourceLabel?: string;
+}
 
 export interface ChannelMember {
   id: string;
@@ -94,6 +106,7 @@ export interface ChannelMessage {
   replyToMessageId?: string;
   replyToAuthorName?: string;
   replyToContentPreview?: string;
+  sharedPost?: ChannelSharedPost;
 }
 
 export interface ChannelSmartLink {
@@ -433,6 +446,7 @@ export interface ComposeChannelMessageInput {
   aiActor?: ChannelMember;
   now: string;
   replyToMessage?: ChannelMessage;
+  sharedPost?: ChannelSharedPost;
 }
 
 export interface ChannelMessageCompositionResult {

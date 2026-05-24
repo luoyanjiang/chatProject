@@ -769,6 +769,11 @@ describe('cognitive os backend api client', () => {
               authorId: 'member-sales-owner',
               content: '把这条讨论写入频道资源边界。',
               id: 'message-resource-api-posted',
+              kind: 'shared_post',
+              sharedPost: {
+                title: '预算审批场景案例',
+                url: 'https://example.com/budget-case',
+              },
             },
             snapshot,
           });
@@ -868,6 +873,10 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       content: '把这条讨论写入频道资源边界。',
       replyToMessageId: 'message-sales-1',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
     });
     const cognitiveDiffs = await resourceApi.listCognitiveDiffs('channel-sales');
     const createdDiff = await resourceApi.createDailyCognitiveDiff('channel-sales', {
@@ -882,6 +891,10 @@ describe('cognitive os backend api client', () => {
     expect(postedMessage.message).toMatchObject({
       authorId: 'member-sales-owner',
       content: '把这条讨论写入频道资源边界。',
+      kind: 'shared_post',
+      sharedPost: {
+        title: '预算审批场景案例',
+      },
     });
     expect(cognitiveDiffs.every((diff) => diff.channelId === 'channel-sales')).toBe(true);
     expect(createdDiff.diff).toMatchObject({
@@ -934,6 +947,10 @@ describe('cognitive os backend api client', () => {
           actorId: 'member-sales-owner',
           content: '把这条讨论写入频道资源边界。',
           replyToMessageId: 'message-sales-1',
+          sharedPost: {
+            title: '预算审批场景案例',
+            url: 'https://example.com/budget-case',
+          },
         },
       },
       {

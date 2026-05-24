@@ -24,7 +24,7 @@ import {
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
-import type { ActionItem, CognitiveDiff, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
+import type { ActionItem, ChannelMessage, CognitiveDiff, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   createKnowledgeCallbackSignature,
@@ -893,6 +893,50 @@ describe('cognitive os backend service', () => {
     expect(payload.auditEvent.summary).toContain(`引用 ${quotedMessage.authorName} 的消息`);
     expect(resourceMessages.find((message) => message.id === payload.snapshot.channelMessages[0].id)).toMatchObject({
       replyToMessageId: quotedMessage.id,
+    });
+  });
+
+  it('persists shared posts through the backend channel message boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-shared-post-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-shared-post-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '这篇文章里的审批场景可以作为本频道 Daily Diff 的外部证据。',
+        sharedPost: {
+          title: '预算审批场景案例',
+          url: 'https://example.com/budget-case',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { summary: string };
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-shared-post-resource', 'channel_messages');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      kind: 'shared_post',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
+    });
+    expect(payload.auditEvent.summary).toContain('分享帖子「预算审批场景案例」');
+    expect(resourceMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      sharedPost: {
+        title: '预算审批场景案例',
+      },
     });
   });
 

@@ -104,7 +104,7 @@ POST /api/connectors/generic/projects
 POST /api/connector-jobs/:jobId/run
 ```
 
-频道消息写入支持 `{ actorId, content, kind?, replyToMessageId? }`。引用回复只能指向同频道内已有消息；后端会把被引用作者和内容预览固化到新消息中，便于审计、知识抽取和复盘回放。
+频道消息写入支持 `{ actorId, content, kind?, replyToMessageId?, sharedPost? }`。引用回复只能指向同频道内已有消息；后端会把被引用作者和内容预览固化到新消息中，便于审计、知识抽取和复盘回放。`sharedPost` 用于分享帖子或链接，包含标题、URL 和可选来源标签，并以 `kind=shared_post` 追加到频道消息流。
 
 命令接口会复用前端同一套领域命令，写回 snapshot，并返回：
 

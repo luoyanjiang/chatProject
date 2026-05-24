@@ -3000,6 +3000,7 @@ export function createCognitiveOsBackendService(
           content?: string;
           kind?: ChannelMessage['kind'];
           replyToMessageId?: string;
+          sharedPost?: ChannelMessage['sharedPost'];
         }>(request);
 
         if (!body?.actorId || !body.content) {
@@ -3043,6 +3044,7 @@ export function createCognitiveOsBackendService(
             kind: body.kind,
             now: now(),
             replyToMessage,
+            sharedPost: body.sharedPost,
           });
           const receipt = await persistChannelMessageResources({
             auditEvent: result.auditEvent,

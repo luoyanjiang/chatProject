@@ -91,7 +91,7 @@ Do Not Proceed
 
 Owner 指派必须选择来源频道内的人类成员，并由频道管理员确认；系统通过 `idea-owner-assignment` 命令写入 `ownerName`、`idea.owner_assigned` 审计事件，Raw / Enriched Idea 在指派后进入 Researching。
 
-Idea 讨论页采用 IM 形态，消息写回来源频道的 `ChannelMessage`，并自动携带 `[Idea:{ideaId}]` 引用，保证后续知识抽取、复盘和审计可以从频道上下文回溯到具体 Idea。频道 IM 本身支持引用回复，消息会保存被引用作者和内容预览，帮助 AI 识别讨论中的反驳、补充、承接和共识关系。
+Idea 讨论页采用 IM 形态，消息写回来源频道的 `ChannelMessage`，并自动携带 `[Idea:{ideaId}]` 引用，保证后续知识抽取、复盘和审计可以从频道上下文回溯到具体 Idea。频道 IM 本身支持引用回复和分享帖子，消息会保存被引用作者、内容预览、分享标题和链接，帮助 AI 识别讨论中的反驳、补充、承接、共识关系和外部证据来源。
 
 讨论消息可被人工快速提取为 `证据`、`假设`、`反证` 或 `风险`。提取结果写回当前 `IdeaRecord` 的结构化字段，并产生 `idea.discussion_extracted` 审计事件，使自然讨论能逐步转成可评分、可调研、可立项的判断材料。其中反证进入独立的 `CounterEvidence`，并在证据图中形成 `counter_evidence:* -> hypothesis:*` 的 `contradicts` 链接；风险仍作为执行和运营约束单独管理。
 
