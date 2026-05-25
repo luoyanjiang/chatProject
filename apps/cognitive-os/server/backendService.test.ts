@@ -479,6 +479,163 @@ describe('cognitive os backend service', () => {
     expect(blockedPayload.error).toContain('read-only');
   });
 
+  it('enforces enterprise RBAC before writing normalized resource rows when configured', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-rbac',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:12:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:12:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-rbac/resources/channels/channel-sales',
+        {
+          summary: '普通成员不应绕过频道管理权限直接改频道。',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-member',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-rbac/resources/channels/channel-sales',
+        {
+          summary: '频道管理员可以通过资源接口维护频道。',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { summary: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
+  });
+
+  it('enforces enterprise RBAC before running normalized resource mutation batches when configured', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-batch-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:18:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:18:00.000Z',
+    });
+    const batch = (actor: string, summary: string) => ({
+      actor,
+      id: `resource-batch-${actor}`,
+      idempotencyKey: `resource-batch:${actor}`,
+      operation: '批量更新频道摘要',
+      startedAt: '2026-05-25T17:18:00.000Z',
+      steps: [
+        {
+          id: 'patch-channel-summary',
+          operation: 'patch',
+          patch: { summary },
+          resourceId: 'channel-sales',
+          tableName: 'channels',
+        },
+      ],
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-batch-rbac/resource-mutations/run-batch',
+        batch('user-member', '普通成员不应通过批量接口绕过频道管理权限。'),
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-batch-rbac/resource-mutations/run-batch',
+        batch('user-channel-admin', '频道管理员可以通过批量接口维护频道。'),
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const reloaded = await service.handle(jsonRequest('/api/workspaces/ws-batch-rbac/resources/channels/channel-sales'));
+    const reloadedPayload = await readJson<{ summary: string }>(reloaded);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(reloadedPayload.summary).toBe('频道管理员可以通过批量接口维护频道。');
+  });
+
   it('runs normalized resource mutation batches with auditable receipts', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

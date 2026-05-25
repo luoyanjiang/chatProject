@@ -3045,6 +3045,196 @@ const authorizeConnectorEndpointRequest = ({
   });
 };
 
+const enterpriseResourceWriteTarget = (
+  tableName: ResourceTableName,
+  resourceId: string,
+  body: unknown,
+): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  const record = isRecord(body) ? body : {};
+  const channelId = typeof record.channelId === 'string' ? record.channelId : resourceId;
+
+  if (tableName === 'channels') {
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: resourceId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_members') {
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_messages') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'ideas') {
+    return {
+      action: 'idea.write',
+      resource: {
+        id: resourceId,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (tableName === 'project_initiation_packages') {
+    return {
+      action: 'project_package.write',
+      resource: {
+        id: resourceId,
+        type: 'project_package',
+      },
+    };
+  }
+
+  if (tableName === 'external_information_sources') {
+    return {
+      action: 'scanner.source_manage',
+      resource: {
+        id: resourceId,
+        type: 'scanner_source',
+      },
+    };
+  }
+
+  if (tableName === 'external_scanner_jobs') {
+    return {
+      action: 'scanner.job_run',
+      resource: {
+        id: resourceId,
+        type: 'scanner_run',
+      },
+    };
+  }
+
+  if (tableName === 'connector_configs' || tableName === 'connector_requests' || tableName === 'connector_jobs') {
+    return {
+      action: tableName === 'connector_configs' ? 'connector.config_validate' : 'connector.run',
+      resource: {
+        id: resourceId,
+        type: 'connector',
+      },
+    };
+  }
+
+  return undefined;
+};
+
+const authorizeResourceWriteEndpointRequest = ({
+  body,
+  method,
+  now,
+  options,
+  request,
+  resourceId,
+  tableName,
+  targetBody,
+  workspaceId,
+}: {
+  body: unknown;
+  method: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+  resourceId: string;
+  tableName: ResourceTableName;
+  targetBody?: unknown;
+  workspaceId: string;
+}) => {
+  const target = enterpriseResourceWriteTarget(tableName, resourceId, targetBody ?? body);
+
+  if (!target) {
+    return undefined;
+  }
+
+  const identity = readEnterpriseRequestIdentity(request, body);
+
+  return authorizeEnterpriseBackendAction({
+    action: target.action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+    now,
+    options,
+    resource: target.resource,
+    sourceRefs: [`resource:${tableName}:${resourceId}`],
+    workspaceId,
+  });
+};
+
+const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => {
+  if (step.operation === 'patch') {
+    return step.patch;
+  }
+
+  if (step.operation === 'upsert') {
+    return step.row;
+  }
+
+  return undefined;
+};
+
+const getResourceMutationStepResourceId = (step: BackendResourceMutationStep) =>
+  step.resourceId ?? (step.operation === 'upsert' ? getResourceLikeId(step.row) : undefined);
+
+const authorizeResourceMutationBatchRequest = ({
+  body,
+  now,
+  options,
+  request,
+  steps,
+  workspaceId,
+}: {
+  body: unknown;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+  steps: BackendResourceMutationStep[];
+  workspaceId: string;
+}) => {
+  for (const step of steps) {
+    const resourceId = getResourceMutationStepResourceId(step);
+
+    if (!resourceId) {
+      continue;
+    }
+
+    const authorization = authorizeResourceWriteEndpointRequest({
+      body,
+      method: `BATCH:${step.operation}`,
+      now,
+      options,
+      request,
+      resourceId,
+      tableName: step.tableName as ResourceTableName,
+      targetBody: getResourceMutationStepWriteBody(step),
+      workspaceId,
+    });
+
+    if (authorization && !authorization.decision.allowed) {
+      return authorization;
+    }
+  }
+
+  return undefined;
+};
+
 const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeof authorizeEnterpriseBackendAction>>) =>
   jsonResponse(
     {
@@ -3208,6 +3398,24 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Resource mutation batch startedAt must be a string.' }, 400);
         }
 
+        const parsedSteps = parseResourceMutationBatchSteps(body.steps);
+        if (parsedSteps.error || !parsedSteps.steps) {
+          return jsonResponse({ error: parsedSteps.error }, 400);
+        }
+        const steps = parsedSteps.steps;
+        const authorization = authorizeResourceMutationBatchRequest({
+          body,
+          now: now(),
+          options,
+          request,
+          steps,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
           resourceRepository,
           workspaceId,
@@ -3224,12 +3432,6 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ receipt: replayedReceipt, idempotentReplay: true });
         }
-
-        const parsedSteps = parseResourceMutationBatchSteps(body.steps);
-        if (parsedSteps.error || !parsedSteps.steps) {
-          return jsonResponse({ error: parsedSteps.error }, 400);
-        }
-        const steps = parsedSteps.steps;
 
         try {
           const receipt = await runBackendResourceMutationBatch(
@@ -3284,6 +3486,21 @@ export function createCognitiveOsBackendService(
         }
 
         const resourceId = decodeURIComponent(rawResourceId);
+        const authorization = authorizeResourceWriteEndpointRequest({
+          body: undefined,
+          method: request.method,
+          now: now(),
+          options,
+          request,
+          resourceId,
+          tableName,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         try {
           const resource = await deleteResourceRow(resourceRepository, workspaceId, tableName, resourceId);
 
@@ -3309,6 +3526,21 @@ export function createCognitiveOsBackendService(
         const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : getResourceLikeId(body);
         if (!resourceId) {
           return jsonResponse({ error: 'Resource id is required.' }, 400);
+        }
+
+        const authorization = authorizeResourceWriteEndpointRequest({
+          body,
+          method: request.method,
+          now: now(),
+          options,
+          request,
+          resourceId,
+          tableName,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
         }
 
         const existing = await resourceRepository.get(workspaceId, tableName, resourceId);
