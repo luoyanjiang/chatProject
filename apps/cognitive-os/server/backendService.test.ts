@@ -1063,6 +1063,97 @@ describe('cognitive os backend service', () => {
     expect(Array.isArray(allowedPayload)).toBe(true);
   });
 
+  it('filters channel resource lists to rows visible to channel scoped members', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:50:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:50:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-filter/resources/channels', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const channels = await readJson<Array<{ id: string }>>(response);
+
+    expect(response.status).toBe(200);
+    expect(channels.map((channel) => channel.id)).toEqual(['channel-sales']);
+  });
+
+  it('filters channel child resource lists to rows visible to channel scoped members', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-child-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-child-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:55:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:55:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-child-filter/resources/channel_messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const messages = await readJson<Array<{ channelId: string; id: string }>>(response);
+    const detail = await service.handle(
+      jsonRequest(`/api/workspaces/ws-read-child-filter/resources/channel_messages/${messages[0]?.id}`, undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const detailPayload = await readJson<{ channelId: string }>(detail);
+
+    expect(response.status).toBe(200);
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.every((message) => message.channelId === 'channel-sales')).toBe(true);
+    expect(detail.status).toBe(200);
+    expect(detailPayload.channelId).toBe('channel-sales');
+  });
+
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

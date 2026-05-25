@@ -91,6 +91,7 @@ Node 服务通过 `enterpriseAccess` 启动参数或 `ENTERPRISE_TENANT_ID` + `E
 - `POST /api/workspaces/:workspaceId/resource-mutations/run-batch` 必须在幂等 replay 和实际执行前逐 step 授权，不能让批量接口绕过单资源 API 的权限边界。
 - 当前映射基线：`channels/channel_members -> channel.manage`，`channel_messages -> channel.write`，`ideas -> idea.write`，`project_initiation_packages -> project_package.write`，`external_information_sources -> scanner.source_manage`，`external_scanner_jobs -> scanner.job_run`，`connector_configs -> connector.config_validate`，`connector_requests/connector_jobs -> connector.run`，`role_bindings -> rbac.manage`。
 - 当前读取映射基线：频道相关表 -> `channel.read`，Idea/Signal/Opportunity -> `idea.read`，立项/交接/复盘/生产工单 -> `project_package.read`，知识交互/知识候选 -> `knowledge.query`，扫描源/任务/结果 -> `scanner.source_manage|scanner.job_run`，connector 和模型配置 -> `connector.config_validate|connector.run`，审计/worker/outbox/agent runtime -> `audit.read`，`role_bindings` -> `rbac.manage`。
+- 频道相关表支持行级读取过滤：频道级成员读取列表时只返回自己有 `channel.read` 的频道或频道子资源；读取频道子资源详情时必须先从行对象解析 `channelId` 再授权。审计、outbox、worker、RBAC 等运营表不做空列表放行，仍按整表权限拒绝或允许。
 - 授权 gate 每次决策都会读取当前 workspace 的持久化 `role_bindings`，并与服务端 bootstrap 绑定合并；因此管理员写入的新授权可以立即影响后续 API、connector、callback 和 worker 操作。
 - 幂等 receipt 也受同一授权保护，避免低权限用户通过已知 `idempotencyKey` 查看或 replay 高权限操作结果。
 - Connector validate/run endpoint 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题。

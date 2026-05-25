@@ -125,6 +125,7 @@ import {
   isEnterprisePrincipalType,
   readEnterpriseRequestIdentity,
   RequestIdentityError,
+  type BackendRequestIdentity,
 } from './requestIdentity';
 import {
   runPlaneProjectManagementAdapter,
@@ -148,6 +149,7 @@ import {
   SnapshotResourceRepository,
   resourceTableNames,
   type CognitiveOsResourceRepository,
+  type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
 import { buildPostgresProductionMigrations } from './postgresResourceRepository';
@@ -2959,6 +2961,7 @@ type EnterpriseBackendAuthorization =
   | {
       auditEvent: AuditEvent;
       decision: EnterpriseAuthorizationDecision;
+      identity?: BackendRequestIdentity;
       status?: number;
     }
   | undefined;
@@ -3564,6 +3567,7 @@ const authorizeResourceReadEndpointRequest = async ({
   request,
   resourceId,
   tableName,
+  targetOverride,
   workspaceId,
 }: {
   now: string;
@@ -3572,9 +3576,10 @@ const authorizeResourceReadEndpointRequest = async ({
   request: Request;
   resourceId?: string;
   tableName: ResourceTableName;
+  targetOverride?: ReturnType<typeof enterpriseResourceReadTarget>;
   workspaceId: string;
 }) => {
-  const target = enterpriseResourceReadTarget(tableName, resourceId);
+  const target = targetOverride ?? enterpriseResourceReadTarget(tableName, resourceId);
 
   if (!target) {
     return undefined;
@@ -3618,7 +3623,7 @@ const authorizeResourceReadEndpointRequest = async ({
     return scopeAuthorization;
   }
 
-  return authorizeEnterpriseBackendAction({
+  const authorization = await authorizeEnterpriseBackendAction({
     action: target.action,
     actor: identity.actor,
     actorType: identity.actorType,
@@ -3630,6 +3635,150 @@ const authorizeResourceReadEndpointRequest = async ({
     sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
     workspaceId,
   });
+
+  return authorization
+    ? {
+        ...authorization,
+        identity,
+      }
+    : undefined;
+};
+
+const enterpriseResourceReadTargetForRow = (
+  tableName: ResourceTableName,
+  row: unknown,
+): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  if (!isRecord(row)) {
+    return undefined;
+  }
+
+  if (tableName === 'channels' && typeof row.id === 'string') {
+    return {
+      action: 'channel.read',
+      resource: {
+        id: row.id,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (
+    (tableName === 'channel_members' ||
+      tableName === 'channel_messages' ||
+      tableName === 'channel_knowledge_packets' ||
+      tableName === 'cognitive_diffs') &&
+    typeof row.channelId === 'string'
+  ) {
+    return {
+      action: 'channel.read',
+      resource: {
+        id: row.channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  return undefined;
+};
+
+const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName) =>
+  tableName === 'channels' ||
+  tableName === 'channel_members' ||
+  tableName === 'channel_messages' ||
+  tableName === 'channel_knowledge_packets' ||
+  tableName === 'cognitive_diffs';
+
+const buildFilteredResourceReadAuthorization = ({
+  authorization,
+  now,
+  tableName,
+  totalCount,
+  visibleCount,
+}: {
+  authorization: NonNullable<EnterpriseBackendAuthorization>;
+  now: string;
+  tableName: ResourceTableName;
+  totalCount: number;
+  visibleCount: number;
+}): NonNullable<EnterpriseBackendAuthorization> => {
+  const decision = {
+    ...authorization.decision,
+    allowed: true,
+    reason: `Filtered ${visibleCount} of ${totalCount} ${tableName} rows for ${authorization.decision.actorId}.`,
+  };
+
+  return {
+    ...authorization,
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+  };
+};
+
+const filterEnterpriseResourceListRows = async <TableName extends ResourceTableName>({
+  authorization,
+  now,
+  options,
+  repository,
+  rows,
+  tableName,
+  workspaceId,
+}: {
+  authorization: NonNullable<EnterpriseBackendAuthorization>;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  rows: ResourceRowByTable[TableName][];
+  tableName: TableName;
+  workspaceId: string;
+}) => {
+  if (
+    !options.enterpriseAccess ||
+    !enterpriseResourceListSupportsRowFiltering(tableName) ||
+    authorization.status ||
+    authorization.decision.allowed ||
+    !authorization.identity?.actor ||
+    authorization.decision.actorId === 'anonymous'
+  ) {
+    return undefined;
+  }
+
+  const visibleRows: ResourceRowByTable[TableName][] = [];
+
+  for (const row of rows) {
+    const target = enterpriseResourceReadTargetForRow(tableName, row);
+
+    if (!target) {
+      return undefined;
+    }
+
+    const rowAuthorization = await authorizeEnterpriseBackendAction({
+      action: target.action,
+      actor: authorization.identity.actor,
+      actorType: authorization.identity.actorType,
+      idempotencyKey: `resource:GET:${tableName}:${getResourceLikeId(row) ?? '*'}`,
+      now,
+      options,
+      repository,
+      resource: target.resource,
+      sourceRefs: [`resource:${tableName}:${getResourceLikeId(row) ?? '*'}`],
+      workspaceId,
+    });
+
+    if (rowAuthorization?.decision.allowed) {
+      visibleRows.push(row);
+    }
+  }
+
+  return {
+    authorization: buildFilteredResourceReadAuthorization({
+      authorization,
+      now,
+      tableName,
+      totalCount: rows.length,
+      visibleCount: visibleRows.length,
+    }),
+    rows: visibleRows,
+  };
 };
 
 const authorizeResourceWriteEndpointRequest = async ({
@@ -4027,17 +4176,44 @@ export function createCognitiveOsBackendService(
         }
 
         const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : undefined;
+        const requestNow = now();
+        const resourceForRead = resourceId ? await resourceRepository.get(workspaceId, tableName, resourceId) : undefined;
+        const rowReadTarget = resourceForRead ? enterpriseResourceReadTargetForRow(tableName, resourceForRead) : undefined;
         const authorization = await authorizeResourceReadEndpointRequest({
-          now: now(),
+          now: requestNow,
           options,
           repository: resourceRepository,
           request,
           resourceId,
           tableName,
+          targetOverride: rowReadTarget,
           workspaceId,
         });
 
         if (authorization && !authorization.decision.allowed) {
+          if (!resourceId) {
+            const rows = await resourceRepository.list(workspaceId, tableName);
+            const filtered = await filterEnterpriseResourceListRows({
+              authorization,
+              now: requestNow,
+              options,
+              repository: resourceRepository,
+              rows,
+              tableName,
+              workspaceId,
+            });
+
+            if (filtered) {
+              await persistEnterpriseAuthorizationAuditEvent({
+                authorization: filtered.authorization,
+                repository: resourceRepository,
+                workspaceId,
+              });
+
+              return jsonResponse(filtered.rows);
+            }
+          }
+
           await persistEnterpriseAuthorizationAuditEvent({
             authorization,
             repository: resourceRepository,
@@ -4053,12 +4229,14 @@ export function createCognitiveOsBackendService(
         });
 
         if (resourceId) {
-          const resource = await resourceRepository.get(workspaceId, tableName, resourceId);
+          const resource = resourceForRead;
 
           return resource ? jsonResponse(resource) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
         }
 
-        return jsonResponse(await resourceRepository.list(workspaceId, tableName));
+        const rows = await resourceRepository.list(workspaceId, tableName);
+
+        return jsonResponse(rows);
       }
       if (genericResourceMatch && request.method === 'DELETE') {
         const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
