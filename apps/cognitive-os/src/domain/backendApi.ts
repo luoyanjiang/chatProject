@@ -12,6 +12,7 @@ import type { ExperimentCard } from './validationLab';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
@@ -434,6 +435,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'agent_model_providers'
   | 'agent_model_routes'
   | 'service_credentials'
+  | 'role_bindings'
   | 'connector_configs'
   | 'connector_requests'
   | 'connector_jobs'
@@ -496,15 +498,17 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                         ? AgentModelRoute
                                                         : TableName extends 'service_credentials'
                                                           ? AgentModelServiceCredential
-                                                          : TableName extends 'connector_configs'
-                                                            ? ProjectManagementConnectorConfig
-                                                            : TableName extends 'connector_requests'
-                                                              ? ProjectManagementConnectorRequest
-                                                              : TableName extends 'connector_jobs'
-                                                                ? ProjectManagementConnectorJob
-                                                                : TableName extends 'audit_events'
-                                                                  ? AuditEvent
-                                                                  : unknown;
+                                                          : TableName extends 'role_bindings'
+                                                            ? EnterpriseRoleBinding
+                                                            : TableName extends 'connector_configs'
+                                                              ? ProjectManagementConnectorConfig
+                                                              : TableName extends 'connector_requests'
+                                                                ? ProjectManagementConnectorRequest
+                                                                : TableName extends 'connector_jobs'
+                                                                  ? ProjectManagementConnectorJob
+                                                                  : TableName extends 'audit_events'
+                                                                    ? AuditEvent
+                                                                    : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

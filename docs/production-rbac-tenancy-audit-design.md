@@ -71,6 +71,7 @@ Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解�
 - scanner：source_manage/job_run/result_ingest/legal_review
 - connector：config_validate/run/sync_callback
 - approval：request/decide
+- rbac：manage
 - audit：read/export
 
 ## 4. 强制点
@@ -85,7 +86,7 @@ Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解�
 
 - `PATCH|POST|PUT|DELETE /api/workspaces/:workspaceId/resources/:tableName/:resourceId?` 必须先把资源表映射到权限动作，再执行写入。
 - `POST /api/workspaces/:workspaceId/resource-mutations/run-batch` 必须在幂等 replay 和实际执行前逐 step 授权，不能让批量接口绕过单资源 API 的权限边界。
-- 当前映射基线：`channels/channel_members -> channel.manage`，`channel_messages -> channel.write`，`ideas -> idea.write`，`project_initiation_packages -> project_package.write`，`external_information_sources -> scanner.source_manage`，`external_scanner_jobs -> scanner.job_run`，`connector_configs -> connector.config_validate`，`connector_requests/connector_jobs -> connector.run`。
+- 当前映射基线：`channels/channel_members -> channel.manage`，`channel_messages -> channel.write`，`ideas -> idea.write`，`project_initiation_packages -> project_package.write`，`external_information_sources -> scanner.source_manage`，`external_scanner_jobs -> scanner.job_run`，`connector_configs -> connector.config_validate`，`connector_requests/connector_jobs -> connector.run`，`role_bindings -> rbac.manage`。
 - 幂等 receipt 也受同一授权保护，避免低权限用户通过已知 `idempotencyKey` 查看或 replay 高权限操作结果。
 - Connector validate/run endpoint 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题。
 

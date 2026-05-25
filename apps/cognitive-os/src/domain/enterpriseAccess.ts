@@ -41,6 +41,7 @@ export type EnterprisePermissionAction =
   | 'connector.sync_callback'
   | 'approval.request'
   | 'approval.decide'
+  | 'rbac.manage'
   | 'audit.read'
   | 'audit.export';
 
@@ -53,6 +54,7 @@ export type EnterpriseResourceType =
   | 'scanner_run'
   | 'connector'
   | 'approval'
+  | 'enterprise_permission'
   | 'audit';
 
 export interface EnterpriseScope {
@@ -161,6 +163,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'project_package.handoff',
     'project_package.read',
     'project_package.write',
+    'rbac.manage',
     'scanner.job_run',
     'scanner.legal_review',
     'scanner.result_ingest',
@@ -187,6 +190,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'project_package.handoff',
     'project_package.read',
     'project_package.write',
+    'rbac.manage',
     'scanner.job_run',
     'scanner.source_manage',
   ],

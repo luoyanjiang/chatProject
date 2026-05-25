@@ -54,6 +54,7 @@ import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
+import type { EnterpriseRoleBinding } from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
@@ -669,6 +670,7 @@ function App() {
   const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
     initialSnapshot.serviceCredentials,
   );
+  const [roleBindings, setRoleBindings] = useState<EnterpriseRoleBinding[]>(initialSnapshot.roleBindings);
   const [agentModelDryRunResults, setAgentModelDryRunResults] = useState<Record<string, AgentModelDryRunResult>>({});
   const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
     initialSnapshot.backendWorkerCycles,
@@ -742,6 +744,7 @@ function App() {
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
       setServiceCredentials(snapshot.serviceCredentials);
+      setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
       setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
@@ -894,6 +897,7 @@ function App() {
       agentModelProviders,
       agentModelRoutes,
       serviceCredentials,
+      roleBindings,
       backendWorkerCycles,
       backendResourceMutationReceipts,
       agentRuntimeRuns,
@@ -911,6 +915,7 @@ function App() {
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
+    roleBindings,
     auditEvents,
     channelIdeaCandidateStatuses,
     channelIdeaCandidateFeedbackCounts,
@@ -4126,6 +4131,7 @@ function App() {
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
+    roleBindings,
     backendWorkerCycles,
     backendResourceMutationReceipts,
     agentRuntimeRuns,

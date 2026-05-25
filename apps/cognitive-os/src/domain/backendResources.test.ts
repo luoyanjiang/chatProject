@@ -338,6 +338,12 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('role_bindings')).toMatchObject({
+      aggregateRoot: 'EnterpriseRoleBinding',
+      collectionName: 'role_bindings',
+      count: snapshot.roleBindings.length,
+      writeModel: 'approval_required',
+    });
   });
 
   it('groups backend API contract endpoints by product capability', () => {
@@ -404,6 +410,7 @@ describe('backend resource boundary', () => {
         }),
         expect.objectContaining({
           capability: 'governance',
+          resources: ['channel_members', 'actions', 'role_bindings', 'audit_events'],
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
             'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',

@@ -2,6 +2,7 @@ import { buildChannelObjectIndexes } from '../src/domain/channelObjects';
 import { projectBackendResources } from '../src/domain/backendResources';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type { BackendResourceMutationBatchReceipt } from '../src/domain/backendResourceMutations';
+import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
@@ -75,6 +76,7 @@ export const resourceTableNames = [
   'agent_model_providers',
   'agent_model_routes',
   'service_credentials',
+  'role_bindings',
   'connector_configs',
   'connector_requests',
   'connector_jobs',
@@ -112,6 +114,7 @@ export type ResourceRowByTable = {
   agent_model_providers: AgentModelProviderCatalogItem;
   agent_model_routes: AgentModelRoute;
   service_credentials: AgentModelServiceCredential;
+  role_bindings: EnterpriseRoleBinding;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
   connector_jobs: ProjectManagementConnectorJob;
@@ -352,6 +355,7 @@ export function buildResourceDatabaseFromSnapshot({
       agent_model_providers: toTable('agent_model_providers', resources.agentModelProviders),
       agent_model_routes: toTable('agent_model_routes', resources.agentModelRoutes),
       service_credentials: toTable('service_credentials', resources.serviceCredentials),
+      role_bindings: toTable('role_bindings', resources.roleBindings),
     },
   };
 }
@@ -405,6 +409,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: AgentModelServiceCredential[]) => ({
       ...snapshot,
       serviceCredentials: rows,
+    }),
+  },
+  role_bindings: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.roleBindings,
+    set: (snapshot: CognitiveOsSnapshot, rows: EnterpriseRoleBinding[]) => ({
+      ...snapshot,
+      roleBindings: rows,
     }),
   },
   channel_members: {

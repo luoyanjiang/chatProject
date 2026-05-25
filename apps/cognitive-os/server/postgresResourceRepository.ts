@@ -311,7 +311,8 @@ interface TypedRuntimeFactUpsert {
   params: unknown[];
 }
 
-const asRuntimeRecord = (row: unknown) => row as Record<string, unknown>;
+const asRuntimeRecord = (row: unknown) =>
+  row && typeof row === 'object' && !Array.isArray(row) ? (row as Record<string, unknown>) : {};
 
 const runtimeString = (row: Record<string, unknown>, key: string, fallback = '') => {
   const value = row[key];
@@ -530,6 +531,48 @@ DO UPDATE SET
         row,
         runtimeString(record, 'createdAt', now),
         runtimeOptionalString(record, 'rotatedAt'),
+      ],
+    };
+  }
+
+  if (tableName === 'role_bindings') {
+    const scope = asRuntimeRecord(record.scope);
+
+    return {
+      sql: `
+INSERT INTO role_bindings (
+  tenant_id,
+  workspace_id,
+  binding_id,
+  principal_id,
+  principal_type,
+  role,
+  scope_type,
+  scope_id,
+  binding_data,
+  created_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, binding_id)
+DO UPDATE SET
+  principal_id = EXCLUDED.principal_id,
+  principal_type = EXCLUDED.principal_type,
+  role = EXCLUDED.role,
+  scope_type = EXCLUDED.scope_type,
+  scope_id = EXCLUDED.scope_id,
+  binding_data = EXCLUDED.binding_data
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'principalId'),
+        runtimeString(record, 'principalType'),
+        runtimeString(record, 'role'),
+        runtimeString(scope, 'type'),
+        runtimeString(scope, 'id'),
+        row,
+        runtimeString(record, 'createdAt', now),
       ],
     };
   }

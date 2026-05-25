@@ -3369,6 +3369,16 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (tableName === 'role_bindings') {
+    return {
+      action: 'rbac.manage',
+      resource: {
+        id: `role-binding:${resourceId}`,
+        type: 'enterprise_permission',
+      },
+    };
+  }
+
   return undefined;
 };
 

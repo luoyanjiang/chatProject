@@ -836,6 +836,88 @@ describe('cognitive os backend service', () => {
     expect(payload.error).toBe('Unsupported enterprise actor type robot.');
   });
 
+  it('requires rbac.manage for role binding resource writes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac-resource',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac-resource',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-rbac-resource': createInitialCognitiveOsSnapshot('2026-05-25T19:35:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:35:00.000Z',
+    });
+    const roleBinding = {
+      id: 'rb-integration-admin',
+      allowedActions: ['connector.config_validate'],
+      principalId: 'user-integration',
+      principalType: 'user',
+      role: 'integration_admin',
+      scope: {
+        id: 'ws-rbac-resource',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-rbac-resource',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-rbac-resource/resources/role_bindings/rb-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-channel-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-rbac-resource/resources/role_bindings/rb-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { principalId: string; role: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits rbac.manage on enterprise_permission:role-binding:rb-integration-admin.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource).toMatchObject({
+      principalId: 'user-integration',
+      role: 'integration_admin',
+    });
+  });
+
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

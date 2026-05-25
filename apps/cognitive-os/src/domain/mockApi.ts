@@ -21,6 +21,7 @@ import {
 import { buildKnowledgeCandidates } from './selectors';
 import type { UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import {
   buildAgentModelProviderCatalog,
   buildDefaultAgentModelRoutes,
@@ -123,6 +124,7 @@ export interface CognitiveOsSnapshot {
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   serviceCredentials: AgentModelServiceCredential[];
+  roleBindings: EnterpriseRoleBinding[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
@@ -370,6 +372,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     agentModelProviders: buildAgentModelProviderCatalog(),
     agentModelRoutes: buildDefaultAgentModelRoutes(),
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
+    roleBindings: [],
     backendWorkerCycles: [],
     backendResourceMutationReceipts: [],
     agentRuntimeRuns: [],
@@ -447,6 +450,7 @@ export function normalizeCognitiveOsSnapshot(
     agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+    roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(
       input.backendResourceMutationReceipts,

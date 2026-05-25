@@ -54,7 +54,7 @@ JIRA_API_TOKEN=optional-jira-api-token
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
 
-`RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。审计、outbox、connector job、service credential 和运行事实类资源会同时镜像到强类型 Postgres 表：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`service_credentials`、`knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`，供运营查询、指标和审计使用。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
+`RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。审计、outbox、connector job、role binding、service credential 和运行事实类资源会同时镜像到强类型 Postgres 表：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`、`knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`，供运营查询、指标和审计使用。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
 
 ### Secret ref 解析
 

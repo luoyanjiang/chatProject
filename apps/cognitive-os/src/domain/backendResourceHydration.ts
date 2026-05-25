@@ -5,6 +5,7 @@ import type {
   CognitiveOsBackendWorkerOperations,
 } from './backendApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import type {
   AgentModelProviderCatalogItem,
   AgentModelRoute,
@@ -56,6 +57,7 @@ export interface BackendResourceHydrationInput {
   agentModelProviders?: AgentModelProviderCatalogItem[];
   agentModelRoutes?: AgentModelRoute[];
   serviceCredentials?: AgentModelServiceCredential[];
+  roleBindings?: EnterpriseRoleBinding[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   innovationOperations?: CognitiveOsBackendInnovationOperations;
   workerOperations?: CognitiveOsBackendWorkerOperations;
@@ -85,6 +87,7 @@ const resourceStartupTables = [
   'agent_model_providers',
   'agent_model_routes',
   'service_credentials',
+  'role_bindings',
   'backend_resource_mutation_receipts',
 ] as const satisfies CognitiveOsBackendResourceTableName[];
 
@@ -159,6 +162,7 @@ export async function loadBackendResourceHydrationInput(
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
+    roleBindings,
     backendResourceMutationReceipts,
   ] = resourceRows as [
     Channel[],
@@ -179,6 +183,7 @@ export async function loadBackendResourceHydrationInput(
     AgentModelProviderCatalogItem[],
     AgentModelRoute[],
     AgentModelServiceCredential[],
+    EnterpriseRoleBinding[],
     BackendResourceMutationBatchReceipt[],
   ];
 
@@ -193,6 +198,7 @@ export async function loadBackendResourceHydrationInput(
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
+    roleBindings,
     externalInformationScanRuns,
     externalInformationSources,
     externalScannerJobs,
@@ -227,6 +233,7 @@ export function hydrateSnapshotWithBackendResources(
     agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
     serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
+    roleBindings: resources.roleBindings ?? snapshot.roleBindings,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
     externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,
     externalScannerJobs: resources.externalScannerJobs ?? snapshot.externalScannerJobs,

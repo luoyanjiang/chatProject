@@ -349,6 +349,7 @@ describe('backend resource hydration', () => {
       'agent_model_providers',
       'agent_model_routes',
       'service_credentials',
+      'role_bindings',
       'backend_resource_mutation_receipts',
     ]);
   });

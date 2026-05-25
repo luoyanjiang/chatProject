@@ -1,6 +1,7 @@
 import type { CognitiveOsSnapshot } from './mockApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import { buildAgentTraceProjection } from './selectors';
 import type {
   ActionItem,
@@ -105,6 +106,7 @@ export interface BackendResourceProjection {
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   serviceCredentials: AgentModelServiceCredential[];
+  roleBindings: EnterpriseRoleBinding[];
   auditEvents: AuditEvent[];
 }
 
@@ -145,6 +147,7 @@ export function projectBackendResources(
     agentModelProviders: snapshot.agentModelProviders,
     agentModelRoutes: snapshot.agentModelRoutes,
     serviceCredentials: snapshot.serviceCredentials,
+    roleBindings: snapshot.roleBindings,
     auditEvents: snapshot.auditEvents,
   };
 }
@@ -542,6 +545,20 @@ export function buildBackendResourceCatalog(
       persistenceNote: '服务凭据只保存 secret ref、scope 和状态，不保存明文密钥。',
     },
     {
+      key: 'role_bindings',
+      aggregateRoot: 'EnterpriseRoleBinding',
+      collectionName: 'role_bindings',
+      count: resources.roleBindings.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/role_bindings',
+        detail: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+        create: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+        update: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'RBAC 角色绑定保存 principal、role、scope 和显式 allowedActions，写入必须经 rbac.manage 授权并审计。',
+    },
+    {
       key: 'audit_events',
       aggregateRoot: 'AuditEvent',
       collectionName: 'audit_events',
@@ -657,7 +674,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'governance',
-      resources: ['channel_members', 'actions', 'audit_events'],
+      resources: ['channel_members', 'actions', 'role_bindings', 'audit_events'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
         'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',

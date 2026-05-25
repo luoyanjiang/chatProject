@@ -20,6 +20,7 @@ import type {
   KnowledgeInteractionRecord,
   ProjectManagementConnectorJob,
 } from '../src/domain/types';
+import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 
 class RecordingPostgresClient implements PostgresQueryClient {
@@ -277,6 +278,19 @@ describe('Postgres resource repository', () => {
       serviceAccountId: 'svc-agent-runtime',
       status: 'configured',
     };
+    const roleBinding: EnterpriseRoleBinding = {
+      id: 'rb-workspace-admin',
+      allowedActions: ['channel.manage', 'connector.config_validate'],
+      principalId: 'user-admin',
+      principalType: 'user',
+      role: 'workspace_admin',
+      scope: {
+        id: 'ws-1',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    };
     client.rows.push(
       [{ row_data: auditEvent }],
       [],
@@ -285,6 +299,8 @@ describe('Postgres resource repository', () => {
       [{ row_data: connectorJob }],
       [],
       [{ row_data: serviceCredential }],
+      [],
+      [{ row_data: roleBinding }],
       [],
     );
     const repository = new PostgresResourceRepository({
@@ -297,6 +313,7 @@ describe('Postgres resource repository', () => {
     await repository.upsert('ws-1', 'workflow_outbox_items', outboxItem);
     await repository.upsert('ws-1', 'connector_jobs', connectorJob);
     await repository.upsert('ws-1', 'service_credentials', serviceCredential);
+    await repository.upsert('ws-1', 'role_bindings', roleBinding);
 
     expect(client.calls[1].sql).toContain('INSERT INTO audit_events');
     expect(client.calls[1].params).toEqual([
@@ -345,6 +362,19 @@ describe('Postgres resource repository', () => {
       serviceCredential,
       '2026-05-25T12:12:00.000Z',
       null,
+    ]);
+    expect(client.calls[9].sql).toContain('INSERT INTO role_bindings');
+    expect(client.calls[9].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'rb-workspace-admin',
+      'user-admin',
+      'user',
+      'workspace_admin',
+      'workspace',
+      'ws-1',
+      roleBinding,
+      '2026-05-25T12:12:00.000Z',
     ]);
   });
 
