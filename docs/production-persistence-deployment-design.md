@@ -27,7 +27,7 @@ CREATE TABLE resource_rows (
 
 同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`，以及运行事实表 `knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`。
 
-运营与运行强类型表采用镜像策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入审计事件、outbox item、connector job、知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。`claimPostgresWorkflowOutboxItems()`、`markPostgresWorkflowOutboxFailure()`、`markPostgresWorkflowOutboxDeadLetter()` 这些直接更新 outbox 状态的 helper 也会回填 `workflow_outbox_items` 强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
+运营与运行强类型表采用镜像策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入审计事件、outbox item、connector job、service credential、知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。`claimPostgresWorkflowOutboxItems()`、`markPostgresWorkflowOutboxFailure()`、`markPostgresWorkflowOutboxDeadLetter()` 这些直接更新 outbox 状态的 helper 也会回填 `workflow_outbox_items` 强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
 
 迁移执行：
 

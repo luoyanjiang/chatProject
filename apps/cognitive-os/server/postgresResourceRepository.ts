@@ -331,6 +331,12 @@ const runtimeNumber = (row: Record<string, unknown>, key: string, fallback = 0) 
   return typeof value === 'number' ? value : fallback;
 };
 
+const runtimeStringArray = (row: Record<string, unknown>, key: string) => {
+  const value = row[key];
+
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+};
+
 const buildWorkflowOutboxItemTypedUpsert = ({
   now,
   row,
@@ -487,6 +493,43 @@ DO UPDATE SET
         row,
         runtimeOptionalString(record, 'nextRunAt'),
         runtimeString(record, 'updatedAt', now),
+      ],
+    };
+  }
+
+  if (tableName === 'service_credentials') {
+    return {
+      sql: `
+INSERT INTO service_credentials (
+  tenant_id,
+  workspace_id,
+  credential_id,
+  service_account_id,
+  secret_ref,
+  scopes,
+  credential_data,
+  created_at,
+  rotated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz, $9::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, credential_id)
+DO UPDATE SET
+  service_account_id = EXCLUDED.service_account_id,
+  secret_ref = EXCLUDED.secret_ref,
+  scopes = EXCLUDED.scopes,
+  credential_data = EXCLUDED.credential_data,
+  rotated_at = EXCLUDED.rotated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'serviceAccountId'),
+        runtimeString(record, 'secretRef'),
+        runtimeStringArray(record, 'scopes'),
+        row,
+        runtimeString(record, 'createdAt', now),
+        runtimeOptionalString(record, 'rotatedAt'),
       ],
     };
   }

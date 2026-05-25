@@ -11,6 +11,7 @@ import {
 } from './postgresResourceRepository';
 import { buildResourceDatabaseFromSnapshot, resourceTableNames } from './resourceRepository';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import type { AgentModelServiceCredential } from '../src/domain/agentModelSettings';
 import type {
   AgentRuntimeRun,
   AuditEvent,
@@ -263,7 +264,29 @@ describe('Postgres resource repository', () => {
       targetSystem: 'jira',
       updatedAt: '2026-05-25T12:11:00.000Z',
     };
-    client.rows.push([{ row_data: auditEvent }], [], [{ row_data: outboxItem }], [], [{ row_data: connectorJob }], []);
+    const serviceCredential: AgentModelServiceCredential = {
+      id: 'credential-openai',
+      createdAt: '2026-05-25T12:12:00.000Z',
+      metadata: {
+        allowExternalData: true,
+        providerKind: 'hosted',
+      },
+      providerId: 'openai',
+      scopes: ['discussion', 'idea_research'],
+      secretRef: 'secret://llm/openai-api-key',
+      serviceAccountId: 'svc-agent-runtime',
+      status: 'configured',
+    };
+    client.rows.push(
+      [{ row_data: auditEvent }],
+      [],
+      [{ row_data: outboxItem }],
+      [],
+      [{ row_data: connectorJob }],
+      [],
+      [{ row_data: serviceCredential }],
+      [],
+    );
     const repository = new PostgresResourceRepository({
       client,
       now: () => '2026-05-25T12:12:00.000Z',
@@ -273,6 +296,7 @@ describe('Postgres resource repository', () => {
     await repository.upsert('ws-1', 'audit_events', auditEvent);
     await repository.upsert('ws-1', 'workflow_outbox_items', outboxItem);
     await repository.upsert('ws-1', 'connector_jobs', connectorJob);
+    await repository.upsert('ws-1', 'service_credentials', serviceCredential);
 
     expect(client.calls[1].sql).toContain('INSERT INTO audit_events');
     expect(client.calls[1].params).toEqual([
@@ -309,6 +333,18 @@ describe('Postgres resource repository', () => {
       connectorJob,
       null,
       '2026-05-25T12:11:00.000Z',
+    ]);
+    expect(client.calls[7].sql).toContain('INSERT INTO service_credentials');
+    expect(client.calls[7].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'credential-openai',
+      'svc-agent-runtime',
+      'secret://llm/openai-api-key',
+      ['discussion', 'idea_research'],
+      serviceCredential,
+      '2026-05-25T12:12:00.000Z',
+      null,
     ]);
   });
 
