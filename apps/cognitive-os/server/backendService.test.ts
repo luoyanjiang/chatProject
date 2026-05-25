@@ -2479,6 +2479,94 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('enforces enterprise service-account RBAC for project management status callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const callback = {
+      id: 'pm-status-rbac-idea-roi-1',
+      targetSystem: 'plane' as const,
+      projectPackageId: projectPackage.packageId,
+      externalProjectId: 'plane-project-roi',
+      status: 'needs_review' as const,
+      summary: 'Plane 已完成上线任务，进入复盘。',
+      occurredAt: '2026-05-24T09:10:00.000Z',
+      externalItemStatuses: [],
+      externalDocumentIds: [],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.sync_callback'],
+            id: 'rb-plane-service',
+            principalId: 'svc-plane',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-project-status-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-status-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-status-rbac': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:plane': job,
+            },
+            connectorRequests: {
+              'idea-roi:plane': request,
+            },
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              [idea.id]: 'approved',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback', {
+        actor: 'user-not-plane-service',
+        actorType: 'user',
+        callback,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback', {
+        actor: 'svc-plane',
+        actorType: 'service_account',
+        callback,
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ snapshot: { connectorJobs: Record<string, { status: string }> } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.sync_callback on connector:plane.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.snapshot.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+    });
+  });
+
   it('returns a computed worker operations overview for project status callback SLA', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
@@ -3097,6 +3185,85 @@ describe('cognitive os backend service', () => {
         url: 'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
       },
     ]);
+  });
+
+  it('enforces enterprise RBAC before validating connector configuration when configured', async () => {
+    const requests: Array<{ url?: string; method?: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-rbac',
+          },
+          {
+            id: 'rb-integration-admin',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-jira-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-rbac',
+          },
+        ],
+      },
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn,
+        projectKey: 'COPS',
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        actor: 'user-channel-admin',
+        workspaceId: 'ws-jira-rbac',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        actor: 'user-integration-admin',
+        workspaceId: 'ws-jira-rbac',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ status: string }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:jira.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.status).toBe('ready');
+    expect(requests).toHaveLength(1);
   });
 
   it('accepts external scanner webhook results idempotently and updates source health metadata', async () => {
@@ -4509,6 +4676,74 @@ describe('cognitive os backend service', () => {
       sourceId: interactionId,
       sourceType: 'KnowledgeInteractionRecord',
     });
+  });
+
+  it('enforces enterprise service-account RBAC for knowledge platform callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
+    const callback = {
+      id: 'callback-rbac-budget-approval',
+      kind: 'ontologyConflictDetected' as const,
+      channelId: 'channel-sales',
+      opportunityId: opportunity.id,
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: [`opportunity:${opportunity.id}`],
+      occurredAt: '2026-05-23T10:12:00.000Z',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['knowledge.approve_callback'],
+            id: 'rb-knowledge-service',
+            principalId: 'svc-knowledge',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-knowledge-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-knowledge-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback', {
+        actor: 'user-not-knowledge-service',
+        actorType: 'user',
+        callback,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback', {
+        actor: 'svc-knowledge',
+        actorType: 'service_account',
+        callback,
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ snapshot: { knowledgeInteractionRecords: Array<{ id: string }> } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits knowledge.approve_callback on knowledge_interaction:callback-rbac-budget-approval.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.snapshot.knowledgeInteractionRecords.map((record) => record.id)).toContain(
+      'knowledge-interaction-callback-rbac-budget-approval',
+    );
   });
 
   it('applies extended knowledge platform callback kinds through the backend command endpoint', async () => {

@@ -274,6 +274,19 @@ const enterprisePrincipalTypes = new Set<EnterprisePrincipalType>([
 const isEnterprisePrincipalType = (value: unknown): value is EnterprisePrincipalType =>
   typeof value === 'string' && enterprisePrincipalTypes.has(value as EnterprisePrincipalType);
 
+const readEnterpriseRequestIdentity = (request: Request, body: unknown) => {
+  const record = isRecord(body) ? body : {};
+  const actorHeader = request.headers.get('x-cognitive-os-actor') ?? undefined;
+  const actorTypeHeader = request.headers.get('x-cognitive-os-actor-type') ?? undefined;
+  const workspaceHeader = request.headers.get('x-cognitive-os-workspace-id') ?? undefined;
+
+  return {
+    actor: actorHeader ?? (typeof record.actor === 'string' ? record.actor : undefined),
+    actorType: actorTypeHeader ?? record.actorType,
+    workspaceId: workspaceHeader ?? (typeof record.workspaceId === 'string' ? record.workspaceId : undefined),
+  };
+};
+
 const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
   'intakeAccepted',
   'intakeRejected',
@@ -2995,6 +3008,43 @@ const authorizeEnterpriseBackendAction = ({
   };
 };
 
+const authorizeConnectorEndpointRequest = ({
+  action,
+  body,
+  idempotencyKey,
+  now,
+  options,
+  request,
+  sourceRefs,
+  targetSystem,
+}: {
+  action: 'connector.config_validate' | 'connector.run';
+  body: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+  sourceRefs?: string[];
+  targetSystem: ProjectManagementTargetSystem;
+}) => {
+  const identity = readEnterpriseRequestIdentity(request, body);
+
+  return authorizeEnterpriseBackendAction({
+    action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey,
+    now,
+    options,
+    resource: {
+      id: targetSystem,
+      type: 'connector',
+    },
+    sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+    workspaceId: getWorkspaceId(undefined, identity),
+  });
+};
+
 const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeof authorizeEnterpriseBackendAction>>) =>
   jsonResponse(
     {
@@ -4444,6 +4494,7 @@ export function createCognitiveOsBackendService(
 
         const body = parseJsonBodyText<{
           actor?: string;
+          actorType?: unknown;
           callback?: unknown;
         }>(rawBody);
 
@@ -4452,6 +4503,25 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = knowledgePlatformCallbackMatch[1];
+        const authorization = authorizeEnterpriseBackendAction({
+          action: 'knowledge.approve_callback',
+          actor: body.actor,
+          actorType: body.actorType,
+          idempotencyKey: body.callback.id,
+          now: now(),
+          options,
+          resource: {
+            id: body.callback.id,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: body.callback.sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         const snapshot = await loadKnowledgePlatformCallbackSnapshot(resourceRepository, store, workspaceId);
         const result = applyKnowledgePlatformCallback({
           actor: body.actor ?? 'knowledge-webhook',
@@ -4532,6 +4602,7 @@ export function createCognitiveOsBackendService(
 
         const body = parseJsonBodyText<{
           actor?: string;
+          actorType?: unknown;
           callback?: unknown;
         }>(rawBody);
 
@@ -4541,6 +4612,25 @@ export function createCognitiveOsBackendService(
 
         const callback = body.callback;
         const workspaceId = projectManagementStatusCallbackMatch[1];
+        const authorization = authorizeEnterpriseBackendAction({
+          action: 'connector.sync_callback',
+          actor: body.actor,
+          actorType: body.actorType,
+          idempotencyKey: callback.id,
+          now: now(),
+          options,
+          resource: {
+            id: callback.targetSystem,
+            type: 'connector',
+          },
+          sourceRefs: [`project-package:${callback.projectPackageId}`, `external-project:${callback.externalProjectId}`],
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
         const idea = snapshot.ideas.find(
           (item) => buildProjectInitiationPackage(item).packageId === callback.projectPackageId,
@@ -5838,6 +5928,18 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/connectors/plane/validate' && request.method === 'POST') {
         const body = await readJsonBody<Partial<PlaneProjectManagementAdapterConfig>>(request);
+        const authorization = authorizeConnectorEndpointRequest({
+          action: 'connector.config_validate',
+          body,
+          now: now(),
+          options,
+          request,
+          targetSystem: 'plane',
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
 
         return jsonResponse(
           await validatePlaneProjectManagementAdapterConfig({
@@ -5850,6 +5952,18 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/connectors/jira/validate' && request.method === 'POST') {
         const body = await readJsonBody<Partial<JiraProjectManagementAdapterConfig>>(request);
+        const authorization = authorizeConnectorEndpointRequest({
+          action: 'connector.config_validate',
+          body,
+          now: now(),
+          options,
+          request,
+          targetSystem: 'jira',
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
 
         return jsonResponse(
           await validateJiraProjectManagementAdapterConfig({
@@ -5867,6 +5981,21 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
+        const authorization = authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'generic',
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         return jsonResponse(
           await runGenericProjectManagementAdapter(body, {
             ...options.genericConnector,
@@ -5882,6 +6011,21 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
+        const authorization = authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'plane',
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         return jsonResponse(
           await runPlaneProjectManagementAdapter(body, {
             ...options.planeConnector,
@@ -5895,6 +6039,21 @@ export function createCognitiveOsBackendService(
 
         if (!body) {
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
+        }
+
+        const authorization = authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'jira',
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
         }
 
         return jsonResponse(
