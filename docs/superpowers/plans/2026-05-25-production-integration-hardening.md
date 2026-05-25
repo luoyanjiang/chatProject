@@ -60,10 +60,10 @@
 - Modify: `apps/cognitive-os/src/App.tsx`
 - Modify: `docs/production-persistence-deployment-design.md`
 
-- [ ] Add heartbeat/lease metadata for worker CLI runs.
-- [ ] Expose latest worker run, queue depth, retry count, and dead-letter count through backend operations.
-- [ ] Show worker deployment health in the Settings/Operations panel.
-- [ ] Add tests for stale worker heartbeat and dead-letter visibility.
+- [x] Add heartbeat/lease metadata for worker CLI runs.
+- [x] Expose latest worker run, queue depth, retry count, and dead-letter count through backend operations.
+- [x] Show worker deployment health in the Settings/Operations panel.
+- [x] Add tests for stale worker heartbeat and dead-letter visibility.
 
 ### Task 5: External Scanner And Knowledge Platform Live Handoff
 

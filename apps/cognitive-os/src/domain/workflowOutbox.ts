@@ -108,8 +108,13 @@ export interface WorkflowOutboxWorkerRun {
   id: string;
   status: WorkflowOutboxWorkerRunStatus;
   triggeredBy: string;
+  workerId?: string;
   startedAt: string;
+  heartbeatAt?: string;
+  leaseExpiresAt?: string;
   completedAt: string;
+  queueDepthAtStart?: number;
+  queueDepthAtEnd?: number;
   processedCount: number;
   succeededCount: number;
   failedCount: number;

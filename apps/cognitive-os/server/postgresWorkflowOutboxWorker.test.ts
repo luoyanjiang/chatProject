@@ -90,9 +90,14 @@ describe('Postgres workflow outbox worker', () => {
     expect(result.processedCount).toBe(2);
     expect(result.run).toMatchObject({
       failedCount: 1,
+      heartbeatAt: now,
       id: 'worker-run-2026-05-25T13-05-00-000Z',
+      leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+      queueDepthAtEnd: 0,
+      queueDepthAtStart: 2,
       succeededCount: 1,
       triggeredBy: 'worker-pg',
+      workerId: 'worker-pg',
     });
     expect(result.items).toEqual([
       expect.objectContaining({
@@ -121,7 +126,13 @@ describe('Postgres workflow outbox worker', () => {
       'workflow_outbox_worker_runs',
       'worker-run-2026-05-25T13-05-00-000Z',
     ]);
-    expect((client.calls[3].params[4] as { failedCount: number }).failedCount).toBe(1);
+    expect(client.calls[3].params[4]).toMatchObject({
+      failedCount: 1,
+      heartbeatAt: now,
+      leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+      queueDepthAtStart: 2,
+      workerId: 'worker-pg',
+    });
   });
 
   it('runs a one-shot CLI command with env-like options and closes the Postgres client', async () => {

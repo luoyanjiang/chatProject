@@ -115,6 +115,17 @@ export interface ProjectStatusOperationsEntry {
   nextAction: string;
 }
 
+export interface WorkflowWorkerDeploymentSummary {
+  activeLeaseCount: number;
+  deadLetterCount: number;
+  health: WorkerOperationsHealth;
+  latestHeartbeatAt?: string;
+  latestWorkerId?: string;
+  queueDepth: number;
+  retryCount: number;
+  staleWorkerCount: number;
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -125,6 +136,7 @@ export interface WorkerOperationsOverview {
   approvalQueue: WorkerOperationsApprovalRequest[];
   latestBackendCycle?: BackendWorkerCycleRun;
   latestOutboxRun?: WorkflowOutboxWorkerRun;
+  workflowWorkerDeployment: WorkflowWorkerDeploymentSummary;
   connectorSummary: ProjectManagementConnectorJobSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
@@ -820,6 +832,55 @@ const buildInnovationSummary = ({
   },
 });
 
+const workerHeartbeatStaleAfterMs = 10 * 60 * 1000;
+
+const latestWorkflowWorkerRun = (runs: WorkflowOutboxWorkerRun[]) =>
+  [...runs].sort((left, right) => {
+    const leftTime = left.heartbeatAt ?? left.completedAt ?? left.startedAt;
+    const rightTime = right.heartbeatAt ?? right.completedAt ?? right.startedAt;
+
+    return rightTime.localeCompare(leftTime);
+  })[0];
+
+const buildWorkflowWorkerDeploymentSummary = ({
+  deadLetterCount,
+  health,
+  now,
+  retryCount,
+  workflowOutboxItems,
+  workflowOutboxWorkerRuns,
+}: {
+  deadLetterCount: number;
+  health: WorkerOperationsHealth;
+  now: string;
+  retryCount: number;
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+}): WorkflowWorkerDeploymentSummary => {
+  const latestRun = latestWorkflowWorkerRun(workflowOutboxWorkerRuns);
+  const latestHeartbeatAt = latestRun?.heartbeatAt ?? latestRun?.completedAt ?? latestRun?.startedAt;
+  const staleWorkerCount = workflowOutboxWorkerRuns.filter((run) => {
+    const heartbeatAt = run.heartbeatAt ?? run.completedAt ?? run.startedAt;
+
+    return Date.parse(heartbeatAt) <= Date.parse(now) - workerHeartbeatStaleAfterMs;
+  }).length;
+  const activeLeaseCount = workflowOutboxWorkerRuns.filter(
+    (run) => !!run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(now),
+  ).length;
+  const queueDepth = workflowOutboxItems.filter((item) => item.status !== 'succeeded').length;
+
+  return {
+    activeLeaseCount,
+    deadLetterCount,
+    health: staleWorkerCount > 0 && health === 'healthy' ? 'attention' : health,
+    latestHeartbeatAt,
+    latestWorkerId: latestRun?.workerId ?? latestRun?.triggeredBy,
+    queueDepth,
+    retryCount,
+    staleWorkerCount,
+  };
+};
+
 export function buildWorkerOperationsOverview({
   actions = [],
   auditEvents = [],
@@ -908,6 +969,14 @@ export function buildWorkerOperationsOverview({
     approvalQueue: buildApprovalQueue(workflowOutboxItems),
     latestBackendCycle: backendWorkerCycles[0],
     latestOutboxRun: workflowOutboxWorkerRuns[0],
+    workflowWorkerDeployment: buildWorkflowWorkerDeploymentSummary({
+      deadLetterCount: outboxSummary.deadLetter,
+      health,
+      now,
+      retryCount: dueOutboxRetryCount,
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns,
+    }),
     connectorSummary,
     agentRuntimeSummary,
     resourceMutationSummary,

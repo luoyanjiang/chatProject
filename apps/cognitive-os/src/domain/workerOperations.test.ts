@@ -96,7 +96,26 @@ describe('worker operations overview', () => {
       connectorJobs: [connectorJob],
       now: '2026-05-21T12:08:00.000Z',
       workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
-      workflowOutboxWorkerRuns: [],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-stale',
+          auditTrail: [],
+          blockedCount: 0,
+          completedAt: '2026-05-21T11:50:00.000Z',
+          failedCount: 0,
+          heartbeatAt: '2026-05-21T11:50:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-21T11:55:00.000Z',
+          processedCount: 0,
+          queueDepthAtEnd: 3,
+          queueDepthAtStart: 4,
+          startedAt: '2026-05-21T11:50:00.000Z',
+          status: 'idle',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
       agentRuntimeRuns: [
         {
           id: 'agent-run-daily-summary',
@@ -156,6 +175,15 @@ describe('worker operations overview', () => {
     expect(overview.connectorSummary.retryable).toBe(1);
     expect(overview.nextRetryAt).toBe('2026-05-21T12:07:00.000Z');
     expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
+    expect(overview.workflowWorkerDeployment).toMatchObject({
+      deadLetterCount: 1,
+      health: 'critical',
+      latestHeartbeatAt: '2026-05-21T11:50:00.000Z',
+      latestWorkerId: 'outbox-worker-a',
+      queueDepth: 3,
+      retryCount: 1,
+      staleWorkerCount: 1,
+    });
     expect(overview.agentRuntimeSummary).toMatchObject({
       total: 2,
       succeeded: 1,

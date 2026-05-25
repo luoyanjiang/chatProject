@@ -19,6 +19,7 @@ export interface PostgresWorkflowOutboxWorkerBatchOptions {
   workerId: string;
   now: string;
   limit: number;
+  leaseSeconds?: number;
   defaultOutcome?: WorkflowOutboxWorkerOutcome;
   outcomesByIdempotencyKey?: Record<string, WorkflowOutboxWorkerOutcome>;
 }
@@ -66,10 +67,14 @@ const asQueuedForExecution = (item: WorkflowOutboxItem): WorkflowOutboxItem => (
   nextAttemptAt: undefined,
 });
 
+const addSeconds = (isoString: string, seconds: number) =>
+  new Date(Date.parse(isoString) + seconds * 1000).toISOString();
+
 export async function runPostgresWorkflowOutboxWorkerBatch({
   client,
   defaultOutcome,
   limit,
+  leaseSeconds = 300,
   now,
   outcomesByIdempotencyKey,
   tenantId,
@@ -118,11 +123,19 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
     persistedItems.push(persisted);
   }
 
+  const runWithDeploymentMetadata: WorkflowOutboxWorkerRun = {
+    ...batch.run,
+    heartbeatAt: now,
+    leaseExpiresAt: addSeconds(now, leaseSeconds),
+    queueDepthAtEnd: 0,
+    queueDepthAtStart: claimedItems.length,
+    workerId,
+  };
   const persistedRun = await persistPostgresResourceRow<WorkflowOutboxWorkerRun>({
     client,
     now,
     resourceId: batch.run.id,
-    row: batch.run,
+    row: runWithDeploymentMetadata,
     tableName: 'workflow_outbox_worker_runs',
     tenantId,
     workspaceId,
@@ -139,6 +152,7 @@ export async function runPostgresWorkflowOutboxWorkerCommand({
   connectClient = createPgMigrationClient,
   databaseUrl = process.env.DATABASE_URL,
   defaultOutcome,
+  leaseSeconds = Number(process.env.OUTBOX_WORKER_LEASE_SECONDS ?? 300),
   limit = Number(process.env.OUTBOX_WORKER_LIMIT ?? 25),
   now = new Date().toISOString(),
   outcomesByIdempotencyKey,
@@ -160,6 +174,7 @@ export async function runPostgresWorkflowOutboxWorkerCommand({
     return await runPostgresWorkflowOutboxWorkerBatch({
       client,
       defaultOutcome,
+      leaseSeconds,
       limit,
       now,
       outcomesByIdempotencyKey,

@@ -25,6 +25,7 @@ import {
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
@@ -3137,6 +3138,51 @@ describe('cognitive os backend service', () => {
       status: 'Suggested',
       title: '运行验证实验：验证假设：销售能稳定记录审批结果',
     };
+    const queuedOutbox: WorkflowOutboxItem = {
+      id: 'outbox-project-handoff-worker-telemetry',
+      attempts: 1,
+      createdAt: '2026-05-24T08:50:00.000Z',
+      idempotencyKey: 'project-handoff:idea-roi',
+      kind: 'project_handoff',
+      maxAttempts: 3,
+      payload: {},
+      sourceId: projectPackage.packageId,
+      sourceType: 'ProjectInitiationPackage',
+      status: 'queued',
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system',
+      updatedAt: '2026-05-24T08:50:00.000Z',
+    };
+    const deadLetterOutbox: WorkflowOutboxItem = {
+      ...queuedOutbox,
+      id: 'outbox-knowledge-sync-dead-letter',
+      deadLetteredAt: '2026-05-24T09:00:00.000Z',
+      idempotencyKey: 'knowledge-sync:idea-roi',
+      kind: 'knowledge_sync',
+      lastErrorMessage: '知识平台回调签名错误',
+      sourceType: 'KnowledgeInteractionRecord',
+      status: 'dead_letter',
+      summary: '同步知识交互记录',
+      targetSystem: 'external-knowledge-base',
+    };
+    const staleWorkerRun: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-stale',
+      auditTrail: [],
+      blockedCount: 0,
+      completedAt: '2026-05-24T08:55:00.000Z',
+      failedCount: 0,
+      heartbeatAt: '2026-05-24T08:55:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-24T09:00:00.000Z',
+      processedCount: 0,
+      queueDepthAtEnd: 2,
+      queueDepthAtStart: 3,
+      startedAt: '2026-05-24T08:55:00.000Z',
+      status: 'idle',
+      succeededCount: 0,
+      triggeredBy: 'manual-resource-outbox-worker',
+      workerId: 'outbox-worker-a',
+    };
     const workspaceSnapshot = {
       ...snapshot,
       actions: [validationAction, ...snapshot.actions],
@@ -3150,6 +3196,8 @@ describe('cognitive os backend service', () => {
         ...snapshot.projectStatuses,
         [idea.id]: 'approved' as const,
       },
+      workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [staleWorkerRun],
     };
     const resourceRepository = new MemoryResourceDatabaseAdapter({
       now: () => '2026-05-24T09:10:00.000Z',
@@ -3176,11 +3224,18 @@ describe('cognitive os backend service', () => {
           suggested: number;
           total: number;
         };
+        workflowWorkerDeployment: {
+          deadLetterCount: number;
+          latestHeartbeatAt?: string;
+          latestWorkerId?: string;
+          queueDepth: number;
+          staleWorkerCount: number;
+        };
       };
     }>(response);
 
     expect(payload.overview).toMatchObject({
-      health: 'attention',
+      health: 'critical',
       projectStatusSummary: {
         callbackOverdue: 1,
         syncedProjects: 1,
@@ -3190,13 +3245,24 @@ describe('cognitive os backend service', () => {
         suggested: 1,
         total: 1,
       },
+      workflowWorkerDeployment: {
+        deadLetterCount: 1,
+        latestHeartbeatAt: '2026-05-24T08:55:00.000Z',
+        latestWorkerId: 'outbox-worker-a',
+        queueDepth: 2,
+        staleWorkerCount: 1,
+      },
     });
-    expect(payload.overview?.failureSignals).toEqual([
+    expect(payload.overview?.failureSignals).toEqual(expect.arrayContaining([
       expect.objectContaining({
         id: `project-status-overdue-${acceptedJob.id}`,
         source: 'project_status',
       }),
-    ]);
+      expect.objectContaining({
+        id: 'outbox-knowledge-sync-dead-letter',
+        source: 'workflow_outbox',
+      }),
+    ]));
   });
 
   it('requires valid signatures for project management status callbacks when configured', async () => {

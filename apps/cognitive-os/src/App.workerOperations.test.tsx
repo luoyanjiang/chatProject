@@ -9,6 +9,7 @@ import { buildIdeaResearchDossier } from './domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
 import type { ActionItem } from './domain/types';
 import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
 
 describe('App worker operations panel', () => {
   beforeEach(() => {
@@ -150,6 +151,79 @@ describe('App worker operations panel', () => {
     expect(screen.getByText(`调研任务 ${task.id}`)).toBeTruthy();
     expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
     expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();
+  });
+
+  it('shows workflow worker deployment telemetry in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const staleWorkerRun: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-stale',
+      auditTrail: [],
+      blockedCount: 0,
+      completedAt: '2026-05-24T07:40:00.000Z',
+      failedCount: 0,
+      heartbeatAt: '2026-05-24T07:40:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-24T07:45:00.000Z',
+      processedCount: 0,
+      queueDepthAtEnd: 3,
+      queueDepthAtStart: 4,
+      startedAt: '2026-05-24T07:40:00.000Z',
+      status: 'idle',
+      succeededCount: 0,
+      triggeredBy: 'manual-outbox-worker',
+      workerId: 'outbox-worker-a',
+    };
+    const queuedOutbox: WorkflowOutboxItem = {
+      id: 'outbox-project-handoff-worker-telemetry',
+      attempts: 1,
+      createdAt: '2026-05-24T07:30:00.000Z',
+      idempotencyKey: 'project-handoff:idea-roi',
+      kind: 'project_handoff',
+      maxAttempts: 3,
+      payload: {},
+      sourceId: 'pip-idea-roi',
+      sourceType: 'ProjectInitiationPackage',
+      status: 'queued',
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system',
+      updatedAt: '2026-05-24T07:30:00.000Z',
+    };
+    const deadLetterOutbox: WorkflowOutboxItem = {
+      ...queuedOutbox,
+      id: 'outbox-knowledge-sync-dead-letter',
+      deadLetteredAt: '2026-05-24T07:50:00.000Z',
+      idempotencyKey: 'knowledge-sync:idea-roi',
+      kind: 'knowledge_sync',
+      lastErrorMessage: '知识平台回调签名错误',
+      sourceType: 'KnowledgeInteractionRecord',
+      status: 'dead_letter',
+      summary: '同步知识交互记录',
+      targetSystem: 'external-knowledge-base',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+        workflowOutboxWorkerRuns: [staleWorkerRun],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('后台运营总览')).toBeTruthy();
+    expect(screen.getByText('最新 Worker')).toBeTruthy();
+    expect(screen.getAllByText('outbox-worker-a').length).toBeGreaterThan(0);
+    expect(screen.getByText('Worker 心跳')).toBeTruthy();
+    expect(screen.getAllByText('2026-05-24T07:40:00.000Z').length).toBeGreaterThan(0);
+    expect(screen.getByText('过期 Worker')).toBeTruthy();
+    expect(screen.getByText('队列 4 → 3')).toBeTruthy();
+    expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
   });
 
   it('shows Agent Runtime research artifact summaries in operations', async () => {

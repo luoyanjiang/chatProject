@@ -9942,6 +9942,26 @@ function ConnectorJobsView({
             <span>最近 Cycle</span>
             <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
           </div>
+          <div>
+            <span>Outbox 队列深度</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.queueDepth}</strong>
+          </div>
+          <div>
+            <span>最新 Worker</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.latestWorkerId ?? '无'}</strong>
+          </div>
+          <div>
+            <span>Worker 心跳</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.latestHeartbeatAt ?? '无'}</strong>
+          </div>
+          <div>
+            <span>过期 Worker</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.staleWorkerCount}</strong>
+          </div>
+          <div>
+            <span>活跃 Lease</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.activeLeaseCount}</strong>
+          </div>
         </div>
         <div className="connector-job-summary worker-summary validation-action-summary">
           <div>
@@ -10706,6 +10726,10 @@ function ConnectorJobsView({
                     <span>成功 {run.succeededCount}</span>
                     <span>失败 {run.failedCount}</span>
                     <span>阻塞 {run.blockedCount}</span>
+                    <span>Worker {run.workerId ?? run.triggeredBy}</span>
+                    <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
+                    <span>Lease {run.leaseExpiresAt ?? '无'}</span>
+                    <span>队列 {run.queueDepthAtStart ?? 0} → {run.queueDepthAtEnd ?? 0}</span>
                     <span>完成 {run.completedAt}</span>
                   </div>
                   <div className="connector-job-list">
