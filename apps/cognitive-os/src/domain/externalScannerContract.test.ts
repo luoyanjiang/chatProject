@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildExternalScannerJob } from './channelInsights';
 import {
+  buildExternalScannerBlockedSourceAudit,
+  buildExternalScannerSourcePreflightDecision,
   downgradeExternalScannerResultPacketV2,
   evaluateExternalScannerSourcePolicy,
+  externalScannerBlockedSourceAuditExample,
   externalScannerResultPacketV2Example,
   externalScannerResultPacketV2JsonSchema,
+  externalScannerSourcePreflightExample,
   isExternalScannerResultPacketV2,
 } from './externalScannerContract';
 import type { ExternalInformationSource, ExternalScannerResultPacketV2 } from './types';
@@ -76,6 +80,43 @@ describe('external scanner production contract', () => {
     );
   });
 
+  it('builds source preflight and blocked audit packets before scanner dispatch', () => {
+    const blockedSource: ExternalInformationSource = {
+      ...baseSource,
+      contentLicense: 'restricted',
+      legalBasis: 'public_low_risk',
+      riskFlags: ['paid_content'],
+      robotsStatus: 'disallowed',
+    };
+
+    const decision = buildExternalScannerSourcePreflightDecision({
+      evaluatedAt: '2026-05-25T10:00:00.000Z',
+      source: blockedSource,
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+    const audit = buildExternalScannerBlockedSourceAudit({
+      actor: 'external-scanner-service',
+      createdAt: '2026-05-25T10:00:01.000Z',
+      decision,
+    });
+
+    expect(decision).toMatchObject({
+      schemaVersion: 'external-scanner.source-preflight.v1',
+      allowedOperations: [],
+      gate: 'blocked',
+      idempotencyKey: 'external-scanner-preflight:tenant-acme:ws-1:source-market-report:2026-05-25',
+      riskFlags: ['paid_content'],
+    });
+    expect(audit).toMatchObject({
+      schemaVersion: 'external-scanner.blocked-source-audit.v1',
+      action: 'external_scanner.source_blocked',
+      decisionId: decision.id,
+      idempotencyKey: 'external-scanner-blocked-source:tenant-acme:ws-1:source-market-report:2026-05-25',
+      sourceId: blockedSource.id,
+    });
+  });
+
   it('validates result packet v2 and downgrades it to the existing gateway packet', () => {
     const packet: ExternalScannerResultPacketV2 = {
       schemaVersion: 'external-scanner.result.v2',
@@ -143,5 +184,14 @@ describe('external scanner production contract', () => {
     expect(externalScannerResultPacketV2JsonSchema.properties.sourcePolicy.required).toEqual(['gate', 'reason']);
     expect(externalScannerResultPacketV2JsonSchema.properties.riskFlags.items.enum).toContain('anti_crawl');
     expect(isExternalScannerResultPacketV2(externalScannerResultPacketV2Example)).toBe(true);
+    expect(externalScannerSourcePreflightExample).toMatchObject({
+      schemaVersion: 'external-scanner.source-preflight.v1',
+      gate: 'approved',
+      permissionScope: 'channel:channel-sales',
+    });
+    expect(externalScannerBlockedSourceAuditExample).toMatchObject({
+      schemaVersion: 'external-scanner.blocked-source-audit.v1',
+      action: 'external_scanner.source_blocked',
+    });
   });
 });

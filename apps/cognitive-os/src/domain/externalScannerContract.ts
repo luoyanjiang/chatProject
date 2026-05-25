@@ -173,6 +173,45 @@ export interface ExternalScannerSourcePolicyDecision {
   reason: string;
 }
 
+export type ExternalScannerPreflightAllowedOperation = 'scan' | 'metadata_only';
+
+export interface ExternalScannerSourcePreflightDecision {
+  schemaVersion: 'external-scanner.source-preflight.v1';
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  sourceId: string;
+  channelId: string;
+  sourceUrl: string;
+  evaluatedAt: string;
+  gate: ExternalScannerSourcePolicyGate;
+  reason: string;
+  legalBasis: ExternalScannerResultPacketV2['legalBasis'];
+  robotsStatus: ExternalScannerResultPacketV2['robotsStatus'];
+  contentLicense: ExternalScannerResultPacketV2['contentLicense'];
+  riskFlags: ExternalScannerRiskFlag[];
+  permissionScope: string;
+  allowedOperations: ExternalScannerPreflightAllowedOperation[];
+  idempotencyKey: string;
+}
+
+export interface ExternalScannerBlockedSourceAudit {
+  schemaVersion: 'external-scanner.blocked-source-audit.v1';
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  sourceId: string;
+  channelId: string;
+  action: 'external_scanner.source_blocked';
+  actor: string;
+  decisionId: string;
+  reason: string;
+  riskFlags: ExternalScannerRiskFlag[];
+  permissionScope: string;
+  createdAt: string;
+  idempotencyKey: string;
+}
+
 const legalReviewRiskFlags = new Set<ExternalScannerRiskFlag>(['personal_data', 'competitive_sensitive']);
 const blockedRiskFlags = new Set<ExternalScannerRiskFlag>([
   'anti_crawl',
@@ -182,6 +221,37 @@ const blockedRiskFlags = new Set<ExternalScannerRiskFlag>([
 ]);
 
 const hasAny = <T>(items: T[] = [], candidates: Set<T>) => items.some((item) => candidates.has(item));
+
+const compactDate = (value: string) => value.slice(0, 10);
+
+const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const defaultLegalBasis = (source: ExternalInformationSource): ExternalScannerResultPacketV2['legalBasis'] => {
+  if (source.type === 'rss') {
+    return 'rss';
+  }
+
+  if (source.type === 'manual') {
+    return 'manual_upload';
+  }
+
+  return source.trustLevel === 'verified' ? 'authorized_source' : 'public_low_risk';
+};
+
+const defaultRobotsStatus = (source: ExternalInformationSource): ExternalScannerResultPacketV2['robotsStatus'] =>
+  source.type === 'newsletter' || source.type === 'manual' || source.type === 'rss' ? 'not_applicable' : 'allowed';
+
+const defaultContentLicense = (source: ExternalInformationSource): ExternalScannerResultPacketV2['contentLicense'] =>
+  source.trustLevel === 'verified' ? 'open' : 'unknown';
+
+const allowedOperationsByGate: Record<
+  ExternalScannerSourcePolicyGate,
+  ExternalScannerPreflightAllowedOperation[]
+> = {
+  approved: ['scan'],
+  blocked: [],
+  requires_legal_review: ['metadata_only'],
+};
 
 export function evaluateExternalScannerSourcePolicy(source: ExternalInformationSource): ExternalScannerSourcePolicyDecision {
   const riskFlags = source.riskFlags ?? [];
@@ -215,6 +285,104 @@ export function evaluateExternalScannerSourcePolicy(source: ExternalInformationS
     reason: source.sourcePolicyReason ?? '信息源符合授权、robots、许可和风险策略。',
   };
 }
+
+export function buildExternalScannerSourcePreflightDecision({
+  evaluatedAt,
+  source,
+  tenantId,
+  workspaceId,
+}: {
+  evaluatedAt: string;
+  source: ExternalInformationSource;
+  tenantId: string;
+  workspaceId: string;
+}): ExternalScannerSourcePreflightDecision {
+  const policy = evaluateExternalScannerSourcePolicy(source);
+
+  return {
+    schemaVersion: 'external-scanner.source-preflight.v1',
+    id: `external-scanner-preflight-${compactId(source.id)}-${compactId(evaluatedAt)}`,
+    tenantId,
+    workspaceId,
+    sourceId: source.id,
+    channelId: source.channelId,
+    sourceUrl: source.url,
+    evaluatedAt,
+    gate: policy.gate,
+    reason: policy.reason,
+    legalBasis: source.legalBasis ?? defaultLegalBasis(source),
+    robotsStatus: source.robotsStatus ?? defaultRobotsStatus(source),
+    contentLicense: source.contentLicense ?? defaultContentLicense(source),
+    riskFlags: source.riskFlags ?? [],
+    permissionScope: `channel:${source.channelId}`,
+    allowedOperations: allowedOperationsByGate[policy.gate],
+    idempotencyKey: `external-scanner-preflight:${tenantId}:${workspaceId}:${source.id}:${compactDate(evaluatedAt)}`,
+  };
+}
+
+export function buildExternalScannerBlockedSourceAudit({
+  actor,
+  createdAt,
+  decision,
+}: {
+  actor: string;
+  createdAt: string;
+  decision: ExternalScannerSourcePreflightDecision;
+}): ExternalScannerBlockedSourceAudit {
+  return {
+    schemaVersion: 'external-scanner.blocked-source-audit.v1',
+    id: `external-scanner-blocked-source-${compactId(decision.sourceId)}-${compactId(createdAt)}`,
+    tenantId: decision.tenantId,
+    workspaceId: decision.workspaceId,
+    sourceId: decision.sourceId,
+    channelId: decision.channelId,
+    action: 'external_scanner.source_blocked',
+    actor,
+    decisionId: decision.id,
+    reason: decision.reason,
+    riskFlags: decision.riskFlags,
+    permissionScope: decision.permissionScope,
+    createdAt,
+    idempotencyKey: `external-scanner-blocked-source:${decision.tenantId}:${decision.workspaceId}:${decision.sourceId}:${compactDate(createdAt)}`,
+  };
+}
+
+export const externalScannerSourcePreflightExample = {
+  schemaVersion: 'external-scanner.source-preflight.v1',
+  id: 'external-scanner-preflight-source-market-report-2026-05-25T10-00-00-000Z',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  sourceId: 'source-market-report',
+  channelId: 'channel-sales',
+  sourceUrl: 'https://example.com/report',
+  evaluatedAt: '2026-05-25T10:00:00.000Z',
+  gate: 'approved',
+  reason: '信息源符合授权、robots、许可和风险策略。',
+  legalBasis: 'official_api',
+  robotsStatus: 'allowed',
+  contentLicense: 'open',
+  riskFlags: [],
+  permissionScope: 'channel:channel-sales',
+  allowedOperations: ['scan'],
+  idempotencyKey: 'external-scanner-preflight:tenant-acme:ws-1:source-market-report:2026-05-25',
+} satisfies ExternalScannerSourcePreflightDecision;
+
+export const externalScannerBlockedSourceAuditExample = {
+  schemaVersion: 'external-scanner.blocked-source-audit.v1',
+  id: 'external-scanner-blocked-source-source-paid-report-2026-05-25T10-00-01-000Z',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  sourceId: 'source-paid-report',
+  channelId: 'channel-sales',
+  action: 'external_scanner.source_blocked',
+  actor: 'external-scanner-service',
+  decisionId: 'external-scanner-preflight-source-paid-report-2026-05-25T10-00-00-000Z',
+  reason: 'robots disallowed and paid content',
+  riskFlags: ['paid_content'],
+  permissionScope: 'channel:channel-sales',
+  createdAt: '2026-05-25T10:00:01.000Z',
+  idempotencyKey: 'external-scanner-blocked-source:tenant-acme:ws-1:source-paid-report:2026-05-25',
+} satisfies ExternalScannerBlockedSourceAudit;
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');

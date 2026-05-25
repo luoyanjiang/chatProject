@@ -238,6 +238,7 @@ describe('knowledge platform contract', () => {
       status: 'succeeded',
     });
     expect(knowledgePlatformRequestEnvelopeExample.payload).toMatchObject({
+      interactionRecordRef: 'knowledge-interaction-sync-review-idea-roi',
       sourceRefs: ['review:idea-roi'],
     });
   });

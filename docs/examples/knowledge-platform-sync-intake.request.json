@@ -12,6 +12,8 @@
   "occurredAt": "2026-05-25T11:00:00.000Z",
   "payload": {
     "channelId": "channel-sales",
+    "interactionRecordRef": "knowledge-interaction-sync-review-idea-roi",
+    "evidencePackageRefs": ["project-package:pip-idea-roi", "review:review-idea-roi"],
     "sourceRefs": ["review:idea-roi"],
     "ontologyRefs": ["ontology:roi-proof"],
     "summary": "The ROI evidence assistant review produced a reusable validation pattern."

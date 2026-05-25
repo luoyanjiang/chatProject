@@ -86,4 +86,73 @@ describe('external scanner service', () => {
       reloaded.externalScannerJobs.filter((job) => job.status === 'accepted'),
     ).toHaveLength(snapshot.externalInformationSources.filter((source) => source.enabled).length);
   });
+
+  it('runs source preflight and skips blocked sources before posting webhook results', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+    const blockedSource = {
+      ...source!,
+      contentLicense: 'restricted' as const,
+      id: 'source-blocked-paid-report',
+      legalBasis: 'public_low_risk' as const,
+      name: '付费研报镜像',
+      riskFlags: ['paid_content' as const],
+      robotsStatus: 'disallowed' as const,
+      sourcePolicyReason: 'robots disallowed and paid content',
+      url: 'https://example.com/paid-report',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-preflight': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+          externalInformationSources: [blockedSource],
+          externalScannerJobs: [],
+        },
+      },
+      now: () => '2026-05-21T15:01:00.000Z',
+    });
+    const backend = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-05-21T15:01:00.000Z',
+    });
+    const postedCallbacks: string[] = [];
+    const { runExternalScannerServiceCycle } = await import('./externalScannerService');
+
+    const result = await runExternalScannerServiceCycle({
+      backendBaseUrl: 'http://localhost',
+      fetchFn: (input, init) => {
+        if (String(input).includes('/api/external-scanner/webhooks/results')) {
+          postedCallbacks.push(String(init?.body ?? ''));
+        }
+
+        return backend.handle(new Request(input, init));
+      },
+      now: () => '2026-05-21T15:00:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-scanner-preflight',
+    });
+    const reloaded = await store.getSnapshot('ws-scanner-preflight');
+
+    expect(result).toMatchObject({
+      sourceCount: 1,
+      enabledSourceCount: 1,
+      succeededCount: 0,
+      failedCount: 0,
+    });
+    expect(result.preflightDecisions).toEqual([
+      expect.objectContaining({
+        gate: 'blocked',
+        sourceId: 'source-blocked-paid-report',
+      }),
+    ]);
+    expect(result.blockedAudits).toEqual([
+      expect.objectContaining({
+        action: 'external_scanner.source_blocked',
+        sourceId: 'source-blocked-paid-report',
+      }),
+    ]);
+    expect(postedCallbacks).toHaveLength(0);
+    expect(reloaded.externalInformationScanRuns).toHaveLength(0);
+  });
 });

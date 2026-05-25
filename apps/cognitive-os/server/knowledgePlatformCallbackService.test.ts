@@ -91,4 +91,60 @@ describe('knowledge platform callback relay service', () => {
     expect(headers[0].get('x-cognitive-os-timestamp')).toBe('2026-05-24T08:01:00.000Z');
     expect(headers[0].get('x-cognitive-os-signature')).toMatch(/^v1=[a-f0-9]{64}$/);
   });
+
+  it('surfaces idempotent replay responses for callback troubleshooting', async () => {
+    const callback: KnowledgePlatformCallback = {
+      id: 'callback-gap-roi',
+      kind: 'knowledgeGapConfirmed',
+      channelId: 'channel-sales',
+      summary: '知识库确认 ROI 证明材料仍缺少行业样本。',
+      ontologyRefs: ['ontology:roi-proof'],
+      sourceRefs: ['idea:idea-roi'],
+      occurredAt: '2026-05-24T08:00:00.000Z',
+    };
+    let attempt = 0;
+
+    const first = await runKnowledgePlatformCallbackRelay({
+      backendBaseUrl: 'http://127.0.0.1:4180',
+      callback,
+      fetchFn: async () => {
+        attempt += 1;
+
+        return jsonResponse({
+          idempotentReplay: attempt > 1,
+          receipt: {
+            idempotencyKey: 'resource-batch:knowledge-platform-callback:ws-knowledge:callback-gap-roi',
+            replayCount: attempt > 1 ? 1 : 0,
+          },
+        });
+      },
+      workspaceId: 'ws-knowledge',
+    });
+    const second = await runKnowledgePlatformCallbackRelay({
+      backendBaseUrl: 'http://127.0.0.1:4180',
+      callback,
+      fetchFn: async () => {
+        attempt += 1;
+
+        return jsonResponse({
+          idempotentReplay: attempt > 1,
+          receipt: {
+            idempotencyKey: 'resource-batch:knowledge-platform-callback:ws-knowledge:callback-gap-roi',
+            replayCount: attempt > 1 ? 1 : 0,
+          },
+        });
+      },
+      workspaceId: 'ws-knowledge',
+    });
+
+    expect(first.responseBody).toMatchObject({
+      idempotentReplay: false,
+    });
+    expect(second.responseBody).toMatchObject({
+      idempotentReplay: true,
+      receipt: {
+        replayCount: 1,
+      },
+    });
+  });
 });

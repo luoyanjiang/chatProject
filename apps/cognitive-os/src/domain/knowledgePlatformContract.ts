@@ -54,6 +54,8 @@ export interface ReusablePatternRecommendation {
 export interface KnowledgeIntakeSyncRequest {
   channelId?: string;
   opportunityId?: string;
+  interactionRecordRef?: string;
+  evidencePackageRefs?: string[];
   sourceRefs: string[];
   ontologyRefs?: string[];
   summary?: string;
@@ -323,6 +325,8 @@ export const knowledgePlatformRequestEnvelopeExample = {
   occurredAt: '2026-05-25T11:00:00.000Z',
   payload: {
     channelId: 'channel-sales',
+    interactionRecordRef: 'knowledge-interaction-sync-review-idea-roi',
+    evidencePackageRefs: ['project-package:pip-idea-roi', 'review:review-idea-roi'],
     sourceRefs: ['review:idea-roi'],
     ontologyRefs: ['ontology:roi-proof'],
     summary: 'ROI 证据助手复盘产生了可复用验证模式。',

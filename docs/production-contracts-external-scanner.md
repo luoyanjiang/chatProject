@@ -48,9 +48,35 @@ scanner worker 拉取 enabled source 和 queued/dispatched job 后执行扫描�
 
 机器可读交接物：
 
+- Source preflight example: `docs/examples/external-scanner-source-preflight.approved.json`
+- Blocked source audit example: `docs/examples/external-scanner-blocked-source-audit.json`
 - JSON Schema: `docs/contracts/external-scanner-result-v2.schema.json`
 - 成功样例: `docs/examples/external-scanner-result-v2.succeeded.json`
+- 阻断样例: `docs/examples/external-scanner-result-v2.blocked.json`
 - TypeScript guard: `apps/cognitive-os/src/domain/externalScannerContract.ts`
+
+scanner worker 在执行任何抓取前先做 source preflight。`gate=approved` 才允许执行正文抓取并回调 result；`gate=requires_legal_review` 只允许保存低敏元数据和提醒，不进入每日洞察；`gate=blocked` 不得抓取、不回传 signal，只输出 blocked source audit，并由 Cognitive OS 管理员在信息源治理页处理。
+
+```ts
+interface ExternalScannerSourcePreflightDecisionV1 {
+  schemaVersion: 'external-scanner.source-preflight.v1';
+  tenantId: string;
+  workspaceId: string;
+  sourceId: string;
+  channelId: string;
+  sourceUrl: string;
+  evaluatedAt: string;
+  gate: 'approved' | 'requires_legal_review' | 'blocked';
+  reason: string;
+  legalBasis: 'authorized_source' | 'official_api' | 'rss' | 'public_low_risk' | 'manual_upload';
+  robotsStatus: 'allowed' | 'disallowed' | 'unknown' | 'not_applicable';
+  contentLicense: 'open' | 'unknown' | 'restricted' | 'internal';
+  riskFlags: string[];
+  permissionScope: string;
+  allowedOperations: Array<'scan' | 'metadata_only'>;
+  idempotencyKey: string;
+}
+```
 
 ```ts
 interface ExternalScannerResultPacketV2 {
@@ -93,6 +119,7 @@ interface ExternalScannerResultPacketV2 {
 - `approved`：可生成 `ExternalInformationScanRun`、候选 `Signal` 和频道每日洞察素材。
 - 所有 result 必须带 `idempotencyKey`，Cognitive OS 按 key 去重。
 - 所有原始内容只能保存在外部对象存储，Cognitive OS 保存 `rawContentRefs`。
+- reference scanner client 已实现 preflight：blocked source 不调用 `/api/external-scanner/webhooks/results`，只返回 blocked audit packet，避免把合规风险带入 Cognitive OS 主流程。
 
 ## 7. 运营能力
 

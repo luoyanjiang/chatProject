@@ -15,6 +15,7 @@
 - Interaction Record JSON Schema: `docs/contracts/knowledge-interaction-record-v2.schema.json`
 - Request example: `docs/examples/knowledge-platform-sync-intake.request.json`
 - Callback example: `docs/examples/knowledge-platform-callback.ontology-conflict.json`
+- Callback replay response example: `docs/examples/knowledge-platform-callback.replay-response.json`
 - Interaction example: `docs/examples/knowledge-interaction-record-v2.outbound-sync.json`
 - TypeScript contract: `apps/cognitive-os/src/domain/knowledgePlatformContract.ts`
 
@@ -49,6 +50,8 @@ interface KnowledgePlatformRequestEnvelope<T> {
 - `recommendReusablePatterns`：返回可复用业务模式、服务蓝图、实施模板。
 - `syncKnowledgeIntake`：把复盘、项目交付、频道知识包同步到知识平台 intake。
 - `recordInteraction`：只记录交互流水，不触发知识 intake。
+- `syncKnowledgeIntake.payload.interactionRecordRef` 必须指向 Cognitive OS 侧的 `KnowledgeInteractionRecordV2`，方便知识平台回传 `intakeAccepted/intakeRejected` 时对齐原始意图、权限范围和证据链。
+- `syncKnowledgeIntake.payload.evidencePackageRefs` 用于引用立项包、项目交付文档、复盘包等证据容器；知识平台只按权限标签读取对应可见内容。
 
 ## 3. Knowledge Platform -> Cognitive OS
 
@@ -138,5 +141,6 @@ interface KnowledgeInteractionRecordV2 {
 
 - 请求和 callback 都必须支持 HMAC timestamp 签名。
 - 所有写入类操作必须支持 `idempotencyKey`。
+- 重复 callback 返回 `idempotentReplay=true` 和原始/最近 receipt，知识平台应把它视为成功确认，不要无限重试。
 - 知识平台返回内容必须携带权限标签和 source refs。
 - 知识平台 callback 不能直接改变 Idea/项目状态，只能生成 Signal、Action、blocker、知识交互记录或待审批项。

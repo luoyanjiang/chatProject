@@ -74,10 +74,10 @@
 - Modify: `apps/cognitive-os/server/knowledgePlatformCallbackService.ts`
 - Test: existing scanner and knowledge callback tests
 
-- [ ] Add contract examples for source preflight, blocked source audit, and scanner result v2 callback.
-- [ ] Add callback replay/idempotency tests.
-- [ ] Add knowledge intake sync example records with permission scope and interaction record references.
-- [ ] Keep scanner and knowledge ontology computation outside Cognitive OS.
+- [x] Add contract examples for source preflight, blocked source audit, and scanner result v2 callback.
+- [x] Add callback replay/idempotency tests.
+- [x] Add knowledge intake sync example records with permission scope and interaction record references.
+- [x] Keep scanner and knowledge ontology computation outside Cognitive OS.
 
 ### Execution Order
 
