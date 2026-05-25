@@ -45,6 +45,90 @@ export interface ProjectManagementStatusCallback {
   }>;
 }
 
+const projectManagementTargetSystemValues = ['generic', 'plane', 'linear', 'jira', 'feishu'] as const;
+const projectManagementStatusCallbackStatusValues = [
+  'created',
+  'in_progress',
+  'launched',
+  'measuring',
+  'needs_review',
+  'blocked',
+  'failed',
+] as const;
+const projectManagementExternalItemStatusValues = ['todo', 'in_progress', 'done', 'blocked'] as const;
+
+export const projectManagementStatusCallbackJsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'https://cognitive-os.local/contracts/project-management-status-callback.schema.json',
+  title: 'Project Management Status Callback',
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'targetSystem', 'projectPackageId', 'status', 'occurredAt'],
+  properties: {
+    id: { type: 'string', minLength: 1 },
+    targetSystem: { type: 'string', enum: projectManagementTargetSystemValues },
+    projectPackageId: { type: 'string', minLength: 1 },
+    externalProjectId: { type: 'string', minLength: 1 },
+    status: { type: 'string', enum: projectManagementStatusCallbackStatusValues },
+    summary: { type: 'string' },
+    occurredAt: { type: 'string', format: 'date-time' },
+    externalItemStatuses: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['externalKey', 'status'],
+        properties: {
+          externalKey: { type: 'string', minLength: 1 },
+          externalId: { type: 'string', minLength: 1 },
+          status: { type: 'string', enum: projectManagementExternalItemStatusValues },
+          blockedReason: { type: 'string' },
+        },
+      },
+    },
+    externalDocumentIds: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['externalKey', 'externalId'],
+        properties: {
+          externalKey: { type: 'string', minLength: 1 },
+          externalId: { type: 'string', minLength: 1 },
+        },
+      },
+    },
+  },
+} as const;
+
+export const projectManagementStatusCallbackExample = {
+  id: 'jira-status-pip-idea-roi-2026-05-25',
+  targetSystem: 'jira',
+  projectPackageId: 'pip-idea-roi',
+  externalProjectId: 'COPS-1024',
+  status: 'needs_review',
+  summary: 'Jira issues are done and the project is ready for post-launch review.',
+  occurredAt: '2026-05-25T12:00:00.000Z',
+  externalItemStatuses: [
+    {
+      externalKey: 'work-order-idea-roi-1',
+      externalId: 'COPS-1025',
+      status: 'done',
+    },
+    {
+      externalKey: 'work-order-idea-roi-2',
+      externalId: 'COPS-1026',
+      status: 'in_progress',
+    },
+  ],
+  externalDocumentIds: [
+    {
+      externalKey: 'project-requirements-idea-roi',
+      externalId: 'COPS-1024#description',
+    },
+  ],
+} satisfies ProjectManagementStatusCallback;
+
 export interface ProjectManagementStatusCallbackResult {
   auditEvent: AuditEvent;
   effects: WorkflowEffect[];

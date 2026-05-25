@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-os.local/contracts/project-management-status-callback.schema.json",
+  "title": "Project Management Status Callback",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "targetSystem", "projectPackageId", "status", "occurredAt"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "targetSystem": { "type": "string", "enum": ["generic", "plane", "linear", "jira", "feishu"] },
+    "projectPackageId": { "type": "string", "minLength": 1 },
+    "externalProjectId": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["created", "in_progress", "launched", "measuring", "needs_review", "blocked", "failed"]
+    },
+    "summary": { "type": "string" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "externalItemStatuses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["externalKey", "status"],
+        "properties": {
+          "externalKey": { "type": "string", "minLength": 1 },
+          "externalId": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["todo", "in_progress", "done", "blocked"] },
+          "blockedReason": { "type": "string" }
+        }
+      }
+    },
+    "externalDocumentIds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["externalKey", "externalId"],
+        "properties": {
+          "externalKey": { "type": "string", "minLength": 1 },
+          "externalId": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

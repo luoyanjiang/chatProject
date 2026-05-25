@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
-import { applyProjectManagementStatusCallback, type ProjectManagementStatusCallback } from './projectManagementStatusCallback';
+import {
+  applyProjectManagementStatusCallback,
+  projectManagementStatusCallbackExample,
+  projectManagementStatusCallbackJsonSchema,
+  type ProjectManagementStatusCallback,
+} from './projectManagementStatusCallback';
 import {
   buildProductionPipeline,
   buildProductionWorkOrders,
@@ -97,6 +102,37 @@ describe('project management status callback', () => {
     expect(result.auditEvent).toMatchObject({
       action: 'project_management.status_callback_received',
       targetId: job.id,
+    });
+  });
+
+  it('publishes a machine-readable status callback schema and Jira-compatible example', () => {
+    expect(projectManagementStatusCallbackJsonSchema.required).toEqual([
+      'id',
+      'targetSystem',
+      'projectPackageId',
+      'status',
+      'occurredAt',
+    ]);
+    expect(projectManagementStatusCallbackJsonSchema.properties.targetSystem.enum).toContain('jira');
+    expect(projectManagementStatusCallbackJsonSchema.properties.status.enum).toEqual([
+      'created',
+      'in_progress',
+      'launched',
+      'measuring',
+      'needs_review',
+      'blocked',
+      'failed',
+    ]);
+    expect(projectManagementStatusCallbackJsonSchema.properties.externalItemStatuses.items.properties.status.enum).toEqual([
+      'todo',
+      'in_progress',
+      'done',
+      'blocked',
+    ]);
+    expect(projectManagementStatusCallbackExample).toMatchObject({
+      targetSystem: 'jira',
+      projectPackageId: 'pip-idea-roi',
+      status: 'needs_review',
     });
   });
 });

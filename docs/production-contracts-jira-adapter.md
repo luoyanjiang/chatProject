@@ -59,6 +59,12 @@ Jira webhook 或 polling worker 统一转换为：
 POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 ```
 
+机器可读交接物：
+
+- Callback JSON Schema: `docs/contracts/project-management-status-callback.schema.json`
+- Jira needs-review example: `docs/examples/project-management-status-callback.jira.needs-review.json`
+- TypeScript contract: `apps/cognitive-os/src/domain/projectManagementStatusCallback.ts`
+
 JQL fallback：
 
 ```text
