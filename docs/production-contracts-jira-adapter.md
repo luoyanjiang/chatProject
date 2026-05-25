@@ -71,6 +71,15 @@ JQL fallback：
 project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"
 ```
 
+实现入口：`pollJiraProjectManagementStatusCallbacks()`。
+
+字段要求：
+
+- `fields=key,updated,status,<sourceIdField>`
+- `<sourceIdField>` 来自 `fieldMap.sourceId`，用于把 Jira issue 映射回 Cognitive OS work item 的 `externalKey`。
+- 如果没有配置 `fieldMap.sourceId`，回退使用 Jira issue key 作为 `externalKey`，但只能用于人工排查，不能保证自动更新 work order。
+- 轮询结果统一输出 `ProjectManagementStatusCallback`，再通过 `POST /api/workspaces/:workspaceId/commands/project-management-status-callback` 进入回写链路。
+
 ## 6. 错误分类
 
 | HTTP/场景 | receipt |

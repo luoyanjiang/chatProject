@@ -56,6 +56,22 @@ interface JiraIssueCreateResponse {
   key?: string;
 }
 
+interface JiraSearchIssue {
+  key?: string;
+  fields?: Record<string, unknown>;
+}
+
+interface JiraSearchResponse {
+  issues?: JiraSearchIssue[];
+}
+
+export interface JiraProjectManagementStatusPollingOptions {
+  config: JiraProjectManagementAdapterConfig;
+  externalProjectId?: string;
+  lastSyncAt: string;
+  projectPackageId: string;
+}
+
 const defaultRetryAfterSeconds = 300;
 const defaultIssueTypes = {
   epic: 'Epic',
@@ -76,6 +92,9 @@ const jiraCreatemetaUrl = (config: JiraProjectManagementAdapterConfig) =>
   `${jiraApiBaseUrl(config)}/issue/createmeta?projectKeys=${encodeURIComponent(
     config.projectKey!,
   )}&expand=projects.issuetypes.fields`;
+
+const jiraSearchUrl = (config: JiraProjectManagementAdapterConfig, jql: string, fields: string[]) =>
+  `${jiraApiBaseUrl(config)}/search?jql=${encodeURIComponent(jql)}&fields=${encodeURIComponent(fields.join(','))}`;
 
 const missingJiraConfigFields = (config: JiraProjectManagementAdapterConfig) => {
   const missing: string[] = [];
@@ -497,6 +516,20 @@ const itemStatusByJiraStatusCategory = (statusCategory: string): ProjectManageme
   return 'todo';
 };
 
+const getNestedString = (value: unknown, path: string[]) => {
+  let current = value;
+
+  for (const segment of path) {
+    if (!current || typeof current !== 'object' || Array.isArray(current) || !(segment in current)) {
+      return undefined;
+    }
+
+    current = (current as Record<string, unknown>)[segment];
+  }
+
+  return typeof current === 'string' ? current : undefined;
+};
+
 export function mapJiraIssueUpdateToProjectManagementStatusCallback({
   externalProjectId,
   issueKey,
@@ -530,4 +563,51 @@ export function mapJiraIssueUpdateToProjectManagementStatusCallback({
       },
     ],
   };
+}
+
+export async function pollJiraProjectManagementStatusCallbacks({
+  config,
+  externalProjectId,
+  lastSyncAt,
+  projectPackageId,
+}: JiraProjectManagementStatusPollingOptions): Promise<ProjectManagementStatusCallback[]> {
+  const sourceIdField = config.fieldMap?.sourceId;
+  const fields = ['key', 'updated', 'status', ...(sourceIdField ? [sourceIdField] : [])];
+  const jql = `project = ${config.projectKey} AND labels in ("cognitive-os") AND updated >= "${lastSyncAt}"`;
+  const response = await (config.fetchFn ?? fetch)(jiraSearchUrl(config, jql, fields), {
+    method: 'GET',
+    headers: createJiraHeaders(config),
+  });
+
+  if (!response.ok) {
+    throw new Error(await extractJiraErrorMessage(response));
+  }
+
+  const payload = (await readResponseJson<JiraSearchResponse>(response)) ?? {};
+
+  return (payload.issues ?? [])
+    .filter((issue): issue is JiraSearchIssue & { key: string; fields: Record<string, unknown> } =>
+      typeof issue.key === 'string' && !!issue.fields && typeof issue.fields === 'object' && !Array.isArray(issue.fields),
+    )
+    .map((issue) => {
+      const statusCategory =
+        getNestedString(issue.fields.status, ['statusCategory', 'name']) ??
+        getNestedString(issue.fields.status, ['name']) ??
+        'To Do';
+      const updatedAt = typeof issue.fields.updated === 'string' ? issue.fields.updated : new Date(0).toISOString();
+      const workItemExternalKey =
+        sourceIdField && typeof issue.fields[sourceIdField] === 'string'
+          ? issue.fields[sourceIdField]
+          : issue.key;
+
+      return mapJiraIssueUpdateToProjectManagementStatusCallback({
+        externalProjectId,
+        issueKey: issue.key,
+        projectPackageId,
+        statusCategory,
+        targetSystem: 'jira',
+        updatedAt,
+        workItemExternalKey,
+      });
+    });
 }

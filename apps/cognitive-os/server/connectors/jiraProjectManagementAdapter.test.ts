@@ -9,6 +9,7 @@ import {
 import type { IdeaRecord, ProjectManagementConnectorRequest } from '../../src/domain/types';
 import {
   mapJiraIssueUpdateToProjectManagementStatusCallback,
+  pollJiraProjectManagementStatusCallbacks,
   runJiraProjectManagementAdapter,
   validateJiraProjectManagementAdapterConfig,
 } from './jiraProjectManagementAdapter';
@@ -264,5 +265,97 @@ describe('Jira project management adapter', () => {
         },
       ],
     });
+  });
+
+  it('polls Jira updated issues into project management status callbacks with JQL fallback', async () => {
+    const requests: Array<{ url: string; method: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        method: init?.method ?? 'GET',
+        url: String(input),
+      });
+
+      return new Response(
+        JSON.stringify({
+          issues: [
+            {
+              key: 'COPS-3',
+              fields: {
+                customfield_12000: 'work-order-idea-roi-1',
+                status: {
+                  statusCategory: {
+                    name: 'Done',
+                  },
+                },
+                updated: '2026-05-25T10:20:00.000Z',
+              },
+            },
+            {
+              key: 'COPS-4',
+              fields: {
+                customfield_12000: 'work-order-idea-roi-2',
+                status: {
+                  statusCategory: {
+                    name: 'In Progress',
+                  },
+                },
+                updated: '2026-05-25T10:25:00.000Z',
+              },
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    };
+
+    const callbacks = await pollJiraProjectManagementStatusCallbacks({
+      config: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn,
+        fieldMap: {
+          sourceId: 'customfield_12000',
+        },
+        projectKey: 'COPS',
+      },
+      externalProjectId: 'COPS-1',
+      lastSyncAt: '2026-05-25T09:00:00.000Z',
+      projectPackageId: 'pip-idea-roi',
+    });
+
+    expect(decodeURIComponent(requests[0].url)).toContain(
+      'jql=project = COPS AND labels in ("cognitive-os") AND updated >= "2026-05-25T09:00:00.000Z"',
+    );
+    expect(decodeURIComponent(requests[0].url)).toContain('fields=key,updated,status,customfield_12000');
+    expect(callbacks).toEqual([
+      expect.objectContaining({
+        id: 'jira-status-COPS-3-2026-05-25T10-20-00-000Z',
+        externalItemStatuses: [
+          {
+            externalId: 'COPS-3',
+            externalKey: 'work-order-idea-roi-1',
+            status: 'done',
+          },
+        ],
+        status: 'measuring',
+      }),
+      expect.objectContaining({
+        id: 'jira-status-COPS-4-2026-05-25T10-25-00-000Z',
+        externalItemStatuses: [
+          {
+            externalId: 'COPS-4',
+            externalKey: 'work-order-idea-roi-2',
+            status: 'in_progress',
+          },
+        ],
+        status: 'in_progress',
+      }),
+    ]);
   });
 });
