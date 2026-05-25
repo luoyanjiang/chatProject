@@ -59,6 +59,15 @@ export interface PostgresOutboxDeadLetterOptions {
   now: string;
 }
 
+export interface PostgresOutboxFailureOptions {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+  itemId: string;
+  errorMessage: string;
+  now: string;
+}
+
 export interface PostgresResourceSeedOptions {
   client: PostgresQueryClient;
   database: CognitiveOsResourceDatabase;
@@ -72,6 +81,10 @@ export interface PostgresResourceSeedResult {
 }
 
 const defaultTenantId = 'default';
+const workflowOutboxRetryDelaySeconds = 300;
+
+const addSeconds = (isoString: string, seconds: number) =>
+  new Date(Date.parse(isoString) + seconds * 1000).toISOString();
 
 export function buildPostgresProductionMigrations(): PostgresProductionMigration[] {
   return [
@@ -427,6 +440,73 @@ WHERE tenant_id = $1
 RETURNING row_data
     `.trim(),
     [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now],
+  );
+
+  return result.rows[0] ? rowData(result.rows[0]) : undefined;
+}
+
+export async function markPostgresWorkflowOutboxFailure({
+  client,
+  errorMessage,
+  itemId,
+  now,
+  tenantId,
+  workspaceId,
+}: PostgresOutboxFailureOptions): Promise<WorkflowOutboxItem | undefined> {
+  const nextAttemptAt = addSeconds(now, workflowOutboxRetryDelaySeconds);
+  const result = await client.query<{ row_data: WorkflowOutboxItem }>(
+    `
+WITH current_row AS (
+  SELECT
+    resource_id,
+    row_data,
+    COALESCE((row_data->>'attempts')::int, 0) + 1 AS next_attempts,
+    COALESCE((row_data->>'maxAttempts')::int, 3) AS max_attempts
+  FROM resource_rows
+  WHERE tenant_id = $1
+    AND workspace_id = $2
+    AND table_name = $3
+    AND resource_id = $4
+  FOR UPDATE
+),
+patched_row AS (
+  SELECT
+    resource_id,
+    CASE
+      WHEN next_attempts >= max_attempts THEN
+        (row_data || jsonb_build_object(
+          'status', 'dead_letter',
+          'attempts', next_attempts,
+          'updatedAt', $6,
+          'deadLetteredAt', $6,
+          'lastErrorMessage', $5,
+          'blockedReason', jsonb_build_object(
+            'code', 'max_attempts_exceeded',
+            'message', $5
+          )
+        )) - 'nextAttemptAt'
+      ELSE
+        ((row_data || jsonb_build_object(
+          'status', 'failed',
+          'attempts', next_attempts,
+          'updatedAt', $6,
+          'nextAttemptAt', $7,
+          'lastErrorMessage', $5
+        )) - 'deadLetteredAt') - 'blockedReason'
+    END AS row_data
+  FROM current_row
+)
+UPDATE resource_rows
+SET row_data = patched_row.row_data,
+  updated_at = $6::timestamptz
+FROM patched_row
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = patched_row.resource_id
+RETURNING resource_rows.row_data
+    `.trim(),
+    [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now, nextAttemptAt],
   );
 
   return result.rows[0] ? rowData(result.rows[0]) : undefined;

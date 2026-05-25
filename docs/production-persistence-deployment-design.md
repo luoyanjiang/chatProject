@@ -46,6 +46,7 @@ CREATE TABLE resource_rows (
 ## 4. Worker 队列
 
 - outbox worker：消费 `workflow_outbox_items`，支持 claim、retry、dead-letter。
+- Postgres outbox 持久化基线：`claimPostgresWorkflowOutboxItems()` 使用 tenant/workspace scope 和 `FOR UPDATE SKIP LOCKED` 把 due item 标记为 `running`；`markPostgresWorkflowOutboxFailure()` 原子递增 attempts，未耗尽时写入 `failed + nextAttemptAt`，耗尽时写入 `dead_letter + blockedReason=max_attempts_exceeded`；`markPostgresWorkflowOutboxDeadLetter()` 保留人工或策略触发的直接死信入口。
 - connector worker：执行 Jira/Plane/Generic/Feishu/Linear adapter。
 - scanner worker：独立服务，拉取 source/job 并回写 result。
 - knowledge relay：同步 intake 和 callback。

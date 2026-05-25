@@ -4,6 +4,7 @@ import {
   buildPostgresProductionMigrations,
   claimPostgresWorkflowOutboxItems,
   markPostgresWorkflowOutboxDeadLetter,
+  markPostgresWorkflowOutboxFailure,
   runPostgresProductionMigrations,
   seedPostgresResourceRows,
   type PostgresQueryClient,
@@ -194,6 +195,86 @@ describe('Postgres resource repository', () => {
       'outbox-1',
       'Jira 403',
       '2026-05-25T12:05:00.000Z',
+    ]);
+  });
+
+  it('marks workflow outbox failures with retry scheduling and max-attempt dead-letter handling', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'outbox-retry',
+            status: 'failed',
+            attempts: 1,
+            maxAttempts: 3,
+            nextAttemptAt: '2026-05-25T12:15:00.000Z',
+            lastErrorMessage: 'Jira 429',
+          },
+        },
+      ],
+      [
+        {
+          row_data: {
+            id: 'outbox-dead',
+            status: 'dead_letter',
+            attempts: 3,
+            maxAttempts: 3,
+            deadLetteredAt: '2026-05-25T12:10:00.000Z',
+            lastErrorMessage: 'Jira 403',
+            blockedReason: {
+              code: 'max_attempts_exceeded',
+              message: 'Jira 403',
+            },
+          },
+        },
+      ],
+    );
+
+    const retryable = await markPostgresWorkflowOutboxFailure({
+      client,
+      errorMessage: 'Jira 429',
+      itemId: 'outbox-retry',
+      now: '2026-05-25T12:10:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+    const exhausted = await markPostgresWorkflowOutboxFailure({
+      client,
+      errorMessage: 'Jira 403',
+      itemId: 'outbox-dead',
+      now: '2026-05-25T12:10:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+
+    expect(retryable).toMatchObject({
+      id: 'outbox-retry',
+      status: 'failed',
+      attempts: 1,
+      nextAttemptAt: '2026-05-25T12:15:00.000Z',
+      lastErrorMessage: 'Jira 429',
+    });
+    expect(exhausted).toMatchObject({
+      id: 'outbox-dead',
+      status: 'dead_letter',
+      attempts: 3,
+      deadLetteredAt: '2026-05-25T12:10:00.000Z',
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 403',
+      },
+    });
+    expect(client.calls[0].sql).toContain("COALESCE((row_data->>'attempts')::int, 0) + 1");
+    expect(client.calls[0].sql).toContain('FOR UPDATE');
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'workflow_outbox_items',
+      'outbox-retry',
+      'Jira 429',
+      '2026-05-25T12:10:00.000Z',
+      '2026-05-25T12:15:00.000Z',
     ]);
   });
 });
