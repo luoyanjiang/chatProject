@@ -1,5 +1,13 @@
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
+  authorizeEnterpriseAction,
+  buildAuditEventFromEnterpriseDecision,
+  type EnterprisePermissionAction,
+  type EnterprisePrincipalType,
+  type EnterpriseResourceRef,
+  type EnterpriseRoleBinding,
+} from '../src/domain/enterpriseAccess';
+import {
   buildWorkspaceUsersFromChannelMembers,
   createAdminApprovalToken,
   resolveChannelAccessContext,
@@ -127,10 +135,16 @@ import {
   type CognitiveOsResourceRepository,
   type ResourceTableName,
 } from './resourceRepository';
+import { buildPostgresProductionMigrations } from './postgresResourceRepository';
 import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
 export interface CognitiveOsBackendServiceOptions {
   store?: WorkspaceStore;
+  enterpriseAccess?: {
+    tenantId: string;
+    roleBindings: EnterpriseRoleBinding[];
+    defaultActorId?: string;
+  };
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
   knowledgeCallbackSharedSecret?: string;
@@ -249,6 +263,16 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
     Array.isArray(packet.rawContentRefs)
   );
 };
+
+const enterprisePrincipalTypes = new Set<EnterprisePrincipalType>([
+  'ai_principal',
+  'group',
+  'service_account',
+  'user',
+]);
+
+const isEnterprisePrincipalType = (value: unknown): value is EnterprisePrincipalType =>
+  typeof value === 'string' && enterprisePrincipalTypes.has(value as EnterprisePrincipalType);
 
 const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
   'intakeAccepted',
@@ -2916,6 +2940,71 @@ const runProjectManagementConnectorRequest = (
   return undefined;
 };
 
+const authorizeEnterpriseBackendAction = ({
+  action,
+  actor,
+  actorType,
+  idempotencyKey,
+  now,
+  options,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  actor?: string;
+  actorType?: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const principalType = isEnterprisePrincipalType(actorType) ? actorType : 'user';
+  const decision = authorizeEnterpriseAction(
+    {
+      actor: {
+        id: actor ?? options.enterpriseAccess.defaultActorId ?? 'anonymous',
+        serviceAccountId: principalType === 'service_account' ? actor : undefined,
+        type: principalType,
+      },
+      roleBindings: options.enterpriseAccess.roleBindings,
+      tenantId: options.enterpriseAccess.tenantId,
+      workspaceId,
+    },
+    {
+      action,
+      idempotencyKey,
+      resource: {
+        ...resource,
+        tenantId: options.enterpriseAccess.tenantId,
+        workspaceId,
+      },
+      sourceRefs,
+    },
+  );
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+  };
+};
+
+const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeof authorizeEnterpriseBackendAction>>) =>
+  jsonResponse(
+    {
+      auditEvent: authorization.auditEvent,
+      authorizationDecision: authorization.decision,
+      error: authorization.decision.reason,
+    },
+    403,
+  );
+
 const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
   jsonResponse(
     {
@@ -2998,7 +3087,16 @@ export function createCognitiveOsBackendService(
       const { pathname } = url;
 
       if (request.method === 'GET' && pathname === '/api/health') {
-        return jsonResponse({ status: 'ok' });
+        return jsonResponse({
+          status: 'ok',
+          resourceRepository: {
+            mode: options.resourceRepository ? 'resource_repository' : 'snapshot',
+          },
+          productionMigrations: buildPostgresProductionMigrations().map(({ id, description }) => ({
+            id,
+            description,
+          })),
+        });
       }
 
       if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
@@ -4126,6 +4224,8 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/external-scanner/webhooks/results' && request.method === 'POST') {
         const body = await readJsonBody<{
+          actor?: string;
+          actorType?: unknown;
           jobId?: string;
           workspaceId?: string;
           packet?: unknown;
@@ -4140,6 +4240,25 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = authorizeEnterpriseBackendAction({
+          action: 'scanner.result_ingest',
+          actor: body?.actor,
+          actorType: body?.actorType,
+          idempotencyKey: packet.idempotencyKey,
+          now: now(),
+          options,
+          resource: {
+            id: packet.externalRunId,
+            type: 'scanner_run',
+          },
+          sourceRefs: [`external-source:${packet.sourceId}`, ...(body?.jobId ? [`external-scanner-job:${body.jobId}`] : [])],
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         const snapshot = await loadExternalScannerResultSnapshot(resourceRepository, store, workspaceId);
         const source = snapshot.externalInformationSources.find((item) => item.id === packet.sourceId);
         const job = body?.jobId
@@ -5803,6 +5922,24 @@ export function createCognitiveOsBackendService(
 
         if (!connectorRequest) {
           return jsonResponse({ error: `Connector request for ${job.id} was not found.` }, 404);
+        }
+
+        const authorization = authorizeEnterpriseBackendAction({
+          action: 'connector.run',
+          actor,
+          idempotencyKey: connectorRequest.idempotencyKey,
+          now: now(),
+          options,
+          resource: {
+            id: connectorRequest.targetSystem,
+            type: 'connector',
+          },
+          sourceRefs: [`connector-job:${job.id}`, `connector-request:${connectorRequest.id}`],
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
         }
 
         const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now);

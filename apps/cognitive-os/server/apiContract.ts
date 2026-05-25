@@ -11,18 +11,77 @@ export interface CognitiveOsApiContractGroup {
   endpoints: CognitiveOsApiContractEndpoint[];
 }
 
+export type ProductionContractStatus =
+  | 'contract_ready'
+  | 'reference_adapter_ready'
+  | 'migration_skeleton_ready'
+  | 'design_ready';
+
+export interface CognitiveOsProductionContract {
+  capability:
+    | 'external-scanner-service'
+    | 'knowledge-platform-connector'
+    | 'jira-project-management-adapter'
+    | 'enterprise-rbac-tenancy-audit'
+    | 'postgres-persistence';
+  status: ProductionContractStatus;
+  docPath: string;
+  ownerSystem: 'external-service' | 'cognitive-os' | 'knowledge-platform' | 'project-management-platform';
+  handoffSummary: string;
+}
+
 export interface CognitiveOsApiContract {
   schemaVersion: 'cognitive-os.api-contract.v1';
   generatedAt: string;
   capabilityContracts: ReturnType<typeof buildBackendApiContract>;
   endpointGroups: CognitiveOsApiContractGroup[];
+  productionContracts: CognitiveOsProductionContract[];
 }
+
+const productionContracts: CognitiveOsProductionContract[] = [
+  {
+    capability: 'external-scanner-service',
+    status: 'contract_ready',
+    docPath: 'docs/production-contracts-external-scanner.md',
+    ownerSystem: 'external-service',
+    handoffSummary: 'External scanner runs independently, reads source/job resources, and posts result packet v2.',
+  },
+  {
+    capability: 'knowledge-platform-connector',
+    status: 'contract_ready',
+    docPath: 'docs/production-contracts-knowledge-platform.md',
+    ownerSystem: 'knowledge-platform',
+    handoffSummary: 'Knowledge platform owns ontology and stable knowledge; Cognitive OS stores interactions and callbacks.',
+  },
+  {
+    capability: 'jira-project-management-adapter',
+    status: 'reference_adapter_ready',
+    docPath: 'docs/production-contracts-jira-adapter.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Jira Cloud/Data Center adapter validates config, creates issue hierarchy, and maps callbacks.',
+  },
+  {
+    capability: 'enterprise-rbac-tenancy-audit',
+    status: 'design_ready',
+    docPath: 'docs/production-rbac-tenancy-audit-design.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Enterprise roles, scopes, service accounts, permission decisions and audit events are modeled.',
+  },
+  {
+    capability: 'postgres-persistence',
+    status: 'migration_skeleton_ready',
+    docPath: 'docs/production-persistence-deployment-design.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Postgres resource row repository, operational migrations, and queue claim/dead-letter SQL are defined.',
+  },
+];
 
 export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString()): CognitiveOsApiContract {
   return {
     schemaVersion: 'cognitive-os.api-contract.v1',
     generatedAt,
     capabilityContracts: buildBackendApiContract(),
+    productionContracts,
     endpointGroups: [
       {
         group: 'resources',
@@ -91,6 +150,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         group: 'connectors',
         endpoints: [
           { method: 'POST', path: '/api/connectors/plane/validate', summary: 'Validate Plane live connector configuration.' },
+          { method: 'POST', path: '/api/connectors/jira/validate', summary: 'Validate Jira Cloud or Data Center connector configuration.' },
+          { method: 'POST', path: '/api/connectors/jira/projects', summary: 'Create Jira Epic and child issue hierarchy from a project handoff payload.' },
           { method: 'POST', path: '/api/connector-jobs/:jobId/run', summary: 'Run a queued connector job.' },
         ],
       },

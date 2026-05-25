@@ -39,5 +39,30 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/post-launch-reviews/:ideaId',
       ]),
     );
+    expect(contract.productionContracts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          capability: 'external-scanner-service',
+          status: 'contract_ready',
+          docPath: 'docs/production-contracts-external-scanner.md',
+        }),
+        expect.objectContaining({
+          capability: 'jira-project-management-adapter',
+          status: 'reference_adapter_ready',
+          docPath: 'docs/production-contracts-jira-adapter.md',
+        }),
+        expect.objectContaining({
+          capability: 'postgres-persistence',
+          status: 'migration_skeleton_ready',
+          docPath: 'docs/production-persistence-deployment-design.md',
+        }),
+      ]),
+    );
+    expect(contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => endpoint.path))).toEqual(
+      expect.arrayContaining([
+        '/api/connectors/jira/validate',
+        '/api/connectors/jira/projects',
+      ]),
+    );
   });
 });

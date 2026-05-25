@@ -242,7 +242,19 @@ describe('cognitive os backend service', () => {
     const catalog = await service.handle(jsonRequest('/api/workspaces/ws-1/backend-resources'));
 
     expect(health.status).toBe(200);
-    expect(await readJson<{ status: string }>(health)).toEqual({ status: 'ok' });
+    expect(await readJson<{
+      status: string;
+      resourceRepository: { mode: string };
+      productionMigrations: Array<{ id: string; description: string }>;
+    }>(health)).toMatchObject({
+      status: 'ok',
+      resourceRepository: { mode: 'snapshot' },
+      productionMigrations: [
+        { id: '001_resource_rows' },
+        { id: '002_operational_tables' },
+        { id: '003_rbac_and_credentials' },
+      ],
+    });
     expect(saved.status).toBe(200);
     expect((await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(saved)).projectStatuses).toEqual({
       'idea-roi': 'approved',
@@ -2914,6 +2926,97 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('enforces enterprise RBAC before running connector jobs when configured', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              type: 'channel',
+              id: 'channel-sales',
+            },
+          },
+          {
+            id: 'rb-integration-admin',
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              type: 'workspace',
+              id: 'ws-rbac',
+            },
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-rbac': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:generic': job,
+            },
+            connectorRequests: {
+              'idea-roi:generic': request,
+            },
+          },
+        },
+      }),
+    });
+
+    const denied = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        actor: 'user-channel-admin',
+        workspaceId: 'ws-rbac',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        actor: 'user-integration-admin',
+        workspaceId: 'ws-rbac',
+      }),
+    );
+    const deniedPayload = await readJson<{
+      authorizationDecision: { allowed: boolean; reason: string };
+      auditEvent: { action: string; targetType: string };
+    }>(denied);
+    const allowedPayload = await readJson<{ job: { status: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      allowed: false,
+      reason: 'No role binding permits connector.run on connector:generic.',
+    });
+    expect(deniedPayload.auditEvent).toMatchObject({
+      action: 'enterprise.permission_denied',
+      targetType: 'connector',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.job.status).toBe('succeeded');
+  });
+
   it('validates Plane connector configuration through the backend boundary', async () => {
     const requests: Array<{ url?: string; method?: string }> = [];
     const fetchFn: typeof fetch = async (input, init) => {
@@ -3207,6 +3310,68 @@ describe('cognitive os backend service', () => {
       idempotencyKey: 'external-scan-result-v2:source-budget-report:2026-05-25',
       signalCount: 1,
     });
+  });
+
+  it('enforces enterprise service-account RBAC for external scanner result ingestion', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+    const packet = buildMockExternalScannerResultPacket(source!, '2026-05-25T14:00:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['scanner.result_ingest'],
+            id: 'rb-scanner-service',
+            principalId: 'svc-scanner',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-scanner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-scanner-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-scanner-rbac': {
+            ...snapshot,
+            externalInformationScanRuns: [],
+          },
+        },
+      }),
+      now: () => '2026-05-25T14:01:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        actor: 'user-not-scanner',
+        actorType: 'user',
+        workspaceId: 'ws-scanner-rbac',
+        packet,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        actor: 'svc-scanner',
+        actorType: 'service_account',
+        workspaceId: 'ws-scanner-rbac',
+        packet,
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { allowed: boolean; reason: string } }>(denied);
+    const allowedPayload = await readJson<{ scanRun: { signalCount: number } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      allowed: false,
+      reason: 'No role binding permits scanner.result_ingest on scanner_run:scanner-run-source-budget-report-2026-05-25T14-00-00-000Z.',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.scanRun.signalCount).toBe(packet.signals.length);
   });
 
   it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {
