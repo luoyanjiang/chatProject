@@ -46,6 +46,12 @@ scanner worker 拉取 enabled source 和 queued/dispatched job 后执行扫描�
 
 ## 5. Scanner Result V2
 
+机器可读交接物：
+
+- JSON Schema: `docs/contracts/external-scanner-result-v2.schema.json`
+- 成功样例: `docs/examples/external-scanner-result-v2.succeeded.json`
+- TypeScript guard: `apps/cognitive-os/src/domain/externalScannerContract.ts`
+
 ```ts
 interface ExternalScannerResultPacketV2 {
   schemaVersion: 'external-scanner.result.v2';

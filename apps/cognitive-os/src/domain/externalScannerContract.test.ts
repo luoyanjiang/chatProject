@@ -3,6 +3,8 @@ import { buildExternalScannerJob } from './channelInsights';
 import {
   downgradeExternalScannerResultPacketV2,
   evaluateExternalScannerSourcePolicy,
+  externalScannerResultPacketV2Example,
+  externalScannerResultPacketV2JsonSchema,
   isExternalScannerResultPacketV2,
 } from './externalScannerContract';
 import type { ExternalInformationSource, ExternalScannerResultPacketV2 } from './types';
@@ -127,5 +129,19 @@ describe('external scanner production contract', () => {
       signals: packet.signals,
       rawContentRefs: ['s3://scanner/raw/source-market-report/1'],
     });
+  });
+
+  it('publishes a machine-readable result packet v2 schema and example for scanner handoff', () => {
+    expect(externalScannerResultPacketV2JsonSchema.required).toContain('tenantId');
+    expect(externalScannerResultPacketV2JsonSchema.required).toContain('workspaceId');
+    expect(externalScannerResultPacketV2JsonSchema.required).toContain('sourcePolicy');
+    expect(externalScannerResultPacketV2JsonSchema.properties.status.enum).toEqual([
+      'succeeded',
+      'failed',
+      'blocked',
+    ]);
+    expect(externalScannerResultPacketV2JsonSchema.properties.sourcePolicy.required).toEqual(['gate', 'reason']);
+    expect(externalScannerResultPacketV2JsonSchema.properties.riskFlags.items.enum).toContain('anti_crawl');
+    expect(isExternalScannerResultPacketV2(externalScannerResultPacketV2Example)).toBe(true);
   });
 });

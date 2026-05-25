@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "external-scanner.result.v2",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "jobId": "external-scan-job-source-market-report",
+  "externalRunId": "scanner-run-source-market-report-2026-05-25",
+  "sourceId": "source-market-report",
+  "channelId": "channel-sales",
+  "status": "succeeded",
+  "fetchedAt": "2026-05-25T10:00:00.000Z",
+  "idempotencyKey": "external-scan-result:tenant-acme:ws-1:source-market-report:2026-05-25",
+  "sourcePolicy": {
+    "gate": "approved",
+    "reason": "Source is authorized, robots-allowed, and low risk."
+  },
+  "legalBasis": "official_api",
+  "robotsStatus": "allowed",
+  "contentLicense": "open",
+  "dedupeHashes": ["sha256:market-report-cleaned-body"],
+  "digest": {
+    "title": "Market change digest",
+    "summary": "A public report shows stricter ROI evidence requirements for budget approval.",
+    "keyChanges": ["Budget approval increasingly requires ROI evidence."],
+    "candidateIdeas": ["ROI evidence assistant"]
+  },
+  "riskFlags": [],
+  "rawContentRefs": ["s3://scanner/raw/source-market-report/2026-05-25/report.json"],
+  "signals": [
+    {
+      "id": "signal-market-report-roi-2026-05-25",
+      "sourceId": "source-market-report",
+      "channelId": "channel-sales",
+      "title": "Budget approval evidence changed",
+      "summary": "Budget approval increasingly requires ROI evidence.",
+      "url": "https://example.com/report#roi",
+      "publishedAt": "2026-05-25T10:00:00.000Z",
+      "confidence": 0.86,
+      "tags": ["budget_approval"],
+      "candidateIdeaTitle": "ROI evidence assistant"
+    }
+  ]
+}
