@@ -44,6 +44,9 @@ PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 RESOURCE_REPOSITORY_MODE=postgres
 DATABASE_URL=postgres://user:password@host:5432/cognitive_os
 TENANT_ID=tenant-acme
+ENTERPRISE_TENANT_ID=tenant-acme
+ENTERPRISE_DEFAULT_ACTOR_ID=system
+ENTERPRISE_ROLE_BINDINGS_JSON='[{"id":"rb-admin","tenantId":"tenant-acme","workspaceId":"default","principalId":"admin","principalType":"user","role":"tenant_owner","scope":{"type":"tenant","id":"tenant-acme"}}]'
 LLM_OPENAI_API_KEY=optional-openai-key
 LLM_QWEN_DASHSCOPE_API_KEY=optional-qwen-key
 JIRA_BASE_URL=https://acme.atlassian.net
@@ -53,6 +56,8 @@ JIRA_API_TOKEN=optional-jira-api-token
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
+
+`ENTERPRISE_TENANT_ID` 会启用企业 RBAC。`ENTERPRISE_ROLE_BINDINGS_JSON` 是启动时 bootstrap 角色绑定数组，生产环境通常只放少量 tenant/workspace 管理员和服务账号最小权限；后续授权通过 `role_bindings` 资源表治理。未设置 `ENTERPRISE_TENANT_ID` 时，Node 服务保持本地开发的开放模式。
 
 `RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。审计、outbox、connector job、role binding、service credential 和运行事实类资源会同时镜像到强类型 Postgres 表：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`、`knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`，供运营查询、指标和审计使用。企业授权 gate 读取同一个资源仓库中的 `role_bindings`，所以 Postgres 与 snapshot 模式都能让管理员新增授权在后续请求中生效。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
 

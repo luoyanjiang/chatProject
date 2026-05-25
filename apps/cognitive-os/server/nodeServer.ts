@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage } from 'node:http';
-import { createCognitiveOsBackendService } from './backendService';
+import { createCognitiveOsBackendService, type CognitiveOsBackendServiceOptions } from './backendService';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import {
   FileResourceDatabaseAdapter,
@@ -19,6 +19,7 @@ export interface CognitiveOsNodeServerOptions {
   genericAuthToken?: string;
   connectPostgresClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
   databaseUrl?: string;
+  enterpriseAccess?: CognitiveOsBackendServiceOptions['enterpriseAccess'];
   jiraApiToken?: string;
   jiraAuthMode?: 'api_token' | 'oauth_app' | 'pat';
   jiraBaseUrl?: string;
@@ -66,6 +67,40 @@ const readRequestBody = async (request: IncomingMessage): Promise<Buffer> =>
 const resolveResourceRepositoryMode = (value?: string): CognitiveOsNodeResourceRepositoryMode =>
   value === 'memory-resource-db' || value === 'postgres' ? value : 'snapshot';
 
+const parseEnterpriseRoleBindings = (value?: string): NonNullable<CognitiveOsBackendServiceOptions['enterpriseAccess']>['roleBindings'] => {
+  if (!value?.trim()) {
+    return [];
+  }
+
+  const parsed = JSON.parse(value) as unknown;
+
+  if (!Array.isArray(parsed)) {
+    throw new Error('ENTERPRISE_ROLE_BINDINGS_JSON must be a JSON array.');
+  }
+
+  return parsed as NonNullable<CognitiveOsBackendServiceOptions['enterpriseAccess']>['roleBindings'];
+};
+
+const resolveEnterpriseAccess = (
+  configured?: CognitiveOsBackendServiceOptions['enterpriseAccess'],
+): CognitiveOsBackendServiceOptions['enterpriseAccess'] => {
+  if (configured) {
+    return configured;
+  }
+
+  const tenantId = process.env.ENTERPRISE_TENANT_ID;
+
+  if (!tenantId?.trim()) {
+    return undefined;
+  }
+
+  return {
+    defaultActorId: process.env.ENTERPRISE_DEFAULT_ACTOR_ID,
+    roleBindings: parseEnterpriseRoleBindings(process.env.ENTERPRISE_ROLE_BINDINGS_JSON),
+    tenantId,
+  };
+};
+
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 4180);
   const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
@@ -97,6 +132,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
   const projectManagementCallbackSharedSecret =
     options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
+  const enterpriseAccess = resolveEnterpriseAccess(options.enterpriseAccess);
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
@@ -134,6 +170,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
+    enterpriseAccess,
     jiraConnector,
     knowledgeCallbackSharedSecret,
     planeConnector,

@@ -159,6 +159,58 @@ describe('cognitive os node server', () => {
     expect(snapshotAfterMutation.channels.find((item) => item.id === channel.id)?.name).toBe(channel.name);
   });
 
+  it('passes enterprise access config into the node backend service', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:05:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-node-rbac': snapshot,
+      },
+      now: () => '2026-05-25T20:05:00.000Z',
+    });
+
+    const runtime = await startCognitiveOsServer({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-node-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: channel.id,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-node-rbac',
+          },
+        ],
+      },
+      port: 0,
+      store,
+      now: () => '2026-05-25T20:05:00.000Z',
+    });
+    runtimes.push(runtime);
+    const baseUrl = `http://127.0.0.1:${runtime.port}`;
+
+    const denied = await fetch(`${baseUrl}/api/workspaces/ws-node-rbac/resources/channels/${channel.id}`);
+    const allowed = await fetch(`${baseUrl}/api/workspaces/ws-node-rbac/resources/channels/${channel.id}`, {
+      headers: {
+        'x-cognitive-os-actor': 'user-channel-admin',
+      },
+    });
+    const deniedBody = (await denied.json()) as { authorizationDecision?: { action: string } };
+    const allowedBody = (await allowed.json()) as { id: string };
+
+    expect(denied.status).toBe(403);
+    expect(deniedBody.authorizationDecision).toMatchObject({
+      action: 'channel.read',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedBody.id).toBe(channel.id);
+  });
+
   it('persists resource database runtime state across node server restarts', async () => {
     const resourceDatabaseFile = await createTemporaryResourceDatabaseFile();
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');

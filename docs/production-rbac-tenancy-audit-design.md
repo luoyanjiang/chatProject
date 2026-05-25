@@ -46,6 +46,8 @@ Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解�
 - `workspace_id` 必须等于当前 API path/body 解析出的目标 workspace，不一致直接拒绝。
 - 这类拒绝仍然写入 `enterprise.permission_denied` 审计事件，便于排查 OIDC/API Gateway claims、服务账号配置和跨租户调用问题。
 
+Node 服务通过 `enterpriseAccess` 启动参数或 `ENTERPRISE_TENANT_ID` + `ENTERPRISE_ROLE_BINDINGS_JSON` 环境变量启用企业模式。生产部署必须显式启用；未启用时保留本地开发和原型验证的开放模式。
+
 ## 2. 角色
 
 - `tenant_owner`
