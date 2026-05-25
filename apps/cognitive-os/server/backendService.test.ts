@@ -39,6 +39,7 @@ import {
   knowledgeCallbackSignatureHeader,
   knowledgeCallbackTimestampHeader,
 } from './knowledgeCallbackSecurity';
+import { buildEnvSecretResolver } from './secretResolver';
 import {
   SnapshotResourceRepository,
   type CognitiveOsResourceRepository,
@@ -603,6 +604,88 @@ describe('cognitive os backend service', () => {
       status: 'not_configured',
     });
     expect(JSON.stringify({ providerRows, routeRows, credentialRows, dryRunPayload })).not.toContain('sk-');
+  });
+
+  it('resolves agent model credential refs during backend dry-run without leaking plaintext secrets', async () => {
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-25T13:00:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          LLM_OPENAI_API_KEY: 'sk-live-secret',
+        },
+      }),
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/default/agent-model-routes/discussion/dry-run', {
+        actor: 'platform-admin',
+      }),
+    );
+    const text = await response.text();
+    const result = JSON.parse(text) as {
+      credentialRef?: string;
+      missingFields: string[];
+      status: string;
+    };
+
+    expect(response.status).toBe(200);
+    expect(result).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: [],
+      status: 'ready',
+    });
+    expect(text).not.toContain('sk-live-secret');
+  });
+
+  it('resolves Jira validation refs server-side and never returns plaintext connector secrets', async () => {
+    const requests: Array<{ headers?: HeadersInit; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        fetchFn: async (input, init) => {
+          requests.push({
+            headers: init?.headers,
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      },
+      now: () => '2026-05-25T13:05:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          JIRA_API_TOKEN: 'jira-live-token',
+          JIRA_BASE_URL: 'https://acme.atlassian.net',
+          JIRA_EMAIL: 'ops@example.com',
+          JIRA_PROJECT_KEY: 'COPS',
+        },
+      }),
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        apiTokenRef: 'secret://jira/api-token',
+        authMode: 'api_token',
+        baseUrlRef: 'secret://jira/base-url',
+        deploymentKind: 'cloud',
+        emailRef: 'secret://jira/email',
+        projectKeyRef: 'secret://jira/project-key',
+      }),
+    );
+    const text = await response.text();
+    const validation = JSON.parse(text) as { status: string; validationUrl?: string };
+
+    expect(validation).toMatchObject({
+      status: 'ready',
+      validationUrl:
+        'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect((requests[0].headers as Record<string, string>).authorization).toBe(
+      `Basic ${Buffer.from('ops@example.com:jira-live-token').toString('base64')}`,
+    );
+    expect(text).not.toContain('jira-live-token');
   });
 
   it('enforces enterprise RBAC before writing agent model settings resources', async () => {

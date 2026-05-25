@@ -243,6 +243,41 @@ export interface PlaneConnectorValidationResult {
   errorMessage?: string;
 }
 
+export interface JiraConnectorValidationRequest {
+  apiTokenRef?: string;
+  authMode?: 'api_token' | 'oauth_app' | 'pat';
+  baseUrlRef?: string;
+  bearerTokenRef?: string;
+  deploymentKind?: 'cloud' | 'data_center';
+  emailRef?: string;
+  fieldMap?: {
+    epicLink?: string;
+    epicName?: string;
+    labels?: string;
+    sourceId?: string;
+    traceability?: string;
+  };
+  issueTypeMap?: {
+    epic?: string;
+    subtask?: string;
+    workItem?: string;
+  };
+  personalAccessTokenRef?: string;
+  projectKeyRef?: string;
+  webhookSecretRef?: string;
+}
+
+export interface JiraConnectorValidationResult {
+  targetSystem: 'jira';
+  deploymentKind: 'cloud' | 'data_center';
+  status: 'ready' | 'not_configured' | 'failed';
+  checkedAt: string;
+  validationUrl?: string;
+  missingFields: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface CognitiveOsBackendHealth {
   ok: boolean;
   service?: string;
@@ -568,6 +603,7 @@ export interface CognitiveOsBackendResourceApi {
     targetSystem: ProjectManagementTargetSystem,
   ) => Promise<CognitiveOsBackendPostLaunchReviewBundle>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
+  validateJiraConnector: (config: JiraConnectorValidationRequest) => Promise<JiraConnectorValidationResult>;
   dryRunAgentModelRoute: (request: AgentModelDryRunRequest) => Promise<AgentModelDryRunResult>;
 }
 
@@ -646,6 +682,8 @@ const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/ap
 const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
 
 const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
+
+const jiraConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/jira/validate`;
 
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
@@ -1170,6 +1208,13 @@ export function createCognitiveOsBackendResourceApi(
     validatePlaneConnector: async (config) =>
       readJson<PlaneConnectorValidationResult>(
         await fetchFn(planeConnectorValidatePath(options.baseUrl), {
+          method: 'POST',
+          ...writeJson(config),
+        }),
+      ),
+    validateJiraConnector: async (config) =>
+      readJson<JiraConnectorValidationResult>(
+        await fetchFn(jiraConnectorValidatePath(options.baseUrl), {
           method: 'POST',
           ...writeJson(config),
         }),

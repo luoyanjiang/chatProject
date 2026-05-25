@@ -44,11 +44,37 @@ PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 RESOURCE_REPOSITORY_MODE=postgres
 DATABASE_URL=postgres://user:password@host:5432/cognitive_os
 TENANT_ID=tenant-acme
+LLM_OPENAI_API_KEY=optional-openai-key
+LLM_QWEN_DASHSCOPE_API_KEY=optional-qwen-key
+JIRA_BASE_URL=https://acme.atlassian.net
+JIRA_PROJECT_KEY=COPS
+JIRA_EMAIL=ops@example.com
+JIRA_API_TOKEN=optional-jira-api-token
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
 
 `RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
+
+### Secret ref 解析
+
+前端和资源表只保存 `secret://...` 引用，明文密钥只在后端运行时通过 `server/secretResolver.ts` 解析。当前内置环境变量映射：
+
+| Secret ref | 环境变量 |
+| --- | --- |
+| `secret://llm/openai-api-key` | `LLM_OPENAI_API_KEY` 或 `OPENAI_API_KEY` |
+| `secret://llm/anthropic-api-key` | `LLM_ANTHROPIC_API_KEY` 或 `ANTHROPIC_API_KEY` |
+| `secret://llm/google-gemini-api-key` | `LLM_GOOGLE_GEMINI_API_KEY` 或 `GEMINI_API_KEY` |
+| `secret://llm/qwen-dashscope-api-key` | `LLM_QWEN_DASHSCOPE_API_KEY` 或 `DASHSCOPE_API_KEY` |
+| `secret://jira/base-url` | `JIRA_BASE_URL` |
+| `secret://jira/project-key` | `JIRA_PROJECT_KEY` |
+| `secret://jira/email` | `JIRA_EMAIL` |
+| `secret://jira/api-token` | `JIRA_API_TOKEN` |
+| `secret://jira/pat` | `JIRA_PERSONAL_ACCESS_TOKEN` 或 `JIRA_PAT` |
+| `secret://jira/bearer-token` | `JIRA_BEARER_TOKEN` |
+| `secret://jira/webhook-secret` | `JIRA_WEBHOOK_SECRET` |
+
+`POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run` 会把 agent service credential ref 解析为运行时可用性状态，但响应只返回 `credentialRef`、`status`、`missingFields`，不会返回密钥明文。`POST /api/connectors/jira/validate` 和 `POST /api/connectors/jira/projects` 也会先把 `apiTokenRef`、`baseUrlRef`、`emailRef`、`projectKeyRef` 等字段解析成 server-only adapter config，再调用 Jira adapter。
 
 Postgres outbox worker 可单次执行一批 due items：
 
@@ -80,6 +106,7 @@ npm run dev
 | `server/backendService.ts` | fetch-style API handler，方便测试和 Node server 复用 |
 | `server/nodeServer.ts` | Node HTTP 入口 |
 | `server/connectors/genericProjectManagementAdapter.ts` | 第一个真实 Generic HTTP 项目管理 adapter |
+| `server/secretResolver.ts` | 后端 secret ref 解析层，支持 agent 模型路由和 Jira adapter 的运行时 materialization |
 | `server/knowledgePlatformCallbackService.ts` | 独立知识平台回调 relay，可单独部署或由知识系统调用 |
 
 `server/workspaceStore.ts` 现在包含两个 repository：
@@ -125,6 +152,8 @@ POST /api/workflow-outbox/run-batch
 GET  /api/backend-worker/cycles?workspaceId=:workspaceId
 POST /api/backend-worker/run-cycle
 POST /api/connectors/generic/projects
+POST /api/connectors/jira/validate
+POST /api/connectors/jira/projects
 POST /api/connector-jobs/:jobId/run
 ```
 

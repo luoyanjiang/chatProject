@@ -116,6 +116,11 @@ import {
   type JiraProjectManagementAdapterConfig,
 } from './connectors/jiraProjectManagementAdapter';
 import {
+  materializeAgentModelCredentials,
+  materializeJiraProjectManagementAdapterConfig,
+  type SecretResolver,
+} from './secretResolver';
+import {
   runPlaneProjectManagementAdapter,
   validatePlaneProjectManagementAdapterConfig,
   type PlaneProjectManagementAdapterConfig,
@@ -154,6 +159,7 @@ export interface CognitiveOsBackendServiceOptions {
   knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   projectManagementCallbackSharedSecret?: string;
+  secretResolver?: SecretResolver;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
 }
@@ -3664,17 +3670,27 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'agent_model_routes'),
           resourceRepository.list(workspaceId, 'service_credentials'),
         ]);
+        const materializedCredentials = await materializeAgentModelCredentials({
+          context: {
+            actor: identity.actor,
+            purpose: 'agent_model_dry_run',
+            tenantId: options.enterpriseAccess?.tenantId,
+            workspaceId,
+          },
+          credentials,
+          resolver: options.secretResolver,
+        });
 
         const result = await dryRunAgentModelRoute({
-            credentials,
-            now: now(),
-            providers,
-            request: {
-              ...body,
-              actor: body.actor ?? identity.actor,
-              workload: routeId as AgentModelDryRunRequest['workload'],
-            },
-            routes,
+          credentials: materializedCredentials.credentials,
+          now: now(),
+          providers,
+          request: {
+            ...body,
+            actor: body.actor ?? identity.actor,
+            workload: routeId as AgentModelDryRunRequest['workload'],
+          },
+          routes,
         });
         await persistEnterpriseAuthorizationAuditEvent({
           authorization,
@@ -6314,13 +6330,21 @@ export function createCognitiveOsBackendService(
           return enterpriseForbiddenResponse(authorization);
         }
 
-        return jsonResponse(
-          await validateJiraProjectManagementAdapterConfig({
+        const materializedConfig = await materializeJiraProjectManagementAdapterConfig({
+          config: {
             ...options.jiraConnector,
             ...body,
             now,
-          }),
-        );
+          },
+          context: {
+            actor: readEnterpriseRequestIdentity(request, body).actor,
+            purpose: 'jira_connector_validate',
+            tenantId: options.enterpriseAccess?.tenantId,
+          },
+          resolver: options.secretResolver,
+        });
+
+        return jsonResponse(await validateJiraProjectManagementAdapterConfig(materializedConfig.config));
       }
 
       if (pathname === '/api/connectors/generic/projects' && request.method === 'POST') {
@@ -6405,12 +6429,20 @@ export function createCognitiveOsBackendService(
           return enterpriseForbiddenResponse(authorization);
         }
 
-        return jsonResponse(
-          await runJiraProjectManagementAdapter(body, {
+        const materializedConfig = await materializeJiraProjectManagementAdapterConfig({
+          config: {
             ...options.jiraConnector,
             now,
-          }),
-        );
+          },
+          context: {
+            actor: readEnterpriseRequestIdentity(request, body).actor,
+            purpose: 'jira_connector_run',
+            tenantId: options.enterpriseAccess?.tenantId,
+          },
+          resolver: options.secretResolver,
+        });
+
+        return jsonResponse(await runJiraProjectManagementAdapter(body, materializedConfig.config));
       }
 
       const connectorRunMatch = pathname.match(/^\/api\/connector-jobs\/([^/]+)\/run$/);

@@ -1322,7 +1322,7 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
-  it('loads all ideas and validates Plane connector configuration through backend admin endpoints', async () => {
+  it('loads all ideas and validates Plane/Jira connector configuration through backend admin endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
@@ -1347,6 +1347,17 @@ describe('cognitive os backend api client', () => {
             missingFields: [],
           });
         }
+        if (String(input).endsWith('/connectors/jira/validate')) {
+          return jsonResponse({
+            targetSystem: 'jira',
+            deploymentKind: 'cloud',
+            status: 'ready',
+            checkedAt: '2026-05-21T12:20:00.000Z',
+            validationUrl:
+              'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+            missingFields: [],
+          });
+        }
 
         return jsonResponse([]);
       },
@@ -1358,12 +1369,26 @@ describe('cognitive os backend api client', () => {
       baseUrl: 'https://api.plane.so',
       workspaceSlug: 'acme',
     });
+    const jiraValidation = await resourceApi.validateJiraConnector({
+      apiTokenRef: 'secret://jira/api-token',
+      authMode: 'api_token',
+      baseUrlRef: 'secret://jira/base-url',
+      deploymentKind: 'cloud',
+      emailRef: 'secret://jira/email',
+      projectKeyRef: 'secret://jira/project-key',
+    });
 
     expect(ideas.map((idea) => idea.id)).toContain('idea-roi');
     expect(validation).toMatchObject({
       targetSystem: 'plane',
       status: 'ready',
       checkedAt: '2026-05-21T12:10:00.000Z',
+    });
+    expect(jiraValidation).toMatchObject({
+      targetSystem: 'jira',
+      deploymentKind: 'cloud',
+      status: 'ready',
+      checkedAt: '2026-05-21T12:20:00.000Z',
     });
     expect(requests).toEqual([
       {
@@ -1377,6 +1402,18 @@ describe('cognitive os backend api client', () => {
           apiKey: 'plane-token',
           baseUrl: 'https://api.plane.so',
           workspaceSlug: 'acme',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/connectors/jira/validate',
+        method: 'POST',
+        body: {
+          apiTokenRef: 'secret://jira/api-token',
+          authMode: 'api_token',
+          baseUrlRef: 'secret://jira/base-url',
+          deploymentKind: 'cloud',
+          emailRef: 'secret://jira/email',
+          projectKeyRef: 'secret://jira/project-key',
         },
       },
     ]);

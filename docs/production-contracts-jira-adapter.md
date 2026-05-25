@@ -9,14 +9,21 @@ Jira adapter 把 Cognitive OS 的立项包和生产 pipeline 写入企业已有 
 ```ts
 interface JiraProjectManagementAdapterConfig {
   deploymentKind: 'cloud' | 'data_center';
-  baseUrl: string;
+  baseUrl?: string;
+  baseUrlRef?: string;
   cloudId?: string;
+  cloudIdRef?: string;
   authMode: 'api_token' | 'oauth_app' | 'pat';
   email?: string;
+  emailRef?: string;
   apiToken?: string;
+  apiTokenRef?: string;
   personalAccessToken?: string;
+  personalAccessTokenRef?: string;
   bearerToken?: string;
-  projectKey: string;
+  bearerTokenRef?: string;
+  projectKey?: string;
+  projectKeyRef?: string;
   issueTypeMap?: {
     epic?: string;
     workItem?: string;
@@ -30,8 +37,28 @@ interface JiraProjectManagementAdapterConfig {
     traceability?: string;
   };
   webhookSecret?: string;
+  webhookSecretRef?: string;
 }
 ```
+
+生产环境推荐只提交 `*Ref` 字段，不在请求 body 或资源表中保存明文。例如：
+
+```json
+{
+  "deploymentKind": "cloud",
+  "authMode": "api_token",
+  "baseUrlRef": "secret://jira/base-url",
+  "projectKeyRef": "secret://jira/project-key",
+  "emailRef": "secret://jira/email",
+  "apiTokenRef": "secret://jira/api-token",
+  "fieldMap": {
+    "sourceId": "customfield_12000",
+    "traceability": "customfield_12001"
+  }
+}
+```
+
+Cognitive OS 后端会通过 `server/secretResolver.ts` 在运行时解析这些 ref，并把 materialized config 仅传给 Jira adapter。validate/run 响应、审计事件、前端 snapshot 都不得包含 `apiToken`、`personalAccessToken`、`bearerToken` 或 webhook secret 明文。
 
 ## 3. API 路径
 

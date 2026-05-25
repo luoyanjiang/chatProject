@@ -16,13 +16,20 @@ export type JiraProjectManagementAuthMode = 'api_token' | 'oauth_app' | 'pat';
 export interface JiraProjectManagementAdapterConfig {
   deploymentKind?: JiraDeploymentKind;
   baseUrl?: string;
+  baseUrlRef?: string;
   cloudId?: string;
+  cloudIdRef?: string;
   authMode?: JiraProjectManagementAuthMode;
   email?: string;
+  emailRef?: string;
   apiToken?: string;
+  apiTokenRef?: string;
   personalAccessToken?: string;
+  personalAccessTokenRef?: string;
   bearerToken?: string;
+  bearerTokenRef?: string;
   projectKey?: string;
+  projectKeyRef?: string;
   issueTypeMap?: {
     epic?: string;
     workItem?: string;
@@ -36,6 +43,7 @@ export interface JiraProjectManagementAdapterConfig {
     traceability?: string;
   };
   webhookSecret?: string;
+  webhookSecretRef?: string;
   fetchFn?: typeof fetch;
   now?: () => string;
 }

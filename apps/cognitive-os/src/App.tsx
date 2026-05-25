@@ -47,6 +47,7 @@ import {
   type CognitiveOsBackendHealth,
   type CognitiveOsBackendPostLaunchReviewBundle,
   type CognitiveOsBackendWorkflowCommand,
+  type JiraConnectorValidationResult,
   type PlaneConnectorValidationResult,
 } from './domain/backendApi';
 import {
@@ -688,6 +689,7 @@ function App() {
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
   const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
+  const [jiraValidationResult, setJiraValidationResult] = useState<JiraConnectorValidationResult | undefined>();
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
   const [backendInnovationOperations, setBackendInnovationOperations] = useState<
@@ -3551,6 +3553,78 @@ function App() {
       });
   };
 
+  const handleValidateJiraConnector = () => {
+    const jiraSecretRefConfig = {
+      apiTokenRef: 'secret://jira/api-token',
+      authMode: 'api_token' as const,
+      baseUrlRef: 'secret://jira/base-url',
+      deploymentKind: 'cloud' as const,
+      emailRef: 'secret://jira/email',
+      fieldMap: {
+        sourceId: 'customfield_12000',
+        traceability: 'customfield_12001',
+      },
+      projectKeyRef: 'secret://jira/project-key',
+      webhookSecretRef: 'secret://jira/webhook-secret',
+    };
+
+    if (!cognitiveOsResourceApi) {
+      handleMarkConnectorConfigured('jira');
+      setJiraValidationResult({
+        targetSystem: 'jira',
+        deploymentKind: jiraSecretRefConfig.deploymentKind,
+        status: 'not_configured',
+        checkedAt: new Date().toISOString(),
+        missingFields: [],
+        errorCode: 'LOCAL_SECRET_RESOLVER_UNAVAILABLE',
+        errorMessage: '本地模式只展示 Jira secret ref；真实校验需要后端 secret resolver。',
+      });
+      return;
+    }
+
+    void cognitiveOsResourceApi
+      .validateJiraConnector(jiraSecretRefConfig)
+      .then((validation) => {
+        setJiraValidationResult(validation);
+        if (validation.status === 'ready') {
+          const nextConfig: ProjectManagementConnectorConfig = {
+            ...connectorConfigs.jira,
+            configuredSecrets: [
+              'JIRA_BASE_URL',
+              'JIRA_PROJECT_KEY',
+              'JIRA_EMAIL',
+              'JIRA_API_TOKEN',
+            ],
+            enabled: true,
+            lastValidatedAt: validation.checkedAt,
+            mode: 'live',
+            targetSystem: 'jira',
+          };
+
+          setConnectorConfigs((current) => ({
+            ...current,
+            jira: nextConfig,
+          }));
+          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+            operation: '写入 Jira Connector 校验结果',
+            resourceId: 'jira',
+            resourceTable: 'connector_configs',
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        setJiraValidationResult({
+          targetSystem: 'jira',
+          deploymentKind: jiraSecretRefConfig.deploymentKind,
+          status: 'failed',
+          checkedAt: new Date().toISOString(),
+          missingFields: [],
+          errorCode: 'FRONTEND_VALIDATE_ERROR',
+          errorMessage: error instanceof Error ? error.message : 'Jira validation failed.',
+        });
+      });
+  };
+
   const handleSetConnectorMode = (
     targetSystem: ProjectManagementTargetSystem,
     mode: ProjectManagementConnectorConfig['mode'],
@@ -4567,12 +4641,14 @@ function App() {
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
             channels={channelRows}
+            jiraValidationResult={jiraValidationResult}
             planeValidationResult={planeValidationResult}
             serviceCredentials={serviceCredentials}
             userChannelPreferences={userChannelPreferences}
             onAgentModelRouteChange={handleAgentModelRouteChange}
             onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
             onOpenOperations={() => openWorkspaceView('jobs')}
+            onValidateJiraConnector={handleValidateJiraConnector}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
         )}
@@ -9140,12 +9216,14 @@ function SettingsView({
   channels,
   connectorConfigs,
   connectorDefinitions,
+  jiraValidationResult,
   planeValidationResult,
   serviceCredentials,
   userChannelPreferences,
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
   onOpenOperations,
+  onValidateJiraConnector,
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
@@ -9157,12 +9235,14 @@ function SettingsView({
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
+  jiraValidationResult?: JiraConnectorValidationResult;
   planeValidationResult?: PlaneConnectorValidationResult;
   serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
   onOpenOperations: () => void;
+  onValidateJiraConnector: () => void;
   onValidatePlaneConnector: () => void;
 }) {
   const enabledConnectors = connectorDefinitions.filter(
@@ -9243,10 +9323,25 @@ function SettingsView({
                       {planeValidationResult.status} · {planeValidationResult.errorMessage ?? planeValidationResult.validationUrl ?? planeValidationResult.checkedAt}
                     </small>
                   )}
+                  {definition.targetSystem === 'jira' && (
+                    <small>
+                      secret://jira/base-url · secret://jira/project-key · secret://jira/api-token
+                    </small>
+                  )}
+                  {definition.targetSystem === 'jira' && jiraValidationResult && (
+                    <small>
+                      · 校验 {jiraValidationResult.status} · {jiraValidationResult.errorMessage ?? jiraValidationResult.validationUrl ?? jiraValidationResult.checkedAt}
+                    </small>
+                  )}
                 </div>
                 <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
                 {definition.targetSystem === 'plane' && (
                   <button className="secondary-action" onClick={onValidatePlaneConnector} type="button">
+                    测试连接
+                  </button>
+                )}
+                {definition.targetSystem === 'jira' && (
+                  <button className="secondary-action" onClick={onValidateJiraConnector} type="button">
                     测试连接
                   </button>
                 )}
