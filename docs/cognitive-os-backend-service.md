@@ -40,9 +40,14 @@ GENERIC_PM_CONNECTOR_TOKEN=optional-token
 BACKEND_WORKER_INTERVAL_MS=30000
 KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
 PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
+RESOURCE_REPOSITORY_MODE=postgres
+DATABASE_URL=postgres://user:password@host:5432/cognitive_os
+TENANT_ID=tenant-acme
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
+
+`RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
 
 前端默认仍使用 localStorage mock。要让前端走本机后端，在启动 Vite 时设置：
 

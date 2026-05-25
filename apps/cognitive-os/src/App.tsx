@@ -127,6 +127,11 @@ import {
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
+  buildAgentModelProviderCatalog,
+  buildDefaultAgentModelRoutes,
+  summarizeAgentModelProviderCatalog,
+} from './domain/agentModelSettings';
+import {
   applyGovernanceApprovalDecision,
   type GovernanceApprovalDecision,
 } from './domain/governanceApproval';
@@ -9052,6 +9057,44 @@ function SettingsView({
   );
   const joinedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined);
   const followedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed);
+  const agentModelProviders = useMemo(() => buildAgentModelProviderCatalog(), []);
+  const defaultAgentModelRoutes = useMemo(() => buildDefaultAgentModelRoutes(), []);
+  const agentModelProviderSummary = useMemo(
+    () => summarizeAgentModelProviderCatalog(agentModelProviders),
+    [agentModelProviders],
+  );
+  const [agentModelDrafts, setAgentModelDrafts] = useState<Record<string, { model: string; providerId: string }>>(() =>
+    Object.fromEntries(
+      buildDefaultAgentModelRoutes().map((route) => [
+        route.agentWorkload,
+        {
+          model: route.model,
+          providerId: route.providerId,
+        },
+      ]),
+    ),
+  );
+  const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
+  const updateAgentModelRoute = (agentWorkload: string, providerId: string) => {
+    const provider = agentModelProviderById.get(providerId);
+
+    setAgentModelDrafts((current) => ({
+      ...current,
+      [agentWorkload]: {
+        model: provider?.defaultModels[0] ?? current[agentWorkload]?.model ?? '',
+        providerId,
+      },
+    }));
+  };
+  const updateAgentModelRouteModel = (agentWorkload: string, model: string) => {
+    setAgentModelDrafts((current) => ({
+      ...current,
+      [agentWorkload]: {
+        model,
+        providerId: current[agentWorkload]?.providerId ?? 'openai',
+      },
+    }));
+  };
 
   return (
     <section className="content-grid two-column">
@@ -9131,6 +9174,95 @@ function SettingsView({
               {group.group} · {group.endpoints.length}
             </span>
           ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Bot} title="AI Agent 模型配置" detail={`${agentModelProviderSummary.hostedCount} 个远程厂商 · ${agentModelProviderSummary.localCount} 个本地运行时`} />
+        <div className="agent-model-summary">
+          <span>OpenAI-compatible {agentModelProviderSummary.openAiCompatibleCount}</span>
+          <span>密钥只保存 secret ref，不在前端明文保存</span>
+          <span>敏感材料默认可切到本地模型</span>
+        </div>
+        <div className="agent-model-route-grid">
+          {defaultAgentModelRoutes.map((route) => {
+            const draft = agentModelDrafts[route.agentWorkload] ?? {
+              model: route.model,
+              providerId: route.providerId,
+            };
+            const provider = agentModelProviderById.get(draft.providerId) ?? agentModelProviders[0];
+            const fallbackProvider = route.fallbackProviderId
+              ? agentModelProviderById.get(route.fallbackProviderId)
+              : undefined;
+
+            return (
+              <article className="agent-model-route-card" key={route.agentWorkload}>
+                <div className="agent-model-route-head">
+                  <div>
+                    <strong>{route.label}</strong>
+                    <span>{route.agentWorkload}</span>
+                  </div>
+                  <Badge tone={provider.kind === 'local' ? 'accent' : 'positive'}>
+                    {provider.kind === 'local' ? 'local' : 'hosted'}
+                  </Badge>
+                </div>
+                <div className="agent-model-controls">
+                  <label>
+                    <span>模型厂商</span>
+                    <select
+                      aria-label={`${route.label}模型厂商`}
+                      onChange={(event) => updateAgentModelRoute(route.agentWorkload, event.target.value)}
+                      value={draft.providerId}
+                    >
+                      <optgroup label="远程托管">
+                        {agentModelProviders
+                          .filter((item) => item.kind === 'hosted')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.displayName}
+                            </option>
+                          ))}
+                      </optgroup>
+                      <optgroup label="本地 / 开源运行时">
+                        {agentModelProviders
+                          .filter((item) => item.kind === 'local')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.displayName}
+                            </option>
+                          ))}
+                      </optgroup>
+                    </select>
+                  </label>
+                  <label>
+                    <span>默认模型</span>
+                    <select
+                      aria-label={`${route.label}默认模型`}
+                      onChange={(event) => updateAgentModelRouteModel(route.agentWorkload, event.target.value)}
+                      value={draft.model}
+                    >
+                      {provider.defaultModels.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <StructuredList
+                  items={[
+                    ['协议', provider.protocol],
+                    ['Base URL', provider.defaultBaseUrl],
+                    ['Credential', provider.credentialHint],
+                    ['Fallback', fallbackProvider ? `${fallbackProvider.displayName} · ${route.fallbackModel}` : '无，保留本地私有'],
+                    ['敏感审批', route.policy.requiresApprovalForSensitiveData ? '需要审批' : '本地私有免外发'],
+                    ['外发数据', route.policy.allowExternalData ? '允许，遵守权限与审批' : '禁止外发'],
+                  ]}
+                />
+                <p className="agent-model-note">{provider.deploymentNote}</p>
+              </article>
+            );
+          })}
         </div>
       </div>
 

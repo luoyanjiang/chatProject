@@ -6,15 +6,19 @@ import {
   MemoryResourceDatabaseAdapter,
   SnapshotSeededResourceDatabaseRepository,
 } from './resourceDatabaseAdapter';
+import { createPgMigrationClient, type PostgresMigrationNodeClient } from './postgresMigrationNodeService';
+import { PostgresResourceRepository } from './postgresResourceRepository';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
-export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db';
+export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
 export interface CognitiveOsNodeServerOptions {
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  connectPostgresClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
+  databaseUrl?: string;
   jiraApiToken?: string;
   jiraAuthMode?: 'api_token' | 'oauth_app' | 'pat';
   jiraBaseUrl?: string;
@@ -32,6 +36,7 @@ export interface CognitiveOsNodeServerOptions {
   store?: WorkspaceStore;
   workerIntervalMs?: number;
   workerTriggeredBy?: string;
+  postgresTenantId?: string;
   workspaceStoreFile?: string;
   resourceDatabaseFile?: string;
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
@@ -59,7 +64,7 @@ const readRequestBody = async (request: IncomingMessage): Promise<Buffer> =>
   });
 
 const resolveResourceRepositoryMode = (value?: string): CognitiveOsNodeResourceRepositoryMode =>
-  value === 'memory-resource-db' ? value : 'snapshot';
+  value === 'memory-resource-db' || value === 'postgres' ? value : 'snapshot';
 
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 4180);
@@ -96,18 +101,36 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
   const resourceDatabaseFile = options.resourceDatabaseFile ?? process.env.RESOURCE_DATABASE_FILE;
+  const databaseUrl = options.databaseUrl ?? process.env.DATABASE_URL;
+  const postgresTenantId = options.postgresTenantId ?? process.env.TENANT_ID ?? 'default';
+  let postgresClient: PostgresMigrationNodeClient | undefined;
+  if (!options.resourceRepository && resourceRepositoryMode === 'postgres') {
+    if (!databaseUrl) {
+      throw new Error('DATABASE_URL is required when RESOURCE_REPOSITORY_MODE=postgres.');
+    }
+
+    postgresClient = await (options.connectPostgresClient ?? createPgMigrationClient)(databaseUrl);
+  }
   const resourceRepository =
     options.resourceRepository ??
-    (resourceRepositoryMode === 'memory-resource-db'
-      ? new SnapshotSeededResourceDatabaseRepository({
-          adapter:
-            options.resourceDatabaseAdapter ??
-            (resourceDatabaseFile
-              ? new FileResourceDatabaseAdapter({ filePath: resourceDatabaseFile, now })
-              : new MemoryResourceDatabaseAdapter({ now })),
-          store,
-        })
-      : undefined);
+    (resourceRepositoryMode === 'postgres'
+      ? postgresClient
+        ? new PostgresResourceRepository({
+            client: postgresClient,
+            now,
+            tenantId: postgresTenantId,
+          })
+        : undefined
+      : resourceRepositoryMode === 'memory-resource-db'
+        ? new SnapshotSeededResourceDatabaseRepository({
+            adapter:
+              options.resourceDatabaseAdapter ??
+              (resourceDatabaseFile
+                ? new FileResourceDatabaseAdapter({ filePath: resourceDatabaseFile, now })
+                : new MemoryResourceDatabaseAdapter({ now })),
+            store,
+          })
+        : undefined);
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
@@ -181,7 +204,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
 
       await workerCyclePromise?.catch(() => undefined);
 
-      return new Promise<void>((resolve, reject) => {
+      await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {
             reject(error);
@@ -190,6 +213,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
           resolve();
         });
       });
+      await postgresClient?.end?.();
     },
   };
 }

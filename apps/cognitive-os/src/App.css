@@ -981,6 +981,101 @@
   line-height: 1.5;
 }
 
+.agent-model-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.agent-model-summary span {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.agent-model-route-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agent-model-route-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.agent-model-route-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-model-route-head strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.agent-model-route-head span,
+.agent-model-note {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-model-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.agent-model-controls label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.agent-model-controls label span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.agent-model-controls select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.agent-model-route-card .structured-list div,
+.agent-model-route-card .structured-list dd {
+  min-width: 0;
+}
+
+.agent-model-route-card .structured-list dd,
+.agent-model-note {
+  overflow-wrap: anywhere;
+}
+
 .channel-create-form {
   display: grid;
   gap: 14px;
@@ -4258,6 +4353,8 @@ button:focus-visible {
   .connector-config-grid,
   .connector-config-meta,
   .channel-create-grid,
+  .agent-model-route-grid,
+  .agent-model-controls,
   .settings-grid,
   .learning-meta,
   .work-order-meta,

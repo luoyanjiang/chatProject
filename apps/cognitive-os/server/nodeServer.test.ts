@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
 import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
 import { startCognitiveOsServer, type CognitiveOsServerRuntime } from './nodeServer';
+import type { PostgresMigrationNodeClient } from './postgresMigrationNodeService';
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const runtimes: CognitiveOsServerRuntime[] = [];
@@ -37,6 +38,24 @@ const createTemporaryResourceDatabaseFile = async () => {
 
   return join(directory, 'resources.json');
 };
+
+class RecordingPostgresNodeClient implements PostgresMigrationNodeClient {
+  calls: Array<{ sql: string; params: unknown[] }> = [];
+  closed = false;
+  rows: unknown[][] = [];
+
+  async query<Row = unknown>(sql: string, params: unknown[] = []) {
+    this.calls.push({ sql, params });
+
+    return {
+      rows: (this.rows.shift() ?? []) as Row[],
+    };
+  }
+
+  async end() {
+    this.closed = true;
+  }
+}
 
 describe('cognitive os node server', () => {
   it('can run the backend worker on an interval', async () => {
@@ -209,5 +228,43 @@ describe('cognitive os node server', () => {
       summary: '文件资源数据库在服务重启后仍保留频道变更。',
     });
     expect(snapshotAfterRestart.channels.find((item) => item.id === channel.id)?.summary).toBe(channel.summary);
+  });
+
+  it('can serve resource routes from the Postgres repository runtime mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const postgresClient = new RecordingPostgresNodeClient();
+    postgresClient.rows.push([{ row_data: channel }]);
+    const connectedUrls: string[] = [];
+
+    const runtime = await startCognitiveOsServer({
+      connectPostgresClient: async (databaseUrl) => {
+        connectedUrls.push(databaseUrl);
+
+        return postgresClient;
+      },
+      databaseUrl: 'postgres://cognitive-os.local/test',
+      port: 0,
+      postgresTenantId: 'tenant-acme',
+      resourceRepositoryMode: 'postgres',
+    });
+
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/workspaces/ws-postgres/resources/channels`);
+    const body = (await response.json()) as Array<{ id: string; name: string }>;
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual([
+      expect.objectContaining({
+        id: channel.id,
+        name: channel.name,
+      }),
+    ]);
+    expect(connectedUrls).toEqual(['postgres://cognitive-os.local/test']);
+    expect(postgresClient.calls[0]).toMatchObject({
+      params: ['tenant-acme', 'ws-postgres', 'channels'],
+    });
+
+    await runtime.close();
+    expect(postgresClient.closed).toBe(true);
   });
 });

@@ -102,6 +102,20 @@ interface AgentTrace {
 - 审批状态
 - 后续动作
 
+### 6.3 模型与厂商配置
+
+系统设置提供 AI Agent 模型配置面板，按 Agent 工作负载配置模型厂商、默认模型、fallback、endpoint、credential ref 和敏感数据策略。首版内置两类 catalog：
+
+- 远程托管：OpenAI、Anthropic Claude、Google Gemini、DeepSeek、通义千问 Qwen / DashScope。
+- 本地 / 开源运行时：Ollama、LM Studio、vLLM / 内网开源模型。
+
+配置原则：
+
+- 不在前端保存明文密钥，只展示 `secret://llm/...` 引用。
+- 频道讨论、Daily Diff、Idea 调研、立项拆解可以使用远程模型，但必须遵守权限与敏感数据审批。
+- 本地敏感材料预处理默认使用本地运行时，不配置远程 fallback，避免私有材料外发。
+- OpenAI-compatible provider 统一按 base URL + model + credential ref 适配；非兼容协议通过专用 adapter 接入。
+
 ## 7. 治理规则
 
 - AI 不能读取用户无权限访问的频道内容。
