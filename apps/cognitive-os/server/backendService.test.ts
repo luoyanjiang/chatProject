@@ -989,6 +989,80 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('enforces enterprise read permissions for generic resource endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-rbac',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-read-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-rbac': createInitialCognitiveOsSnapshot('2026-05-25T19:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:45:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{
+      authorizationDecision: {
+        action: string;
+        resource: {
+          type: string;
+        };
+      };
+    }>(denied);
+    const allowedPayload = await readJson<Array<{ id: string }>>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      action: 'audit.read',
+      resource: {
+        type: 'audit',
+      },
+    });
+    expect(allowed.status).toBe(200);
+    expect(Array.isArray(allowedPayload)).toBe(true);
+  });
+
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
@@ -1000,6 +1074,18 @@ describe('cognitive os backend service', () => {
             principalId: 'svc-jira-config',
             principalType: 'service_account',
             role: 'integration_admin',
+            scope: {
+              id: 'ws-jira-service-account',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-service-account',
+          },
+          {
+            id: 'rb-jira-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
             scope: {
               id: 'ws-jira-service-account',
               type: 'workspace',
@@ -1027,7 +1113,11 @@ describe('cognitive os backend service', () => {
     );
     const payload = await readJson<{ errorCode?: string; status: string }>(response);
     const auditEvents = await service.handle(
-      jsonRequest('/api/workspaces/ws-jira-service-account/resources/audit_events'),
+      jsonRequest('/api/workspaces/ws-jira-service-account/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
     );
     const auditPayload = await readJson<Array<{ action: string; actor: string; metadata: { permissionDecision: string } }>>(
       auditEvents,
@@ -1208,6 +1298,18 @@ describe('cognitive os backend service', () => {
             tenantId: 'tenant-acme',
             workspaceId: 'ws-agent-model-rbac',
           },
+          {
+            id: 'rb-agent-model-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-agent-model-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
         ],
       },
       store: new MemoryWorkspaceStore({
@@ -1240,7 +1342,11 @@ describe('cognitive os backend service', () => {
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
     const allowedPayload = await readJson<{ resource: { id: string; model: string } }>(allowed);
     const auditEvents = await service.handle(
-      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/audit_events'),
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
     );
     const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
       auditEvents,
@@ -1339,7 +1445,13 @@ describe('cognitive os backend service', () => {
       ),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
-    const reloaded = await service.handle(jsonRequest('/api/workspaces/ws-batch-rbac/resources/channels/channel-sales'));
+    const reloaded = await service.handle(
+      jsonRequest('/api/workspaces/ws-batch-rbac/resources/channels/channel-sales', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-channel-admin',
+        },
+      }),
+    );
     const reloadedPayload = await readJson<{ summary: string }>(reloaded);
 
     expect(denied.status).toBe(403);
@@ -4436,6 +4548,18 @@ describe('cognitive os backend service', () => {
             tenantId: 'tenant-acme',
             workspaceId: 'ws-scanner-rbac',
           },
+          {
+            id: 'rb-scanner-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-scanner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-scanner-rbac',
+          },
         ],
       },
       store: new MemoryWorkspaceStore({
@@ -4473,7 +4597,13 @@ describe('cognitive os backend service', () => {
     );
     const deniedPayload = await readJson<{ authorizationDecision: { allowed: boolean; reason: string } }>(denied);
     const allowedPayload = await readJson<{ scanRun: { signalCount: number } }>(allowed);
-    const auditEvents = await service.handle(jsonRequest('/api/workspaces/ws-scanner-rbac/resources/audit_events'));
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-scanner-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
     const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
       auditEvents,
     );

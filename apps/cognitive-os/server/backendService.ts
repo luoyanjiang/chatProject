@@ -3422,6 +3422,216 @@ const enterpriseResourceWriteTarget = (
   return undefined;
 };
 
+const enterpriseResourceReadTarget = (
+  tableName: ResourceTableName,
+  resourceId?: string,
+): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  const id = resourceId ?? `${tableName}:list`;
+
+  if (
+    tableName === 'channels' ||
+    tableName === 'channel_members' ||
+    tableName === 'channel_messages' ||
+    tableName === 'channel_knowledge_packets' ||
+    tableName === 'cognitive_diffs'
+  ) {
+    return {
+      action: 'channel.read',
+      resource: {
+        id,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'ideas' || tableName === 'signals' || tableName === 'opportunities') {
+    return {
+      action: 'idea.read',
+      resource: {
+        id,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (
+    tableName === 'project_initiation_packages' ||
+    tableName === 'project_handoff_payloads' ||
+    tableName === 'post_launch_review_sessions' ||
+    tableName === 'production_work_orders' ||
+    tableName === 'work_order_learning_entries'
+  ) {
+    return {
+      action: 'project_package.read',
+      resource: {
+        id,
+        type: 'project_package',
+      },
+    };
+  }
+
+  if (tableName === 'knowledge_interaction_records' || tableName === 'knowledge_candidates') {
+    return {
+      action: 'knowledge.query',
+      resource: {
+        id,
+        type: 'knowledge_interaction',
+      },
+    };
+  }
+
+  if (tableName === 'external_information_sources') {
+    return {
+      action: 'scanner.source_manage',
+      resource: {
+        id,
+        type: 'scanner_source',
+      },
+    };
+  }
+
+  if (tableName === 'external_scanner_jobs' || tableName === 'external_information_scan_runs') {
+    return {
+      action: 'scanner.job_run',
+      resource: {
+        id,
+        type: 'scanner_run',
+      },
+    };
+  }
+
+  if (
+    tableName === 'connector_configs' ||
+    tableName === 'agent_model_providers' ||
+    tableName === 'agent_model_routes' ||
+    tableName === 'service_credentials'
+  ) {
+    return {
+      action: 'connector.config_validate',
+      resource: {
+        id,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (tableName === 'connector_requests' || tableName === 'connector_jobs') {
+    return {
+      action: 'connector.run',
+      resource: {
+        id,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (
+    tableName === 'audit_events' ||
+    tableName === 'actions' ||
+    tableName === 'workflow_outbox_items' ||
+    tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'backend_worker_cycles' ||
+    tableName === 'backend_resource_mutation_receipts' ||
+    tableName === 'agent_runtime_runs' ||
+    tableName === 'agent_traces'
+  ) {
+    return {
+      action: 'audit.read',
+      resource: {
+        id,
+        type: 'audit',
+      },
+    };
+  }
+
+  if (tableName === 'role_bindings') {
+    return {
+      action: 'rbac.manage',
+      resource: {
+        id: `role-binding:${id}`,
+        type: 'enterprise_permission',
+      },
+    };
+  }
+
+  return undefined;
+};
+
+const authorizeResourceReadEndpointRequest = async ({
+  now,
+  options,
+  repository,
+  request,
+  resourceId,
+  tableName,
+  workspaceId,
+}: {
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resourceId?: string;
+  tableName: ResourceTableName;
+  workspaceId: string;
+}) => {
+  const target = enterpriseResourceReadTarget(tableName, resourceId);
+
+  if (!target) {
+    return undefined;
+  }
+
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, undefined, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action: target.action,
+        error,
+        idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+        now,
+        options,
+        resource: target.resource,
+        sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action: target.action,
+    identity,
+    idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+    now,
+    options,
+    resource: target.resource,
+    sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
+  return authorizeEnterpriseBackendAction({
+    action: target.action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+    now,
+    options,
+    repository,
+    resource: target.resource,
+    sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+    workspaceId,
+  });
+};
+
 const authorizeResourceWriteEndpointRequest = async ({
   body,
   method,
@@ -3810,14 +4020,40 @@ export function createCognitiveOsBackendService(
 
       const genericResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/resources\/([^/]+)(?:\/([^/]+))?$/);
       if (genericResourceMatch && request.method === 'GET') {
-        const [, workspaceId, tableName, resourceId] = genericResourceMatch;
+        const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
 
         if (!isResourceTableName(tableName)) {
           return jsonResponse({ error: `Resource table ${tableName} is not defined.` }, 404);
         }
 
+        const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : undefined;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId,
+          tableName,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
         if (resourceId) {
-          const resource = await resourceRepository.get(workspaceId, tableName, decodeURIComponent(resourceId));
+          const resource = await resourceRepository.get(workspaceId, tableName, resourceId);
 
           return resource ? jsonResponse(resource) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
         }
