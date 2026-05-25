@@ -65,6 +65,20 @@ interface JiraSearchResponse {
   issues?: JiraSearchIssue[];
 }
 
+interface JiraCreatemetaIssueType {
+  name?: string;
+  fields?: Record<string, unknown>;
+}
+
+interface JiraCreatemetaProject {
+  key?: string;
+  issuetypes?: JiraCreatemetaIssueType[];
+}
+
+interface JiraCreatemetaResponse {
+  projects?: JiraCreatemetaProject[];
+}
+
 export interface JiraProjectManagementStatusPollingOptions {
   config: JiraProjectManagementAdapterConfig;
   externalProjectId?: string;
@@ -151,6 +165,30 @@ const readResponseJson = async <T>(response: Response): Promise<T | undefined> =
   } catch {
     return undefined;
   }
+};
+
+const collectConfiguredJiraFields = (config: JiraProjectManagementAdapterConfig) =>
+  [
+    config.fieldMap?.epicName,
+    config.fieldMap?.epicLink,
+    config.fieldMap?.labels,
+    config.fieldMap?.sourceId,
+    config.fieldMap?.traceability,
+  ].filter((field): field is string => !!field);
+
+const missingConfiguredFieldsFromCreatemeta = (
+  config: JiraProjectManagementAdapterConfig,
+  payload: JiraCreatemetaResponse | undefined,
+) => {
+  const configuredFields = collectConfiguredJiraFields(config);
+  const issueTypes = payload?.projects?.flatMap((project) => project.issuetypes ?? []) ?? [];
+  const fieldNames = new Set(issueTypes.flatMap((issueType) => Object.keys(issueType.fields ?? {})));
+
+  if (configuredFields.length === 0 || fieldNames.size === 0) {
+    return [];
+  }
+
+  return configuredFields.filter((field) => !fieldNames.has(field));
 };
 
 const extractJiraErrorMessage = async (response: Response) => {
@@ -381,6 +419,22 @@ export async function validateJiraProjectManagementAdapterConfig(
       };
     }
 
+    const payload = await readResponseJson<JiraCreatemetaResponse>(response);
+    const missingCreatemetaFields = missingConfiguredFieldsFromCreatemeta(config, payload);
+
+    if (missingCreatemetaFields.length > 0) {
+      return {
+        targetSystem: 'jira',
+        deploymentKind,
+        status: 'failed',
+        checkedAt,
+        validationUrl,
+        missingFields: missingCreatemetaFields,
+        errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+        errorMessage: `Jira createmeta is missing configured fields: ${missingCreatemetaFields.join(', ')}.`,
+      };
+    }
+
     return {
       targetSystem: 'jira',
       deploymentKind,
@@ -435,6 +489,18 @@ export async function runJiraProjectManagementAdapter(
 
     if (!validationResponse.ok) {
       return classifyJiraFailure(request, now, validationResponse, partial);
+    }
+
+    const createmetaPayload = await readResponseJson<JiraCreatemetaResponse>(validationResponse);
+    const missingCreatemetaFields = missingConfiguredFieldsFromCreatemeta(config, createmetaPayload);
+
+    if (missingCreatemetaFields.length > 0) {
+      return {
+        ...createBaseReceipt(request, now),
+        status: 'blocked',
+        errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+        errorMessage: `Jira createmeta is missing configured fields: ${missingCreatemetaFields.join(', ')}.`,
+      };
     }
 
     const epicResponse = await fetchFn(issueUrl, {

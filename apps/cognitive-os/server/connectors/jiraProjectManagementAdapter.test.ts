@@ -128,6 +128,59 @@ describe('Jira project management adapter', () => {
     expect((requests[0].headers as Record<string, string>).authorization).toBe('Bearer pat-token');
   });
 
+  it('fails validation when Jira createmeta does not expose configured custom fields', async () => {
+    const validation = await validateJiraProjectManagementAdapterConfig({
+      apiToken: 'jira-token',
+      authMode: 'api_token',
+      baseUrl: 'https://acme.atlassian.net',
+      deploymentKind: 'cloud',
+      email: 'ops@example.com',
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            projects: [
+              {
+                key: 'COPS',
+                issuetypes: [
+                  {
+                    name: 'Epic',
+                    fields: {
+                      description: {},
+                      summary: {},
+                    },
+                  },
+                  {
+                    name: 'Task',
+                    fields: {
+                      description: {},
+                      summary: {},
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
+      fieldMap: {
+        epicName: 'customfield_10011',
+        sourceId: 'customfield_10012',
+      },
+      now: () => '2026-05-25T09:08:00.000Z',
+      projectKey: 'COPS',
+    });
+
+    expect(validation).toMatchObject({
+      errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      errorMessage: 'Jira createmeta is missing configured fields: customfield_10011, customfield_10012.',
+      missingFields: ['customfield_10011', 'customfield_10012'],
+      status: 'failed',
+    });
+  });
+
   it('creates a Cloud epic, child issues, and document references with ADF descriptions', async () => {
     const request = buildJiraRequest();
     const createdBodies: unknown[] = [];
@@ -190,6 +243,59 @@ describe('Jira project management adapter', () => {
         project: { key: 'COPS' },
       },
     });
+  });
+
+  it('blocks Jira project creation before POST when createmeta misses configured custom fields', async () => {
+    const request = buildJiraRequest();
+    const requests: Array<{ url: string; method: string }> = [];
+    const receipt = await runJiraProjectManagementAdapter(request, {
+      apiToken: 'jira-token',
+      authMode: 'api_token',
+      baseUrl: 'https://acme.atlassian.net',
+      deploymentKind: 'cloud',
+      email: 'ops@example.com',
+      fetchFn: async (input, init) => {
+        requests.push({
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return new Response(
+          JSON.stringify({
+            projects: [
+              {
+                key: 'COPS',
+                issuetypes: [
+                  {
+                    name: 'Epic',
+                    fields: {
+                      summary: {},
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      },
+      fieldMap: {
+        sourceId: 'customfield_10012',
+      },
+      now: () => '2026-05-25T09:12:00.000Z',
+      projectKey: 'COPS',
+    });
+
+    expect(receipt).toMatchObject({
+      status: 'blocked',
+      errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      errorMessage: 'Jira createmeta is missing configured fields: customfield_10012.',
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].method).toBe('GET');
   });
 
   it('classifies Jira authorization, mapping, rate-limit, and transient failures', async () => {

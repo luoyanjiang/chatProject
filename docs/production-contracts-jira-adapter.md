@@ -40,6 +40,12 @@ interface JiraProjectManagementAdapterConfig {
 
 执行前调用 createmeta 校验 project、issue type 和必填字段。Cloud 默认使用 Atlassian Document Format，Data Center 默认使用 plain/wiki text。
 
+字段映射校验：
+
+- validate 和 run 都会读取 createmeta。
+- 如果配置了 `fieldMap.epicName`、`fieldMap.epicLink`、`fieldMap.labels`、`fieldMap.sourceId`、`fieldMap.traceability`，这些字段必须出现在 createmeta 的 issue type fields 中。
+- 缺失字段返回 `JIRA_FIELD_MAPPING_INVALID`，run 阶段会在创建 Jira issue 前阻断。
+
 ## 4. 映射
 
 | Cognitive OS | Jira |
@@ -85,6 +91,7 @@ project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncA
 | HTTP/场景 | receipt |
 | --- | --- |
 | 400 | `JIRA_FIELD_MAPPING_ERROR`, failed |
+| createmeta 缺少配置字段 | `JIRA_FIELD_MAPPING_INVALID`, blocked |
 | 401/403 | `JIRA_AUTHORIZATION_BLOCKED`, blocked |
 | 404 | `JIRA_CONFIGURATION_NOT_FOUND`, blocked |
 | 409 | `JIRA_IDEMPOTENCY_CONFLICT`, failed |
