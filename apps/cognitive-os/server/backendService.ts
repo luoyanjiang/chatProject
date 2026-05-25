@@ -3056,6 +3056,65 @@ const buildRequestIdentityErrorAuthorization = ({
   };
 };
 
+const buildRequestIdentityScopeAuthorization = ({
+  action,
+  identity,
+  idempotencyKey,
+  now,
+  options,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const expectedTenantId = options.enterpriseAccess.tenantId;
+  const reason =
+    identity.tenantId && identity.tenantId !== expectedTenantId
+      ? `Identity tenant ${identity.tenantId} is outside configured tenant ${expectedTenantId}.`
+      : identity.workspaceId && identity.workspaceId !== workspaceId
+        ? `Identity workspace ${identity.workspaceId} is outside target workspace ${workspaceId}.`
+        : undefined;
+
+  if (!reason) {
+    return undefined;
+  }
+
+  const decision = {
+    action,
+    actorId: identity.actor ?? 'invalid-identity',
+    actorType: identity.actorType ?? ('user' as const),
+    allowed: false,
+    idempotencyKey,
+    reason,
+    resource: {
+      ...resource,
+      tenantId: expectedTenantId,
+      workspaceId,
+    },
+    sourceRefs: sourceRefs ?? [],
+    tenantId: expectedTenantId,
+    workspaceId,
+  };
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+    status: 403,
+  };
+};
+
 const authorizeEnterpriseRequestAction = ({
   action,
   body,
@@ -3098,6 +3157,21 @@ const authorizeEnterpriseRequestAction = ({
     }
 
     throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action,
+    identity,
+    idempotencyKey,
+    now,
+    options,
+    resource,
+    sourceRefs,
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
   }
 
   return authorizeEnterpriseBackendAction({
@@ -3158,6 +3232,25 @@ const authorizeConnectorEndpointRequest = ({
     throw error;
   }
 
+  const workspaceId = getWorkspaceId(undefined, identity);
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action,
+    identity,
+    idempotencyKey,
+    now,
+    options,
+    resource: {
+      id: targetSystem,
+      type: 'connector',
+    },
+    sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
   return authorizeEnterpriseBackendAction({
     action,
     actor: identity.actor,
@@ -3170,7 +3263,7 @@ const authorizeConnectorEndpointRequest = ({
       type: 'connector',
     },
     sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
-    workspaceId: getWorkspaceId(undefined, identity),
+    workspaceId,
   });
 };
 
@@ -3327,6 +3420,21 @@ const authorizeResourceWriteEndpointRequest = ({
     }
 
     throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action: target.action,
+    identity,
+    idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+    now,
+    options,
+    resource: target.resource,
+    sourceRefs: [`resource:${tableName}:${resourceId}`],
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
   }
 
   return authorizeEnterpriseBackendAction({

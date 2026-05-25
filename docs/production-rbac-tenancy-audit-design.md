@@ -40,6 +40,12 @@ Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解�
 
 服务账号必须通过 `RoleBinding.principalType = service_account` 授权，并且 `allowedActions` 必须显式包含目标动作。服务账号不能和 `actor_type=user` 等身份混用；企业模式下会被拒绝。
 
+企业模式下，已解析身份的 `tenant_id` 和 `workspace_id` 不是展示字段，而是授权前置约束：
+
+- `tenant_id` 必须等于服务端配置的 `enterpriseAccess.tenantId`，不一致直接拒绝。
+- `workspace_id` 必须等于当前 API path/body 解析出的目标 workspace，不一致直接拒绝。
+- 这类拒绝仍然写入 `enterprise.permission_denied` 审计事件，便于排查 OIDC/API Gateway claims、服务账号配置和跨租户调用问题。
+
 ## 2. 角色
 
 - `tenant_owner`

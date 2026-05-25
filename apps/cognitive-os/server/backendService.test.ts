@@ -707,6 +707,100 @@ describe('cognitive os backend service', () => {
     expect(payload.resource.summary).toBe('OIDC claims can authorize channel administration.');
   });
 
+  it('rejects upstream verified JWT claims when tenant or workspace claims do not match the target scope', async () => {
+    const tenantMismatchClaims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-admin',
+        tenant_id: 'tenant-other',
+        workspace_id: 'ws-resource-claims-scope',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const workspaceMismatchClaims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-admin',
+        tenant_id: 'tenant-acme',
+        workspace_id: 'ws-other',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner-claims',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-claims-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-claims-scope': createInitialCognitiveOsSnapshot('2026-05-25T19:22:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:22:00.000Z',
+    });
+
+    const tenantMismatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-claims-scope/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': tenantMismatchClaims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const workspaceMismatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-claims-scope/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': workspaceMismatchClaims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const tenantPayload = await readJson<{ authorizationDecision: { reason: string } }>(tenantMismatch);
+    const workspacePayload = await readJson<{ authorizationDecision: { reason: string } }>(workspaceMismatch);
+
+    expect(tenantMismatch.status).toBe(403);
+    expect(tenantPayload.authorizationDecision.reason).toBe(
+      'Identity tenant tenant-other is outside configured tenant tenant-acme.',
+    );
+    expect(workspaceMismatch.status).toBe(403);
+    expect(workspacePayload.authorizationDecision.reason).toBe(
+      'Identity workspace ws-other is outside target workspace ws-resource-claims-scope.',
+    );
+  });
+
   it('rejects malformed enterprise identity headers before authorization', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
