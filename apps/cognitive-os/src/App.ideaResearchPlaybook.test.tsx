@@ -236,6 +236,80 @@ describe('App idea research playbook', () => {
     });
   });
 
+  it('marks already accepted Agent Runtime research artifacts as accepted', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-research-playbook-task-market',
+            actor: 'AI 研究员',
+            approvalStatus: 'not_required',
+            completedAt: '2026-05-24T09:00:00.000Z',
+            ideaId: idea.id,
+            inputRefs: [`idea:${idea.id}`, 'research-playbook:business-feasibility-deep-dive'],
+            outputRefs: ['research-output:business-feasibility-deep-dive:market-landscape-research:市场格局'],
+            outputSummary: '已完成市场格局研究，形成可复核的商业机会判断。',
+            researchArtifacts: [artifact],
+            riskLevel: 'L1',
+            startedAt: '2026-05-24T09:00:00.000Z',
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          },
+        ],
+        ideas: snapshot.ideas.map((item) =>
+          item.id === idea.id
+            ? {
+                ...item,
+                evidence: [
+                  ...item.evidence,
+                  {
+                    id: `ev-agent-artifact-${artifact.id}`,
+                    label: artifact.findings[0],
+                    strength: artifact.confidence,
+                  },
+                ],
+                risks: [...item.risks, '风险等级 L1'],
+              }
+            : item,
+        ),
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+    const artifactPanel = await screen.findByRole('group', { name: 'Agent 调研产物' });
+    const acceptedButton = within(artifactPanel).getByRole('button', { name: '已采纳' }) as HTMLButtonElement;
+
+    expect(acceptedButton.disabled).toBe(true);
+    expect(within(artifactPanel).queryByRole('button', { name: '采纳为判断材料' })).toBeNull();
+  });
+
   it('accepts Agent Runtime research artifacts through the backend command endpoint in backend mode', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');

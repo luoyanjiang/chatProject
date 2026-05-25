@@ -7436,44 +7436,51 @@ function IdeaWorkspacePanel({
                 <span>{researchArtifactRows.length} 个产物</span>
               </div>
               <div className="research-task-grid">
-                {researchArtifactRows.map(({ artifact, run }) => (
-                  <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
-                    <div className="research-task-card-main">
-                      <div>
-                        <strong>{artifact.title}</strong>
-                        <span>
-                          {run.actor} · 置信度 {Math.round(artifact.confidence * 100)}%
-                        </span>
+                {researchArtifactRows.map(({ artifact, run }) => {
+                  const isAccepted = idea.evidence.some(
+                    (evidence) => evidence.id === `ev-agent-artifact-${artifact.id}`,
+                  );
+
+                  return (
+                    <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
+                      <div className="research-task-card-main">
+                        <div>
+                          <strong>{artifact.title}</strong>
+                          <span>
+                            {run.actor} · 置信度 {Math.round(artifact.confidence * 100)}%
+                          </span>
+                        </div>
+                        <div className="package-actions compact">
+                          <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                            {run.status}
+                          </Badge>
+                          <button
+                            className="secondary-action compact"
+                            disabled={isAccepted}
+                            onClick={isAccepted ? undefined : () => onAcceptResearchArtifact(run.id, artifact)}
+                            type="button"
+                          >
+                            {isAccepted ? '已采纳' : '采纳为判断材料'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="package-actions compact">
-                        <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
-                          {run.status}
-                        </Badge>
-                        <button
-                          className="secondary-action compact"
-                          onClick={() => onAcceptResearchArtifact(run.id, artifact)}
-                          type="button"
-                        >
-                          采纳为判断材料
-                        </button>
+                      <p>{artifact.summary}</p>
+                      <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>
+                        {artifact.evidenceRefs.slice(0, 5).map((ref) => (
+                          <span key={`${artifact.id}:evidence:${ref}`}>证据 {ref}</span>
+                        ))}
                       </div>
-                    </div>
-                    <p>{artifact.summary}</p>
-                    <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>
-                      {artifact.evidenceRefs.slice(0, 5).map((ref) => (
-                        <span key={`${artifact.id}:evidence:${ref}`}>证据 {ref}</span>
-                      ))}
-                    </div>
-                    <div className="research-playbook-tags" aria-label={`${artifact.title}风险与建议`}>
-                      {artifact.riskSignals.slice(0, 3).map((risk) => (
-                        <span key={`${artifact.id}:risk:${risk}`}>风险 {risk}</span>
-                      ))}
-                      {artifact.nextActions.slice(0, 3).map((action) => (
-                        <span key={`${artifact.id}:next:${action}`}>建议 {action}</span>
-                      ))}
-                    </div>
-                  </article>
-                ))}
+                      <div className="research-playbook-tags" aria-label={`${artifact.title}风险与建议`}>
+                        {artifact.riskSignals.slice(0, 3).map((risk) => (
+                          <span key={`${artifact.id}:risk:${risk}`}>风险 {risk}</span>
+                        ))}
+                        {artifact.nextActions.slice(0, 3).map((action) => (
+                          <span key={`${artifact.id}:next:${action}`}>建议 {action}</span>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}

@@ -4784,6 +4784,85 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('replays Agent research artifact acceptance idempotently without duplicate evidence writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-replay': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:22:00.000Z',
+    });
+    const requestBody = {
+      actor: '产品负责人',
+      artifact,
+      ideaId: idea.id,
+      runId: 'agent-run-research-playbook-task-market',
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-replay/commands/agent-research-artifact-acceptance', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-replay/commands/agent-research-artifact-acceptance', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean }>(first);
+    const secondPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { idempotencyKey?: string; replayCount?: number; status?: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(second);
+    const resourceIdeas = await resourceRepository.list('ws-agent-artifact-replay', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-replay', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-agent-artifact-replay',
+      'backend_resource_mutation_receipts',
+    );
+    const evidenceId = `ev-agent-artifact-${artifact.id}`;
+    const savedIdea = resourceIdeas.find((item) => item.id === idea.id);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.receipt).toMatchObject({
+      idempotencyKey: `resource-batch:agent-research-artifact-acceptance:ws-agent-artifact-replay:${idea.id}:${artifact.id}`,
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(savedIdea?.evidence.filter((evidence) => evidence.id === evidenceId)).toHaveLength(1);
+    expect(secondPayload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: evidenceId })]),
+    );
+    expect(resourceAuditEvents.filter((event) => event.action === 'agent_research_artifact.accepted')).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      idempotencyKey: `resource-batch:agent-research-artifact-acceptance:ws-agent-artifact-replay:${idea.id}:${artifact.id}`,
+      replayCount: 1,
+    });
+  });
+
   it('syncs completed work order learning through a backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
