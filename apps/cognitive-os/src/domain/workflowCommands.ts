@@ -21,7 +21,11 @@ import {
   type WorkflowOutboxItem,
 } from './workflowOutbox';
 import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
-import { buildResearchPlaybookTaskAction, type ResearchPlaybookTask } from './researchPlaybooks';
+import {
+  buildResearchArtifactQualityScorecard,
+  buildResearchPlaybookTaskAction,
+  type ResearchPlaybookTask,
+} from './researchPlaybooks';
 import type { CognitiveOsSnapshot } from './mockApi';
 import {
   handleKnowledgePlatformCallback,
@@ -532,6 +536,32 @@ export function applyAgentResearchArtifactAcceptance({
 }): WorkflowCommandResult<{
   ideaRows: IdeaRecord[];
 }> {
+  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+  const effects: WorkflowEffect[] = [
+    { type: 'focus_idea', ideaId: idea.id },
+    { type: 'open_view', view: 'ideas' },
+  ];
+
+  if (scorecard.gate !== 'ready_for_human_review') {
+    return {
+      patch: {
+        ideaRows,
+      },
+      auditEvent: {
+        id: `audit-agent-research-artifact-blocked-${compactAuditIdPart(idea.id)}-${compactAuditIdPart(artifact.id)}`,
+        action: 'agent_research_artifact.acceptance_blocked',
+        actor,
+        createdAt: new Date(0).toISOString(),
+        summary: `${actor} 暂缓采纳 Agent 调研产物：${artifact.title}（${scorecard.gateLabel}：${scorecard.blockers.join('、') || '质量门未通过'}）`,
+        targetId: idea.id,
+        targetType: 'IdeaRecord',
+      },
+      effects,
+      idempotentReplay: false,
+      outboxItems: [],
+    };
+  }
+
   const evidenceId = `ev-agent-artifact-${artifact.id}`;
   const evidenceLabel = artifact.findings[0] ?? artifact.summary ?? artifact.title;
   const evidenceExists = idea.evidence.some((evidence) => evidence.id === evidenceId);
@@ -564,10 +594,7 @@ export function applyAgentResearchArtifactAcceptance({
       targetId: idea.id,
       targetType: 'IdeaRecord',
     },
-    effects: [
-      { type: 'focus_idea', ideaId: idea.id },
-      { type: 'open_view', view: 'ideas' },
-    ],
+    effects,
     idempotentReplay: evidenceExists && acceptedRisks.every((risk) => idea.risks.includes(risk)),
     outboxItems: [],
   };

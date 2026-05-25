@@ -710,6 +710,49 @@ describe('workflow commands', () => {
     ]);
   });
 
+  it('blocks Agent research artifact acceptance when the quality gate needs more evidence', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-thin',
+      confidence: 0.55,
+      evidenceRefs: [],
+      findings: ['客户可能需要新的 ROI 证明材料。'],
+      nextActions: [],
+      riskSignals: [],
+      summary: '结论仍然偏薄，需要补充证据。',
+      title: '薄弱调研结论',
+    };
+
+    const result = applyAgentResearchArtifactAcceptance({
+      actor: '产品负责人',
+      artifact,
+      idea,
+      ideaRows: snapshot.ideas,
+      runId: 'agent-run-thin',
+    });
+    const updatedIdea = result.patch.ideaRows.find((item) => item.id === idea.id);
+
+    expect(updatedIdea?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'ev-agent-artifact-research-artifact-thin',
+        }),
+      ]),
+    );
+    expect(result.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.acceptance_blocked',
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    });
+    expect(result.auditEvent.summary).toContain('需要补证');
+    expect(result.auditEvent.summary).toContain('缺少可追溯证据来源');
+    expect(result.effects).toEqual([
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ]);
+  });
+
   it('submits and approves a project package through explicit project workflow commands', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

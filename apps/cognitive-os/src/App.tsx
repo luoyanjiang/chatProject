@@ -7442,7 +7442,13 @@ function IdeaWorkspacePanel({
                     (evidence) => evidence.id === `ev-agent-artifact-${artifact.id}`,
                   );
                   const scorecard = buildResearchArtifactQualityScorecard(artifact);
+                  const isQualityBlocked = scorecard.gate !== 'ready_for_human_review';
                   const gateTone = scorecard.gate === 'ready_for_human_review' ? 'positive' : 'warn';
+                  const acceptanceButtonLabel = isAccepted
+                    ? '已采纳'
+                    : isQualityBlocked
+                      ? scorecard.gateLabel
+                      : '采纳为判断材料';
 
                   return (
                     <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
@@ -7459,11 +7465,11 @@ function IdeaWorkspacePanel({
                           </Badge>
                           <button
                             className="secondary-action compact"
-                            disabled={isAccepted}
-                            onClick={isAccepted ? undefined : () => onAcceptResearchArtifact(run.id, artifact)}
+                            disabled={isAccepted || isQualityBlocked}
+                            onClick={isAccepted || isQualityBlocked ? undefined : () => onAcceptResearchArtifact(run.id, artifact)}
                             type="button"
                           >
-                            {isAccepted ? '已采纳' : '采纳为判断材料'}
+                            {acceptanceButtonLabel}
                           </button>
                         </div>
                       </div>

@@ -4863,6 +4863,62 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('blocks low-quality Agent research artifact acceptance at the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-thin',
+      confidence: 0.55,
+      evidenceRefs: [],
+      findings: ['客户可能需要新的 ROI 证明材料。'],
+      nextActions: [],
+      riskSignals: [],
+      summary: '结论仍然偏薄，需要补充证据。',
+      title: '薄弱调研结论',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-quality-gate': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-quality-gate', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:24:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-quality-gate/commands/agent-research-artifact-acceptance', {
+        actor: '产品负责人',
+        artifact,
+        ideaId: idea.id,
+        runId: 'agent-run-thin',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; summary: string; targetId: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-quality-gate', 'audit_events');
+    const evidenceId = `ev-agent-artifact-${artifact.id}`;
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.acceptance_blocked',
+      targetId: idea.id,
+    });
+    expect(payload.auditEvent.summary).toContain('需要补证');
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: evidenceId })]),
+    );
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_research_artifact.acceptance_blocked');
+  });
+
   it('syncs completed work order learning through a backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

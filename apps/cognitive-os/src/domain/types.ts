@@ -949,6 +949,7 @@ export interface AuditEvent {
     | 'opportunity.dismissed'
     | 'opportunity.archived'
     | 'agent_research_artifact.accepted'
+    | 'agent_research_artifact.acceptance_blocked'
     | 'idea.discussion_extracted'
     | 'idea.owner_assigned'
     | 'idea_candidate.accepted'

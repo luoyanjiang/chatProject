@@ -312,6 +312,66 @@ describe('App idea research playbook', () => {
     expect(within(artifactPanel).queryByRole('button', { name: '采纳为判断材料' })).toBeNull();
   });
 
+  it('disables Agent research artifact acceptance when quality gate needs more evidence', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-research-playbook-task-thin',
+            actor: 'AI 研究员',
+            approvalStatus: 'not_required',
+            completedAt: '2026-05-24T09:00:00.000Z',
+            ideaId: idea.id,
+            inputRefs: [`idea:${idea.id}`, 'research-playbook:business-feasibility-deep-dive'],
+            outputRefs: [],
+            outputSummary: '结论仍然偏薄，需要补充证据。',
+            researchArtifacts: [
+              {
+                id: 'research-artifact-thin',
+                confidence: 0.55,
+                evidenceRefs: [],
+                findings: ['客户可能需要新的 ROI 证明材料。'],
+                nextActions: [],
+                riskSignals: [],
+                summary: '结论仍然偏薄，需要补充证据。',
+                title: '薄弱调研结论',
+              },
+            ],
+            riskLevel: 'L1',
+            startedAt: '2026-05-24T09:00:00.000Z',
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+
+    const artifactPanel = await screen.findByRole('group', { name: 'Agent 调研产物' });
+    expect(within(artifactPanel).getByText('薄弱调研结论')).toBeTruthy();
+    expect(within(artifactPanel).getByText(/质量 \d+\/100/)).toBeTruthy();
+    expect(within(artifactPanel).getAllByText('需要补证').length).toBeGreaterThan(0);
+    const blockedButton = within(artifactPanel).getByRole('button', { name: '需要补证' }) as HTMLButtonElement;
+
+    expect(blockedButton.disabled).toBe(true);
+    expect(within(artifactPanel).queryByRole('button', { name: '采纳为判断材料' })).toBeNull();
+  });
+
   it('accepts Agent Runtime research artifacts through the backend command endpoint in backend mode', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
