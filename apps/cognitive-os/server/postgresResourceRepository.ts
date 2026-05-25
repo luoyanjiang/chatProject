@@ -19,7 +19,11 @@ export interface PostgresQueryClient {
 }
 
 export interface PostgresProductionMigration {
-  id: '001_resource_rows' | '002_operational_tables' | '003_rbac_and_credentials';
+  id:
+    | '001_resource_rows'
+    | '002_operational_tables'
+    | '003_rbac_and_credentials'
+    | '004_runtime_fact_tables';
   description: string;
   sql: string;
 }
@@ -179,6 +183,73 @@ CREATE TABLE IF NOT EXISTS service_credentials (
 );
 `.trim(),
     },
+    {
+      id: '004_runtime_fact_tables',
+      description: 'Create typed runtime fact tables for knowledge, worker, backend cycle and agent operations.',
+      sql: `
+CREATE TABLE IF NOT EXISTS knowledge_interaction_records (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  interaction_id text NOT NULL,
+  direction text NOT NULL,
+  status text NOT NULL,
+  channel_id text,
+  opportunity_id text,
+  knowledge_base_ref text,
+  interaction_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, interaction_id)
+);
+CREATE TABLE IF NOT EXISTS workflow_outbox_worker_runs (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  run_id text NOT NULL,
+  worker_id text,
+  status text NOT NULL,
+  heartbeat_at timestamptz,
+  lease_expires_at timestamptz,
+  run_data jsonb NOT NULL,
+  started_at timestamptz NOT NULL,
+  completed_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, run_id)
+);
+CREATE TABLE IF NOT EXISTS backend_worker_cycles (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  cycle_id text NOT NULL,
+  triggered_by text NOT NULL,
+  outbox_processed_count integer NOT NULL DEFAULT 0,
+  connector_processed_count integer NOT NULL DEFAULT 0,
+  cycle_data jsonb NOT NULL,
+  started_at timestamptz NOT NULL,
+  completed_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, cycle_id)
+);
+CREATE TABLE IF NOT EXISTS agent_runtime_runs (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  run_id text NOT NULL,
+  actor text NOT NULL,
+  task_kind text NOT NULL,
+  status text NOT NULL,
+  risk_level text NOT NULL,
+  run_data jsonb NOT NULL,
+  started_at timestamptz NOT NULL,
+  completed_at timestamptz,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, run_id)
+);
+CREATE INDEX IF NOT EXISTS workflow_outbox_worker_runs_workspace_heartbeat_idx
+  ON workflow_outbox_worker_runs (tenant_id, workspace_id, heartbeat_at DESC);
+CREATE INDEX IF NOT EXISTS agent_runtime_runs_workspace_status_idx
+  ON agent_runtime_runs (tenant_id, workspace_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS knowledge_interaction_records_workspace_status_idx
+  ON knowledge_interaction_records (tenant_id, workspace_id, status, updated_at DESC);
+`.trim(),
+    },
   ];
 }
 
@@ -234,6 +305,227 @@ VALUES ($1, $2, $3::timestamptz)
 }
 
 const rowData = <Row>(row: { row_data?: Row; rowData?: Row }) => row.row_data ?? row.rowData;
+
+interface TypedRuntimeFactUpsert {
+  sql: string;
+  params: unknown[];
+}
+
+const asRuntimeRecord = (row: unknown) => row as Record<string, unknown>;
+
+const runtimeString = (row: Record<string, unknown>, key: string, fallback = '') => {
+  const value = row[key];
+
+  return typeof value === 'string' ? value : fallback;
+};
+
+const runtimeOptionalString = (row: Record<string, unknown>, key: string) => {
+  const value = row[key];
+
+  return typeof value === 'string' ? value : null;
+};
+
+const runtimeNumber = (row: Record<string, unknown>, key: string, fallback = 0) => {
+  const value = row[key];
+
+  return typeof value === 'number' ? value : fallback;
+};
+
+const buildTypedRuntimeFactUpsert = ({
+  now,
+  row,
+  tableName,
+  tenantId,
+  workspaceId,
+}: {
+  now: string;
+  row: unknown;
+  tableName: ResourceTableName;
+  tenantId: string;
+  workspaceId: string;
+}): TypedRuntimeFactUpsert | undefined => {
+  const record = asRuntimeRecord(row);
+  const id = runtimeString(record, 'id');
+
+  if (!id) {
+    return undefined;
+  }
+
+  if (tableName === 'knowledge_interaction_records') {
+    return {
+      sql: `
+INSERT INTO knowledge_interaction_records (
+  tenant_id,
+  workspace_id,
+  interaction_id,
+  direction,
+  status,
+  channel_id,
+  opportunity_id,
+  knowledge_base_ref,
+  interaction_data,
+  created_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::timestamptz, $11::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, interaction_id)
+DO UPDATE SET
+  direction = EXCLUDED.direction,
+  status = EXCLUDED.status,
+  channel_id = EXCLUDED.channel_id,
+  opportunity_id = EXCLUDED.opportunity_id,
+  knowledge_base_ref = EXCLUDED.knowledge_base_ref,
+  interaction_data = EXCLUDED.interaction_data,
+  created_at = EXCLUDED.created_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'direction'),
+        runtimeString(record, 'status'),
+        runtimeOptionalString(record, 'channelId'),
+        runtimeOptionalString(record, 'opportunityId'),
+        runtimeOptionalString(record, 'knowledgeBaseRef'),
+        row,
+        runtimeString(record, 'createdAt', now),
+        runtimeString(record, 'updatedAt', runtimeString(record, 'completedAt', now)),
+      ],
+    };
+  }
+
+  if (tableName === 'workflow_outbox_worker_runs') {
+    return {
+      sql: `
+INSERT INTO workflow_outbox_worker_runs (
+  tenant_id,
+  workspace_id,
+  run_id,
+  worker_id,
+  status,
+  heartbeat_at,
+  lease_expires_at,
+  run_data,
+  started_at,
+  completed_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7::timestamptz, $8::jsonb, $9::timestamptz, $10::timestamptz, $11::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, run_id)
+DO UPDATE SET
+  worker_id = EXCLUDED.worker_id,
+  status = EXCLUDED.status,
+  heartbeat_at = EXCLUDED.heartbeat_at,
+  lease_expires_at = EXCLUDED.lease_expires_at,
+  run_data = EXCLUDED.run_data,
+  started_at = EXCLUDED.started_at,
+  completed_at = EXCLUDED.completed_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'workerId', runtimeString(record, 'triggeredBy')),
+        runtimeString(record, 'status'),
+        runtimeString(record, 'heartbeatAt', runtimeString(record, 'completedAt', runtimeString(record, 'startedAt', now))),
+        runtimeOptionalString(record, 'leaseExpiresAt'),
+        row,
+        runtimeString(record, 'startedAt', now),
+        runtimeString(record, 'completedAt', now),
+        now,
+      ],
+    };
+  }
+
+  if (tableName === 'backend_worker_cycles') {
+    return {
+      sql: `
+INSERT INTO backend_worker_cycles (
+  tenant_id,
+  workspace_id,
+  cycle_id,
+  triggered_by,
+  outbox_processed_count,
+  connector_processed_count,
+  cycle_data,
+  started_at,
+  completed_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz, $9::timestamptz, $10::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, cycle_id)
+DO UPDATE SET
+  triggered_by = EXCLUDED.triggered_by,
+  outbox_processed_count = EXCLUDED.outbox_processed_count,
+  connector_processed_count = EXCLUDED.connector_processed_count,
+  cycle_data = EXCLUDED.cycle_data,
+  started_at = EXCLUDED.started_at,
+  completed_at = EXCLUDED.completed_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'triggeredBy'),
+        runtimeNumber(record, 'outboxProcessedCount'),
+        runtimeNumber(record, 'connectorProcessedCount'),
+        row,
+        runtimeString(record, 'startedAt', now),
+        runtimeString(record, 'completedAt', now),
+        now,
+      ],
+    };
+  }
+
+  if (tableName === 'agent_runtime_runs') {
+    return {
+      sql: `
+INSERT INTO agent_runtime_runs (
+  tenant_id,
+  workspace_id,
+  run_id,
+  actor,
+  task_kind,
+  status,
+  risk_level,
+  run_data,
+  started_at,
+  completed_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::timestamptz, $10::timestamptz, $11::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, run_id)
+DO UPDATE SET
+  actor = EXCLUDED.actor,
+  task_kind = EXCLUDED.task_kind,
+  status = EXCLUDED.status,
+  risk_level = EXCLUDED.risk_level,
+  run_data = EXCLUDED.run_data,
+  started_at = EXCLUDED.started_at,
+  completed_at = EXCLUDED.completed_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'actor'),
+        runtimeString(record, 'taskKind'),
+        runtimeString(record, 'status'),
+        runtimeString(record, 'riskLevel'),
+        row,
+        runtimeString(record, 'startedAt', now),
+        runtimeOptionalString(record, 'completedAt'),
+        now,
+      ],
+    };
+  }
+
+  return undefined;
+};
 
 export async function seedPostgresResourceRows({
   client,
@@ -336,6 +628,7 @@ WHERE tenant_id = $1 AND workspace_id = $2 AND table_name = $3 AND resource_id =
       throw new Error(`Resource table ${tableName} rows must expose an id-like primary key.`);
     }
 
+    const now = this.now();
     const result = await this.client.query<{ row_data: ResourceRowByTable[TableName] }>(
       `
 INSERT INTO resource_rows (tenant_id, workspace_id, table_name, resource_id, row_data, created_at, updated_at)
@@ -344,8 +637,19 @@ ON CONFLICT (tenant_id, workspace_id, table_name, resource_id)
 DO UPDATE SET row_data = EXCLUDED.row_data, updated_at = EXCLUDED.updated_at
 RETURNING row_data
       `.trim(),
-      [this.tenantId, workspaceId, tableName, resourceId, row, this.now()],
+      [this.tenantId, workspaceId, tableName, resourceId, row, now],
     );
+    const typedRuntimeFactUpsert = buildTypedRuntimeFactUpsert({
+      now,
+      row,
+      tableName,
+      tenantId: this.tenantId,
+      workspaceId,
+    });
+
+    if (typedRuntimeFactUpsert) {
+      await this.client.query(typedRuntimeFactUpsert.sql, typedRuntimeFactUpsert.params);
+    }
 
     return rowData(result.rows[0]) ?? row;
   }

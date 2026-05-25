@@ -255,6 +255,7 @@ describe('cognitive os backend service', () => {
         { id: '001_resource_rows' },
         { id: '002_operational_tables' },
         { id: '003_rbac_and_credentials' },
+        { id: '004_runtime_fact_tables' },
       ],
     });
     expect(saved.status).toBe(200);

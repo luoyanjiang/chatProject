@@ -25,7 +25,9 @@ CREATE TABLE resource_rows (
 );
 ```
 
-同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`knowledge_interaction_records`、`role_bindings`、`service_credentials`。
+同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`，以及运行事实表 `knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`。
+
+运行事实表采用双写策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
 
 迁移执行：
 
@@ -36,6 +38,13 @@ CREATE TABLE resource_rows (
 - `DATABASE_URL=postgres://... TENANT_ID=tenant-acme WORKSPACE_ID=demo npm run db:seed:demo` 会先执行 pending migration，再把当前 demo snapshot 写入 `resource_rows`，用于预生产验收或新环境 smoke test。
 - 每条 pending migration 独立事务执行，失败时 rollback 并保留已完成迁移记录。
 - `/api/health` 暴露迁移清单，API contract 中 `postgres-persistence` 状态为 `migration_runner_ready`。
+
+当前迁移清单：
+
+- `001_resource_rows`：泛化资源表。
+- `002_operational_tables`：审计、outbox item、connector job。
+- `003_rbac_and_credentials`：角色绑定和服务凭证。
+- `004_runtime_fact_tables`：知识交互、outbox worker run、backend worker cycle、agent runtime run 四类运行事实表。
 
 ## 3. 租户隔离
 

@@ -39,6 +39,7 @@ describe('Postgres migration node service', () => {
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS service_credentials');
+    expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS agent_runtime_runs');
     expect(buildPostgresMigrationSqlBundle()).toContain('-- 001_resource_rows');
   });
 
@@ -60,7 +61,12 @@ describe('Postgres migration node service', () => {
     });
 
     expect(applied).toMatchObject({
-      appliedIds: ['001_resource_rows', '002_operational_tables', '003_rbac_and_credentials'],
+      appliedIds: [
+        '001_resource_rows',
+        '002_operational_tables',
+        '003_rbac_and_credentials',
+        '004_runtime_fact_tables',
+      ],
       mode: 'apply',
       skippedIds: [],
     });
@@ -81,7 +87,12 @@ describe('Postgres migration node service', () => {
     });
 
     expect(result.mode).toBe('seed-demo');
-    expect(result.appliedIds).toEqual(['001_resource_rows', '002_operational_tables', '003_rbac_and_credentials']);
+    expect(result.appliedIds).toEqual([
+      '001_resource_rows',
+      '002_operational_tables',
+      '003_rbac_and_credentials',
+      '004_runtime_fact_tables',
+    ]);
     expect(result.seedResult?.tableCount).toBeGreaterThan(0);
     expect(result.seedResult?.rowCount).toBeGreaterThan(0);
     expect(client.calls.some((call) => call.sql.includes('INSERT INTO resource_rows'))).toBe(true);

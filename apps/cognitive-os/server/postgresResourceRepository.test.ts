@@ -11,7 +11,8 @@ import {
 } from './postgresResourceRepository';
 import { buildResourceDatabaseFromSnapshot, resourceTableNames } from './resourceRepository';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
-import type { Channel } from '../src/domain/types';
+import type { AgentRuntimeRun, BackendWorkerCycleRun, Channel, KnowledgeInteractionRecord } from '../src/domain/types';
+import type { WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 
 class RecordingPostgresClient implements PostgresQueryClient {
   calls: Array<{ sql: string; params: unknown[] }> = [];
@@ -34,12 +35,17 @@ describe('Postgres resource repository', () => {
       '001_resource_rows',
       '002_operational_tables',
       '003_rbac_and_credentials',
+      '004_runtime_fact_tables',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS connector_jobs');
     expect(migrations[2].sql).toContain('CREATE TABLE IF NOT EXISTS role_bindings');
     expect(migrations[2].sql).toContain('CREATE TABLE IF NOT EXISTS service_credentials');
+    expect(migrations[3].sql).toContain('CREATE TABLE IF NOT EXISTS knowledge_interaction_records');
+    expect(migrations[3].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_worker_runs');
+    expect(migrations[3].sql).toContain('CREATE TABLE IF NOT EXISTS backend_worker_cycles');
+    expect(migrations[3].sql).toContain('CREATE TABLE IF NOT EXISTS agent_runtime_runs');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -52,16 +58,158 @@ describe('Postgres resource repository', () => {
     });
 
     expect(result).toEqual({
-      appliedIds: ['002_operational_tables', '003_rbac_and_credentials'],
+      appliedIds: ['002_operational_tables', '003_rbac_and_credentials', '004_runtime_fact_tables'],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(2);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(2);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(3);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(3);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(2);
+    expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(3);
+  });
+
+  it('mirrors workflow worker run upserts into the typed runtime fact table', async () => {
+    const client = new RecordingPostgresClient();
+    const run: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-1',
+      auditTrail: [],
+      blockedCount: 0,
+      completedAt: '2026-05-25T13:02:00.000Z',
+      failedCount: 0,
+      heartbeatAt: '2026-05-25T13:01:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-25T13:06:00.000Z',
+      processedCount: 2,
+      queueDepthAtEnd: 0,
+      queueDepthAtStart: 2,
+      startedAt: '2026-05-25T13:00:00.000Z',
+      status: 'completed',
+      succeededCount: 2,
+      triggeredBy: 'outbox-worker-a',
+      workerId: 'outbox-worker-a',
+    };
+    client.rows.push([{ row_data: run }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T13:02:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'workflow_outbox_worker_runs', run);
+
+    expect(client.calls[0].sql).toContain('INSERT INTO resource_rows');
+    expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_worker_runs');
+    expect(client.calls[1].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'worker-run-1',
+      'outbox-worker-a',
+      'completed',
+      '2026-05-25T13:01:00.000Z',
+      '2026-05-25T13:06:00.000Z',
+      run,
+      '2026-05-25T13:00:00.000Z',
+      '2026-05-25T13:02:00.000Z',
+      '2026-05-25T13:02:00.000Z',
+    ]);
+  });
+
+  it('mirrors knowledge, backend cycle and agent run upserts into typed runtime fact tables', async () => {
+    const client = new RecordingPostgresClient();
+    const knowledgeRecord: KnowledgeInteractionRecord = {
+      id: 'knowledge-record-1',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-25T12:00:00.000Z',
+      direction: 'knowledge_to_cognitive_os',
+      knowledgeBaseRef: 'kb-growth',
+      ontologyRefs: ['ontology:customer'],
+      opportunityId: 'opp-growth',
+      sourceRefs: ['source:daily-diff'],
+      status: 'received',
+      summary: '知识平台发现相似案例',
+      updatedAt: '2026-05-25T12:01:00.000Z',
+    };
+    const cycle: BackendWorkerCycleRun = {
+      id: 'backend-cycle-1',
+      completedAt: '2026-05-25T12:05:00.000Z',
+      connectorFailedCount: 0,
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+      outboxProcessedCount: 2,
+      startedAt: '2026-05-25T12:04:00.000Z',
+      triggeredBy: 'scheduler',
+      workspaceCount: 1,
+      workspaceResults: [],
+    };
+    const agentRun: AgentRuntimeRun = {
+      id: 'agent-run-1',
+      actor: 'ai-growth-researcher',
+      approvalStatus: 'not_required',
+      channelId: 'channel-sales',
+      completedAt: '2026-05-25T12:07:00.000Z',
+      ideaId: 'idea-growth',
+      inputRefs: ['idea:idea-growth'],
+      outputRefs: ['artifact:research-1'],
+      riskLevel: 'L1',
+      startedAt: '2026-05-25T12:06:00.000Z',
+      status: 'succeeded',
+      taskKind: 'idea_research',
+    };
+    client.rows.push([{ row_data: knowledgeRecord }], [], [{ row_data: cycle }], [], [{ row_data: agentRun }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T12:08:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'knowledge_interaction_records', knowledgeRecord);
+    await repository.upsert('ws-1', 'backend_worker_cycles', cycle);
+    await repository.upsert('ws-1', 'agent_runtime_runs', agentRun);
+
+    expect(client.calls[1].sql).toContain('INSERT INTO knowledge_interaction_records');
+    expect(client.calls[1].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'knowledge-record-1',
+      'knowledge_to_cognitive_os',
+      'received',
+      'channel-sales',
+      'opp-growth',
+      'kb-growth',
+      knowledgeRecord,
+      '2026-05-25T12:00:00.000Z',
+      '2026-05-25T12:01:00.000Z',
+    ]);
+    expect(client.calls[3].sql).toContain('INSERT INTO backend_worker_cycles');
+    expect(client.calls[3].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'backend-cycle-1',
+      'scheduler',
+      2,
+      1,
+      cycle,
+      '2026-05-25T12:04:00.000Z',
+      '2026-05-25T12:05:00.000Z',
+      '2026-05-25T12:08:00.000Z',
+    ]);
+    expect(client.calls[5].sql).toContain('INSERT INTO agent_runtime_runs');
+    expect(client.calls[5].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'agent-run-1',
+      'ai-growth-researcher',
+      'idea_research',
+      'succeeded',
+      'L1',
+      agentRun,
+      '2026-05-25T12:06:00.000Z',
+      '2026-05-25T12:07:00.000Z',
+      '2026-05-25T12:08:00.000Z',
+    ]);
   });
 
   it('scopes list, get, upsert and delete by tenant and workspace', async () => {
