@@ -31,6 +31,9 @@ CREATE TABLE resource_rows (
 
 - `buildPostgresProductionMigrations()` 生成生产迁移 SQL。
 - `runPostgresProductionMigrations()` 使用 `cognitive_os_schema_migrations` ledger 跳过已应用迁移。
+- `npm run db:migrations:plan` 输出完整 SQL bundle，用于部署前审阅。
+- `DATABASE_URL=postgres://... npm run db:migrate` 连接 Postgres 并应用 pending migration。
+- `DATABASE_URL=postgres://... TENANT_ID=tenant-acme WORKSPACE_ID=demo npm run db:seed:demo` 会先执行 pending migration，再把当前 demo snapshot 写入 `resource_rows`，用于预生产验收或新环境 smoke test。
 - 每条 pending migration 独立事务执行，失败时 rollback 并保留已完成迁移记录。
 - `/api/health` 暴露迁移清单，API contract 中 `postgres-persistence` 状态为 `migration_runner_ready`。
 

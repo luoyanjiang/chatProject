@@ -5,8 +5,11 @@ import {
   claimPostgresWorkflowOutboxItems,
   markPostgresWorkflowOutboxDeadLetter,
   runPostgresProductionMigrations,
+  seedPostgresResourceRows,
   type PostgresQueryClient,
 } from './postgresResourceRepository';
+import { buildResourceDatabaseFromSnapshot, resourceTableNames } from './resourceRepository';
+import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
 import type { Channel } from '../src/domain/types';
 
 class RecordingPostgresClient implements PostgresQueryClient {
@@ -100,6 +103,30 @@ describe('Postgres resource repository', () => {
     ]);
     expect(client.calls[3].sql).toContain('DELETE FROM resource_rows');
     expect(client.calls[3].params).toEqual(['tenant-acme', 'ws-1', 'channels', 'channel-sales']);
+  });
+
+  it('seeds all resource rows, including generated read models, into Postgres resource_rows', async () => {
+    const client = new RecordingPostgresClient();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T13:10:00.000Z');
+    const database = buildResourceDatabaseFromSnapshot({
+      now: '2026-05-25T13:10:00.000Z',
+      snapshot,
+      workspaceId: 'ws-seed',
+    });
+
+    const result = await seedPostgresResourceRows({
+      client,
+      database,
+      now: '2026-05-25T13:11:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    expect(result.tableCount).toBe(resourceTableNames.length);
+    expect(result.rowCount).toBeGreaterThan(0);
+    expect(client.calls[0].sql).toContain('INSERT INTO resource_rows');
+    expect(client.calls.some((call) => call.params[2] === 'project_initiation_packages')).toBe(true);
+    expect(client.calls.some((call) => call.params[2] === 'project_handoff_payloads')).toBe(true);
+    expect(client.calls.every((call) => call.params[0] === 'tenant-acme' && call.params[1] === 'ws-seed')).toBe(true);
   });
 
   it('claims workflow outbox rows with tenant scope and skip-locked semantics', async () => {

@@ -2,6 +2,7 @@ import {
   compactResourceDate,
   getResourceId,
   isMutableResourceTableName,
+  resourceTableNames,
   type CognitiveOsResourceDatabase,
   type CognitiveOsResourceRepository,
   type ResourceRowByTable,
@@ -56,6 +57,18 @@ export interface PostgresOutboxDeadLetterOptions {
   itemId: string;
   errorMessage: string;
   now: string;
+}
+
+export interface PostgresResourceSeedOptions {
+  client: PostgresQueryClient;
+  database: CognitiveOsResourceDatabase;
+  now: string;
+  tenantId: string;
+}
+
+export interface PostgresResourceSeedResult {
+  rowCount: number;
+  tableCount: number;
 }
 
 const defaultTenantId = 'default';
@@ -208,6 +221,44 @@ VALUES ($1, $2, $3::timestamptz)
 }
 
 const rowData = <Row>(row: { row_data?: Row; rowData?: Row }) => row.row_data ?? row.rowData;
+
+export async function seedPostgresResourceRows({
+  client,
+  database,
+  now,
+  tenantId,
+}: PostgresResourceSeedOptions): Promise<PostgresResourceSeedResult> {
+  let rowCount = 0;
+
+  for (const tableName of resourceTableNames) {
+    const table = database.tables[tableName];
+
+    for (const resourceId of table.order) {
+      const row = table.rows[resourceId];
+      const id = getResourceId(row) ?? resourceId;
+
+      if (!id) {
+        continue;
+      }
+
+      await client.query(
+        `
+INSERT INTO resource_rows (tenant_id, workspace_id, table_name, resource_id, row_data, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz, $6::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, table_name, resource_id)
+DO UPDATE SET row_data = EXCLUDED.row_data, updated_at = EXCLUDED.updated_at
+        `.trim(),
+        [tenantId, database.workspaceId, tableName, id, row, now],
+      );
+      rowCount += 1;
+    }
+  }
+
+  return {
+    rowCount,
+    tableCount: resourceTableNames.length,
+  };
+}
 
 export class PostgresResourceRepository implements CognitiveOsResourceRepository {
   private readonly client: PostgresQueryClient;

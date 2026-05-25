@@ -9,6 +9,9 @@
     "external-scanner": "tsx server/externalScannerNodeService.ts",
     "knowledge-callback": "tsx server/knowledgePlatformCallbackNodeService.ts",
     "pm-status-callback": "tsx server/projectManagementStatusCallbackNodeService.ts",
+    "db:migrations:plan": "tsx server/postgresMigrationNodeService.ts plan",
+    "db:migrate": "tsx server/postgresMigrationNodeService.ts apply",
+    "db:seed:demo": "tsx server/postgresMigrationNodeService.ts seed-demo",
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "lint": "eslint .",
@@ -16,6 +19,7 @@
   },
   "dependencies": {
     "lucide-react": "^1.16.0",
+    "pg": "^8.21.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },
