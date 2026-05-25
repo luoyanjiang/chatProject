@@ -31,6 +31,7 @@ import {
 import type {
   ActionItem,
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
@@ -509,6 +510,65 @@ export function applyIdeaResearchCompletion({
     },
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'package' }],
+    outboxItems: [],
+  };
+}
+
+const isActionableArtifactRisk = (risk: string) =>
+  risk.trim().length > 0 && !risk.includes('低风险自动执行') && !risk.includes('需要人工审批后继续推进');
+
+export function applyAgentResearchArtifactAcceptance({
+  actor,
+  artifact,
+  idea,
+  ideaRows,
+  runId,
+}: {
+  actor: string;
+  artifact: AgentRuntimeResearchArtifact;
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
+  runId: string;
+}): WorkflowCommandResult<{
+  ideaRows: IdeaRecord[];
+}> {
+  const evidenceId = `ev-agent-artifact-${artifact.id}`;
+  const evidenceLabel = artifact.findings[0] ?? artifact.summary ?? artifact.title;
+  const evidenceExists = idea.evidence.some((evidence) => evidence.id === evidenceId);
+  const acceptedRisks = uniqueStrings(artifact.riskSignals.filter(isActionableArtifactRisk));
+  const nextIdea: IdeaRecord = {
+    ...idea,
+    evidence: evidenceExists
+      ? idea.evidence
+      : [
+          ...idea.evidence,
+          {
+            id: evidenceId,
+            label: evidenceLabel,
+            strength: artifact.confidence,
+          },
+        ],
+    risks: uniqueStrings([...idea.risks, ...acceptedRisks]),
+  };
+
+  return {
+    patch: {
+      ideaRows: upsertById(ideaRows, nextIdea),
+    },
+    auditEvent: {
+      id: `audit-agent-research-artifact-accepted-${compactAuditIdPart(idea.id)}-${compactAuditIdPart(artifact.id)}`,
+      action: 'agent_research_artifact.accepted',
+      actor,
+      createdAt: new Date(0).toISOString(),
+      summary: `${actor} 采纳 Agent 调研产物为 Idea 判断材料：${artifact.title}（${runId}）`,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    },
+    effects: [
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    idempotentReplay: evidenceExists && acceptedRisks.every((risk) => idea.risks.includes(risk)),
     outboxItems: [],
   };
 }

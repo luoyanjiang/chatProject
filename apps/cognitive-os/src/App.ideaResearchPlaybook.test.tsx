@@ -199,5 +199,32 @@ describe('App idea research playbook', () => {
     expect(within(artifactPanel).getByText('市场格局研究：行业化 ROI 证明材料')).toBeTruthy();
     expect(within(artifactPanel).getByText('证据 idea:idea-roi')).toBeTruthy();
     expect(within(artifactPanel).getByText(/建议 人工复核/)).toBeTruthy();
+
+    await userEvent.click(within(artifactPanel).getByRole('button', { name: '采纳为判断材料' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: Array<{ action: string }>;
+        ideas?: Array<{ evidence?: Array<{ id: string; label: string }>; id: string; risks?: string[] }>;
+      };
+      const savedIdea = saved.ideas?.find((item) => item.id === idea.id);
+
+      expect(savedIdea?.evidence).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: 'ev-agent-artifact-research-artifact-market',
+            label: expect.stringContaining('市场格局研究'),
+          }),
+        ]),
+      );
+      expect(savedIdea?.risks).toEqual(expect.arrayContaining(['风险等级 L1']));
+      expect(saved.auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'agent_research_artifact.accepted',
+          }),
+        ]),
+      );
+    });
   });
 });

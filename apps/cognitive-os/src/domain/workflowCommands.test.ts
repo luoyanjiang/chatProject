@@ -22,6 +22,7 @@ import {
   applyCognitiveDiffActionPromotion,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
+  applyAgentResearchArtifactAcceptance,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
@@ -32,7 +33,7 @@ import {
   applyWorkOrderLearningSync,
 } from './workflowCommands';
 import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
-import type { ActionItem, CognitiveDiff, IdeaRecord } from './types';
+import type { ActionItem, AgentRuntimeResearchArtifact, CognitiveDiff, IdeaRecord } from './types';
 
 describe('workflow commands', () => {
   const buildChannelCandidate = () => {
@@ -660,6 +661,53 @@ describe('workflow commands', () => {
     expect(result.patch.ideaRows.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
     expect(result.auditEvent.action).toBe('idea_research.completed');
     expect(result.effects).toEqual([{ type: 'open_view', view: 'package' }]);
+  });
+
+  it('accepts an Agent research artifact into Idea evidence and risks', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1', '来源路由 4 条。'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+
+    const result = applyAgentResearchArtifactAcceptance({
+      actor: '产品负责人',
+      artifact,
+      idea,
+      ideaRows: snapshot.ideas,
+      runId: 'agent-run-research-playbook-task-market',
+    });
+    const updatedIdea = result.patch.ideaRows.find((item) => item.id === idea.id);
+
+    expect(updatedIdea?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'ev-agent-artifact-research-artifact-market',
+          label: expect.stringContaining('市场格局研究'),
+          strength: 0.82,
+        }),
+      ]),
+    );
+    expect(updatedIdea?.risks).toEqual(expect.arrayContaining(['风险等级 L1']));
+    expect(result.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.accepted',
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    });
+    expect(result.effects).toEqual([
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ]);
   });
 
   it('submits and approves a project package through explicit project workflow commands', () => {

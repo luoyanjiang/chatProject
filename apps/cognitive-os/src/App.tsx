@@ -245,6 +245,7 @@ import {
   applyCognitiveDiffActionPromotion,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
+  applyAgentResearchArtifactAcceptance,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
@@ -271,6 +272,7 @@ import type {
 } from './domain/identityAccess';
 import type {
   ActionItem,
+  AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AgentRoleTemplate,
   AgentTraceProjection,
@@ -2855,6 +2857,20 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleAcceptAgentResearchArtifact = (runId: string, artifact: AgentRuntimeResearchArtifact) => {
+    const result = applyAgentResearchArtifactAcceptance({
+      actor: activeWorkflowIdea.ownerName ?? '产品负责人',
+      artifact,
+      idea: activeWorkflowIdea,
+      ideaRows,
+      runId,
+    });
+
+    setIdeaRows(result.patch.ideaRows);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+  };
+
   const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
     const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
 
@@ -4077,6 +4093,7 @@ function App() {
             userChannelPreferences={userChannelPreferences}
             ownerCandidates={activeIdeaOwnerCandidates}
             onAssignOwner={handleAssignIdeaOwner}
+            onAcceptResearchArtifact={handleAcceptAgentResearchArtifact}
             onCompleteResearch={handleCompleteIdeaResearch}
             onExtractIdeaMessage={handleIdeaDiscussionMessageExtraction}
             onJoinChannel={handleJoinChannel}
@@ -6824,6 +6841,7 @@ function IdeaCenterView({
   selectedIdeaId,
   userChannelPreferences,
   ownerCandidates,
+  onAcceptResearchArtifact,
   onAssignOwner,
   onCompleteResearch,
   onExtractIdeaMessage,
@@ -6859,6 +6877,7 @@ function IdeaCenterView({
   selectedIdeaId: string;
   userChannelPreferences: Record<string, UserChannelPreference>;
   ownerCandidates: ChannelMember[];
+  onAcceptResearchArtifact: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
   onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
   onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
@@ -6949,6 +6968,7 @@ function IdeaCenterView({
         postLaunchAnalysis={postLaunchAnalysis}
         productionStatusRecord={productionStatusRecord}
         ownerCandidates={ownerCandidates}
+        onAcceptResearchArtifact={onAcceptResearchArtifact}
         onAssignOwner={onAssignOwner}
         onCompleteResearch={onCompleteResearch}
         onExtractIdeaMessage={onExtractIdeaMessage}
@@ -7165,6 +7185,7 @@ function IdeaWorkspacePanel({
   postLaunchAnalysis,
   productionStatusRecord,
   ownerCandidates,
+  onAcceptResearchArtifact,
   onAssignOwner,
   onCompleteResearch,
   onExtractIdeaMessage,
@@ -7191,6 +7212,7 @@ function IdeaWorkspacePanel({
   postLaunchAnalysis: PostLaunchAnalysisModel;
   productionStatusRecord: ProductionSystemStatusRecord;
   ownerCandidates: ChannelMember[];
+  onAcceptResearchArtifact: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
   onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
   onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
@@ -7402,9 +7424,18 @@ function IdeaWorkspacePanel({
                           {run.actor} · 置信度 {Math.round(artifact.confidence * 100)}%
                         </span>
                       </div>
-                      <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
-                        {run.status}
-                      </Badge>
+                      <div className="package-actions compact">
+                        <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                          {run.status}
+                        </Badge>
+                        <button
+                          className="secondary-action compact"
+                          onClick={() => onAcceptResearchArtifact(run.id, artifact)}
+                          type="button"
+                        >
+                          采纳为判断材料
+                        </button>
+                      </div>
                     </div>
                     <p>{artifact.summary}</p>
                     <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>
