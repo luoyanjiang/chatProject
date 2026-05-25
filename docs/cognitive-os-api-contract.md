@@ -4,6 +4,10 @@ This contract is generated in code by `server/apiContract.ts` and exposed at:
 
 `GET /api/contracts/cognitive-os`
 
+Published schema/example handoff artifacts are indexed at:
+
+`docs/contracts/production-contract-artifacts.json`
+
 Core endpoint groups:
 
 - `resources`: channels, messages, ideas, normalized resource table reads and mutable resource writes.
