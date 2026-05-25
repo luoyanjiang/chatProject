@@ -918,6 +918,77 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('uses persisted role binding resources for subsequent enterprise authorization decisions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-runtime-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-runtime-rbac': createInitialCognitiveOsSnapshot('2026-05-25T19:40:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:40:00.000Z',
+    });
+    const roleBinding = {
+      id: 'rb-runtime-integration-admin',
+      allowedActions: ['connector.config_validate'],
+      principalId: 'user-integration',
+      principalType: 'user',
+      role: 'integration_admin',
+      scope: {
+        id: 'ws-runtime-rbac',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-runtime-rbac',
+    };
+
+    const created = await service.handle(
+      jsonRequest('/api/workspaces/ws-runtime-rbac/resources/role_bindings/rb-runtime-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const validate = await service.handle(
+      jsonRequest(
+        '/api/connectors/jira/validate',
+        {
+          workspaceId: 'ws-runtime-rbac',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-integration',
+          },
+        },
+      ),
+    );
+    const validatePayload = await readJson<{ status: string; missingFields: string[] }>(validate);
+
+    expect(created.status).toBe(200);
+    expect(validate.status).toBe(200);
+    expect(validatePayload).toMatchObject({
+      status: 'not_configured',
+      missingFields: expect.arrayContaining(['baseUrl', 'projectKey']),
+    });
+  });
+
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

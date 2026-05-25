@@ -2,6 +2,7 @@ import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
   authorizeEnterpriseAction,
   buildAuditEventFromEnterpriseDecision,
+  type EnterpriseAuthorizationDecision,
   type EnterprisePermissionAction,
   type EnterpriseResourceRef,
   type EnterpriseRoleBinding,
@@ -2954,13 +2955,40 @@ const runProjectManagementConnectorRequest = (
   return undefined;
 };
 
-const authorizeEnterpriseBackendAction = ({
+type EnterpriseBackendAuthorization =
+  | {
+      auditEvent: AuditEvent;
+      decision: EnterpriseAuthorizationDecision;
+      status?: number;
+    }
+  | undefined;
+
+const resolveEnterpriseRoleBindings = async ({
+  options,
+  repository,
+  workspaceId,
+}: {
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return [];
+  }
+
+  const persistedRoleBindings = await repository.list(workspaceId, 'role_bindings');
+
+  return [...options.enterpriseAccess.roleBindings, ...persistedRoleBindings];
+};
+
+const authorizeEnterpriseBackendAction = async ({
   action,
   actor,
   actorType,
   idempotencyKey,
   now,
   options,
+  repository,
   resource,
   sourceRefs,
   workspaceId,
@@ -2971,15 +2999,21 @@ const authorizeEnterpriseBackendAction = ({
   idempotencyKey?: string;
   now: string;
   options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
   resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
   sourceRefs?: string[];
   workspaceId: string;
-}) => {
+}): Promise<EnterpriseBackendAuthorization> => {
   if (!options.enterpriseAccess) {
     return undefined;
   }
 
   const principalType = isEnterprisePrincipalType(actorType) ? actorType : 'user';
+  const roleBindings = await resolveEnterpriseRoleBindings({
+    options,
+    repository,
+    workspaceId,
+  });
   const decision = authorizeEnterpriseAction(
     {
       actor: {
@@ -2987,7 +3021,7 @@ const authorizeEnterpriseBackendAction = ({
         serviceAccountId: principalType === 'service_account' ? actor : undefined,
         type: principalType,
       },
-      roleBindings: options.enterpriseAccess.roleBindings,
+      roleBindings,
       tenantId: options.enterpriseAccess.tenantId,
       workspaceId,
     },
@@ -3115,12 +3149,13 @@ const buildRequestIdentityScopeAuthorization = ({
   };
 };
 
-const authorizeEnterpriseRequestAction = ({
+const authorizeEnterpriseRequestAction = async ({
   action,
   body,
   idempotencyKey,
   now,
   options,
+  repository,
   request,
   resource,
   sourceRefs,
@@ -3131,6 +3166,7 @@ const authorizeEnterpriseRequestAction = ({
   idempotencyKey?: string;
   now: string;
   options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
   request: Request;
   resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
   sourceRefs?: string[];
@@ -3181,18 +3217,20 @@ const authorizeEnterpriseRequestAction = ({
     idempotencyKey,
     now,
     options,
+    repository,
     resource,
     sourceRefs,
     workspaceId,
   });
 };
 
-const authorizeConnectorEndpointRequest = ({
+const authorizeConnectorEndpointRequest = async ({
   action,
   body,
   idempotencyKey,
   now,
   options,
+  repository,
   request,
   sourceRefs,
   targetSystem,
@@ -3202,6 +3240,7 @@ const authorizeConnectorEndpointRequest = ({
   idempotencyKey?: string;
   now: string;
   options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
   request: Request;
   sourceRefs?: string[];
   targetSystem: ProjectManagementTargetSystem;
@@ -3258,6 +3297,7 @@ const authorizeConnectorEndpointRequest = ({
     idempotencyKey,
     now,
     options,
+    repository,
     resource: {
       id: targetSystem,
       type: 'connector',
@@ -3382,11 +3422,12 @@ const enterpriseResourceWriteTarget = (
   return undefined;
 };
 
-const authorizeResourceWriteEndpointRequest = ({
+const authorizeResourceWriteEndpointRequest = async ({
   body,
   method,
   now,
   options,
+  repository,
   request,
   resourceId,
   tableName,
@@ -3397,6 +3438,7 @@ const authorizeResourceWriteEndpointRequest = ({
   method: string;
   now: string;
   options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
   request: Request;
   resourceId: string;
   tableName: ResourceTableName;
@@ -3454,6 +3496,7 @@ const authorizeResourceWriteEndpointRequest = ({
     idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
     now,
     options,
+    repository,
     resource: target.resource,
     sourceRefs: [`resource:${tableName}:${resourceId}`],
     workspaceId,
@@ -3475,10 +3518,11 @@ const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => 
 const getResourceMutationStepResourceId = (step: BackendResourceMutationStep) =>
   step.resourceId ?? (step.operation === 'upsert' ? getResourceLikeId(step.row) : undefined);
 
-const authorizeResourceMutationBatchRequest = ({
+const authorizeResourceMutationBatchRequest = async ({
   body,
   now,
   options,
+  repository,
   request,
   steps,
   workspaceId,
@@ -3486,6 +3530,7 @@ const authorizeResourceMutationBatchRequest = ({
   body: unknown;
   now: string;
   options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
   request: Request;
   steps: BackendResourceMutationStep[];
   workspaceId: string;
@@ -3497,11 +3542,12 @@ const authorizeResourceMutationBatchRequest = ({
       continue;
     }
 
-    const authorization = authorizeResourceWriteEndpointRequest({
+    const authorization = await authorizeResourceWriteEndpointRequest({
       body,
       method: `BATCH:${step.operation}`,
       now,
       options,
+      repository,
       request,
       resourceId,
       tableName: step.tableName as ResourceTableName,
@@ -3517,7 +3563,7 @@ const authorizeResourceMutationBatchRequest = ({
   return undefined;
 };
 
-const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeof authorizeEnterpriseBackendAction>>) =>
+const enterpriseForbiddenResponse = (authorization: NonNullable<EnterpriseBackendAuthorization>) =>
   jsonResponse(
     {
       auditEvent: authorization.auditEvent,
@@ -3532,7 +3578,7 @@ const persistEnterpriseAuthorizationAuditEvent = async ({
   repository,
   workspaceId,
 }: {
-  authorization?: ReturnType<typeof authorizeEnterpriseBackendAction>;
+  authorization?: EnterpriseBackendAuthorization;
   repository: CognitiveOsResourceRepository;
   workspaceId: string;
 }) => {
@@ -3701,10 +3747,11 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: parsedSteps.error }, 400);
         }
         const steps = parsedSteps.steps;
-        const authorization = authorizeResourceMutationBatchRequest({
+        const authorization = await authorizeResourceMutationBatchRequest({
           body,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           steps,
           workspaceId,
@@ -3789,11 +3836,12 @@ export function createCognitiveOsBackendService(
         }
 
         const resourceId = decodeURIComponent(rawResourceId);
-        const authorization = authorizeResourceWriteEndpointRequest({
+        const authorization = await authorizeResourceWriteEndpointRequest({
           body: undefined,
           method: request.method,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           resourceId,
           tableName,
@@ -3841,11 +3889,12 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Resource id is required.' }, 400);
         }
 
-        const authorization = authorizeResourceWriteEndpointRequest({
+        const authorization = await authorizeResourceWriteEndpointRequest({
           body,
           method: request.method,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           resourceId,
           tableName,
@@ -3899,13 +3948,14 @@ export function createCognitiveOsBackendService(
         const routeId = decodeURIComponent(agentModelDryRunMatch[2]);
         const body = (await readJsonBody<Partial<AgentModelDryRunRequest>>(request)) ?? {};
         const identity = readEnterpriseRequestIdentity(request, body);
-        const authorization = authorizeEnterpriseBackendAction({
+        const authorization = await authorizeEnterpriseBackendAction({
           action: 'connector.config_validate',
           actor: identity.actor,
           actorType: identity.actorType,
           idempotencyKey: `agent-model:dry-run:${routeId}`,
           now: now(),
           options,
+          repository: resourceRepository,
           resource: {
             id: `agent-model-route:${routeId}`,
             type: 'connector',
@@ -4975,12 +5025,13 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = getWorkspaceId(undefined, body);
-        const authorization = authorizeEnterpriseRequestAction({
+        const authorization = await authorizeEnterpriseRequestAction({
           action: 'scanner.result_ingest',
           body,
           idempotencyKey: packet.idempotencyKey,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           resource: {
             id: packet.externalRunId,
@@ -5195,12 +5246,13 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = knowledgePlatformCallbackMatch[1];
-        const authorization = authorizeEnterpriseRequestAction({
+        const authorization = await authorizeEnterpriseRequestAction({
           action: 'knowledge.approve_callback',
           body,
           idempotencyKey: body.callback.id,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           resource: {
             id: body.callback.id,
@@ -5311,12 +5363,13 @@ export function createCognitiveOsBackendService(
 
         const callback = body.callback;
         const workspaceId = projectManagementStatusCallbackMatch[1];
-        const authorization = authorizeEnterpriseRequestAction({
+        const authorization = await authorizeEnterpriseRequestAction({
           action: 'connector.sync_callback',
           body,
           idempotencyKey: callback.id,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           resource: {
             id: callback.targetSystem,
@@ -6634,11 +6687,12 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/connectors/plane/validate' && request.method === 'POST') {
         const body = await readJsonBody<Partial<PlaneProjectManagementAdapterConfig>>(request);
-        const authorization = authorizeConnectorEndpointRequest({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.config_validate',
           body,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           targetSystem: 'plane',
         });
@@ -6665,11 +6719,12 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/connectors/jira/validate' && request.method === 'POST') {
         const body = await readJsonBody<Partial<JiraProjectManagementAdapterConfig>>(request);
-        const authorization = authorizeConnectorEndpointRequest({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.config_validate',
           body,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           targetSystem: 'jira',
         });
@@ -6709,12 +6764,13 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
-        const authorization = authorizeConnectorEndpointRequest({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.run',
           body,
           idempotencyKey: body.idempotencyKey,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           sourceRefs: [`connector-request:${body.id}`],
           targetSystem: 'generic',
@@ -6746,12 +6802,13 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
-        const authorization = authorizeConnectorEndpointRequest({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.run',
           body,
           idempotencyKey: body.idempotencyKey,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           sourceRefs: [`connector-request:${body.id}`],
           targetSystem: 'plane',
@@ -6783,12 +6840,13 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
-        const authorization = authorizeConnectorEndpointRequest({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.run',
           body,
           idempotencyKey: body.idempotencyKey,
           now: now(),
           options,
+          repository: resourceRepository,
           request,
           sourceRefs: [`connector-request:${body.id}`],
           targetSystem: 'jira',
@@ -6840,12 +6898,13 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Connector request for ${job.id} was not found.` }, 404);
         }
 
-        const authorization = authorizeEnterpriseBackendAction({
+        const authorization = await authorizeEnterpriseBackendAction({
           action: 'connector.run',
           actor,
           idempotencyKey: connectorRequest.idempotencyKey,
           now: now(),
           options,
+          repository: resourceRepository,
           resource: {
             id: connectorRequest.targetSystem,
             type: 'connector',
