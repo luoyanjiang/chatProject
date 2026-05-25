@@ -23,6 +23,7 @@ import {
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
+  applyAgentResearchArtifactRemediationActionQueue,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
@@ -751,6 +752,59 @@ describe('workflow commands', () => {
       { type: 'focus_idea', ideaId: idea.id },
       { type: 'open_view', view: 'ideas' },
     ]);
+  });
+
+  it('queues a remediation action for blocked Agent research artifact quality gates', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-thin',
+      confidence: 0.55,
+      evidenceRefs: [],
+      findings: ['客户可能需要新的 ROI 证明材料。'],
+      nextActions: [],
+      riskSignals: [],
+      summary: '结论仍然偏薄，需要补充证据。',
+      title: '薄弱调研结论',
+    };
+
+    const result = applyAgentResearchArtifactRemediationActionQueue({
+      actions: snapshot.actions,
+      actor: '产品负责人',
+      artifact,
+      idea,
+      now: '2026-05-25T10:20:00.000Z',
+      runId: 'agent-run-thin',
+    });
+    const action = result.patch.actions.find((item) => item.id === 'action-agent-artifact-quality-idea-roi-research-artifact-thin');
+
+    expect(action).toMatchObject({
+      id: 'action-agent-artifact-quality-idea-roi-research-artifact-thin',
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: expect.stringContaining('补齐调研质量'),
+      origin: expect.objectContaining({
+        artifactId: artifact.id,
+        ideaId: idea.id,
+        qualityGate: 'needs_more_evidence',
+        runId: 'agent-run-thin',
+        type: 'AgentArtifactQualityGate',
+      }),
+    });
+    expect(action?.origin?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        `idea:${idea.id}`,
+        'agent-runtime-run:agent-run-thin',
+        `agent-research-artifact:${artifact.id}`,
+      ]),
+    );
+    expect(result.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.remediation_queued',
+      targetId: action?.id,
+      targetType: 'ActionItem',
+    });
+    expect(result.effects).toEqual([{ type: 'open_view', view: 'actions' }]);
   });
 
   it('submits and approves a project package through explicit project workflow commands', () => {

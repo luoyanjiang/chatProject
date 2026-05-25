@@ -106,7 +106,7 @@ Agent Runtime 产出的 `researchArtifacts` 进入人工采纳前会生成质量
 | 反证覆盖 | 是否主动给出风险、反例或替代解释 | 缺少反证/风险信号时进入“需要反证审查” |
 | 可行动性 | 是否有置信度和下一步人工动作 | 显示质量门，例如“可人工复核”或“需要补证” |
 
-当质量门为 `ready_for_human_review` 时，频道管理员或 Idea Owner 才能把产物采纳为判断材料；质量门未过时，卡片仍可展示，但采纳按钮会改成“需要补证”或“需要反证审查”并置灰。后端命令也会复用同一质量门，绕过前端直接提交低质量产物时只记录 `agent_research_artifact.acceptance_blocked` 审计事件，不写入 Idea 证据。
+当质量门为 `ready_for_human_review` 时，频道管理员或 Idea Owner 才能把产物采纳为判断材料；质量门未过时，卡片仍可展示，但采纳按钮会改成“需要补证”或“需要反证审查”并置灰。用户可以从卡片生成补证行动，行动来源会保留 `idea:*`、`agent-runtime-run:*` 和 `agent-research-artifact:*`，后续在行动队列、后台运营和复盘中都能追踪到原始质量门。后端命令也会复用同一质量门，绕过前端直接提交低质量产物时只记录 `agent_research_artifact.acceptance_blocked` 审计事件，不写入 Idea 证据。
 
 ## 4. 页面设计
 

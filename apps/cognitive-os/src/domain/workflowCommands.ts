@@ -600,6 +600,69 @@ export function applyAgentResearchArtifactAcceptance({
   };
 }
 
+export function applyAgentResearchArtifactRemediationActionQueue({
+  actions,
+  actor,
+  artifact,
+  idea,
+  now = new Date(0).toISOString(),
+  runId,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  artifact: AgentRuntimeResearchArtifact;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+  runId: string;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+  const compactIdeaId = compactAuditIdPart(idea.id);
+  const compactArtifactId = compactAuditIdPart(artifact.id);
+  const action: ActionItem = {
+    id: `action-agent-artifact-quality-${compactIdeaId}-${compactArtifactId}`,
+    origin: {
+      artifactId: artifact.id,
+      channelId: idea.sourceChannelId,
+      ideaId: idea.id,
+      label: `Agent 调研产物质量门：${scorecard.gateLabel}`,
+      qualityGate: scorecard.gate,
+      runId,
+      sourceRefs: uniqueStrings([
+        `idea:${idea.id}`,
+        `agent-runtime-run:${runId}`,
+        `agent-research-artifact:${artifact.id}`,
+        ...artifact.evidenceRefs,
+      ]),
+      type: 'AgentArtifactQualityGate',
+    },
+    priority: 'P1',
+    riskLevel: scorecard.gate === 'requires_counter_evidence' ? 'L2' : 'L1',
+    status: 'Suggested',
+    title: `补齐调研质量：${artifact.title}`,
+  };
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-agent-research-artifact-remediation-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'agent_research_artifact.remediation_queued',
+      actor,
+      createdAt: now,
+      summary: `${actor} 为 Agent 调研产物生成补证行动：${artifact.title}（${scorecard.gateLabel}：${scorecard.blockers.join('、') || '质量门待补齐'}）`,
+      targetId: action.id,
+      targetType: 'ActionItem',
+    },
+    effects: [{ type: 'open_view', view: 'actions' }],
+    idempotentReplay: exists,
+    outboxItems: [],
+  };
+}
+
 export function applyProjectPackageSubmission({
   actor,
   idea,

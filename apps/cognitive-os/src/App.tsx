@@ -247,6 +247,7 @@ import {
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
+  applyAgentResearchArtifactRemediationActionQueue,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
@@ -2893,6 +2894,47 @@ function App() {
     addAuditEvent(result.auditEvent, { openPanel: false });
   };
 
+  const handleQueueAgentArtifactQualityRemediation = (runId: string, artifact: AgentRuntimeResearchArtifact) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+    const result = applyAgentResearchArtifactRemediationActionQueue({
+      actions,
+      actor,
+      artifact,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+      runId,
+    });
+    const action = result.patch.actions.find(
+      (item) =>
+        item.origin?.type === 'AgentArtifactQualityGate' &&
+        item.origin.ideaId === activeWorkflowIdea.id &&
+        item.origin.artifactId === artifact.id &&
+        item.origin.runId === runId,
+    );
+
+    applyWorkflowEffects(result.effects);
+
+    if (!action || result.idempotentReplay) {
+      return;
+    }
+
+    setActions(result.patch.actions);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
+      {
+        operation: '生成 Agent 调研补证行动',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
+      },
+    );
+  };
+
   const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
     const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
 
@@ -4121,6 +4163,7 @@ function App() {
             onJoinChannel={handleJoinChannel}
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
+            onQueueArtifactQualityRemediation={handleQueueAgentArtifactQualityRemediation}
             onQueueExperimentAction={handleQueueValidationExperimentAction}
             onQueueResearchTaskAction={handleQueueResearchPlaybookTaskAction}
             onRunAiResearch={handleRunIdeaAgentResearch}
@@ -6870,6 +6913,7 @@ function IdeaCenterView({
   onJoinChannel,
   onOpenPackage,
   onOrganizationScopeChange,
+  onQueueArtifactQualityRemediation,
   onQueueExperimentAction,
   onQueueResearchTaskAction,
   onRunAiResearch,
@@ -6906,6 +6950,7 @@ function IdeaCenterView({
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onQueueArtifactQualityRemediation: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
   onQueueExperimentAction: (card: ExperimentCard) => void;
   onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
@@ -6995,6 +7040,7 @@ function IdeaCenterView({
         onCompleteResearch={onCompleteResearch}
         onExtractIdeaMessage={onExtractIdeaMessage}
         onOpenPackage={onOpenPackage}
+        onQueueArtifactQualityRemediation={onQueueArtifactQualityRemediation}
         onQueueExperimentAction={onQueueExperimentAction}
         onQueueResearchTaskAction={onQueueResearchTaskAction}
         onRunAiResearch={onRunAiResearch}
@@ -7212,6 +7258,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch,
   onExtractIdeaMessage,
   onOpenPackage,
+  onQueueArtifactQualityRemediation,
   onQueueExperimentAction,
   onQueueResearchTaskAction,
   onRunAiResearch,
@@ -7239,6 +7286,7 @@ function IdeaWorkspacePanel({
   onCompleteResearch: () => void;
   onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onOpenPackage: () => void;
+  onQueueArtifactQualityRemediation: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
   onQueueExperimentAction: (card: ExperimentCard) => void;
   onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
@@ -7471,6 +7519,15 @@ function IdeaWorkspacePanel({
                           >
                             {acceptanceButtonLabel}
                           </button>
+                          {isQualityBlocked && !isAccepted && (
+                            <button
+                              className="secondary-action compact"
+                              onClick={() => onQueueArtifactQualityRemediation(run.id, artifact)}
+                              type="button"
+                            >
+                              生成补证行动
+                            </button>
+                          )}
                         </div>
                       </div>
                       <div className="research-artifact-quality">

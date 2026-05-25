@@ -27,7 +27,13 @@ export type ActionStatus =
   | 'Expired'
   | 'Archived';
 
-export type ActionOriginType = 'DailyDiff' | 'ValidationExperiment' | 'ResearchPlaybookTask' | 'LearningReview' | 'Manual';
+export type ActionOriginType =
+  | 'AgentArtifactQualityGate'
+  | 'DailyDiff'
+  | 'ValidationExperiment'
+  | 'ResearchPlaybookTask'
+  | 'LearningReview'
+  | 'Manual';
 
 export interface ActionOrigin {
   type: ActionOriginType;
@@ -41,6 +47,9 @@ export interface ActionOrigin {
   playbookId?: string;
   researchTaskId?: string;
   skillId?: string;
+  artifactId?: string;
+  runId?: string;
+  qualityGate?: string;
 }
 
 export type AssumptionStatus =
@@ -950,6 +959,7 @@ export interface AuditEvent {
     | 'opportunity.archived'
     | 'agent_research_artifact.accepted'
     | 'agent_research_artifact.acceptance_blocked'
+    | 'agent_research_artifact.remediation_queued'
     | 'idea.discussion_extracted'
     | 'idea.owner_assigned'
     | 'idea_candidate.accepted'

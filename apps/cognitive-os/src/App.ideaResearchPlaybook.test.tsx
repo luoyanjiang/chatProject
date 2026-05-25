@@ -370,6 +370,42 @@ describe('App idea research playbook', () => {
 
     expect(blockedButton.disabled).toBe(true);
     expect(within(artifactPanel).queryByRole('button', { name: '采纳为判断材料' })).toBeNull();
+
+    await userEvent.click(within(artifactPanel).getByRole('button', { name: '生成补证行动' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{
+          origin?: { artifactId?: string; ideaId?: string; qualityGate?: string; runId?: string; type?: string };
+          status: string;
+          title: string;
+        }>;
+        auditEvents?: Array<{ action: string }>;
+      };
+
+      expect(saved.actions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            origin: expect.objectContaining({
+              artifactId: 'research-artifact-thin',
+              ideaId: idea.id,
+              qualityGate: 'needs_more_evidence',
+              runId: 'agent-run-research-playbook-task-thin',
+              type: 'AgentArtifactQualityGate',
+            }),
+            status: 'Suggested',
+            title: expect.stringContaining('补齐调研质量'),
+          }),
+        ]),
+      );
+      expect(saved.auditEvents).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'agent_research_artifact.remediation_queued',
+          }),
+        ]),
+      );
+    });
   });
 
   it('accepts Agent Runtime research artifacts through the backend command endpoint in backend mode', async () => {
