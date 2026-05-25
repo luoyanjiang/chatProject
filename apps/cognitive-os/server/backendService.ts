@@ -3,7 +3,6 @@ import {
   authorizeEnterpriseAction,
   buildAuditEventFromEnterpriseDecision,
   type EnterprisePermissionAction,
-  type EnterprisePrincipalType,
   type EnterpriseResourceRef,
   type EnterpriseRoleBinding,
 } from '../src/domain/enterpriseAccess';
@@ -120,6 +119,11 @@ import {
   materializeJiraProjectManagementAdapterConfig,
   type SecretResolver,
 } from './secretResolver';
+import {
+  isEnterprisePrincipalType,
+  readEnterpriseRequestIdentity,
+  RequestIdentityError,
+} from './requestIdentity';
 import {
   runPlaneProjectManagementAdapter,
   validatePlaneProjectManagementAdapterConfig,
@@ -272,29 +276,6 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
     Array.isArray(packet.signals) &&
     Array.isArray(packet.rawContentRefs)
   );
-};
-
-const enterprisePrincipalTypes = new Set<EnterprisePrincipalType>([
-  'ai_principal',
-  'group',
-  'service_account',
-  'user',
-]);
-
-const isEnterprisePrincipalType = (value: unknown): value is EnterprisePrincipalType =>
-  typeof value === 'string' && enterprisePrincipalTypes.has(value as EnterprisePrincipalType);
-
-const readEnterpriseRequestIdentity = (request: Request, body: unknown) => {
-  const record = isRecord(body) ? body : {};
-  const actorHeader = request.headers.get('x-cognitive-os-actor') ?? undefined;
-  const actorTypeHeader = request.headers.get('x-cognitive-os-actor-type') ?? undefined;
-  const workspaceHeader = request.headers.get('x-cognitive-os-workspace-id') ?? undefined;
-
-  return {
-    actor: actorHeader ?? (typeof record.actor === 'string' ? record.actor : undefined),
-    actorType: actorTypeHeader ?? record.actorType,
-    workspaceId: workspaceHeader ?? (typeof record.workspaceId === 'string' ? record.workspaceId : undefined),
-  };
 };
 
 const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
@@ -3018,6 +2999,110 @@ const authorizeEnterpriseBackendAction = ({
   };
 };
 
+const buildRequestIdentityErrorAuthorization = ({
+  action,
+  error,
+  idempotencyKey,
+  now,
+  options,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  error: RequestIdentityError;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const decision = {
+    action,
+    actorId: 'invalid-identity',
+    actorType: 'user' as const,
+    allowed: false,
+    idempotencyKey,
+    reason: error.message,
+    resource: {
+      ...resource,
+      tenantId: options.enterpriseAccess.tenantId,
+      workspaceId,
+    },
+    sourceRefs: sourceRefs ?? [],
+    tenantId: options.enterpriseAccess.tenantId,
+    workspaceId,
+  };
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+    status: error.status,
+  };
+};
+
+const authorizeEnterpriseRequestAction = ({
+  action,
+  body,
+  idempotencyKey,
+  now,
+  options,
+  request,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  body: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action,
+        error,
+        idempotencyKey,
+        now,
+        options,
+        resource,
+        sourceRefs,
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
+
+  return authorizeEnterpriseBackendAction({
+    action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey,
+    now,
+    options,
+    resource,
+    sourceRefs,
+    workspaceId,
+  });
+};
+
 const authorizeConnectorEndpointRequest = ({
   action,
   body,
@@ -3037,7 +3122,31 @@ const authorizeConnectorEndpointRequest = ({
   sourceRefs?: string[];
   targetSystem: ProjectManagementTargetSystem;
 }) => {
-  const identity = readEnterpriseRequestIdentity(request, body);
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action,
+        error,
+        idempotencyKey,
+        now,
+        options,
+        resource: {
+          id: targetSystem,
+          type: 'connector',
+        },
+        sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+        workspaceId: getWorkspaceId(undefined, isRecord(body) ? body : {}),
+      });
+    }
+
+    throw error;
+  }
 
   return authorizeEnterpriseBackendAction({
     action,
@@ -3187,7 +3296,28 @@ const authorizeResourceWriteEndpointRequest = ({
     return undefined;
   }
 
-  const identity = readEnterpriseRequestIdentity(request, body);
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action: target.action,
+        error,
+        idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+        now,
+        options,
+        resource: target.resource,
+        sourceRefs: [`resource:${tableName}:${resourceId}`],
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
 
   return authorizeEnterpriseBackendAction({
     action: target.action,
@@ -3266,7 +3396,7 @@ const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeo
       authorizationDecision: authorization.decision,
       error: authorization.decision.reason,
     },
-    403,
+    'status' in authorization && typeof authorization.status === 'number' ? authorization.status : 403,
   );
 
 const persistEnterpriseAuthorizationAuditEvent = async ({
@@ -4655,13 +4785,13 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = getWorkspaceId(undefined, body);
-        const authorization = authorizeEnterpriseBackendAction({
+        const authorization = authorizeEnterpriseRequestAction({
           action: 'scanner.result_ingest',
-          actor: body?.actor,
-          actorType: body?.actorType,
+          body,
           idempotencyKey: packet.idempotencyKey,
           now: now(),
           options,
+          request,
           resource: {
             id: packet.externalRunId,
             type: 'scanner_run',
@@ -4670,8 +4800,15 @@ export function createCognitiveOsBackendService(
           workspaceId,
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const snapshot = await loadExternalScannerResultSnapshot(resourceRepository, store, workspaceId);
@@ -4868,13 +5005,13 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = knowledgePlatformCallbackMatch[1];
-        const authorization = authorizeEnterpriseBackendAction({
+        const authorization = authorizeEnterpriseRequestAction({
           action: 'knowledge.approve_callback',
-          actor: body.actor,
-          actorType: body.actorType,
+          body,
           idempotencyKey: body.callback.id,
           now: now(),
           options,
+          request,
           resource: {
             id: body.callback.id,
             type: 'knowledge_interaction',
@@ -4883,8 +5020,15 @@ export function createCognitiveOsBackendService(
           workspaceId,
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const snapshot = await loadKnowledgePlatformCallbackSnapshot(resourceRepository, store, workspaceId);
@@ -4977,13 +5121,13 @@ export function createCognitiveOsBackendService(
 
         const callback = body.callback;
         const workspaceId = projectManagementStatusCallbackMatch[1];
-        const authorization = authorizeEnterpriseBackendAction({
+        const authorization = authorizeEnterpriseRequestAction({
           action: 'connector.sync_callback',
-          actor: body.actor,
-          actorType: body.actorType,
+          body,
           idempotencyKey: callback.id,
           now: now(),
           options,
+          request,
           resource: {
             id: callback.targetSystem,
             type: 'connector',
@@ -4992,8 +5136,15 @@ export function createCognitiveOsBackendService(
           workspaceId,
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
@@ -6302,8 +6453,15 @@ export function createCognitiveOsBackendService(
           targetSystem: 'plane',
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         return jsonResponse(
@@ -6326,8 +6484,15 @@ export function createCognitiveOsBackendService(
           targetSystem: 'jira',
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const materializedConfig = await materializeJiraProjectManagementAdapterConfig({
@@ -6365,8 +6530,15 @@ export function createCognitiveOsBackendService(
           targetSystem: 'generic',
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         return jsonResponse(
@@ -6395,8 +6567,15 @@ export function createCognitiveOsBackendService(
           targetSystem: 'plane',
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         return jsonResponse(
@@ -6425,8 +6604,15 @@ export function createCognitiveOsBackendService(
           targetSystem: 'jira',
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const materializedConfig = await materializeJiraProjectManagementAdapterConfig({

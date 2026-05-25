@@ -558,6 +558,161 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
   });
 
+  it('accepts upstream verified JWT claims as the enterprise actor for resource writes', async () => {
+    const claims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-channel-admin',
+        tenant_id: 'tenant-acme',
+        workspace_id: 'ws-resource-jwt',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin-jwt',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-jwt',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-jwt': createInitialCognitiveOsSnapshot('2026-05-25T19:20:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-jwt/resources/channels/channel-sales',
+        {
+          summary: 'OIDC claims can authorize channel administration.',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': claims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const payload = await readJson<{ resource: { summary: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.resource.summary).toBe('OIDC claims can authorize channel administration.');
+  });
+
+  it('rejects malformed enterprise identity headers before authorization', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-bad-identity': createInitialCognitiveOsSnapshot('2026-05-25T19:25:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-bad-identity/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-1',
+            'x-cognitive-os-actor-type': 'robot',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(400);
+    expect(payload.error).toBe('Unsupported enterprise actor type robot.');
+  });
+
+  it('allows service account headers to pass enterprise connector validation RBAC', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.config_validate'],
+            id: 'rb-jira-config-service',
+            principalId: 'svc-jira-config',
+            principalType: 'service_account',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-jira-service-account',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-service-account',
+          },
+        ],
+      },
+      now: () => '2026-05-25T19:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/connectors/jira/validate',
+        {
+          workspaceId: 'ws-jira-service-account',
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-jira-config',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ errorCode?: string; status: string }>(response);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-jira-service-account/resources/audit_events'),
+    );
+    const auditPayload = await readJson<Array<{ action: string; actor: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      errorCode: 'MISSING_JIRA_CONFIG',
+      status: 'not_configured',
+    });
+    expect(auditPayload).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        actor: 'svc-jira-config',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('serves agent model settings resources and dry-runs a route without plaintext secrets', async () => {
     const service = createCognitiveOsBackendService({
       store: new MemoryWorkspaceStore({
@@ -3902,15 +4057,25 @@ describe('cognitive os backend service', () => {
       }),
     );
     const allowed = await service.handle(
-      jsonRequest('/api/external-scanner/webhooks/results', {
-        actor: 'svc-scanner',
-        actorType: 'service_account',
-        workspaceId: 'ws-scanner-rbac',
-        packet,
-      }),
+      jsonRequest(
+        '/api/external-scanner/webhooks/results',
+        {
+          workspaceId: 'ws-scanner-rbac',
+          packet,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-scanner',
+          },
+        },
+      ),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { allowed: boolean; reason: string } }>(denied);
     const allowedPayload = await readJson<{ scanRun: { signalCount: number } }>(allowed);
+    const auditEvents = await service.handle(jsonRequest('/api/workspaces/ws-scanner-rbac/resources/audit_events'));
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
 
     expect(denied.status).toBe(403);
     expect(deniedPayload.authorizationDecision).toMatchObject({
@@ -3919,6 +4084,20 @@ describe('cognitive os backend service', () => {
     });
     expect(allowed.status).toBe(200);
     expect(allowedPayload.scanRun.signalCount).toBe(packet.signals.length);
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
   });
 
   it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {

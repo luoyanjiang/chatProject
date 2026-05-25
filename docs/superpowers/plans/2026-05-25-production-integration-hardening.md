@@ -46,10 +46,10 @@
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `docs/production-rbac-tenancy-audit-design.md`
 
-- [ ] Parse service account headers and verified JWT claims into one backend principal.
-- [ ] Reject malformed identity headers when enterprise access is enabled.
-- [ ] Persist authorization decisions for callbacks, connector validation, and resource writes.
-- [ ] Document the OIDC/JWT claim contract.
+- [x] Parse service account headers and verified JWT claims into one backend principal.
+- [x] Reject malformed identity headers when enterprise access is enabled.
+- [x] Persist authorization decisions for callbacks, connector validation, and resource writes.
+- [x] Document the OIDC/JWT claim contract.
 
 ### Task 4: Worker Deployment And Monitoring Loop
 

@@ -15,6 +15,31 @@ PermissionPolicy
 
 所有业务资源必须带 `tenantId` 和 `workspaceId`，服务账号必须绑定最小 scope。
 
+## 1.1 请求身份 Contract
+
+Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解析为企业 principal。生产环境推荐由 OIDC/API Gateway 完成 JWT 验签，再把已验证 claims 透传给 Cognitive OS；Cognitive OS 不信任前端明文 token。
+
+支持的请求头：
+
+| Header | 含义 |
+| --- | --- |
+| `x-cognitive-os-verified-jwt-claims` | 上游网关已验签的 claims，JSON 或 base64url JSON。字段使用 `sub`、`actor_type`、`tenant_id`、`workspace_id`、`service_account_id`。 |
+| `x-cognitive-os-service-account-id` | 服务账号调用，例如外部扫描、Jira/Plane webhook、知识平台 relay。 |
+| `x-cognitive-os-actor` | 人类用户或 AI principal id；主要用于本地开发和后端测试。 |
+| `x-cognitive-os-actor-type` | `user | group | service_account | ai_principal`。企业模式下非法值直接返回 400。 |
+| `x-cognitive-os-workspace-id` | 后台 connector/worker 类 endpoint 没有 path workspace 时使用。 |
+| `x-cognitive-os-tenant-id` | 与上游租户上下文对齐；实际授权仍以服务端 `enterpriseAccess.tenantId` 为准。 |
+
+解析优先级：
+
+1. `x-cognitive-os-service-account-id`
+2. `x-cognitive-os-verified-jwt-claims.service_account_id`
+3. `x-cognitive-os-actor`
+4. `x-cognitive-os-verified-jwt-claims.sub`
+5. body 中的 `actor`
+
+服务账号必须通过 `RoleBinding.principalType = service_account` 授权，并且 `allowedActions` 必须显式包含目标动作。服务账号不能和 `actor_type=user` 等身份混用；企业模式下会被拒绝。
+
 ## 2. 角色
 
 - `tenant_owner`
@@ -56,6 +81,7 @@ PermissionPolicy
 - `POST /api/workspaces/:workspaceId/resource-mutations/run-batch` 必须在幂等 replay 和实际执行前逐 step 授权，不能让批量接口绕过单资源 API 的权限边界。
 - 当前映射基线：`channels/channel_members -> channel.manage`，`channel_messages -> channel.write`，`ideas -> idea.write`，`project_initiation_packages -> project_package.write`，`external_information_sources -> scanner.source_manage`，`external_scanner_jobs -> scanner.job_run`，`connector_configs -> connector.config_validate`，`connector_requests/connector_jobs -> connector.run`。
 - 幂等 receipt 也受同一授权保护，避免低权限用户通过已知 `idempotencyKey` 查看或 replay 高权限操作结果。
+- Connector validate/run endpoint 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题。
 
 ## 5. 审计事件
 
