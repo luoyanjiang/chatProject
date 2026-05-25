@@ -160,7 +160,7 @@ describe('enterprise access control', () => {
   });
 
   it('allows channel scoped roles to read resources linked to the channel', () => {
-    const decision = authorizeEnterpriseAction(
+    const ideaDecision = authorizeEnterpriseAction(
       {
         ...baseContext,
         actor: {
@@ -179,8 +179,32 @@ describe('enterprise access control', () => {
         },
       },
     );
+    const projectPackageDecision = authorizeEnterpriseAction(
+      {
+        ...baseContext,
+        actor: {
+          id: 'user-member',
+          type: 'user',
+        },
+      },
+      {
+        action: 'project_package.read',
+        resource: {
+          tenantId: 'tenant-acme',
+          workspaceId: 'ws-1',
+          type: 'project_package',
+          id: 'pip-idea-roi',
+          channelId: 'channel-sales',
+        },
+      },
+    );
 
-    expect(decision).toMatchObject({
+    expect(ideaDecision).toMatchObject({
+      allowed: true,
+      matchedBindingId: 'rb-channel-member',
+      matchedRole: 'channel_member',
+    });
+    expect(projectPackageDecision).toMatchObject({
       allowed: true,
       matchedBindingId: 'rb-channel-member',
       matchedRole: 'channel_member',

@@ -32,6 +32,8 @@ import type {
   ChannelMessage,
   CognitiveDiff,
   KnowledgeInteractionRecord,
+  Opportunity,
+  ProjectInitiationPackage,
   Signal,
 } from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
@@ -1211,6 +1213,100 @@ describe('cognitive os backend service', () => {
     expect(allowedDetail.status).toBe(200);
     expect(allowedDetailPayload.sourceChannelId).toBe('channel-sales');
     expect(deniedDetail.status).toBe(403);
+  });
+
+  it('filters opportunity signal and project package reads by channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:05:00.000Z');
+    const reviewSignal: Signal = {
+      ...snapshot.signals[0],
+      id: 'signal-review-only',
+      channelIds: ['channel-review'],
+      permission: {
+        ...snapshot.signals[0].permission,
+        sourceChannelId: 'channel-review',
+      },
+      relatedIdeaIds: ['idea-channel-diff'],
+      title: '复盘频道专属信号',
+    };
+    const reviewOpportunity: Opportunity = {
+      ...snapshot.opportunities[0],
+      id: 'opp-review-only',
+      channelIds: ['channel-review'],
+      relatedIdeaIds: ['idea-channel-diff'],
+      signalIds: [reviewSignal.id],
+      title: '复盘频道专属机会',
+    };
+    const reviewProjectPackage: ProjectInitiationPackage = {
+      ...buildProjectInitiationPackage(snapshot.ideas.find((idea) => idea.id === 'idea-channel-diff')!),
+      packageId: 'pip-idea-channel-diff',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-opportunity-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-opportunity-filter': {
+            ...snapshot,
+            opportunities: [...snapshot.opportunities, reviewOpportunity],
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              'idea-channel-diff': 'draft',
+            },
+            signals: [...snapshot.signals, reviewSignal],
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:05:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const signals = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/signals', undefined, { headers }),
+    );
+    const opportunities = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/opportunities', undefined, { headers }),
+    );
+    const packages = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/project_initiation_packages', undefined, {
+        headers,
+      }),
+    );
+    const deniedPackage = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-read-opportunity-filter/resources/project_initiation_packages/${reviewProjectPackage.packageId}`,
+        undefined,
+        { headers },
+      ),
+    );
+    const signalPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(signals);
+    const opportunityPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(opportunities);
+    const packagePayload = await readJson<Array<{ ideaId: string; packageId: string }>>(packages);
+
+    expect(signals.status).toBe(200);
+    expect(signalPayload.some((signal) => signal.id === reviewSignal.id)).toBe(false);
+    expect(signalPayload.every((signal) => signal.channelIds.includes('channel-sales'))).toBe(true);
+    expect(opportunities.status).toBe(200);
+    expect(opportunityPayload.map((opportunity) => opportunity.id)).toEqual(['opp-budget-roi']);
+    expect(packages.status).toBe(200);
+    expect(packagePayload.map((projectPackage) => projectPackage.ideaId)).toEqual(['idea-roi']);
+    expect(deniedPackage.status).toBe(403);
   });
 
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {

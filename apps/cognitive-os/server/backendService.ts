@@ -2966,6 +2966,11 @@ type EnterpriseBackendAuthorization =
     }
   | undefined;
 
+type EnterpriseResourceReadTarget = {
+  action: EnterprisePermissionAction;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+};
+
 const resolveEnterpriseRoleBindings = async ({
   options,
   repository,
@@ -3567,7 +3572,7 @@ const authorizeResourceReadEndpointRequest = async ({
   request,
   resourceId,
   tableName,
-  targetOverride,
+  targetOverrides,
   workspaceId,
 }: {
   now: string;
@@ -3576,14 +3581,16 @@ const authorizeResourceReadEndpointRequest = async ({
   request: Request;
   resourceId?: string;
   tableName: ResourceTableName;
-  targetOverride?: ReturnType<typeof enterpriseResourceReadTarget>;
+  targetOverrides?: EnterpriseResourceReadTarget[];
   workspaceId: string;
 }) => {
-  const target = targetOverride ?? enterpriseResourceReadTarget(tableName, resourceId);
+  const fallbackTarget = enterpriseResourceReadTarget(tableName, resourceId);
+  const targets = targetOverrides?.length ? targetOverrides : fallbackTarget ? [fallbackTarget] : [];
 
-  if (!target) {
+  if (targets.length === 0) {
     return undefined;
   }
+  const firstTarget = targets[0];
 
   let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
 
@@ -3594,12 +3601,12 @@ const authorizeResourceReadEndpointRequest = async ({
   } catch (error) {
     if (error instanceof RequestIdentityError) {
       return buildRequestIdentityErrorAuthorization({
-        action: target.action,
+        action: firstTarget.action,
         error,
         idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
         now,
         options,
-        resource: target.resource,
+        resource: firstTarget.resource,
         sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
         workspaceId,
       });
@@ -3609,12 +3616,12 @@ const authorizeResourceReadEndpointRequest = async ({
   }
 
   const scopeAuthorization = buildRequestIdentityScopeAuthorization({
-    action: target.action,
+    action: firstTarget.action,
     identity,
     idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
     now,
     options,
-    resource: target.resource,
+    resource: firstTarget.resource,
     sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
     workspaceId,
   });
@@ -3623,43 +3630,58 @@ const authorizeResourceReadEndpointRequest = async ({
     return scopeAuthorization;
   }
 
-  const authorization = await authorizeEnterpriseBackendAction({
-    action: target.action,
-    actor: identity.actor,
-    actorType: identity.actorType,
-    idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
-    now,
-    options,
-    repository,
-    resource: target.resource,
-    sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
-    workspaceId,
-  });
+  let deniedAuthorization: EnterpriseBackendAuthorization;
 
-  return authorization
-    ? {
+  for (const target of targets) {
+    const authorization = await authorizeEnterpriseBackendAction({
+      action: target.action,
+      actor: identity.actor,
+      actorType: identity.actorType,
+      idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+      now,
+      options,
+      repository,
+      resource: target.resource,
+      sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+      workspaceId,
+    });
+
+    if (authorization?.decision.allowed) {
+      return {
         ...authorization,
+        identity,
+      };
+    }
+
+    deniedAuthorization = deniedAuthorization ?? authorization;
+  }
+
+  return deniedAuthorization
+    ? {
+        ...deniedAuthorization,
         identity,
       }
     : undefined;
 };
 
-const enterpriseResourceReadTargetForRow = (
+const enterpriseResourceReadTargetsForRow = async (
   tableName: ResourceTableName,
   row: unknown,
-): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+): Promise<EnterpriseResourceReadTarget[]> => {
   if (!isRecord(row)) {
-    return undefined;
+    return [];
   }
 
   if (tableName === 'channels' && typeof row.id === 'string') {
-    return {
+    return [{
       action: 'channel.read',
       resource: {
         id: row.id,
         type: 'channel',
       },
-    };
+    }];
   }
 
   if (
@@ -3669,27 +3691,59 @@ const enterpriseResourceReadTargetForRow = (
       tableName === 'cognitive_diffs') &&
     typeof row.channelId === 'string'
   ) {
-    return {
+    return [{
       action: 'channel.read',
       resource: {
         id: row.channelId,
         type: 'channel',
       },
-    };
+    }];
   }
 
   if (tableName === 'ideas' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
-    return {
+    return [{
       action: 'idea.read',
       resource: {
         channelId: row.sourceChannelId,
         id: row.id,
         type: 'idea',
       },
-    };
+    }];
   }
 
-  return undefined;
+  if (
+    (tableName === 'signals' || tableName === 'opportunities') &&
+    typeof row.id === 'string' &&
+    Array.isArray(row.channelIds)
+  ) {
+    return row.channelIds
+      .filter((channelId): channelId is string => typeof channelId === 'string')
+      .map((channelId) => ({
+        action: 'idea.read',
+        resource: {
+          channelId,
+          id: row.id as string,
+          type: 'idea',
+        },
+      }));
+  }
+
+  if (tableName === 'project_initiation_packages' && typeof row.ideaId === 'string' && typeof row.packageId === 'string') {
+    const idea = await repository.get(workspaceId, 'ideas', row.ideaId);
+
+    if (idea?.sourceChannelId) {
+      return [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: row.packageId,
+          type: 'project_package',
+        },
+      }];
+    }
+  }
+
+  return [];
 };
 
 const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName) =>
@@ -3698,7 +3752,10 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||
   tableName === 'cognitive_diffs' ||
-  tableName === 'ideas';
+  tableName === 'ideas' ||
+  tableName === 'signals' ||
+  tableName === 'opportunities' ||
+  tableName === 'project_initiation_packages';
 
 const buildFilteredResourceReadAuthorization = ({
   authorization,
@@ -3755,28 +3812,39 @@ const filterEnterpriseResourceListRows = async <TableName extends ResourceTableN
   }
 
   const visibleRows: ResourceRowByTable[TableName][] = [];
+  const identity = authorization.identity;
 
   for (const row of rows) {
-    const target = enterpriseResourceReadTargetForRow(tableName, row);
+    const targets = await enterpriseResourceReadTargetsForRow(tableName, row, repository, workspaceId);
 
-    if (!target) {
+    if (targets.length === 0) {
       return undefined;
     }
 
-    const rowAuthorization = await authorizeEnterpriseBackendAction({
-      action: target.action,
-      actor: authorization.identity.actor,
-      actorType: authorization.identity.actorType,
-      idempotencyKey: `resource:GET:${tableName}:${getResourceLikeId(row) ?? '*'}`,
-      now,
-      options,
-      repository,
-      resource: target.resource,
-      sourceRefs: [`resource:${tableName}:${getResourceLikeId(row) ?? '*'}`],
-      workspaceId,
-    });
+    const rowAllowed = await (async () => {
+      for (const target of targets) {
+        const rowAuthorization = await authorizeEnterpriseBackendAction({
+          action: target.action,
+          actor: identity.actor,
+          actorType: identity.actorType,
+          idempotencyKey: `resource:GET:${tableName}:${getResourceLikeId(row) ?? '*'}`,
+          now,
+          options,
+          repository,
+          resource: target.resource,
+          sourceRefs: [`resource:${tableName}:${getResourceLikeId(row) ?? '*'}`],
+          workspaceId,
+        });
 
-    if (rowAuthorization?.decision.allowed) {
+        if (rowAuthorization?.decision.allowed) {
+          return true;
+        }
+      }
+
+      return false;
+    })();
+
+    if (rowAllowed) {
       visibleRows.push(row);
     }
   }
@@ -4190,7 +4258,9 @@ export function createCognitiveOsBackendService(
         const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : undefined;
         const requestNow = now();
         const resourceForRead = resourceId ? await resourceRepository.get(workspaceId, tableName, resourceId) : undefined;
-        const rowReadTarget = resourceForRead ? enterpriseResourceReadTargetForRow(tableName, resourceForRead) : undefined;
+        const rowReadTargets = resourceForRead
+          ? await enterpriseResourceReadTargetsForRow(tableName, resourceForRead, resourceRepository, workspaceId)
+          : undefined;
         const authorization = await authorizeResourceReadEndpointRequest({
           now: requestNow,
           options,
@@ -4198,7 +4268,7 @@ export function createCognitiveOsBackendService(
           request,
           resourceId,
           tableName,
-          targetOverride: rowReadTarget,
+          targetOverrides: rowReadTargets,
           workspaceId,
         });
 
