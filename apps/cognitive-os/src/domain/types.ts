@@ -751,6 +751,7 @@ export interface ProjectInitiationTraceability {
   opportunityId?: string;
   signalIds: string[];
   evidenceRefs: string[];
+  agentResearchArtifactIds?: string[];
   hypothesisIds: string[];
   ontologyRefs: string[];
   knowledgeLinkIds: string[];
@@ -1505,6 +1506,7 @@ export interface ProjectHandoffWorkItem {
     opportunityId?: string;
     signalIds?: string[];
     evidenceRefs?: string[];
+    agentResearchArtifactIds?: string[];
     hypothesisIds?: string[];
     ontologyRefs?: string[];
     knowledgeInteractionIds?: string[];
@@ -1537,6 +1539,7 @@ export interface ProjectHandoffDocument {
     pipelineId: string;
     signalIds: string[];
     evidenceRefs: string[];
+    agentResearchArtifactIds?: string[];
     hypothesisIds: string[];
     ontologyRefs: string[];
     knowledgeInteractionIds: string[];

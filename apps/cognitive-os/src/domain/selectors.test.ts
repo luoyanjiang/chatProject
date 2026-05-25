@@ -1333,6 +1333,46 @@ describe('buildProjectInitiationPackage', () => {
     );
   });
 
+  it('derives Agent research artifact provenance from accepted Idea evidence', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [
+        { id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 },
+        {
+          id: 'ev-agent-artifact-research-artifact-market',
+          label: '市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。',
+          strength: 0.82,
+        },
+      ],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    expect(projectPackage.traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(projectPackage.evidenceGraph.nodeRefs).toEqual(
+      expect.arrayContaining(['agent_research_artifact:research-artifact-market']),
+    );
+    expect(projectPackage.evidenceGraph.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromRef: 'agent_research_artifact:research-artifact-market',
+          relationship: 'derived_from',
+          toRef: 'evidence:ev-agent-artifact-research-artifact-market',
+        }),
+      ]),
+    );
+  });
+
   it('keeps an auditable Signal -> Opportunity -> Idea -> Evidence -> Hypotheses traceability chain', () => {
     const idea: IdeaRecord = {
       id: 'idea-roi',
@@ -2376,6 +2416,34 @@ describe('project handoff payload', () => {
         hypothesisIds: ['asm-1'],
       },
     });
+  });
+
+  it('carries accepted Agent research artifact provenance into handoff documents and adapter fields', () => {
+    const ideaWithAcceptedArtifact: IdeaRecord = {
+      ...idea,
+      evidence: [
+        ...idea.evidence,
+        {
+          id: 'ev-agent-artifact-research-artifact-market',
+          label: '市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。',
+          strength: 0.82,
+        },
+      ],
+    };
+    const projectPackage = {
+      ...buildProjectInitiationPackage(ideaWithAcceptedArtifact),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'plane');
+
+    expect(handoff.documents[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(handoff.workItems[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(handoff.documents[0].body).toContain('Agent 调研产物：research-artifact-market');
+    expect(adapterPayload.project.fields.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(adapterPayload.documents[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
   });
 
   it('blocks handoff before the project package is approved', () => {

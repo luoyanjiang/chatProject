@@ -1208,6 +1208,15 @@ const signalMatchesIdeaOrOpportunity = (signal: Signal, idea: IdeaRecord, opport
   signal.channelIds.includes(idea.sourceChannelId) ||
   Boolean(opportunity?.signalIds.includes(signal.id));
 
+const agentResearchArtifactEvidencePrefix = 'ev-agent-artifact-';
+
+const deriveAgentResearchArtifactIds = (evidenceRefs: string[]) =>
+  uniqueStrings(
+    evidenceRefs
+      .filter((ref) => ref.startsWith(agentResearchArtifactEvidencePrefix))
+      .map((ref) => ref.replace(agentResearchArtifactEvidencePrefix, '')),
+  );
+
 const buildProjectHypothesisLedger = (idea: IdeaRecord, hypotheses?: HypothesisRecord[]) => {
   if (hypotheses) {
     return hypotheses.map((hypothesis) => ({
@@ -1256,6 +1265,7 @@ const buildProjectTraceability = (
     opportunityId: context.opportunity?.id,
     signalIds,
     evidenceRefs,
+    agentResearchArtifactIds: deriveAgentResearchArtifactIds(evidenceRefs),
     hypothesisIds: uniqueStrings([
       ...(context.opportunity?.hypothesisIds ?? []),
       ...hypothesisLedger.map((hypothesis) => hypothesis.id),
@@ -1275,6 +1285,9 @@ const buildProjectEvidenceGraph = (
   const hypothesisNodes = traceability.hypothesisIds.map((id) => `hypothesis:${id}`);
   const signalNodes = traceability.signalIds.map((id) => `signal:${id}`);
   const evidenceNodes = traceability.evidenceRefs.map((id) => `evidence:${id}`);
+  const agentResearchArtifactNodes = (traceability.agentResearchArtifactIds ?? []).map(
+    (id) => `agent_research_artifact:${id}`,
+  );
   const counterEvidenceNodes = (idea.counterEvidence ?? []).map((counterEvidence) => `counter_evidence:${counterEvidence.id}`);
   const knowledgeNodes = traceability.knowledgeLinkIds.map((id) => `knowledge:${id}`);
   const baseLinks = context.evidenceGraph?.links ?? [];
@@ -1286,6 +1299,26 @@ const buildProjectEvidenceGraph = (
       relationship: 'supports' as const,
       confidence: idea.evidence.find((evidence) => evidence.id === evidenceId)?.strength ?? 0.7,
     })),
+  );
+  const agentArtifactEvidenceLinks: EvidenceGraphLink[] = (traceability.agentResearchArtifactIds ?? []).flatMap(
+    (artifactId) => {
+      const evidenceId = `${agentResearchArtifactEvidencePrefix}${artifactId}`;
+      const evidence = idea.evidence.find((item) => item.id === evidenceId);
+
+      if (!evidence) {
+        return [];
+      }
+
+      return [
+        {
+          id: `link-${idea.id}-${artifactId}-${evidenceId}`,
+          fromRef: `agent_research_artifact:${artifactId}`,
+          toRef: `evidence:${evidenceId}`,
+          relationship: 'derived_from' as const,
+          confidence: evidence.strength,
+        },
+      ];
+    },
   );
   const opportunityLinks: EvidenceGraphLink[] = traceability.opportunityId
     ? traceability.signalIds.map((signalId) => ({
@@ -1315,11 +1348,12 @@ const buildProjectEvidenceGraph = (
       ...opportunityNode,
       `idea:${idea.id}`,
       ...evidenceNodes,
+      ...agentResearchArtifactNodes,
       ...counterEvidenceNodes,
       ...hypothesisNodes,
       ...knowledgeNodes,
     ]),
-    links: [...baseLinks, ...evidenceLinks, ...counterEvidenceLinks, ...opportunityLinks],
+    links: [...baseLinks, ...evidenceLinks, ...agentArtifactEvidenceLinks, ...counterEvidenceLinks, ...opportunityLinks],
     ontologyRefs: uniqueStrings([...(context.evidenceGraph?.ontologyRefs ?? []), ...traceability.ontologyRefs]),
     updatedAt: context.evidenceGraph?.updatedAt ?? context.opportunity?.updatedAt ?? new Date(0).toISOString(),
   };
@@ -2617,6 +2651,7 @@ export function buildProjectHandoffPayload(
     pipelineId: pipeline.id,
     signalIds: traceability.signalIds,
     evidenceRefs: traceability.evidenceRefs,
+    agentResearchArtifactIds: traceability.agentResearchArtifactIds,
     hypothesisIds: traceability.hypothesisIds,
     ontologyRefs: traceability.ontologyRefs,
     knowledgeInteractionIds: traceability.knowledgeInteractionIds,
@@ -2645,6 +2680,7 @@ export function buildProjectHandoffPayload(
         `信号：${traceability.signalIds.join('、') || '无'}`,
         `Idea：${traceability.ideaId}`,
         `证据：${traceability.evidenceRefs.join('、') || '无'}`,
+        `Agent 调研产物：${traceability.agentResearchArtifactIds?.join('、') || '无'}`,
         `假设：${traceability.hypothesisIds.join('、') || '无'}`,
         `本体引用：${traceability.ontologyRefs.join('、') || '待知识系统补齐'}`,
         `知识交互：${traceability.knowledgeInteractionIds.join('、') || '无'}`,
@@ -2724,6 +2760,7 @@ export function buildProjectHandoffPayload(
           opportunityId: traceability.opportunityId,
           signalIds: traceability.signalIds,
           evidenceRefs: traceability.evidenceRefs,
+          agentResearchArtifactIds: traceability.agentResearchArtifactIds,
           hypothesisIds: task.linkedAssumptionIds.length > 0 ? task.linkedAssumptionIds : [],
           ontologyRefs: traceability.ontologyRefs,
           knowledgeInteractionIds: traceability.knowledgeInteractionIds,
@@ -3020,6 +3057,7 @@ export function buildProjectManagementAdapterPayload(
         opportunityId: projectTraceability?.opportunityId ?? '',
         signalIds: projectTraceability?.signalIds ?? [],
         evidenceRefs: projectTraceability?.evidenceRefs ?? [],
+        agentResearchArtifactIds: projectTraceability?.agentResearchArtifactIds ?? [],
         hypothesisIds: projectTraceability?.hypothesisIds ?? [],
         assumptionIds: projectTraceability?.assumptionIds ?? [],
         knowledgeRefs: projectTraceability?.knowledgeIds ?? [],

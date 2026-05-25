@@ -116,6 +116,7 @@ interface CognitiveOsSnapshot {
 - Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
 - Research Playbook 快照：`IdeaResearchDossier.researchPlaybook` 保存当次推荐的研究路径、技能快照、评估标准和来源引用。它借鉴外部 `scientific-agent-skills` 的方法结构，但作为内部元数据保存，不直接执行外部 skill。
 - Research Playbook 任务：Playbook 可以生成调研任务计划，每个任务可转成 `ActionItem`。此类行动的 `origin.type = ResearchPlaybookTask`，并保存 `researchTaskId`、`playbookId`、`skillId` 和来源 refs，供后台运营、审批和复盘回放。
+- 已采纳 Agent 调研产物：当 `AgentRuntimeResearchArtifact` 被人工采纳后，会进入 `IdeaRecord.evidence`，其 evidence id 使用 `ev-agent-artifact-${artifactId}`。立项包会从该约定派生 `traceability.agentResearchArtifactIds`，并继续写入项目交接文档、工作项 traceability 和项目管理 adapter custom fields。
 
 ## 知识库对接边界
 
