@@ -97,6 +97,17 @@ Playbook 不只展示研究方法，还会生成可执行调研任务计划。�
 
 用户或 AI 可以把某个 Playbook 调研任务加入行动队列，生成 `ActionItem.origin.type = ResearchPlaybookTask`。后端模式下通过 `POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue` 写入 normalized resources，并带幂等 receipt replay；同时生成 `agent_run` outbox，由 backend worker 物化为 `AgentRuntimeRun`。这让外部扫描、知识平台查询、本体对齐、业务数据验证等调研工作进入统一运营面板，而不是停留在静态报告里。
 
+Agent Runtime 产出的 `researchArtifacts` 进入人工采纳前会生成质量评分卡。评分卡不是替代人类判断，而是让人快速看见这份 AI 调研结论是否具备可复核基础：
+
+| 维度 | 判断问题 | 产品表现 |
+| --- | --- | --- |
+| 来源覆盖 | 是否有可追溯证据，且不只引用 Idea 自身 | 显示来源覆盖分，缺少外部/知识/项目交叉验证时进入“需要补证” |
+| 方法对齐 | 是否保留 task、playbook、skill 和 findings | 显示方法锚点完整度，方便回放采用了哪套研究技能 |
+| 反证覆盖 | 是否主动给出风险、反例或替代解释 | 缺少反证/风险信号时进入“需要反证审查” |
+| 可行动性 | 是否有置信度和下一步人工动作 | 显示质量门，例如“可人工复核”或“需要补证” |
+
+当质量门为 `ready_for_human_review` 时，频道管理员或 Idea Owner 才应考虑把产物采纳为判断材料；质量门未过时，卡片仍可展示，但更适合先补证、补反证或派发新的 Playbook 调研任务。
+
 ## 4. 页面设计
 
 Validation Lab 使用结构化评估板，而不是长文报告。
@@ -177,3 +188,4 @@ AI 必须显式标记：
 - 能生成最小实验卡。
 - 人类确认后 Idea 才能进入立项准备。
 - AI 调研页能展示推荐 Research Playbook、内置研究技能、评估标准和来源引用。
+- Agent 调研产物卡片能展示质量分、质量门、来源覆盖、方法对齐、反证覆盖和可行动性维度。

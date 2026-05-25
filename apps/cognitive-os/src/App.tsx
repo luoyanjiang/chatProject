@@ -179,6 +179,7 @@ import {
 } from './domain/opportunityRadar';
 import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
 import {
+  buildResearchArtifactQualityScorecard,
   buildResearchPlaybookExecutionPlan,
   type ResearchPlaybookExecutionPlan,
   type ResearchPlaybookTask,
@@ -7440,6 +7441,8 @@ function IdeaWorkspacePanel({
                   const isAccepted = idea.evidence.some(
                     (evidence) => evidence.id === `ev-agent-artifact-${artifact.id}`,
                   );
+                  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+                  const gateTone = scorecard.gate === 'ready_for_human_review' ? 'positive' : 'warn';
 
                   return (
                     <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
@@ -7463,6 +7466,20 @@ function IdeaWorkspacePanel({
                             {isAccepted ? '已采纳' : '采纳为判断材料'}
                           </button>
                         </div>
+                      </div>
+                      <div className="research-artifact-quality">
+                        <div>
+                          <strong>质量 {scorecard.overall}/100</strong>
+                          <span>{scorecard.reviewNotes[0]}</span>
+                        </div>
+                        <Badge tone={gateTone}>{scorecard.gateLabel}</Badge>
+                      </div>
+                      <div className="research-artifact-dimensions" aria-label={`${artifact.title}质量维度`}>
+                        {scorecard.dimensions.map((dimension) => (
+                          <span className={dimension.status} key={`${artifact.id}:quality:${dimension.key}`}>
+                            {dimension.label} {dimension.score}
+                          </span>
+                        ))}
                       </div>
                       <p>{artifact.summary}</p>
                       <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>

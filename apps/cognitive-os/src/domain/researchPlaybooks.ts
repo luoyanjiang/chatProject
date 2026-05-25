@@ -1,9 +1,12 @@
 import type {
   ActionItem,
+  AgentRuntimeResearchArtifact,
   IdeaRecord,
   IdeaResearchDossier,
   IdeaResearchPlaybookSnapshot,
   Priority,
+  ResearchArtifactQualityDimension,
+  ResearchArtifactQualityScorecard,
   ResearchPlaybookTemplate,
   ResearchSkillAllowedTool,
   ResearchSkillCategory,
@@ -12,6 +15,7 @@ import type {
 } from './types';
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter(Boolean))];
+const clampScore = (value: number) => Math.max(0, Math.min(100, Math.floor(value)));
 
 export type ResearchSourceRouteKind =
   | 'knowledge_platform'
@@ -458,5 +462,135 @@ export function buildResearchPlaybookTaskAction({
     riskLevel: task.riskLevel,
     status: 'Suggested',
     title: `执行调研任务：${task.title}`,
+  };
+}
+
+const dimensionStatus = (score: number): ResearchArtifactQualityDimension['status'] => {
+  if (score >= 80) return 'pass';
+  if (score >= 60) return 'attention';
+  return 'blocker';
+};
+
+const sourceFamily = (ref: string) => {
+  if (ref.startsWith('external-scan-digest:')) return 'external_scan';
+  if (ref.startsWith('knowledge:') || ref.startsWith('knowledge-query:')) return 'knowledge';
+  if (ref.startsWith('ontology-context:')) return 'ontology';
+  if (ref.startsWith('project-data:')) return 'project_data';
+  if (ref.startsWith('human-review:')) return 'human_review';
+  if (ref.startsWith('idea:')) return 'idea';
+
+  return ref.split(':')[0] || 'unknown';
+};
+
+const buildDimension = (
+  key: ResearchArtifactQualityDimension['key'],
+  label: string,
+  score: number,
+  rationale: string,
+): ResearchArtifactQualityDimension => {
+  const normalizedScore = clampScore(score);
+
+  return {
+    key,
+    label,
+    score: normalizedScore,
+    status: dimensionStatus(normalizedScore),
+    rationale,
+  };
+};
+
+export function buildResearchArtifactQualityScorecard(
+  artifact: AgentRuntimeResearchArtifact,
+): ResearchArtifactQualityScorecard {
+  const sourceFamilies = new Set(artifact.evidenceRefs.map(sourceFamily));
+  const hasNonIdeaSource = artifact.evidenceRefs.some((ref) => sourceFamily(ref) !== 'idea');
+  const sourceScore = artifact.evidenceRefs.length === 0
+    ? 20
+    : hasNonIdeaSource
+      ? artifact.evidenceRefs.length >= 3 && sourceFamilies.size >= 3
+        ? 95
+        : 85
+      : 55;
+
+  const methodSignals = [
+    Boolean(artifact.taskId),
+    Boolean(artifact.playbookId),
+    Boolean(artifact.skillId),
+    artifact.findings.length > 0,
+  ].filter(Boolean).length;
+  const methodScore = 35 + methodSignals * 15;
+  const counterScore = artifact.riskSignals.length > 0 ? (artifact.riskSignals.length > 1 ? 90 : 85) : 35;
+  const actionScore = artifact.nextActions.length === 0
+    ? 45
+    : artifact.confidence >= 0.8
+      ? 85
+      : artifact.confidence >= 0.65
+        ? 75
+        : 60;
+  const dimensions = [
+    buildDimension(
+      'source_coverage',
+      '来源覆盖',
+      sourceScore,
+      artifact.evidenceRefs.length === 0
+        ? '缺少证据引用，无法追溯结论来源。'
+        : hasNonIdeaSource
+          ? `覆盖 ${sourceFamilies.size} 类来源，可回到原始证据检查。`
+          : '只有 Idea 自身引用，需要补充知识、外部扫描或人工证据。',
+    ),
+    buildDimension(
+      'method_alignment',
+      '方法对齐',
+      methodScore,
+      `保留 ${methodSignals}/4 个方法锚点：任务、Playbook、技能和发现。`,
+    ),
+    buildDimension(
+      'counter_evidence',
+      '反证覆盖',
+      counterScore,
+      artifact.riskSignals.length > 0
+        ? `包含 ${artifact.riskSignals.length} 条风险或反证信号。`
+        : '缺少风险、反证或替代解释。',
+    ),
+    buildDimension(
+      'actionability',
+      '可行动性',
+      actionScore,
+      artifact.nextActions.length > 0
+        ? `置信度 ${Math.round(artifact.confidence * 100)}%，并给出 ${artifact.nextActions.length} 个下一步。`
+        : '缺少下一步人工复核或实验动作。',
+    ),
+  ];
+  const blockers = [
+    ...(artifact.evidenceRefs.length === 0 ? ['缺少可追溯证据来源'] : []),
+    ...(artifact.evidenceRefs.length > 0 && !hasNonIdeaSource ? ['缺少外部/知识/项目来源交叉验证'] : []),
+    ...(artifact.riskSignals.length === 0 ? ['缺少反证/风险信号'] : []),
+    ...(artifact.nextActions.length === 0 ? ['缺少下一步人工动作'] : []),
+    ...(artifact.confidence < 0.6 ? ['置信度低于采纳阈值'] : []),
+  ];
+  const overall = clampScore(dimensions.reduce((sum, dimension) => sum + dimension.score, 0) / dimensions.length);
+  const gate = blockers.some((blocker) => blocker.includes('证据来源') || blocker.includes('交叉验证'))
+    ? 'needs_more_evidence'
+    : artifact.riskSignals.length === 0
+      ? 'requires_counter_evidence'
+      : overall >= 75
+        ? 'ready_for_human_review'
+        : 'needs_more_evidence';
+  const gateLabelByGate: Record<ResearchArtifactQualityScorecard['gate'], string> = {
+    needs_more_evidence: '需要补证',
+    ready_for_human_review: '可人工复核',
+    requires_counter_evidence: '需要反证审查',
+  };
+
+  return {
+    artifactId: artifact.id,
+    overall,
+    gate,
+    gateLabel: gateLabelByGate[gate],
+    dimensions,
+    blockers,
+    reviewNotes: blockers.length > 0
+      ? blockers.map((blocker) => `处理阻塞：${blocker}`)
+      : ['证据、方法、反证和下一步动作满足人工复核入口。'],
   };
 }

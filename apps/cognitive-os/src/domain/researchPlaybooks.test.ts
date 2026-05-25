@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { buildIdeaResearchDossier } from './selectors';
 import {
+  buildResearchArtifactQualityScorecard,
   buildIdeaResearchPlaybookSnapshot,
   buildResearchPlaybookExecutionPlan,
   listResearchSkills,
   recommendResearchPlaybookForIdea,
 } from './researchPlaybooks';
+import type { AgentRuntimeResearchArtifact } from './types';
 
 describe('research skill registry', () => {
   it('curates external scientific-agent-skills patterns as safe internal research skills', () => {
@@ -149,5 +151,59 @@ describe('research skill registry', () => {
     expect(plan.tasks.find((task) => task.skillId === 'source-router')?.sourceRoutes.map((route) => route.kind)).toEqual(
       expect.arrayContaining(['ontology_context', 'project_data']),
     );
+  });
+
+  it('scores well-formed Agent research artifacts as ready for human review', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+
+    const scorecard = buildResearchArtifactQualityScorecard(artifact);
+
+    expect(scorecard).toMatchObject({
+      artifactId: artifact.id,
+      gate: 'ready_for_human_review',
+      gateLabel: '可人工复核',
+      overall: 87,
+      blockers: [],
+    });
+    expect(scorecard.dimensions.map((dimension) => dimension.key)).toEqual([
+      'source_coverage',
+      'method_alignment',
+      'counter_evidence',
+      'actionability',
+    ]);
+  });
+
+  it('blocks thin Agent research artifacts that lack sources and counter evidence', () => {
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-thin',
+      confidence: 0.55,
+      evidenceRefs: [],
+      findings: ['客户可能需要新的 ROI 证明材料。'],
+      nextActions: [],
+      riskSignals: [],
+      summary: '结论仍然偏薄，需要补充证据。',
+      title: '薄弱调研结论',
+    };
+
+    const scorecard = buildResearchArtifactQualityScorecard(artifact);
+
+    expect(scorecard.gate).toBe('needs_more_evidence');
+    expect(scorecard.gateLabel).toBe('需要补证');
+    expect(scorecard.overall).toBeLessThan(60);
+    expect(scorecard.blockers).toEqual(expect.arrayContaining(['缺少可追溯证据来源', '缺少反证/风险信号']));
   });
 });

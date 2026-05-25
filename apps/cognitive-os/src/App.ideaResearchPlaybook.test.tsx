@@ -205,6 +205,8 @@ describe('App idea research playbook', () => {
     const artifactPanel = await screen.findByRole('group', { name: 'Agent 调研产物' });
     expect(within(artifactPanel).getByText('Agent 调研产物')).toBeTruthy();
     expect(within(artifactPanel).getByText('市场格局研究：行业化 ROI 证明材料')).toBeTruthy();
+    expect(within(artifactPanel).getByText('质量 87/100')).toBeTruthy();
+    expect(within(artifactPanel).getByText('可人工复核')).toBeTruthy();
     expect(within(artifactPanel).getByText('证据 idea:idea-roi')).toBeTruthy();
     expect(within(artifactPanel).getByText(/建议 人工复核/)).toBeTruthy();
 

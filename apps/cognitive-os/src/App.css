@@ -3113,6 +3113,64 @@ meter {
   line-height: 1.5;
 }
 
+.research-artifact-quality {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #eff6ff;
+}
+
+.research-artifact-quality strong,
+.research-artifact-quality > div span {
+  display: block;
+}
+
+.research-artifact-quality strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.research-artifact-quality > div span {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.research-artifact-dimensions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.research-artifact-dimensions span {
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.research-artifact-dimensions span.attention {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #92400e;
+}
+
+.research-artifact-dimensions span.blocker {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
 .research-source-line {
   display: grid;
   gap: 3px;
@@ -4145,6 +4203,7 @@ button:focus-visible {
   .idea-maturity-grid,
   .evidence-graph-list,
   .review-summary,
+  .research-artifact-dimensions,
   .validation-section-grid,
   .work-order-summary,
   .connector-job-summary,

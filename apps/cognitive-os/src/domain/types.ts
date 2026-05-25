@@ -1071,6 +1071,30 @@ export interface AgentRuntimeResearchArtifact {
   confidence: number;
 }
 
+export type ResearchArtifactQualityDimensionKey =
+  | 'source_coverage'
+  | 'method_alignment'
+  | 'counter_evidence'
+  | 'actionability';
+
+export interface ResearchArtifactQualityDimension {
+  key: ResearchArtifactQualityDimensionKey;
+  label: string;
+  score: number;
+  status: 'pass' | 'attention' | 'blocker';
+  rationale: string;
+}
+
+export interface ResearchArtifactQualityScorecard {
+  artifactId: string;
+  overall: number;
+  gate: 'ready_for_human_review' | 'needs_more_evidence' | 'requires_counter_evidence';
+  gateLabel: string;
+  dimensions: ResearchArtifactQualityDimension[];
+  blockers: string[];
+  reviewNotes: string[];
+}
+
 export interface AgentRuntimeRun {
   id: string;
   taskKind: AgentRuntimeTaskKind;
