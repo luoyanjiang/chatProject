@@ -70,8 +70,13 @@ describe('Postgres workflow outbox worker', () => {
     const client = new RecordingPostgresClient();
     client.rows.push(
       [{ row_data: successClaim }, { row_data: failureClaim }],
+      [],
+      [],
       [{ row_data: successPersisted }],
+      [],
       [{ row_data: failurePersisted }],
+      [],
+      [],
       [],
     );
 
@@ -112,27 +117,56 @@ describe('Postgres workflow outbox worker', () => {
       }),
     ]);
     expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
-    expect(client.calls[1].params.slice(0, 4)).toEqual([
+    const successResourceCall = client.calls.find(
+      (call) => call.params[2] === 'workflow_outbox_items' && call.params[3] === 'outbox-success',
+    );
+    expect(successResourceCall?.params.slice(0, 4)).toEqual([
       'tenant-acme',
       'ws-prod',
       'workflow_outbox_items',
       'outbox-success',
     ]);
-    expect((client.calls[1].params[4] as WorkflowOutboxItem).status).toBe('succeeded');
-    expect(client.calls[2].sql).toContain("COALESCE((row_data->>'attempts')::int, 0) + 1");
-    expect(client.calls[3].params.slice(0, 4)).toEqual([
+    expect((successResourceCall?.params[4] as WorkflowOutboxItem).status).toBe('succeeded');
+    expect(
+      client.calls.some(
+        (call) =>
+          call.sql.includes('INSERT INTO workflow_outbox_items') &&
+          call.params[2] === 'outbox-success' &&
+          call.params[3] === 'succeeded',
+      ),
+    ).toBe(true);
+    expect(client.calls.some((call) => call.sql.includes("COALESCE((row_data->>'attempts')::int, 0) + 1"))).toBe(true);
+    expect(
+      client.calls.some(
+        (call) =>
+          call.sql.includes('INSERT INTO workflow_outbox_items') &&
+          call.params[2] === 'outbox-failure' &&
+          call.params[3] === 'failed',
+      ),
+    ).toBe(true);
+    const workerRunResourceCall = client.calls.find(
+      (call) => call.params[2] === 'workflow_outbox_worker_runs' && call.params[3] === 'worker-run-2026-05-25T13-05-00-000Z',
+    );
+    expect(workerRunResourceCall?.params.slice(0, 4)).toEqual([
       'tenant-acme',
       'ws-prod',
       'workflow_outbox_worker_runs',
       'worker-run-2026-05-25T13-05-00-000Z',
     ]);
-    expect(client.calls[3].params[4]).toMatchObject({
+    expect(workerRunResourceCall?.params[4]).toMatchObject({
       failedCount: 1,
       heartbeatAt: now,
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
       queueDepthAtStart: 2,
       workerId: 'worker-pg',
     });
+    expect(
+      client.calls.some(
+        (call) =>
+          call.sql.includes('INSERT INTO workflow_outbox_worker_runs') &&
+          call.params[2] === 'worker-run-2026-05-25T13-05-00-000Z',
+      ),
+    ).toBe(true);
   });
 
   it('runs a one-shot CLI command with env-like options and closes the Postgres client', async () => {
@@ -149,7 +183,7 @@ describe('Postgres workflow outbox worker', () => {
       updatedAt: now,
     };
     const client = new RecordingPostgresClient();
-    client.rows.push([{ row_data: claim }], [{ row_data: persisted }], []);
+    client.rows.push([{ row_data: claim }], [], [{ row_data: persisted }], [], [], []);
     const connectedUrls: string[] = [];
 
     const result = await runPostgresWorkflowOutboxWorkerCommand({

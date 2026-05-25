@@ -8,8 +8,10 @@ import {
 import {
   claimPostgresWorkflowOutboxItems,
   markPostgresWorkflowOutboxFailure,
+  mirrorTypedResourceUpsert,
   type PostgresQueryClient,
 } from './postgresResourceRepository';
+import type { ResourceTableName } from './resourceRepository';
 import { createPgMigrationClient, type PostgresMigrationNodeClient } from './postgresMigrationNodeService';
 
 export interface PostgresWorkflowOutboxWorkerBatchOptions {
@@ -43,7 +45,7 @@ const persistPostgresResourceRow = async <Row>({
   now: string;
   resourceId: string;
   row: Row;
-  tableName: string;
+  tableName: ResourceTableName;
   tenantId: string;
   workspaceId: string;
 }) => {
@@ -57,8 +59,18 @@ RETURNING row_data
     `.trim(),
     [tenantId, workspaceId, tableName, resourceId, row, now],
   );
+  const persisted = result.rows[0]?.row_data ?? row;
 
-  return result.rows[0]?.row_data ?? row;
+  await mirrorTypedResourceUpsert({
+    client,
+    now,
+    row: persisted,
+    tableName,
+    tenantId,
+    workspaceId,
+  });
+
+  return persisted;
 };
 
 const asQueuedForExecution = (item: WorkflowOutboxItem): WorkflowOutboxItem => ({

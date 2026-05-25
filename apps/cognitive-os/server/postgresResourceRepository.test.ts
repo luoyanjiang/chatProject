@@ -11,8 +11,15 @@ import {
 } from './postgresResourceRepository';
 import { buildResourceDatabaseFromSnapshot, resourceTableNames } from './resourceRepository';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
-import type { AgentRuntimeRun, BackendWorkerCycleRun, Channel, KnowledgeInteractionRecord } from '../src/domain/types';
-import type { WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
+import type {
+  AgentRuntimeRun,
+  AuditEvent,
+  BackendWorkerCycleRun,
+  Channel,
+  KnowledgeInteractionRecord,
+  ProjectManagementConnectorJob,
+} from '../src/domain/types';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 
 class RecordingPostgresClient implements PostgresQueryClient {
   calls: Array<{ sql: string; params: unknown[] }> = [];
@@ -212,6 +219,99 @@ describe('Postgres resource repository', () => {
     ]);
   });
 
+  it('mirrors audit, workflow outbox and connector job upserts into typed operational tables', async () => {
+    const client = new RecordingPostgresClient();
+    const auditEvent: AuditEvent = {
+      id: 'audit-1',
+      action: 'connector.job_failed',
+      actor: 'integration-admin',
+      createdAt: '2026-05-25T12:09:00.000Z',
+      metadata: {
+        retryable: true,
+      },
+      summary: 'Jira rate limit triggered a retry',
+      targetId: 'connector-job-1',
+      targetType: 'ProjectManagementConnectorJob',
+    };
+    const outboxItem: WorkflowOutboxItem = {
+      id: 'outbox-1',
+      attempts: 0,
+      createdAt: '2026-05-25T12:10:00.000Z',
+      idempotencyKey: 'project_handoff:pip-1:jira',
+      kind: 'project_handoff',
+      maxAttempts: 3,
+      payload: {
+        packageId: 'pip-1',
+      },
+      sourceId: 'pip-1',
+      sourceType: 'ProjectInitiationPackage',
+      status: 'queued',
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system',
+      updatedAt: '2026-05-25T12:10:00.000Z',
+    };
+    const connectorJob: ProjectManagementConnectorJob = {
+      id: 'connector-job-1',
+      adapterPayloadId: 'payload-1',
+      attempt: 1,
+      idempotencyKey: 'jira:pip-1',
+      maxAttempts: 3,
+      queuedAt: '2026-05-25T12:11:00.000Z',
+      requestId: 'connector-request-1',
+      retryable: true,
+      status: 'queued',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-25T12:11:00.000Z',
+    };
+    client.rows.push([{ row_data: auditEvent }], [], [{ row_data: outboxItem }], [], [{ row_data: connectorJob }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T12:12:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'audit_events', auditEvent);
+    await repository.upsert('ws-1', 'workflow_outbox_items', outboxItem);
+    await repository.upsert('ws-1', 'connector_jobs', connectorJob);
+
+    expect(client.calls[1].sql).toContain('INSERT INTO audit_events');
+    expect(client.calls[1].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'audit-1',
+      'connector.job_failed',
+      'integration-admin',
+      'ProjectManagementConnectorJob',
+      'connector-job-1',
+      auditEvent,
+      '2026-05-25T12:09:00.000Z',
+    ]);
+    expect(client.calls[3].sql).toContain('INSERT INTO workflow_outbox_items');
+    expect(client.calls[3].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'outbox-1',
+      'queued',
+      'project_handoff',
+      'project_handoff:pip-1:jira',
+      outboxItem,
+      null,
+      '2026-05-25T12:10:00.000Z',
+    ]);
+    expect(client.calls[5].sql).toContain('INSERT INTO connector_jobs');
+    expect(client.calls[5].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector-job-1',
+      'jira',
+      'queued',
+      'jira:pip-1',
+      connectorJob,
+      null,
+      '2026-05-25T12:11:00.000Z',
+    ]);
+  });
+
   it('scopes list, get, upsert and delete by tenant and workspace', async () => {
     const client = new RecordingPostgresClient();
     const channel: Channel = {
@@ -280,14 +380,17 @@ describe('Postgres resource repository', () => {
 
   it('claims workflow outbox rows with tenant scope and skip-locked semantics', async () => {
     const client = new RecordingPostgresClient();
-    client.rows.push([
-      {
-        row_data: {
-          id: 'outbox-1',
-          status: 'running',
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'outbox-1',
+            status: 'running',
+          },
         },
-      },
-    ]);
+      ],
+      [],
+    );
 
     const claimed = await claimPostgresWorkflowOutboxItems({
       client,
@@ -307,19 +410,23 @@ describe('Postgres resource repository', () => {
     expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
     expect(client.calls[0].sql).toContain("jsonb_set(row_data, '{status}', '\"running\"'::jsonb");
     expect(client.calls[0].params).toEqual(['tenant-acme', 'ws-1', '2026-05-25T12:00:00.000Z', 'worker-a', 10]);
+    expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
   });
 
   it('marks workflow outbox rows as dead-letter with failure context', async () => {
     const client = new RecordingPostgresClient();
-    client.rows.push([
-      {
-        row_data: {
-          id: 'outbox-1',
-          status: 'dead_letter',
-          lastErrorMessage: 'Jira 403',
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'outbox-1',
+            status: 'dead_letter',
+            lastErrorMessage: 'Jira 403',
+          },
         },
-      },
-    ]);
+      ],
+      [],
+    );
 
     const deadLetter = await markPostgresWorkflowOutboxDeadLetter({
       client,
@@ -344,6 +451,7 @@ describe('Postgres resource repository', () => {
       'Jira 403',
       '2026-05-25T12:05:00.000Z',
     ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
   });
 
   it('marks workflow outbox failures with retry scheduling and max-attempt dead-letter handling', async () => {
@@ -361,6 +469,7 @@ describe('Postgres resource repository', () => {
           },
         },
       ],
+      [],
       [
         {
           row_data: {
@@ -377,6 +486,7 @@ describe('Postgres resource repository', () => {
           },
         },
       ],
+      [],
     );
 
     const retryable = await markPostgresWorkflowOutboxFailure({
@@ -424,5 +534,7 @@ describe('Postgres resource repository', () => {
       '2026-05-25T12:10:00.000Z',
       '2026-05-25T12:15:00.000Z',
     ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
+    expect(client.calls[3].sql).toContain('INSERT INTO workflow_outbox_items');
   });
 });

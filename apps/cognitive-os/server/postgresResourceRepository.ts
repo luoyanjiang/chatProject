@@ -331,6 +331,169 @@ const runtimeNumber = (row: Record<string, unknown>, key: string, fallback = 0) 
   return typeof value === 'number' ? value : fallback;
 };
 
+const buildWorkflowOutboxItemTypedUpsert = ({
+  now,
+  row,
+  tenantId,
+  workspaceId,
+}: {
+  now: string;
+  row: unknown;
+  tenantId: string;
+  workspaceId: string;
+}): TypedRuntimeFactUpsert | undefined => {
+  const record = asRuntimeRecord(row);
+  const id = runtimeString(record, 'id');
+
+  if (!id) {
+    return undefined;
+  }
+
+  return {
+    sql: `
+INSERT INTO workflow_outbox_items (
+  tenant_id,
+  workspace_id,
+  item_id,
+  status,
+  kind,
+  idempotency_key,
+  item_data,
+  next_attempt_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz, $9::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, item_id)
+DO UPDATE SET
+  status = EXCLUDED.status,
+  kind = EXCLUDED.kind,
+  idempotency_key = EXCLUDED.idempotency_key,
+  item_data = EXCLUDED.item_data,
+  next_attempt_at = EXCLUDED.next_attempt_at,
+  updated_at = EXCLUDED.updated_at
+    `.trim(),
+    params: [
+      tenantId,
+      workspaceId,
+      id,
+      runtimeString(record, 'status'),
+      runtimeString(record, 'kind'),
+      runtimeString(record, 'idempotencyKey'),
+      row,
+      runtimeOptionalString(record, 'nextAttemptAt'),
+      runtimeString(record, 'updatedAt', now),
+    ],
+  };
+};
+
+const buildTypedOperationalFactUpsert = ({
+  now,
+  row,
+  tableName,
+  tenantId,
+  workspaceId,
+}: {
+  now: string;
+  row: unknown;
+  tableName: ResourceTableName;
+  tenantId: string;
+  workspaceId: string;
+}): TypedRuntimeFactUpsert | undefined => {
+  const record = asRuntimeRecord(row);
+  const id = runtimeString(record, 'id');
+
+  if (!id) {
+    return undefined;
+  }
+
+  if (tableName === 'audit_events') {
+    return {
+      sql: `
+INSERT INTO audit_events (
+  tenant_id,
+  workspace_id,
+  event_id,
+  action,
+  actor,
+  target_type,
+  target_id,
+  event_data,
+  created_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, event_id)
+DO UPDATE SET
+  action = EXCLUDED.action,
+  actor = EXCLUDED.actor,
+  target_type = EXCLUDED.target_type,
+  target_id = EXCLUDED.target_id,
+  event_data = EXCLUDED.event_data,
+  created_at = EXCLUDED.created_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'action'),
+        runtimeString(record, 'actor'),
+        runtimeString(record, 'targetType'),
+        runtimeString(record, 'targetId'),
+        row,
+        runtimeString(record, 'createdAt', now),
+      ],
+    };
+  }
+
+  if (tableName === 'workflow_outbox_items') {
+    return buildWorkflowOutboxItemTypedUpsert({
+      now,
+      row,
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  if (tableName === 'connector_jobs') {
+    return {
+      sql: `
+INSERT INTO connector_jobs (
+  tenant_id,
+  workspace_id,
+  job_id,
+  target_system,
+  status,
+  idempotency_key,
+  job_data,
+  next_run_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::timestamptz, $9::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, job_id)
+DO UPDATE SET
+  target_system = EXCLUDED.target_system,
+  status = EXCLUDED.status,
+  idempotency_key = EXCLUDED.idempotency_key,
+  job_data = EXCLUDED.job_data,
+  next_run_at = EXCLUDED.next_run_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'targetSystem'),
+        runtimeString(record, 'status'),
+        runtimeString(record, 'idempotencyKey'),
+        row,
+        runtimeOptionalString(record, 'nextRunAt'),
+        runtimeString(record, 'updatedAt', now),
+      ],
+    };
+  }
+
+  return undefined;
+};
+
 const buildTypedRuntimeFactUpsert = ({
   now,
   row,
@@ -527,6 +690,62 @@ DO UPDATE SET
   return undefined;
 };
 
+const buildTypedResourceMirrorUpsert = ({
+  now,
+  row,
+  tableName,
+  tenantId,
+  workspaceId,
+}: {
+  now: string;
+  row: unknown;
+  tableName: ResourceTableName;
+  tenantId: string;
+  workspaceId: string;
+}) =>
+  buildTypedOperationalFactUpsert({
+    now,
+    row,
+    tableName,
+    tenantId,
+    workspaceId,
+  }) ??
+  buildTypedRuntimeFactUpsert({
+    now,
+    row,
+    tableName,
+    tenantId,
+    workspaceId,
+  });
+
+export const mirrorTypedResourceUpsert = async ({
+  client,
+  now,
+  row,
+  tableName,
+  tenantId,
+  workspaceId,
+}: {
+  client: PostgresQueryClient;
+  now: string;
+  row: unknown;
+  tableName: ResourceTableName;
+  tenantId: string;
+  workspaceId: string;
+}) => {
+  const typedResourceUpsert = buildTypedResourceMirrorUpsert({
+    now,
+    row,
+    tableName,
+    tenantId,
+    workspaceId,
+  });
+
+  if (typedResourceUpsert) {
+    await client.query(typedResourceUpsert.sql, typedResourceUpsert.params);
+  }
+};
+
 export async function seedPostgresResourceRows({
   client,
   database,
@@ -555,6 +774,14 @@ DO UPDATE SET row_data = EXCLUDED.row_data, updated_at = EXCLUDED.updated_at
         `.trim(),
         [tenantId, database.workspaceId, tableName, id, row, now],
       );
+      await mirrorTypedResourceUpsert({
+        client,
+        now,
+        row,
+        tableName,
+        tenantId,
+        workspaceId: database.workspaceId,
+      });
       rowCount += 1;
     }
   }
@@ -639,17 +866,14 @@ RETURNING row_data
       `.trim(),
       [this.tenantId, workspaceId, tableName, resourceId, row, now],
     );
-    const typedRuntimeFactUpsert = buildTypedRuntimeFactUpsert({
+    await mirrorTypedResourceUpsert({
+      client: this.client,
       now,
       row,
       tableName,
       tenantId: this.tenantId,
       workspaceId,
     });
-
-    if (typedRuntimeFactUpsert) {
-      await this.client.query(typedRuntimeFactUpsert.sql, typedRuntimeFactUpsert.params);
-    }
 
     return rowData(result.rows[0]) ?? row;
   }
@@ -720,7 +944,20 @@ RETURNING row_data
     [tenantId, workspaceId, now, workerId, limit],
   );
 
-  return result.rows.map((row) => rowData(row)!);
+  const items = result.rows.map((row) => rowData(row)!);
+
+  for (const item of items) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: item,
+      tableName: 'workflow_outbox_items',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return items;
 }
 
 export async function markPostgresWorkflowOutboxDeadLetter({
@@ -746,7 +983,20 @@ RETURNING row_data
     [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now],
   );
 
-  return result.rows[0] ? rowData(result.rows[0]) : undefined;
+  const item = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (item) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: item,
+      tableName: 'workflow_outbox_items',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return item;
 }
 
 export async function markPostgresWorkflowOutboxFailure({
@@ -813,5 +1063,18 @@ RETURNING resource_rows.row_data
     [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now, nextAttemptAt],
   );
 
-  return result.rows[0] ? rowData(result.rows[0]) : undefined;
+  const item = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (item) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: item,
+      tableName: 'workflow_outbox_items',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return item;
 }
