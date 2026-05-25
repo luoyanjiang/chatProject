@@ -2858,8 +2858,29 @@ function App() {
   };
 
   const handleAcceptAgentResearchArtifact = (runId: string, artifact: AgentRuntimeResearchArtifact) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'agent_research_artifact_acceptance',
+          actor,
+          artifact,
+          ideaId: activeWorkflowIdea.id,
+          runId,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const result = applyAgentResearchArtifactAcceptance({
-      actor: activeWorkflowIdea.ownerName ?? '产品负责人',
+      actor,
       artifact,
       idea: activeWorkflowIdea,
       ideaRows,

@@ -17,6 +17,7 @@ import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type {
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AgentTrace,
   ActionItem,
@@ -106,6 +107,13 @@ export type CognitiveOsBackendWorkflowCommand =
       type: 'research_playbook_task_action_queue';
       ideaId: string;
       task: ResearchPlaybookTask;
+      actor?: string;
+    }
+  | {
+      type: 'agent_research_artifact_acceptance';
+      ideaId: string;
+      runId: string;
+      artifact: AgentRuntimeResearchArtifact;
       actor?: string;
     }
   | {
@@ -567,6 +575,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     channel_idea_candidate_review: 'channel-idea-candidate-review',
     validation_experiment_action_queue: 'validation-experiment-action-queue',
     research_playbook_task_action_queue: 'research-playbook-task-action-queue',
+    agent_research_artifact_acceptance: 'agent-research-artifact-acceptance',
     idea_research_complete: 'idea-research-complete',
     project_submit: 'project-submit',
     project_approve: 'project-approve',
@@ -718,6 +727,15 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       ideaId: command.ideaId,
       task: command.task,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'agent_research_artifact_acceptance') {
+    return {
+      ideaId: command.ideaId,
+      runId: command.runId,
+      artifact: command.artifact,
       actor: command.actor,
     };
   }

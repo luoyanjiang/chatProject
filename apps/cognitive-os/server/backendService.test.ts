@@ -25,7 +25,14 @@ import {
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
-import type { ActionItem, ChannelMessage, CognitiveDiff, KnowledgeInteractionRecord, Signal } from '../src/domain/types';
+import type {
+  ActionItem,
+  AgentRuntimeResearchArtifact,
+  ChannelMessage,
+  CognitiveDiff,
+  KnowledgeInteractionRecord,
+  Signal,
+} from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
 import {
   createKnowledgeCallbackSignature,
@@ -4680,6 +4687,101 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
     expect(legacySnapshot.ideaResearchDossierStatuses[dossier.id]).toBeUndefined();
+  });
+
+  it('persists Agent research artifact acceptance through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-resource': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-resource/commands/agent-research-artifact-acceptance', {
+        actor: '产品负责人',
+        artifact,
+        ideaId: idea.id,
+        runId: 'agent-run-research-playbook-task-market',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-agent-artifact-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-agent-artifact-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-agent-artifact-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+          label: expect.stringContaining('市场格局研究'),
+        }),
+      ]),
+    );
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.risks).toEqual(
+      expect.arrayContaining(['风险等级 L1']),
+    );
+    expect(payload.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.accepted',
+      targetId: idea.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-agent-research-artifact-acceptance-${artifact.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+          label: expect.stringContaining('市场格局研究'),
+        }),
+      ]),
+    );
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_research_artifact.accepted');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-agent-research-artifact-acceptance-${artifact.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+        }),
+      ]),
+    );
   });
 
   it('syncs completed work order learning through a backend command endpoint', async () => {

@@ -15,6 +15,7 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type {
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   Channel,
   ChannelKnowledgePacket,
   ChannelMessage,
@@ -37,6 +38,7 @@ import {
 } from '../src/domain/workflowOutbox';
 import {
   applyActionDecision,
+  applyAgentResearchArtifactAcceptance,
   applyApprovedActionIdeaPromotion,
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
@@ -319,6 +321,9 @@ const isValidationExperimentCard = (value: unknown): value is ExperimentCard => 
   );
 };
 
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
 const isResearchPlaybookTask = (value: unknown): value is ResearchPlaybookTask => {
   if (!value || typeof value !== 'object') {
     return false;
@@ -341,6 +346,28 @@ const isResearchPlaybookTask = (value: unknown): value is ResearchPlaybookTask =
     Array.isArray(task.outputRefs) &&
     Array.isArray(task.acceptanceCriteria) &&
     typeof task.requiresHumanApproval === 'boolean'
+  );
+};
+
+const isAgentRuntimeResearchArtifact = (value: unknown): value is AgentRuntimeResearchArtifact => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const artifact = value as Partial<AgentRuntimeResearchArtifact>;
+
+  return (
+    typeof artifact.id === 'string' &&
+    typeof artifact.title === 'string' &&
+    typeof artifact.summary === 'string' &&
+    typeof artifact.confidence === 'number' &&
+    (artifact.taskId === undefined || typeof artifact.taskId === 'string') &&
+    (artifact.playbookId === undefined || typeof artifact.playbookId === 'string') &&
+    (artifact.skillId === undefined || typeof artifact.skillId === 'string') &&
+    isStringArray(artifact.findings) &&
+    isStringArray(artifact.evidenceRefs) &&
+    isStringArray(artifact.riskSignals) &&
+    isStringArray(artifact.nextActions)
   );
 };
 
@@ -1905,6 +1932,57 @@ const persistIdeaResearchCompletionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-idea-research-complete-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey = (
+  workspaceId: string,
+  ideaId: string,
+  artifactId: string,
+) => `resource-batch:agent-research-artifact-acceptance:${workspaceId}:${ideaId}:${artifactId}`;
+
+const persistAgentResearchArtifactAcceptanceResources = async ({
+  artifactId,
+  ideaId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  artifactId: string;
+  ideaId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyAgentResearchArtifactAcceptance>;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in Agent research artifact acceptance result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-agent-research-artifact-acceptance-${artifactId}`,
+    idempotencyKey: toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey(workspaceId, ideaId, artifactId),
+    operation: '采纳 Agent 调研产物',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-agent-research-artifact-acceptance-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-agent-research-artifact-acceptance-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -4475,6 +4553,102 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse(
             { error: error instanceof Error ? error.message : 'Research playbook task action queue failed.' },
+            400,
+          );
+        }
+      }
+
+      const agentResearchArtifactAcceptanceMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/agent-research-artifact-acceptance$/,
+      );
+      if (agentResearchArtifactAcceptanceMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          artifact?: unknown;
+          ideaId?: string;
+          runId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.runId || !isAgentRuntimeResearchArtifact(body.artifact)) {
+          return jsonResponse({ error: 'ideaId, runId and a valid Agent research artifact are required.' }, 400);
+        }
+
+        const workspaceId = agentResearchArtifactAcceptanceMatch[1];
+        const snapshot = await loadIdeaResearchCompletionSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const actor = body.actor ?? idea.ownerName ?? '产品负责人';
+        const result = applyAgentResearchArtifactAcceptance({
+          actor,
+          artifact: body.artifact,
+          idea,
+          ideaRows: snapshot.ideas,
+          runId: body.runId,
+        });
+        const commandNow = now();
+
+        if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey(workspaceId, body.ideaId, body.artifact.id),
+          );
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        }
+
+        try {
+          const receipt = await persistAgentResearchArtifactAcceptanceResources({
+            artifactId: body.artifact.id,
+            ideaId: body.ideaId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Agent research artifact acceptance failed.' },
             400,
           );
         }

@@ -81,6 +81,7 @@ GET  /api/workspaces/:workspaceId/backend-resources
 POST /api/workspaces/:workspaceId/commands/action-decision
 POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue
 POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue
+POST /api/workspaces/:workspaceId/commands/agent-research-artifact-acceptance
 POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
 POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
 POST /api/workspaces/:workspaceId/commands/idea-research-complete
@@ -178,6 +179,29 @@ POST /api/connector-jobs/:jobId/run
 该命令会生成 `ActionItem.origin.type = ResearchPlaybookTask`，保留 `researchTaskId`、`playbookId`、`skillId` 和 `sourceRefs`，并通过 normalized resource mutation batch 写入 `actions`、`workflow_outbox_items`、`audit_events` 和幂等 receipt。重复点击或重试返回 `idempotentReplay`，不会重复写 action 或 outbox。
 
 生成的 outbox 为 `kind=agent_run`、`sourceType=ActionItem`、`targetSystem=agent-runtime`。Backend worker 批次成功消费后，会把该调研任务物化为 `AgentRuntimeRun`，其 `inputRefs` 会包含 `research-task:*`、`research-playbook:*`、`idea-research-dossier:*` 等引用，并写入 `outputSummary` 与 `researchArtifacts`。每个产物包含 task/playbook/skill id、摘要、发现、证据引用、风险信号、下一步人工动作和置信度；同时 worker 会把来源 `ActionItem` 标记为 `Completed`，写入 `research_playbook_task.action_completed` 审计事件。Idea 调研页和后台运营面板可直接看到调研任务、Playbook、技能 id、调研行动状态和执行产物。
+
+```json
+{
+  "ideaId": "idea-roi",
+  "runId": "agent-run-research-playbook-task-market",
+  "actor": "销售负责人",
+  "artifact": {
+    "id": "research-artifact-market",
+    "taskId": "research-task-market",
+    "playbookId": "business-feasibility-deep-dive",
+    "skillId": "market-landscape-research",
+    "title": "市场格局研究：行业化 ROI 证明材料",
+    "summary": "已完成市场格局研究，形成可复核的商业机会判断。",
+    "findings": ["市场格局研究已形成结构化结论。"],
+    "evidenceRefs": ["idea:idea-roi", "external-scan-digest:channel-sales"],
+    "riskSignals": ["风险等级 L1"],
+    "nextActions": ["人工复核调研结论与证据引用。"],
+    "confidence": 0.82
+  }
+}
+```
+
+该命令会把 Agent 调研产物采纳为 Idea 判断材料，写入 `ideas.evidence` 与 `ideas.risks`，并通过 normalized resource mutation batch 持久化 `ideas`、`audit_events` 和幂等 receipt。重复采纳同一 `artifact.id` 会返回 `idempotentReplay`，不会重复生成证据或风险。
 
 ```json
 {

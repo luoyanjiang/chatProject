@@ -5,6 +5,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import type { AgentRuntimeResearchArtifact, AuditEvent } from './domain/types';
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    headers: { 'content-type': 'application/json' },
+    status,
+  });
 
 describe('App idea research playbook', () => {
   beforeEach(() => {
@@ -16,6 +23,7 @@ describe('App idea research playbook', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
   });
 
@@ -225,6 +233,147 @@ describe('App idea research playbook', () => {
           }),
         ]),
       );
+    });
+  });
+
+  it('accepts Agent Runtime research artifacts through the backend command endpoint in backend mode', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const auditEvent: AuditEvent = {
+      id: 'audit-agent-research-artifact-accepted-idea-roi-research-artifact-market',
+      action: 'agent_research_artifact.accepted',
+      actor: '产品负责人',
+      createdAt: '2026-05-24T09:00:00.000Z',
+      summary: '产品负责人 采纳 Agent 调研产物为 Idea 判断材料',
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    };
+    const backendSnapshot = {
+      ...snapshot,
+      agentRuntimeRuns: [
+        {
+          id: 'agent-run-research-playbook-task-market',
+          actor: 'AI 研究员',
+          approvalStatus: 'not_required' as const,
+          completedAt: '2026-05-24T09:00:00.000Z',
+          ideaId: idea.id,
+          inputRefs: [`idea:${idea.id}`, 'research-playbook:business-feasibility-deep-dive'],
+          outputRefs: ['research-output:business-feasibility-deep-dive:market-landscape-research:市场格局'],
+          outputSummary: '已完成市场格局研究，形成可复核的商业机会判断。',
+          researchArtifacts: [artifact],
+          riskLevel: 'L1' as const,
+          startedAt: '2026-05-24T09:00:00.000Z',
+          status: 'succeeded' as const,
+          taskKind: 'idea_research' as const,
+        },
+      ],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'ideas' as const,
+        selectedChannelId: idea.sourceChannelId,
+        selectedIdeaId: idea.id,
+      },
+    };
+    const acceptedSnapshot = {
+      ...backendSnapshot,
+      auditEvents: [auditEvent, ...snapshot.auditEvents],
+      ideas: snapshot.ideas.map((item) =>
+        item.id === idea.id
+          ? {
+              ...item,
+              evidence: [
+                ...item.evidence,
+                {
+                  id: `ev-agent-artifact-${artifact.id}`,
+                  label: artifact.findings[0],
+                  strength: artifact.confidence,
+                },
+              ],
+              risks: [...item.risks, '风险等级 L1'],
+            }
+          : item,
+      ),
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-idea-research-playbook/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-idea-research-playbook/commands/agent-research-artifact-acceptance') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent,
+          effects: [],
+          outboxItems: [],
+          snapshot: acceptedSnapshot,
+        });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+    const artifactPanel = await screen.findByRole('group', { name: 'Agent 调研产物' });
+
+    await userEvent.click(within(artifactPanel).getByRole('button', { name: '采纳为判断材料' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith(
+              '/api/workspaces/ws-app-idea-research-playbook/commands/agent-research-artifact-acceptance',
+            ),
+        ),
+      ).toBe(true);
+    });
+    expect(
+      requests.find((request) => request.url.endsWith('/commands/agent-research-artifact-acceptance'))?.body,
+    ).toMatchObject({
+      actor: idea.ownerName,
+      artifact: expect.objectContaining({
+        id: artifact.id,
+      }),
+      ideaId: idea.id,
+      runId: 'agent-run-research-playbook-task-market',
     });
   });
 });

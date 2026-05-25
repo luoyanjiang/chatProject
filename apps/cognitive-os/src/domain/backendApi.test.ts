@@ -258,6 +258,71 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('routes Agent research artifact acceptance through the backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const artifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: ['idea:idea-roi'],
+      findings: ['市场格局研究已形成结构化结论。'],
+      nextActions: ['人工复核调研结论。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-agent-artifact',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          auditEvent: {
+            id: 'audit-agent-artifact',
+            action: 'agent_research_artifact.accepted',
+            actor: '产品负责人',
+            targetId: 'idea-roi',
+            targetType: 'IdeaRecord',
+            summary: '采纳 Agent 调研产物',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [],
+          outboxItems: [],
+        });
+      },
+    });
+
+    await commandApi.runCommand({
+      type: 'agent_research_artifact_acceptance',
+      actor: '产品负责人',
+      artifact,
+      ideaId: 'idea-roi',
+      runId: 'agent-run-research-playbook-task-market',
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-agent-artifact/commands/agent-research-artifact-acceptance',
+        method: 'POST',
+        body: {
+          actor: '产品负责人',
+          artifact,
+          ideaId: 'idea-roi',
+          runId: 'agent-run-research-playbook-task-market',
+        },
+      },
+    ]);
+  });
+
   it('routes discussion and learning commands to their backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];

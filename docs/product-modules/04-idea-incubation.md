@@ -107,7 +107,7 @@ AI 调研页会根据 Playbook 生成调研任务队列。任务可以单独加�
 - 风险信号 `riskSignals`
 - 下一步人工复核或立项判断动作 `nextActions`
 
-这些产物不是最终立项结论，而是进入验证档案和人工确认前的可回放调研证据。产品负责人或频道管理员点击 `采纳为判断材料` 后，系统通过 `applyAgentResearchArtifactAcceptance` 把产物写入当前 Idea 的结构化证据和风险字段，并产生 `agent_research_artifact.accepted` 审计事件；重复采纳同一产物不能重复生成证据或风险。
+这些产物不是最终立项结论，而是进入验证档案和人工确认前的可回放调研证据。产品负责人或频道管理员点击 `采纳为判断材料` 后，本地模式通过 `applyAgentResearchArtifactAcceptance` 写入当前 Idea 的结构化证据和风险字段；后端模式调用 `POST /api/workspaces/:workspaceId/commands/agent-research-artifact-acceptance`，由后端验证 `{ ideaId, runId, artifact, actor }` 并通过 normalized resource mutation batch 持久化 `IdeaRecord`、`agent_research_artifact.accepted` 审计事件和幂等 receipt。重复采纳同一产物不能重复生成证据或风险。
 
 频道成员反馈：
 
