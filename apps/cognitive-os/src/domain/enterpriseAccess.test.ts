@@ -159,6 +159,34 @@ describe('enterprise access control', () => {
     });
   });
 
+  it('allows channel scoped roles to read resources linked to the channel', () => {
+    const decision = authorizeEnterpriseAction(
+      {
+        ...baseContext,
+        actor: {
+          id: 'user-member',
+          type: 'user',
+        },
+      },
+      {
+        action: 'idea.read',
+        resource: {
+          tenantId: 'tenant-acme',
+          workspaceId: 'ws-1',
+          type: 'idea',
+          id: 'idea-roi',
+          channelId: 'channel-sales',
+        },
+      },
+    );
+
+    expect(decision).toMatchObject({
+      allowed: true,
+      matchedBindingId: 'rb-channel-member',
+      matchedRole: 'channel_member',
+    });
+  });
+
   it('limits service accounts to explicitly allowed actions', () => {
     const context: EnterpriseAccessContext = {
       ...baseContext,

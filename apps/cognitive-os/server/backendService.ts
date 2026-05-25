@@ -3678,6 +3678,17 @@ const enterpriseResourceReadTargetForRow = (
     };
   }
 
+  if (tableName === 'ideas' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
+    return {
+      action: 'idea.read',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'idea',
+      },
+    };
+  }
+
   return undefined;
 };
 
@@ -3686,7 +3697,8 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_members' ||
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||
-  tableName === 'cognitive_diffs';
+  tableName === 'cognitive_diffs' ||
+  tableName === 'ideas';
 
 const buildFilteredResourceReadAuthorization = ({
   authorization,

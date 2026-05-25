@@ -1154,6 +1154,65 @@ describe('cognitive os backend service', () => {
     expect(detailPayload.channelId).toBe('channel-sales');
   });
 
+  it('filters idea resource reads by source channel permissions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-idea-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-idea-filter': createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:00:00.000Z',
+    });
+
+    const list = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const ideas = await readJson<Array<{ id: string; sourceChannelId: string }>>(list);
+    const allowedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas/idea-roi', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas/idea-channel-diff', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowedDetailPayload = await readJson<{ sourceChannelId: string }>(allowedDetail);
+
+    expect(list.status).toBe(200);
+    expect(ideas.map((idea) => idea.id)).toEqual(['idea-roi']);
+    expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
+    expect(allowedDetail.status).toBe(200);
+    expect(allowedDetailPayload.sourceChannelId).toBe('channel-sales');
+    expect(deniedDetail.status).toBe(403);
+  });
+
   it('allows service account headers to pass enterprise connector validation RBAC', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

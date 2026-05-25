@@ -206,7 +206,7 @@ const scopeMatches = (binding: EnterpriseRoleBinding, resource: EnterpriseResour
   }
 
   if (binding.scope.type === 'channel') {
-    return binding.scope.id === (resource.channelId ?? resource.id) && resource.type === 'channel';
+    return binding.scope.id === (resource.channelId ?? (resource.type === 'channel' ? resource.id : undefined));
   }
 
   if (binding.scope.type === 'idea') {
