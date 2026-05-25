@@ -207,6 +207,22 @@ export interface ChannelDailyInsight {
 export type ExternalInformationSourceType = 'rss' | 'web' | 'newsletter' | 'report' | 'manual';
 export type ExternalInformationSourceCadence = 'hourly' | 'daily' | 'weekly';
 export type ExternalInformationSourceTrustLevel = 'verified' | 'curated' | 'open_web';
+export type ExternalScannerSourcePolicyGate = 'approved' | 'requires_legal_review' | 'blocked';
+export type ExternalScannerLegalBasis =
+  | 'authorized_source'
+  | 'official_api'
+  | 'rss'
+  | 'public_low_risk'
+  | 'manual_upload';
+export type ExternalScannerRobotsStatus = 'allowed' | 'disallowed' | 'unknown' | 'not_applicable';
+export type ExternalScannerContentLicense = 'open' | 'unknown' | 'restricted' | 'internal';
+export type ExternalScannerRiskFlag =
+  | 'personal_data'
+  | 'copyright'
+  | 'anti_crawl'
+  | 'login_required'
+  | 'paid_content'
+  | 'competitive_sensitive';
 
 export interface ExternalInformationSource {
   id: string;
@@ -220,6 +236,12 @@ export interface ExternalInformationSource {
   enabled: boolean;
   tags: string[];
   lastScannedAt?: string;
+  legalBasis?: ExternalScannerLegalBasis;
+  robotsStatus?: ExternalScannerRobotsStatus;
+  contentLicense?: ExternalScannerContentLicense;
+  riskFlags?: ExternalScannerRiskFlag[];
+  sourcePolicyGate?: ExternalScannerSourcePolicyGate;
+  sourcePolicyReason?: string;
 }
 
 export type ExternalScannerJobStatus = 'queued' | 'dispatched' | 'accepted' | 'failed';
@@ -285,6 +307,38 @@ export interface ExternalScannerResultPacket {
   idempotencyKey: string;
   signals: ExternalInformationScanSignal[];
   rawContentRefs: string[];
+  errorMessage?: string;
+}
+
+export interface ExternalScannerResultPacketV2 {
+  schemaVersion: 'external-scanner.result.v2';
+  tenantId: string;
+  workspaceId: string;
+  jobId?: string;
+  externalRunId: string;
+  sourceId: string;
+  channelId: string;
+  status: 'succeeded' | 'failed' | 'blocked';
+  fetchedAt: string;
+  idempotencyKey: string;
+  sourcePolicy: {
+    gate: ExternalScannerSourcePolicyGate;
+    reason: string;
+    reviewedBy?: string;
+  };
+  legalBasis: ExternalScannerLegalBasis;
+  robotsStatus: ExternalScannerRobotsStatus;
+  contentLicense: ExternalScannerContentLicense;
+  dedupeHashes: string[];
+  signals: ExternalInformationScanSignal[];
+  digest: {
+    title: string;
+    summary: string;
+    keyChanges: string[];
+    candidateIdeas: string[];
+  };
+  rawContentRefs: string[];
+  riskFlags: ExternalScannerRiskFlag[];
   errorMessage?: string;
 }
 
@@ -435,6 +489,26 @@ export interface EvidenceGraph {
 
 export type KnowledgeInteractionDirection = 'knowledge_to_cognitive_os' | 'cognitive_os_to_knowledge';
 export type KnowledgeInteractionStatus = 'received' | 'proposed' | 'approved' | 'synced' | 'rejected' | 'failed';
+export type KnowledgeInteractionDirectionV2 = 'outbound_query' | 'outbound_sync' | 'inbound_callback';
+export type KnowledgeInteractionStatusV2 =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'blocked'
+  | 'received'
+  | 'approved'
+  | 'rejected'
+  | 'synced';
+export type KnowledgeInteractionSourceObjectType =
+  | 'channel'
+  | 'idea'
+  | 'project_package'
+  | 'review'
+  | 'work_order'
+  | 'signal'
+  | 'knowledge_callback';
+export type CognitiveOsSensitivity = 'public' | 'internal' | 'confidential' | 'restricted';
 
 export interface KnowledgeInteractionRecord {
   id: string;
@@ -448,6 +522,35 @@ export interface KnowledgeInteractionRecord {
   sourceRefs: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface KnowledgeInteractionRecordV2 {
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  direction: KnowledgeInteractionDirectionV2;
+  operation: string;
+  sourceObjectType: KnowledgeInteractionSourceObjectType;
+  sourceObjectId: string;
+  channelId?: string;
+  ideaId?: string;
+  projectPackageId?: string;
+  reviewId?: string;
+  permissionScope: string;
+  sensitivity: CognitiveOsSensitivity;
+  requestedBy: string;
+  serviceAccount?: string;
+  status: KnowledgeInteractionStatusV2;
+  linkedKnowledgeIds: string[];
+  ontologyRefs: string[];
+  sourceRefs: string[];
+  error?: {
+    code: string;
+    message: string;
+    retryable: boolean;
+  };
+  createdAt: string;
+  completedAt?: string;
 }
 
 export interface ComposeChannelMessageInput {
@@ -977,7 +1080,9 @@ export interface AuditEvent {
     | 'learning.action_promoted'
     | 'review_knowledge_intake.sync_requested'
     | 'knowledge.callback_received'
-    | 'project_management.status_callback_received';
+    | 'project_management.status_callback_received'
+    | 'enterprise.permission_allowed'
+    | 'enterprise.permission_denied';
   actor: string;
   targetId: string;
   targetType:
@@ -1003,9 +1108,20 @@ export interface AuditEvent {
     | 'Signal'
     | 'Opportunity'
     | 'BackendResourceMutation'
-    | 'KnowledgeInteractionRecord';
+    | 'KnowledgeInteractionRecord'
+    | 'audit'
+    | 'channel'
+    | 'idea'
+    | 'project_package'
+    | 'connector'
+    | 'scanner_source'
+    | 'scanner_run'
+    | 'approval'
+    | 'knowledge_interaction'
+    | 'enterprise_permission';
   summary: string;
   createdAt: string;
+  metadata?: Record<string, unknown>;
 }
 
 export type AgentRuntimeTaskKind = 'discussion_intervention' | 'daily_summary' | 'idea_research';

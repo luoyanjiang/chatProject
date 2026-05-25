@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildProjectHandoffPayload,
+  buildProjectInitiationPackage,
+  buildProjectManagementAdapterPayload,
+  buildProjectManagementConnectorRequest,
+  buildProductionPipeline,
+} from '../../src/domain/selectors';
+import type { IdeaRecord, ProjectManagementConnectorRequest } from '../../src/domain/types';
+import {
+  mapJiraIssueUpdateToProjectManagementStatusCallback,
+  runJiraProjectManagementAdapter,
+  validateJiraProjectManagementAdapterConfig,
+} from './jiraProjectManagementAdapter';
+
+const idea: IdeaRecord = {
+  id: 'idea-roi',
+  title: '行业化 ROI 证明材料',
+  status: 'Researched',
+  summary: '帮助中型客户 champion 完成内部预算审批。',
+  sourceChannelId: 'channel-sales',
+  relatedTopicIds: ['topic-roi-proof'],
+  evidence: [
+    { id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 },
+    { id: 'ev-2', label: '历史案例显示 ROI 材料缩短销售周期', strength: 0.7 },
+  ],
+  assumptions: [
+    { id: 'asm-1', label: 'champion 会使用材料推进预算审批', status: 'supported' },
+    { id: 'asm-2', label: '销售能稳定记录审批结果', status: 'unverified' },
+  ],
+  successMetrics: ['预算审批阶段推进率', '销售周期'],
+  risks: ['客户不信任 ROI 假设'],
+  knowledgeLinks: ['knowledge-budget-approval'],
+  productType: '运营实验型',
+};
+
+const buildJiraRequest = (): ProjectManagementConnectorRequest => {
+  const projectPackage = {
+    ...buildProjectInitiationPackage(idea),
+    status: 'approved' as const,
+  };
+  const pipeline = buildProductionPipeline(projectPackage);
+  const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+  const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'jira');
+
+  return buildProjectManagementConnectorRequest(adapterPayload);
+};
+
+describe('Jira project management adapter', () => {
+  it('validates Jira Cloud configuration through createmeta with basic auth', async () => {
+    const requests: Array<{ url: string; method: string; headers?: HeadersInit }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: init?.headers,
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const validation = await validateJiraProjectManagementAdapterConfig({
+      apiToken: 'jira-token',
+      authMode: 'api_token',
+      baseUrl: 'https://acme.atlassian.net/',
+      deploymentKind: 'cloud',
+      email: 'ops@example.com',
+      fetchFn,
+      now: () => '2026-05-25T09:00:00.000Z',
+      projectKey: 'COPS',
+    });
+
+    expect(validation).toMatchObject({
+      checkedAt: '2026-05-25T09:00:00.000Z',
+      deploymentKind: 'cloud',
+      missingFields: [],
+      status: 'ready',
+      targetSystem: 'jira',
+      validationUrl:
+        'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect(requests).toEqual([
+      expect.objectContaining({
+        method: 'GET',
+        url: 'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+      }),
+    ]);
+    expect((requests[0].headers as Record<string, string>).authorization).toBe(
+      `Basic ${Buffer.from('ops@example.com:jira-token').toString('base64')}`,
+    );
+  });
+
+  it('validates Jira Data Center configuration through createmeta with PAT auth', async () => {
+    const requests: Array<{ url: string; headers?: HeadersInit }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        headers: init?.headers,
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const validation = await validateJiraProjectManagementAdapterConfig({
+      authMode: 'pat',
+      baseUrl: 'https://jira.internal',
+      deploymentKind: 'data_center',
+      fetchFn,
+      now: () => '2026-05-25T09:05:00.000Z',
+      personalAccessToken: 'pat-token',
+      projectKey: 'COPS',
+    });
+
+    expect(validation).toMatchObject({
+      checkedAt: '2026-05-25T09:05:00.000Z',
+      deploymentKind: 'data_center',
+      status: 'ready',
+      validationUrl:
+        'https://jira.internal/rest/api/2/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect((requests[0].headers as Record<string, string>).authorization).toBe('Bearer pat-token');
+  });
+
+  it('creates a Cloud epic, child issues, and document references with ADF descriptions', async () => {
+    const request = buildJiraRequest();
+    const createdBodies: unknown[] = [];
+    let issueIndex = 0;
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url = String(input);
+
+      if (url.includes('/createmeta')) {
+        return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      createdBodies.push(JSON.parse(String(init?.body)));
+      issueIndex += 1;
+
+      return new Response(
+        JSON.stringify({
+          id: `1000${issueIndex}`,
+          key: issueIndex === 1 ? 'COPS-1' : `COPS-${issueIndex}`,
+        }),
+        {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        },
+      );
+    };
+
+    const receipt = await runJiraProjectManagementAdapter(request, {
+      apiToken: 'jira-token',
+      authMode: 'api_token',
+      baseUrl: 'https://acme.atlassian.net',
+      deploymentKind: 'cloud',
+      email: 'ops@example.com',
+      fetchFn,
+      now: () => '2026-05-25T09:10:00.000Z',
+      projectKey: 'COPS',
+    });
+
+    expect(receipt).toMatchObject({
+      status: 'accepted',
+      submittedAt: '2026-05-25T09:10:00.000Z',
+      externalProjectId: 'COPS-1',
+    });
+    expect(receipt.externalItemIds).toHaveLength(request.body.items.length);
+    expect(receipt.externalDocumentIds).toHaveLength(request.body.documents.length);
+    expect(createdBodies[0]).toMatchObject({
+      fields: {
+        issuetype: { name: 'Epic' },
+        project: { key: 'COPS' },
+        summary: request.body.project.name,
+      },
+    });
+    expect((createdBodies[0] as { fields: { description: { type: string } } }).fields.description.type).toBe('doc');
+    expect(createdBodies[1]).toMatchObject({
+      fields: {
+        issuetype: { name: 'Task' },
+        parent: { key: 'COPS-1' },
+        project: { key: 'COPS' },
+      },
+    });
+  });
+
+  it('classifies Jira authorization, mapping, rate-limit, and transient failures', async () => {
+    const request = buildJiraRequest();
+    const makeReceiptForStatus = (status: number, retryAfter?: string) =>
+      runJiraProjectManagementAdapter(request, {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async () =>
+          new Response(JSON.stringify({ errorMessages: [`HTTP ${status}`] }), {
+            status,
+            headers: {
+              'content-type': 'application/json',
+              ...(retryAfter ? { 'retry-after': retryAfter } : {}),
+            },
+          }),
+        now: () => '2026-05-25T09:15:00.000Z',
+        projectKey: 'COPS',
+      });
+
+    await expect(makeReceiptForStatus(400)).resolves.toMatchObject({
+      status: 'failed',
+      errorCode: 'JIRA_FIELD_MAPPING_ERROR',
+      retryAfterSeconds: undefined,
+    });
+    await expect(makeReceiptForStatus(401)).resolves.toMatchObject({
+      status: 'blocked',
+      errorCode: 'JIRA_AUTHORIZATION_BLOCKED',
+    });
+    await expect(makeReceiptForStatus(404)).resolves.toMatchObject({
+      status: 'blocked',
+      errorCode: 'JIRA_CONFIGURATION_NOT_FOUND',
+    });
+    await expect(makeReceiptForStatus(429, '90')).resolves.toMatchObject({
+      status: 'failed',
+      errorCode: 'JIRA_RATE_LIMITED',
+      retryAfterSeconds: 90,
+    });
+    await expect(makeReceiptForStatus(503)).resolves.toMatchObject({
+      status: 'failed',
+      errorCode: 'JIRA_TRANSIENT_ERROR',
+      retryAfterSeconds: 300,
+    });
+  });
+
+  it('maps Jira issue updates into the project management status callback model', () => {
+    const callback = mapJiraIssueUpdateToProjectManagementStatusCallback({
+      externalProjectId: 'COPS-1',
+      issueKey: 'COPS-3',
+      projectPackageId: 'pip-idea-roi',
+      statusCategory: 'Done',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-25T09:20:00.000Z',
+      workItemExternalKey: 'task-define-roi',
+    });
+
+    expect(callback).toEqual({
+      id: 'jira-status-COPS-3-2026-05-25T09-20-00-000Z',
+      targetSystem: 'jira',
+      projectPackageId: 'pip-idea-roi',
+      externalProjectId: 'COPS-1',
+      status: 'measuring',
+      summary: 'Jira issue COPS-3 changed to Done.',
+      occurredAt: '2026-05-25T09:20:00.000Z',
+      externalItemStatuses: [
+        {
+          externalKey: 'task-define-roi',
+          externalId: 'COPS-3',
+          status: 'done',
+        },
+      ],
+    });
+  });
+});

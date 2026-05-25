@@ -1,0 +1,66 @@
+# 生产持久化与部署设计
+
+## 1. 默认底座
+
+- Postgres：主数据、资源表、审计、outbox、connector job。
+- OIDC/JWT：企业身份认证。
+- Durable queue：Redis/BullMQ 或等价托管队列。
+- Object storage：外部扫描原文引用、附件、导出物。
+- OpenTelemetry + Prometheus/Grafana：日志、指标、trace 和告警。
+
+## 2. 数据库策略
+
+第一阶段用 `resource_rows` JSONB 泛化表承接当前 resource repository：
+
+```sql
+CREATE TABLE resource_rows (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  table_name text NOT NULL,
+  resource_id text NOT NULL,
+  row_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, workspace_id, table_name, resource_id)
+);
+```
+
+同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`knowledge_interaction_records`、`role_bindings`、`service_credentials`。
+
+## 3. 租户隔离
+
+- 所有表带 `tenant_id`、`workspace_id`。
+- repository 强制 scope；生产可进一步启用 Postgres RLS。
+- service account token 只能访问授权 workspace 和 operation。
+
+## 4. Worker 队列
+
+- outbox worker：消费 `workflow_outbox_items`，支持 claim、retry、dead-letter。
+- connector worker：执行 Jira/Plane/Generic/Feishu/Linear adapter。
+- scanner worker：独立服务，拉取 source/job 并回写 result。
+- knowledge relay：同步 intake 和 callback。
+
+## 5. 部署拓扑
+
+```text
+web
+api
+outbox-worker
+connector-worker
+external-scanner-service
+knowledge-callback-relay
+Postgres
+Redis/queue
+object-storage
+observability-stack
+```
+
+## 6. 告警
+
+- outbox dead-letter > 0
+- connector 5xx/429 激增
+- scanner blocked/requires legal review 激增
+- knowledge callback signature failure
+- tenant scope violation
+- worker cycle 延迟超过阈值
+- Postgres migration 未完成

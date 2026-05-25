@@ -2871,7 +2871,7 @@ const connectorDefinitions: ProjectManagementConnectorDefinition[] = [
     targetSystem: 'jira',
     displayName: targetSystemDisplayNames.jira,
     authMode: 'api_token',
-    requiredSecrets: ['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'],
+    requiredSecrets: ['JIRA_BASE_URL', 'JIRA_DEPLOYMENT_KIND', 'JIRA_PROJECT_KEY', 'JIRA_EMAIL', 'JIRA_API_TOKEN'],
     defaultEndpoint: '/connectors/jira/projects',
     supportsRetry: true,
     supportsDryRun: true,
@@ -2879,7 +2879,10 @@ const connectorDefinitions: ProjectManagementConnectorDefinition[] = [
     terminology: {
       project: 'Project',
       workItem: 'Issue',
-      document: 'Page',
+      document: 'Issue Description',
+      page: 'Confluence Page',
+      requirement: 'Story',
+      design: 'Task',
     },
   },
   {

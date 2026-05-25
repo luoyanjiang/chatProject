@@ -15,6 +15,14 @@ export interface CognitiveOsNodeServerOptions {
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  jiraApiToken?: string;
+  jiraAuthMode?: 'api_token' | 'oauth_app' | 'pat';
+  jiraBaseUrl?: string;
+  jiraBearerToken?: string;
+  jiraDeploymentKind?: 'cloud' | 'data_center';
+  jiraEmail?: string;
+  jiraPersonalAccessToken?: string;
+  jiraProjectKey?: string;
   knowledgeCallbackSharedSecret?: string;
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
@@ -69,6 +77,17 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workspaceSlug: options.planeWorkspaceSlug ?? process.env.PLANE_WORKSPACE_SLUG,
     apiKey: options.planeApiKey ?? process.env.PLANE_API_KEY,
   };
+  const jiraConnector = {
+    apiToken: options.jiraApiToken ?? process.env.JIRA_API_TOKEN,
+    authMode: options.jiraAuthMode ?? (process.env.JIRA_AUTH_MODE as 'api_token' | 'oauth_app' | 'pat' | undefined),
+    baseUrl: options.jiraBaseUrl ?? process.env.JIRA_BASE_URL,
+    bearerToken: options.jiraBearerToken ?? process.env.JIRA_BEARER_TOKEN,
+    deploymentKind:
+      options.jiraDeploymentKind ?? (process.env.JIRA_DEPLOYMENT_KIND as 'cloud' | 'data_center' | undefined),
+    email: options.jiraEmail ?? process.env.JIRA_EMAIL,
+    personalAccessToken: options.jiraPersonalAccessToken ?? process.env.JIRA_PERSONAL_ACCESS_TOKEN,
+    projectKey: options.jiraProjectKey ?? process.env.JIRA_PROJECT_KEY,
+  };
   const knowledgeCallbackSharedSecret =
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
   const projectManagementCallbackSharedSecret =
@@ -92,6 +111,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
+    jiraConnector,
     knowledgeCallbackSharedSecret,
     planeConnector,
     projectManagementCallbackSharedSecret,
@@ -111,6 +131,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       store,
       resourceRepository,
       genericConnector,
+      jiraConnector,
       planeConnector,
       now,
       triggeredBy: options.workerTriggeredBy ?? 'backend-interval-worker',

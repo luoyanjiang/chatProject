@@ -1,7 +1,9 @@
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
+  CognitiveOsSensitivity,
   IdeaRecord,
   KnowledgeInteractionRecord,
+  KnowledgeInteractionRecordV2,
   KnowledgeInteractionStatus,
   Signal,
   SignalRecommendedAction,
@@ -77,17 +79,50 @@ export type KnowledgePlatformCallbackKind =
   | 'similarCaseFound'
   | 'ontologyConflictDetected'
   | 'knowledgeGapConfirmed'
-  | 'patternRecommended';
+  | 'patternRecommended'
+  | 'intakeAccepted'
+  | 'intakeRejected'
+  | 'ontologyRefUpdated';
+
+export interface KnowledgePlatformRequestEnvelope<T> {
+  schemaVersion: 'knowledge-platform.request.v1';
+  tenantId: string;
+  workspaceId: string;
+  operation:
+    | 'searchKnowledgeContext'
+    | 'resolveOntologyRefs'
+    | 'detectKnowledgeGaps'
+    | 'recommendReusablePatterns'
+    | 'syncKnowledgeIntake'
+    | 'recordInteraction';
+  actor: string;
+  serviceAccount?: string;
+  purpose: string;
+  permissionScope: string;
+  sensitivity: CognitiveOsSensitivity;
+  idempotencyKey: string;
+  occurredAt: string;
+  payload: T;
+}
 
 export interface KnowledgePlatformCallback {
+  schemaVersion?: 'knowledge-platform.callback.v2';
   id: string;
   kind: KnowledgePlatformCallbackKind;
+  tenantId?: string;
+  workspaceId?: string;
   channelId?: string;
   opportunityId?: string;
+  ideaId?: string;
+  projectPackageId?: string;
+  reviewId?: string;
   knowledgeBaseRef?: string;
+  linkedKnowledgeIds?: string[];
   summary: string;
   ontologyRefs: string[];
   sourceRefs: string[];
+  permissionScope?: string;
+  sensitivity?: CognitiveOsSensitivity;
   occurredAt: string;
 }
 
@@ -162,6 +197,71 @@ const buildInteractionRecord = ({
   createdAt,
   updatedAt: createdAt,
 });
+
+export function buildKnowledgePlatformRequestEnvelope<T>({
+  actor,
+  idempotencyKey,
+  occurredAt,
+  operation,
+  payload,
+  permissionScope,
+  purpose,
+  sensitivity,
+  serviceAccount,
+  tenantId,
+  workspaceId,
+}: Omit<KnowledgePlatformRequestEnvelope<T>, 'schemaVersion'>): KnowledgePlatformRequestEnvelope<T> {
+  return {
+    schemaVersion: 'knowledge-platform.request.v1',
+    actor,
+    idempotencyKey,
+    occurredAt,
+    operation,
+    payload,
+    permissionScope,
+    purpose,
+    sensitivity,
+    serviceAccount,
+    tenantId,
+    workspaceId,
+  };
+}
+
+const legacyDirectionByV2: Record<KnowledgeInteractionRecordV2['direction'], KnowledgeInteractionRecord['direction']> = {
+  inbound_callback: 'knowledge_to_cognitive_os',
+  outbound_query: 'cognitive_os_to_knowledge',
+  outbound_sync: 'cognitive_os_to_knowledge',
+};
+
+const legacyStatusByV2 = (status: KnowledgeInteractionRecordV2['status']): KnowledgeInteractionStatus => {
+  if (status === 'succeeded') {
+    return 'synced';
+  }
+
+  if (status === 'queued' || status === 'running' || status === 'blocked') {
+    return 'proposed';
+  }
+
+  return status;
+};
+
+export function mapKnowledgeInteractionRecordV2ToLegacy(
+  record: KnowledgeInteractionRecordV2,
+): KnowledgeInteractionRecord {
+  return {
+    id: record.id,
+    direction: legacyDirectionByV2[record.direction],
+    status: legacyStatusByV2(record.status),
+    summary: `${record.operation} · ${record.sourceObjectType}:${record.sourceObjectId}`,
+    channelId: record.channelId,
+    opportunityId: record.sourceObjectType === 'signal' ? record.sourceObjectId : undefined,
+    knowledgeBaseRef: record.linkedKnowledgeIds[0],
+    ontologyRefs: record.ontologyRefs,
+    sourceRefs: record.sourceRefs,
+    createdAt: record.createdAt,
+    updatedAt: record.completedAt ?? record.createdAt,
+  };
+}
 
 export function createMockKnowledgePlatformClient(
   snapshot: CognitiveOsSnapshot,
@@ -262,7 +362,19 @@ const callbackSignalShape: Record<
     recommendedAction: 'observe',
     signalType: 'market_change',
   },
+  intakeAccepted: {
+    recommendedAction: 'observe',
+    signalType: 'reuse_pattern',
+  },
+  intakeRejected: {
+    recommendedAction: 'request_human_review',
+    signalType: 'risk',
+  },
   ontologyConflictDetected: {
+    recommendedAction: 'request_human_review',
+    signalType: 'risk',
+  },
+  ontologyRefUpdated: {
     recommendedAction: 'request_human_review',
     signalType: 'risk',
   },

@@ -485,6 +485,91 @@ describe('backend automation worker', () => {
     });
   });
 
+  it('processes due Jira connector jobs in backend worker cycles', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-25T10:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T09:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const jiraCalls: Array<{ url: string; body?: unknown }> = [];
+    let createdIndex = 0;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-worker': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': job,
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          const url = String(input);
+          jiraCalls.push({
+            url,
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          });
+
+          if (url.includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-jira-worker');
+
+    expect(result).toMatchObject({
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(jiraCalls.map((item) => item.url)).toContain(
+      'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    );
+    expect(jiraCalls.some((item) => item.url === 'https://acme.atlassian.net/rest/api/3/issue')).toBe(true);
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(reloaded.handoffStatuses['idea-roi:jira']).toBe('sent');
+    expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
+  });
+
   it('applies agent runtime side effects for successful agent_run outbox items', async () => {
     const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
     const now = '2026-05-21T16:30:00.000Z';

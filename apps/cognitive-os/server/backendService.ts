@@ -74,6 +74,10 @@ import {
 import { buildWorkerOperationsOverview } from '../src/domain/workerOperations';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
+  downgradeExternalScannerResultPacketV2,
+  isExternalScannerResultPacketV2,
+} from '../src/domain/externalScannerContract';
+import {
   addAiRoleToChannel,
   decideChannelMemberInvitation,
   inviteHumanMemberToChannel,
@@ -94,6 +98,11 @@ import {
   runGenericProjectManagementAdapter,
   type GenericProjectManagementAdapterConfig,
 } from './connectors/genericProjectManagementAdapter';
+import {
+  runJiraProjectManagementAdapter,
+  validateJiraProjectManagementAdapterConfig,
+  type JiraProjectManagementAdapterConfig,
+} from './connectors/jiraProjectManagementAdapter';
 import {
   runPlaneProjectManagementAdapter,
   validatePlaneProjectManagementAdapterConfig,
@@ -123,6 +132,7 @@ import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 export interface CognitiveOsBackendServiceOptions {
   store?: WorkspaceStore;
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
   knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   projectManagementCallbackSharedSecret?: string;
@@ -241,9 +251,12 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
 };
 
 const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
+  'intakeAccepted',
+  'intakeRejected',
   'knowledgeUpdated',
   'similarCaseFound',
   'ontologyConflictDetected',
+  'ontologyRefUpdated',
   'knowledgeGapConfirmed',
   'patternRecommended',
 ]);
@@ -2893,6 +2906,13 @@ const runProjectManagementConnectorRequest = (
     });
   }
 
+  if (request.targetSystem === 'jira') {
+    return runJiraProjectManagementAdapter(request, {
+      ...options.jiraConnector,
+      now,
+    });
+  }
+
   return undefined;
 };
 
@@ -4108,9 +4128,12 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           jobId?: string;
           workspaceId?: string;
-          packet?: ExternalScannerResultPacket;
+          packet?: unknown;
         }>(request);
-        const packet = body?.packet ?? (body as ExternalScannerResultPacket | undefined);
+        const packetCandidate = body?.packet ?? body;
+        const packet = isExternalScannerResultPacketV2(packetCandidate)
+          ? downgradeExternalScannerResultPacketV2(packetCandidate)
+          : (packetCandidate as ExternalScannerResultPacket | undefined);
 
         if (!isExternalScannerResultPacket(packet)) {
           return jsonResponse({ error: 'A valid external scanner result packet is required.' }, 400);
@@ -5635,6 +5658,8 @@ export function createCognitiveOsBackendService(
             store,
             resourceRepository,
             genericConnector: options.genericConnector,
+            jiraConnector: options.jiraConnector,
+            planeConnector: options.planeConnector,
             now,
             triggeredBy: body?.triggeredBy ?? 'backend-worker',
             workspaceIds: body?.workspaceIds,
@@ -5704,6 +5729,18 @@ export function createCognitiveOsBackendService(
         );
       }
 
+      if (pathname === '/api/connectors/jira/validate' && request.method === 'POST') {
+        const body = await readJsonBody<Partial<JiraProjectManagementAdapterConfig>>(request);
+
+        return jsonResponse(
+          await validateJiraProjectManagementAdapterConfig({
+            ...options.jiraConnector,
+            ...body,
+            now,
+          }),
+        );
+      }
+
       if (pathname === '/api/connectors/generic/projects' && request.method === 'POST') {
         const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
 
@@ -5729,6 +5766,21 @@ export function createCognitiveOsBackendService(
         return jsonResponse(
           await runPlaneProjectManagementAdapter(body, {
             ...options.planeConnector,
+            now,
+          }),
+        );
+      }
+
+      if (pathname === '/api/connectors/jira/projects' && request.method === 'POST') {
+        const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Connector request body is required.' }, 400);
+        }
+
+        return jsonResponse(
+          await runJiraProjectManagementAdapter(body, {
+            ...options.jiraConnector,
             now,
           }),
         );

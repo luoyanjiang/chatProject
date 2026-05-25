@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
+  buildKnowledgePlatformRequestEnvelope,
   createMockKnowledgePlatformClient,
   handleKnowledgePlatformCallback,
+  mapKnowledgeInteractionRecordV2ToLegacy,
 } from './knowledgePlatformContract';
 
 describe('knowledge platform contract', () => {
@@ -97,6 +99,105 @@ describe('knowledge platform contract', () => {
     expect(conflict.signals[0]).toMatchObject({
       recommendedAction: 'request_human_review',
       signalType: 'risk',
+    });
+  });
+
+  it('builds v1 envelopes and maps v2 interaction records back to the legacy UI record', () => {
+    const envelope = buildKnowledgePlatformRequestEnvelope({
+      actor: 'knowledge-admin',
+      idempotencyKey: 'knowledge-sync:review:1',
+      operation: 'syncKnowledgeIntake',
+      payload: {
+        sourceRefs: ['review:idea-roi'],
+      },
+      permissionScope: 'channel:channel-sales',
+      purpose: '同步复盘知识包',
+      sensitivity: 'internal',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+      occurredAt: '2026-05-25T11:00:00.000Z',
+    });
+
+    expect(envelope).toMatchObject({
+      schemaVersion: 'knowledge-platform.request.v1',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+      operation: 'syncKnowledgeIntake',
+      permissionScope: 'channel:channel-sales',
+      idempotencyKey: 'knowledge-sync:review:1',
+    });
+
+    expect(
+      mapKnowledgeInteractionRecordV2ToLegacy({
+        id: 'knowledge-interaction-v2-1',
+        tenantId: 'tenant-acme',
+        workspaceId: 'ws-1',
+        direction: 'outbound_sync',
+        operation: 'syncKnowledgeIntake',
+        sourceObjectType: 'review',
+        sourceObjectId: 'review-idea-roi',
+        channelId: 'channel-sales',
+        ideaId: 'idea-roi',
+        projectPackageId: 'pip-idea-roi',
+        reviewId: 'review-idea-roi',
+        permissionScope: 'channel:channel-sales',
+        sensitivity: 'internal',
+        requestedBy: 'knowledge-admin',
+        status: 'succeeded',
+        linkedKnowledgeIds: ['knowledge:roi-pattern'],
+        ontologyRefs: ['ontology:roi-proof'],
+        sourceRefs: ['review:idea-roi'],
+        createdAt: '2026-05-25T11:00:00.000Z',
+        completedAt: '2026-05-25T11:01:00.000Z',
+      }),
+    ).toMatchObject({
+      id: 'knowledge-interaction-v2-1',
+      direction: 'cognitive_os_to_knowledge',
+      status: 'synced',
+      channelId: 'channel-sales',
+      knowledgeBaseRef: 'knowledge:roi-pattern',
+      ontologyRefs: ['ontology:roi-proof'],
+      sourceRefs: ['review:idea-roi'],
+    });
+  });
+
+  it('accepts extended knowledge callback kinds for intake and ontology updates', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T11:00:00.000Z');
+    const intakeAccepted = handleKnowledgePlatformCallback(
+      {
+        id: 'callback-intake-accepted',
+        kind: 'intakeAccepted',
+        channelId: 'channel-sales',
+        knowledgeBaseRef: 'knowledge:roi-pattern',
+        summary: '知识平台已接收 ROI 复盘知识包。',
+        ontologyRefs: ['ontology:roi-proof'],
+        sourceRefs: ['review:idea-roi'],
+        occurredAt: '2026-05-25T11:05:00.000Z',
+      },
+      snapshot,
+    );
+    const ontologyUpdated = handleKnowledgePlatformCallback(
+      {
+        id: 'callback-ontology-updated',
+        kind: 'ontologyRefUpdated',
+        channelId: 'channel-sales',
+        summary: '知识平台更新了 ROI 证明本体引用。',
+        ontologyRefs: ['ontology:roi-proof:v2'],
+        sourceRefs: ['idea:idea-roi'],
+        occurredAt: '2026-05-25T11:10:00.000Z',
+      },
+      snapshot,
+    );
+
+    expect(intakeAccepted.signals[0]).toMatchObject({
+      recommendedAction: 'observe',
+      signalType: 'reuse_pattern',
+      tags: ['intakeAccepted'],
+    });
+    expect(ontologyUpdated.signals[0]).toMatchObject({
+      recommendedAction: 'request_human_review',
+      signalType: 'risk',
+      tags: ['ontologyRefUpdated'],
     });
   });
 });

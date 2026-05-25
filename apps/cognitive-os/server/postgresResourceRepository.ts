@@ -1,0 +1,320 @@
+import {
+  compactResourceDate,
+  getResourceId,
+  isMutableResourceTableName,
+  type CognitiveOsResourceDatabase,
+  type CognitiveOsResourceRepository,
+  type ResourceRowByTable,
+  type ResourceTableName,
+} from './resourceRepository';
+import type { WorkflowOutboxItem } from '../src/domain/workflowOutbox';
+
+export interface PostgresQueryResult<Row = unknown> {
+  rows: Row[];
+}
+
+export interface PostgresQueryClient {
+  query: <Row = unknown>(sql: string, params?: unknown[]) => Promise<PostgresQueryResult<Row>>;
+}
+
+export interface PostgresProductionMigration {
+  id: '001_resource_rows' | '002_operational_tables' | '003_rbac_and_credentials';
+  description: string;
+  sql: string;
+}
+
+export interface PostgresResourceRepositoryOptions {
+  client: PostgresQueryClient;
+  tenantId?: string;
+  now?: () => string;
+}
+
+export interface PostgresOutboxClaimOptions {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+  workerId: string;
+  now: string;
+  limit: number;
+}
+
+export interface PostgresOutboxDeadLetterOptions {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+  itemId: string;
+  errorMessage: string;
+  now: string;
+}
+
+const defaultTenantId = 'default';
+
+export function buildPostgresProductionMigrations(): PostgresProductionMigration[] {
+  return [
+    {
+      id: '001_resource_rows',
+      description: 'Create generic JSONB resource rows for Cognitive OS normalized resources.',
+      sql: `
+CREATE TABLE IF NOT EXISTS resource_rows (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  table_name text NOT NULL,
+  resource_id text NOT NULL,
+  row_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, workspace_id, table_name, resource_id)
+);
+CREATE INDEX IF NOT EXISTS resource_rows_workspace_table_updated_idx
+  ON resource_rows (tenant_id, workspace_id, table_name, updated_at DESC);
+`.trim(),
+    },
+    {
+      id: '002_operational_tables',
+      description: 'Create typed operational tables for audit, outbox and connector observability.',
+      sql: `
+CREATE TABLE IF NOT EXISTS audit_events (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  event_id text NOT NULL,
+  action text NOT NULL,
+  actor text NOT NULL,
+  target_type text NOT NULL,
+  target_id text NOT NULL,
+  event_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS workflow_outbox_items (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  item_id text NOT NULL,
+  status text NOT NULL,
+  kind text NOT NULL,
+  idempotency_key text NOT NULL,
+  item_data jsonb NOT NULL,
+  next_attempt_at timestamptz,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS connector_jobs (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  job_id text NOT NULL,
+  target_system text NOT NULL,
+  status text NOT NULL,
+  idempotency_key text NOT NULL,
+  job_data jsonb NOT NULL,
+  next_run_at timestamptz,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, job_id)
+);
+`.trim(),
+    },
+    {
+      id: '003_rbac_and_credentials',
+      description: 'Create enterprise RBAC bindings and service credential tables.',
+      sql: `
+CREATE TABLE IF NOT EXISTS role_bindings (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  binding_id text NOT NULL,
+  principal_id text NOT NULL,
+  principal_type text NOT NULL,
+  role text NOT NULL,
+  scope_type text NOT NULL,
+  scope_id text NOT NULL,
+  binding_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, workspace_id, binding_id)
+);
+CREATE TABLE IF NOT EXISTS service_credentials (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  credential_id text NOT NULL,
+  service_account_id text NOT NULL,
+  secret_ref text NOT NULL,
+  scopes text[] NOT NULL DEFAULT '{}',
+  credential_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  rotated_at timestamptz,
+  PRIMARY KEY (tenant_id, workspace_id, credential_id)
+);
+`.trim(),
+    },
+  ];
+}
+
+const rowData = <Row>(row: { row_data?: Row; rowData?: Row }) => row.row_data ?? row.rowData;
+
+export class PostgresResourceRepository implements CognitiveOsResourceRepository {
+  private readonly client: PostgresQueryClient;
+  private readonly now: () => string;
+  private readonly tenantId: string;
+
+  constructor(options: PostgresResourceRepositoryOptions) {
+    this.client = options.client;
+    this.now = options.now ?? (() => new Date().toISOString());
+    this.tenantId = options.tenantId ?? defaultTenantId;
+  }
+
+  async loadDatabase(workspaceId: string): Promise<CognitiveOsResourceDatabase> {
+    throw new Error(`PostgresResourceRepository.loadDatabase(${workspaceId}) is intentionally not implemented; use list/get resource APIs.`);
+  }
+
+  async list<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+  ): Promise<ResourceRowByTable[TableName][]> {
+    const result = await this.client.query<{ row_data: ResourceRowByTable[TableName] }>(
+      `
+SELECT row_data
+FROM resource_rows
+WHERE tenant_id = $1 AND workspace_id = $2 AND table_name = $3
+ORDER BY updated_at DESC
+      `.trim(),
+      [this.tenantId, workspaceId, tableName],
+    );
+
+    return result.rows.map((row) => rowData(row)!);
+  }
+
+  async get<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ): Promise<ResourceRowByTable[TableName] | undefined> {
+    const result = await this.client.query<{ row_data: ResourceRowByTable[TableName] }>(
+      `
+SELECT row_data
+FROM resource_rows
+WHERE tenant_id = $1 AND workspace_id = $2 AND table_name = $3 AND resource_id = $4
+      `.trim(),
+      [this.tenantId, workspaceId, tableName, id],
+    );
+
+    return result.rows[0] ? rowData(result.rows[0]) : undefined;
+  }
+
+  async upsert<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    row: ResourceRowByTable[TableName],
+  ): Promise<ResourceRowByTable[TableName]> {
+    if (!isMutableResourceTableName(tableName)) {
+      throw new Error(`Resource table ${tableName} is read-only because it is generated by domain read models.`);
+    }
+
+    const resourceId = getResourceId(row);
+    if (!resourceId) {
+      throw new Error(`Resource table ${tableName} rows must expose an id-like primary key.`);
+    }
+
+    const result = await this.client.query<{ row_data: ResourceRowByTable[TableName] }>(
+      `
+INSERT INTO resource_rows (tenant_id, workspace_id, table_name, resource_id, row_data, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz, $6::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, table_name, resource_id)
+DO UPDATE SET row_data = EXCLUDED.row_data, updated_at = EXCLUDED.updated_at
+RETURNING row_data
+      `.trim(),
+      [this.tenantId, workspaceId, tableName, resourceId, row, this.now()],
+    );
+
+    return rowData(result.rows[0]) ?? row;
+  }
+
+  async delete<TableName extends ResourceTableName>(
+    workspaceId: string,
+    tableName: TableName,
+    id: string,
+  ): Promise<ResourceRowByTable[TableName] | undefined> {
+    if (!isMutableResourceTableName(tableName)) {
+      throw new Error(`Resource table ${tableName} is read-only because it is generated by domain read models.`);
+    }
+
+    const result = await this.client.query<{ row_data: ResourceRowByTable[TableName] }>(
+      `
+DELETE FROM resource_rows
+WHERE tenant_id = $1 AND workspace_id = $2 AND table_name = $3 AND resource_id = $4
+RETURNING row_data
+      `.trim(),
+      [this.tenantId, workspaceId, tableName, id],
+    );
+
+    return result.rows[0] ? rowData(result.rows[0]) : undefined;
+  }
+
+  buildDailyPartitionKey() {
+    return compactResourceDate(this.now());
+  }
+}
+
+export async function claimPostgresWorkflowOutboxItems({
+  client,
+  limit,
+  now,
+  tenantId,
+  workerId,
+  workspaceId,
+}: PostgresOutboxClaimOptions): Promise<WorkflowOutboxItem[]> {
+  const result = await client.query<{ row_data: WorkflowOutboxItem }>(
+    `
+WITH claimable AS (
+  SELECT resource_id
+  FROM resource_rows
+  WHERE tenant_id = $1
+    AND workspace_id = $2
+    AND table_name = 'workflow_outbox_items'
+    AND (
+      row_data->>'status' = 'queued'
+      OR (
+        row_data->>'status' = 'failed'
+        AND COALESCE(row_data->>'nextAttemptAt', '') <= $3
+      )
+    )
+  ORDER BY updated_at ASC
+  LIMIT $5
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE resource_rows
+SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
+  || jsonb_build_object('claimedBy', $4, 'claimedAt', $3),
+  updated_at = $3::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = 'workflow_outbox_items'
+  AND resource_id IN (SELECT resource_id FROM claimable)
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, now, workerId, limit],
+  );
+
+  return result.rows.map((row) => rowData(row)!);
+}
+
+export async function markPostgresWorkflowOutboxDeadLetter({
+  client,
+  errorMessage,
+  itemId,
+  now,
+  tenantId,
+  workspaceId,
+}: PostgresOutboxDeadLetterOptions): Promise<WorkflowOutboxItem | undefined> {
+  const result = await client.query<{ row_data: WorkflowOutboxItem }>(
+    `
+UPDATE resource_rows
+SET row_data = jsonb_set(row_data, '{status}', '"dead_letter"'::jsonb)
+  || jsonb_build_object('lastErrorMessage', $5, 'deadLetteredAt', $6),
+  updated_at = $6::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = $4
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now],
+  );
+
+  return result.rows[0] ? rowData(result.rows[0]) : undefined;
+}

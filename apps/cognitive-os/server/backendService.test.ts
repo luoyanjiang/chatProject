@@ -2824,6 +2824,96 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs a queued Jira connector job through the real Jira adapter and persists the receipt', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    let createdIndex = 0;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': job,
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          const url = String(input);
+          calls.push({
+            url,
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          });
+
+          if (url.includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-jira',
+      }),
+    );
+    const payload = await readJson<{
+      job: { status: string; receipt?: { externalProjectId?: string } };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-jira');
+
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.url)).toContain(
+      'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    );
+    expect(payload.job).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:jira']).toBe('sent');
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+  });
+
   it('validates Plane connector configuration through the backend boundary', async () => {
     const requests: Array<{ url?: string; method?: string }> = [];
     const fetchFn: typeof fetch = async (input, init) => {
@@ -2859,6 +2949,49 @@ describe('cognitive os backend service', () => {
       {
         method: 'GET',
         url: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
+      },
+    ]);
+  });
+
+  it('validates Jira connector configuration through the backend boundary', async () => {
+    const requests: Array<{ url?: string; method?: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn,
+        projectKey: 'COPS',
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+
+    const response = await service.handle(jsonRequest('/api/connectors/jira/validate', {}));
+    const payload = await readJson<{ status: string; validationUrl: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      status: 'ready',
+      validationUrl:
+        'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect(requests).toEqual([
+      {
+        method: 'GET',
+        url: 'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
       },
     ]);
   });
@@ -2998,6 +3131,82 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.externalInformationSources.find((item) => item.id === source!.id)?.lastScannedAt).toBe(
       source!.lastScannedAt,
     );
+  });
+
+  it('accepts external scanner result packet v2 through the same webhook boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+
+    expect(source).toBeDefined();
+
+    const packet = {
+      schemaVersion: 'external-scanner.result.v2',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-scanner-v2',
+      externalRunId: 'scanner-run-source-budget-report-v2',
+      sourceId: source!.id,
+      channelId: source!.channelId,
+      status: 'succeeded',
+      fetchedAt: '2026-05-25T14:00:00.000Z',
+      idempotencyKey: 'external-scan-result-v2:source-budget-report:2026-05-25',
+      sourcePolicy: {
+        gate: 'approved',
+        reason: '信息源符合授权、robots、许可和风险策略。',
+      },
+      legalBasis: 'rss',
+      robotsStatus: 'not_applicable',
+      contentLicense: 'open',
+      dedupeHashes: ['sha256:v2'],
+      digest: {
+        title: '预算审批摘要',
+        summary: '预算审批材料变化。',
+        keyChanges: ['ROI 证明更重要'],
+        candidateIdeas: ['ROI 证明助手'],
+      },
+      riskFlags: [],
+      rawContentRefs: ['s3://scanner/raw/source-budget-report/v2'],
+      signals: [
+        {
+          id: 'signal-source-budget-report-v2',
+          sourceId: source!.id,
+          channelId: source!.channelId,
+          title: 'ROI 证明变化',
+          summary: '预算审批材料更强调 ROI 证明。',
+          url: 'https://example.com/budget-report#roi',
+          publishedAt: '2026-05-25T14:00:00.000Z',
+          confidence: 0.86,
+          tags: ['ROI 证明'],
+          candidateIdeaTitle: 'ROI 证明助手',
+        },
+      ],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-v2': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-25T14:01:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-25T14:01:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        workspaceId: 'ws-scanner-v2',
+        packet,
+      }),
+    );
+    const payload = await readJson<{
+      scanRun: { externalRunId?: string; idempotencyKey?: string; signalCount: number };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.scanRun).toMatchObject({
+      externalRunId: 'scanner-run-source-budget-report-v2',
+      idempotencyKey: 'external-scan-result-v2:source-budget-report:2026-05-25',
+      signalCount: 1,
+    });
   });
 
   it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {
@@ -4134,6 +4343,41 @@ describe('cognitive os backend service', () => {
       kind: 'human_approval',
       sourceId: interactionId,
       sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
+
+  it('applies extended knowledge platform callback kinds through the backend command endpoint', async () => {
+    const service = createCognitiveOsBackendService();
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback/commands/knowledge-platform-callback', {
+        actor: 'Knowledge OS',
+        callback: {
+          id: 'callback-intake-accepted',
+          kind: 'intakeAccepted',
+          channelId: 'channel-sales',
+          knowledgeBaseRef: 'knowledge:roi-pattern',
+          summary: '知识平台已接收复盘知识包。',
+          ontologyRefs: ['ontology:roi-proof'],
+          sourceRefs: ['review:idea-roi'],
+          occurredAt: '2026-05-25T11:05:00.000Z',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      snapshot: {
+        knowledgeInteractionRecords: Array<{ status: string }>;
+        signals: Array<{ signalType: string; recommendedAction: string }>;
+      };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
+      status: 'received',
+    });
+    expect(payload.snapshot.signals[0]).toMatchObject({
+      signalType: 'reuse_pattern',
+      recommendedAction: 'observe',
     });
   });
 

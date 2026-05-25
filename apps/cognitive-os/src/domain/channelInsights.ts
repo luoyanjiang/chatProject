@@ -10,6 +10,7 @@ import type {
   ExternalScannerResultPacket,
   ExternalInformationSource,
 } from './types';
+import { evaluateExternalScannerSourcePolicy } from './externalScannerContract';
 
 export type IdeaCandidateFeedbackKind = 'upvote' | 'downvote' | 'question' | 'evidence' | 'request_research';
 export type IdeaCandidateFeedbackPriority = 'low' | 'medium' | 'high';
@@ -77,6 +78,11 @@ export function buildExternalScannerJob(
   actor: string,
   now = new Date(0).toISOString(),
 ): ExternalScannerJob {
+  const policy = evaluateExternalScannerSourcePolicy(source);
+  if (policy.gate === 'blocked') {
+    throw new Error(`External scanner source ${source.id} is blocked: ${policy.reason}`);
+  }
+
   const timestamp = compactTimestamp(now);
 
   return {

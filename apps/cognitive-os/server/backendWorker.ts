@@ -31,6 +31,10 @@ import {
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { runGenericProjectManagementAdapter, type GenericProjectManagementAdapterConfig } from './connectors/genericProjectManagementAdapter';
+import {
+  runJiraProjectManagementAdapter,
+  type JiraProjectManagementAdapterConfig,
+} from './connectors/jiraProjectManagementAdapter';
 import { runPlaneProjectManagementAdapter, type PlaneProjectManagementAdapterConfig } from './connectors/planeProjectManagementAdapter';
 import {
   applyConnectorJobResultToSnapshot,
@@ -48,6 +52,7 @@ export interface CognitiveOsBackendWorkerCycleOptions {
   store: WorkspaceStore;
   resourceRepository?: CognitiveOsResourceRepository;
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   now?: () => string;
   triggeredBy?: string;
@@ -389,6 +394,13 @@ const runProjectManagementConnectorRequest = (
   if (request.targetSystem === 'plane') {
     return runPlaneProjectManagementAdapter(request, {
       ...options.planeConnector,
+      now: () => now,
+    });
+  }
+
+  if (request.targetSystem === 'jira') {
+    return runJiraProjectManagementAdapter(request, {
+      ...options.jiraConnector,
       now: () => now,
     });
   }

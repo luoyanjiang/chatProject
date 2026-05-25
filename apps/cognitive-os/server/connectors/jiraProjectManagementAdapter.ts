@@ -1,0 +1,533 @@
+import type {
+  ProjectManagementAdapterDocument,
+  ProjectManagementAdapterItem,
+  ProjectManagementConnectorReceipt,
+  ProjectManagementConnectorRequest,
+} from '../../src/domain/types';
+import type {
+  ProjectManagementExternalItemStatus,
+  ProjectManagementStatusCallback,
+  ProjectManagementStatusCallbackStatus,
+} from '../../src/domain/projectManagementStatusCallback';
+
+export type JiraDeploymentKind = 'cloud' | 'data_center';
+export type JiraProjectManagementAuthMode = 'api_token' | 'oauth_app' | 'pat';
+
+export interface JiraProjectManagementAdapterConfig {
+  deploymentKind?: JiraDeploymentKind;
+  baseUrl?: string;
+  cloudId?: string;
+  authMode?: JiraProjectManagementAuthMode;
+  email?: string;
+  apiToken?: string;
+  personalAccessToken?: string;
+  bearerToken?: string;
+  projectKey?: string;
+  issueTypeMap?: {
+    epic?: string;
+    workItem?: string;
+    subtask?: string;
+  };
+  fieldMap?: {
+    epicName?: string;
+    epicLink?: string;
+    labels?: string;
+    sourceId?: string;
+    traceability?: string;
+  };
+  webhookSecret?: string;
+  fetchFn?: typeof fetch;
+  now?: () => string;
+}
+
+export interface JiraProjectManagementAdapterValidation {
+  targetSystem: 'jira';
+  deploymentKind: JiraDeploymentKind;
+  status: 'ready' | 'not_configured' | 'failed';
+  checkedAt: string;
+  validationUrl?: string;
+  missingFields: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+interface JiraIssueCreateResponse {
+  id?: string;
+  key?: string;
+}
+
+const defaultRetryAfterSeconds = 300;
+const defaultIssueTypes = {
+  epic: 'Epic',
+  workItem: 'Task',
+  subtask: 'Sub-task',
+};
+
+const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
+const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const apiVersionForDeployment = (deploymentKind: JiraDeploymentKind) =>
+  deploymentKind === 'cloud' ? '3' : '2';
+
+const jiraApiBaseUrl = (config: JiraProjectManagementAdapterConfig) =>
+  `${trimTrailingSlash(config.baseUrl!)}/rest/api/${apiVersionForDeployment(config.deploymentKind ?? 'cloud')}`;
+
+const jiraCreatemetaUrl = (config: JiraProjectManagementAdapterConfig) =>
+  `${jiraApiBaseUrl(config)}/issue/createmeta?projectKeys=${encodeURIComponent(
+    config.projectKey!,
+  )}&expand=projects.issuetypes.fields`;
+
+const missingJiraConfigFields = (config: JiraProjectManagementAdapterConfig) => {
+  const missing: string[] = [];
+  const deploymentKind = config.deploymentKind ?? 'cloud';
+  const authMode = config.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
+
+  if (!config.baseUrl) missing.push('baseUrl');
+  if (!config.projectKey) missing.push('projectKey');
+  if (!config.deploymentKind) missing.push('deploymentKind');
+  if (!config.authMode) missing.push('authMode');
+
+  if (authMode === 'api_token') {
+    if (!config.email) missing.push('email');
+    if (!config.apiToken) missing.push('apiToken');
+  }
+
+  if (authMode === 'pat' && !config.personalAccessToken) {
+    missing.push('personalAccessToken');
+  }
+
+  if (authMode === 'oauth_app' && !config.bearerToken) {
+    missing.push('bearerToken');
+  }
+
+  return missing;
+};
+
+const createJiraHeaders = (config: JiraProjectManagementAdapterConfig, idempotencyKey?: string) => {
+  const authMode = config.authMode ?? (config.deploymentKind === 'data_center' ? 'pat' : 'api_token');
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    'content-type': 'application/json',
+    ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
+  };
+
+  if (authMode === 'api_token' && config.email && config.apiToken) {
+    headers.authorization = `Basic ${Buffer.from(`${config.email}:${config.apiToken}`).toString('base64')}`;
+  }
+
+  if (authMode === 'pat' && config.personalAccessToken) {
+    headers.authorization = `Bearer ${config.personalAccessToken}`;
+  }
+
+  if (authMode === 'oauth_app' && config.bearerToken) {
+    headers.authorization = `Bearer ${config.bearerToken}`;
+  }
+
+  return headers;
+};
+
+const readResponseJson = async <T>(response: Response): Promise<T | undefined> => {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    return undefined;
+  }
+};
+
+const extractJiraErrorMessage = async (response: Response) => {
+  const payload = await readResponseJson<{
+    errorMessages?: string[];
+    errors?: Record<string, string>;
+    message?: string;
+  }>(response);
+
+  return (
+    payload?.message ??
+    payload?.errorMessages?.join('; ') ??
+    (payload?.errors ? Object.values(payload.errors).join('; ') : undefined) ??
+    `Jira endpoint returned HTTP ${response.status}.`
+  );
+};
+
+const classifyJiraFailure = async (
+  request: ProjectManagementConnectorRequest,
+  now: string,
+  response: Response,
+  partial: Partial<ProjectManagementConnectorReceipt> = {},
+): Promise<ProjectManagementConnectorReceipt> => {
+  const retryAfterHeader = response.headers.get('retry-after');
+  const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : undefined;
+  const status =
+    response.status === 401 || response.status === 403 || response.status === 404 ? 'blocked' : 'failed';
+  const errorCode =
+    response.status === 400
+      ? 'JIRA_FIELD_MAPPING_ERROR'
+      : response.status === 401 || response.status === 403
+        ? 'JIRA_AUTHORIZATION_BLOCKED'
+        : response.status === 404
+          ? 'JIRA_CONFIGURATION_NOT_FOUND'
+          : response.status === 409
+            ? 'JIRA_IDEMPOTENCY_CONFLICT'
+            : response.status === 429
+              ? 'JIRA_RATE_LIMITED'
+              : 'JIRA_TRANSIENT_ERROR';
+
+  return {
+    id: `receipt-${request.id}`,
+    requestId: request.id,
+    adapterPayloadId: request.adapterPayloadId,
+    targetSystem: 'jira',
+    status,
+    idempotencyKey: request.idempotencyKey,
+    attempt: request.attempt,
+    submittedAt: now,
+    externalItemIds: [],
+    externalDocumentIds: [],
+    ...partial,
+    errorCode,
+    errorMessage: await extractJiraErrorMessage(response),
+    retryAfterSeconds:
+      status === 'failed' && (response.status === 429 || response.status >= 500)
+        ? retryAfterSeconds || defaultRetryAfterSeconds
+        : undefined,
+  };
+};
+
+const createBaseReceipt = (
+  request: ProjectManagementConnectorRequest,
+  now: string,
+): ProjectManagementConnectorReceipt => ({
+  id: `receipt-${request.id}`,
+  requestId: request.id,
+  adapterPayloadId: request.adapterPayloadId,
+  targetSystem: 'jira',
+  status: 'accepted',
+  idempotencyKey: request.idempotencyKey,
+  attempt: request.attempt,
+  submittedAt: now,
+  externalItemIds: [],
+  externalDocumentIds: [],
+});
+
+const toAdfParagraph = (text: string) => ({
+  type: 'paragraph',
+  content: text
+    ? [
+        {
+          type: 'text',
+          text,
+        },
+      ]
+    : [],
+});
+
+const toAdfDescription = (sections: string[]) => ({
+  type: 'doc',
+  version: 1,
+  content: sections.flatMap((section) => section.split('\n').map(toAdfParagraph)),
+});
+
+const toPlainDescription = (sections: string[]) => sections.join('\n\n');
+
+const descriptionForDeployment = (config: JiraProjectManagementAdapterConfig, sections: string[]) =>
+  config.deploymentKind === 'cloud' ? toAdfDescription(sections) : toPlainDescription(sections);
+
+const documentSummarySections = (documents: ProjectManagementAdapterDocument[]) =>
+  documents.flatMap((document) => [
+    `文档：${document.title}`,
+    document.body,
+    `来源：${document.traceability.projectPackageId} / ${document.externalKey}`,
+  ]);
+
+const createEpicBody = (request: ProjectManagementConnectorRequest, config: JiraProjectManagementAdapterConfig) => {
+  const issueType = config.issueTypeMap?.epic ?? defaultIssueTypes.epic;
+  const fields: Record<string, unknown> = {
+    project: { key: config.projectKey },
+    issuetype: { name: issueType },
+    summary: request.body.project.name,
+    description: descriptionForDeployment(config, [
+      request.body.project.description,
+      '',
+      'Cognitive OS traceability',
+      JSON.stringify(request.body.project.fields, null, 2),
+      '',
+      ...documentSummarySections(request.body.documents),
+    ]),
+    labels: ['cognitive-os', request.body.project.key],
+  };
+
+  const epicNameField = config.fieldMap?.epicName;
+  if (epicNameField) {
+    fields[epicNameField] = request.body.project.name;
+  }
+
+  const sourceIdField = config.fieldMap?.sourceId;
+  if (sourceIdField) {
+    fields[sourceIdField] = request.sourceHandoffId;
+  }
+
+  const traceabilityField = config.fieldMap?.traceability;
+  if (traceabilityField) {
+    fields[traceabilityField] = JSON.stringify(request.body.project.fields);
+  }
+
+  return { fields };
+};
+
+const createWorkItemBody = (
+  item: ProjectManagementAdapterItem,
+  request: ProjectManagementConnectorRequest,
+  config: JiraProjectManagementAdapterConfig,
+  epicKey: string,
+) => {
+  const fields: Record<string, unknown> = {
+    project: { key: config.projectKey },
+    issuetype: { name: item.fields.issueType?.toString() || config.issueTypeMap?.workItem || defaultIssueTypes.workItem },
+    summary: item.title,
+    description: descriptionForDeployment(config, [
+      item.body,
+      '',
+      'Cognitive OS traceability',
+      JSON.stringify(item.traceability, null, 2),
+    ]),
+    labels: ['cognitive-os', request.body.project.key, ...item.labels],
+    parent: { key: epicKey },
+  };
+
+  const epicLinkField = config.fieldMap?.epicLink;
+  if (epicLinkField) {
+    fields[epicLinkField] = epicKey;
+    delete fields.parent;
+  }
+
+  const sourceIdField = config.fieldMap?.sourceId;
+  if (sourceIdField) {
+    fields[sourceIdField] = item.externalKey;
+  }
+
+  const traceabilityField = config.fieldMap?.traceability;
+  if (traceabilityField) {
+    fields[traceabilityField] = JSON.stringify(item.traceability);
+  }
+
+  return { fields };
+};
+
+const createDocumentReceipts = (
+  documents: ProjectManagementAdapterDocument[],
+  epicKey: string,
+): ProjectManagementConnectorReceipt['externalDocumentIds'] =>
+  documents.map((document) => ({
+    externalKey: document.externalKey,
+    externalId: `${epicKey}:description:${document.externalKey}`,
+  }));
+
+export async function validateJiraProjectManagementAdapterConfig(
+  config: JiraProjectManagementAdapterConfig,
+): Promise<JiraProjectManagementAdapterValidation> {
+  const checkedAt = config.now?.() ?? new Date().toISOString();
+  const deploymentKind = config.deploymentKind ?? 'cloud';
+  const missingFields = missingJiraConfigFields(config);
+
+  if (missingFields.length > 0) {
+    return {
+      targetSystem: 'jira',
+      deploymentKind,
+      status: 'not_configured',
+      checkedAt,
+      missingFields,
+      errorCode: 'MISSING_JIRA_CONFIG',
+      errorMessage: `Jira connector requires ${missingFields.join(', ')}.`,
+    };
+  }
+
+  const validationUrl = jiraCreatemetaUrl(config);
+
+  try {
+    const response = await (config.fetchFn ?? fetch)(validationUrl, {
+      method: 'GET',
+      headers: createJiraHeaders(config),
+    });
+
+    if (!response.ok) {
+      return {
+        targetSystem: 'jira',
+        deploymentKind,
+        status: 'failed',
+        checkedAt,
+        validationUrl,
+        missingFields: [],
+        errorCode: `JIRA_HTTP_${response.status}`,
+        errorMessage: await extractJiraErrorMessage(response),
+      };
+    }
+
+    return {
+      targetSystem: 'jira',
+      deploymentKind,
+      status: 'ready',
+      checkedAt,
+      validationUrl,
+      missingFields: [],
+    };
+  } catch (error) {
+    return {
+      targetSystem: 'jira',
+      deploymentKind,
+      status: 'failed',
+      checkedAt,
+      validationUrl,
+      missingFields: [],
+      errorCode: 'JIRA_NETWORK_ERROR',
+      errorMessage: error instanceof Error ? error.message : 'Jira endpoint is unreachable.',
+    };
+  }
+}
+
+export async function runJiraProjectManagementAdapter(
+  request: ProjectManagementConnectorRequest,
+  config: JiraProjectManagementAdapterConfig,
+): Promise<ProjectManagementConnectorReceipt> {
+  const now = config.now?.() ?? new Date().toISOString();
+  const missingFields = missingJiraConfigFields(config);
+
+  if (missingFields.length > 0) {
+    return {
+      ...createBaseReceipt(request, now),
+      status: 'blocked',
+      errorCode: 'MISSING_JIRA_CONFIG',
+      errorMessage: `Jira connector requires ${missingFields.join(', ')}.`,
+    };
+  }
+
+  const fetchFn = config.fetchFn ?? fetch;
+  const issueUrl = `${jiraApiBaseUrl(config)}/issue`;
+  const headers = createJiraHeaders(config, request.idempotencyKey);
+  const partial: Partial<ProjectManagementConnectorReceipt> = {
+    externalItemIds: [],
+    externalDocumentIds: [],
+  };
+
+  try {
+    const validationResponse = await fetchFn(jiraCreatemetaUrl(config), {
+      method: 'GET',
+      headers,
+    });
+
+    if (!validationResponse.ok) {
+      return classifyJiraFailure(request, now, validationResponse, partial);
+    }
+
+    const epicResponse = await fetchFn(issueUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(createEpicBody(request, config)),
+    });
+
+    if (!epicResponse.ok) {
+      return classifyJiraFailure(request, now, epicResponse, partial);
+    }
+
+    const epicPayload = (await readResponseJson<JiraIssueCreateResponse>(epicResponse)) ?? {};
+    const epicKey = epicPayload.key ?? `${config.projectKey}-COGNITIVE-OS`;
+    partial.externalProjectId = epicKey;
+    partial.externalDocumentIds = createDocumentReceipts(request.body.documents, epicKey);
+
+    const externalItemIds: ProjectManagementConnectorReceipt['externalItemIds'] = [];
+
+    for (const item of request.body.items) {
+      const response = await fetchFn(issueUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(createWorkItemBody(item, request, config, epicKey)),
+      });
+
+      if (!response.ok) {
+        return classifyJiraFailure(request, now, response, {
+          ...partial,
+          externalItemIds,
+        });
+      }
+
+      const payload = (await readResponseJson<JiraIssueCreateResponse>(response)) ?? {};
+      externalItemIds.push({
+        externalKey: item.externalKey,
+        externalId: payload.key ?? `${epicKey}-${externalItemIds.length + 1}`,
+      });
+    }
+
+    return {
+      ...createBaseReceipt(request, now),
+      externalProjectId: epicKey,
+      externalItemIds,
+      externalDocumentIds: partial.externalDocumentIds ?? [],
+    };
+  } catch (error) {
+    return {
+      ...createBaseReceipt(request, now),
+      status: 'failed',
+      errorCode: 'JIRA_TRANSIENT_ERROR',
+      errorMessage: error instanceof Error ? error.message : 'Jira endpoint is unreachable.',
+      retryAfterSeconds: defaultRetryAfterSeconds,
+    };
+  }
+}
+
+const projectStatusByJiraStatusCategory = (statusCategory: string): ProjectManagementStatusCallbackStatus => {
+  if (statusCategory === 'Done') {
+    return 'measuring';
+  }
+
+  if (statusCategory === 'In Progress') {
+    return 'in_progress';
+  }
+
+  return 'created';
+};
+
+const itemStatusByJiraStatusCategory = (statusCategory: string): ProjectManagementExternalItemStatus => {
+  if (statusCategory === 'Done') {
+    return 'done';
+  }
+
+  if (statusCategory === 'In Progress') {
+    return 'in_progress';
+  }
+
+  return 'todo';
+};
+
+export function mapJiraIssueUpdateToProjectManagementStatusCallback({
+  externalProjectId,
+  issueKey,
+  projectPackageId,
+  statusCategory,
+  targetSystem,
+  updatedAt,
+  workItemExternalKey,
+}: {
+  externalProjectId?: string;
+  issueKey: string;
+  projectPackageId: string;
+  statusCategory: string;
+  targetSystem: 'jira';
+  updatedAt: string;
+  workItemExternalKey: string;
+}): ProjectManagementStatusCallback {
+  return {
+    id: `jira-status-${issueKey}-${compactTimestamp(updatedAt)}`,
+    targetSystem,
+    projectPackageId,
+    externalProjectId,
+    status: projectStatusByJiraStatusCategory(statusCategory),
+    summary: `Jira issue ${issueKey} changed to ${statusCategory}.`,
+    occurredAt: updatedAt,
+    externalItemStatuses: [
+      {
+        externalKey: workItemExternalKey,
+        externalId: issueKey,
+        status: itemStatusByJiraStatusCategory(statusCategory),
+      },
+    ],
+  };
+}

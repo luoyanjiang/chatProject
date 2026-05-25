@@ -1,0 +1,132 @@
+# 真实知识平台双向 Contract
+
+## 1. 边界
+
+知识管理/本体平台负责稳定知识、领域本体、可靠知识抽取、版本和检索。Cognitive OS 负责创新过程上下文、证据链、决策轨迹、行动意图、生产回流和复盘学习，并与知识平台双向互动。
+
+## 2. Cognitive OS -> Knowledge Platform
+
+所有请求必须包含：
+
+```ts
+interface KnowledgePlatformRequestEnvelope<T> {
+  schemaVersion: 'knowledge-platform.request.v1';
+  tenantId: string;
+  workspaceId: string;
+  operation:
+    | 'searchKnowledgeContext'
+    | 'resolveOntologyRefs'
+    | 'detectKnowledgeGaps'
+    | 'recommendReusablePatterns'
+    | 'syncKnowledgeIntake'
+    | 'recordInteraction';
+  actor: string;
+  serviceAccount?: string;
+  purpose: string;
+  permissionScope: string;
+  sensitivity: 'public' | 'internal' | 'confidential' | 'restricted';
+  idempotencyKey: string;
+  occurredAt: string;
+  payload: T;
+}
+```
+
+操作：
+
+- `searchKnowledgeContext`：按 query、ontologyRefs、channel/idea context 返回知识上下文。
+- `resolveOntologyRefs`：把文本、对象、指标、流程映射到本体引用。
+- `detectKnowledgeGaps`：识别某个 Idea、立项包、复盘中缺失的知识。
+- `recommendReusablePatterns`：返回可复用业务模式、服务蓝图、实施模板。
+- `syncKnowledgeIntake`：把复盘、项目交付、频道知识包同步到知识平台 intake。
+- `recordInteraction`：只记录交互流水，不触发知识 intake。
+
+## 3. Knowledge Platform -> Cognitive OS
+
+继续使用：
+
+```http
+POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
+```
+
+callback kinds：
+
+- `knowledgeUpdated`
+- `similarCaseFound`
+- `ontologyConflictDetected`
+- `knowledgeGapConfirmed`
+- `patternRecommended`
+- `intakeAccepted`
+- `intakeRejected`
+- `ontologyRefUpdated`
+
+```ts
+interface KnowledgePlatformCallbackV2 {
+  schemaVersion: 'knowledge-platform.callback.v2';
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  kind: KnowledgePlatformCallbackKindV2;
+  channelId?: string;
+  opportunityId?: string;
+  ideaId?: string;
+  projectPackageId?: string;
+  reviewId?: string;
+  knowledgeBaseRef?: string;
+  linkedKnowledgeIds: string[];
+  summary: string;
+  ontologyRefs: string[];
+  sourceRefs: string[];
+  permissionScope: string;
+  sensitivity: 'public' | 'internal' | 'confidential' | 'restricted';
+  occurredAt: string;
+}
+```
+
+## 4. Interaction Record V2
+
+```ts
+interface KnowledgeInteractionRecordV2 {
+  id: string;
+  tenantId: string;
+  workspaceId: string;
+  direction: 'outbound_query' | 'outbound_sync' | 'inbound_callback';
+  operation: string;
+  sourceObjectType:
+    | 'channel'
+    | 'idea'
+    | 'project_package'
+    | 'review'
+    | 'work_order'
+    | 'signal'
+    | 'knowledge_callback';
+  sourceObjectId: string;
+  channelId?: string;
+  ideaId?: string;
+  projectPackageId?: string;
+  reviewId?: string;
+  permissionScope: string;
+  sensitivity: 'public' | 'internal' | 'confidential' | 'restricted';
+  requestedBy: string;
+  serviceAccount?: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'received' | 'approved' | 'rejected' | 'synced';
+  linkedKnowledgeIds: string[];
+  ontologyRefs: string[];
+  sourceRefs: string[];
+  error?: {
+    code: string;
+    message: string;
+    retryable: boolean;
+  };
+  createdAt: string;
+  completedAt?: string;
+}
+```
+
+当前 `KnowledgeInteractionRecord` 保留为 UI 兼容投影，后端通过 mapper 把 V2 映射到旧字段。
+
+## 5. 安全与幂等
+
+- 请求和 callback 都必须支持 HMAC timestamp 签名。
+- 所有写入类操作必须支持 `idempotencyKey`。
+- 知识平台返回内容必须携带权限标签和 source refs。
+- 知识平台 callback 不能直接改变 Idea/项目状态，只能生成 Signal、Action、blocker、知识交互记录或待审批项。
