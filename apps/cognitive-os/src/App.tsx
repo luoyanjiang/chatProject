@@ -8275,6 +8275,7 @@ function PackageView({
             ['Opportunity', projectPackage.traceability.opportunityId ?? '待绑定'],
             ['Idea', projectPackage.traceability.ideaId],
             ['Evidence', projectPackage.traceability.evidenceRefs.join('、') || '待补充'],
+            ['Agent 调研产物', projectPackage.traceability.agentResearchArtifactIds?.join('、') || '无'],
             ['Hypotheses', projectPackage.traceability.hypothesisIds.join('、') || '待补充'],
           ]}
         />
