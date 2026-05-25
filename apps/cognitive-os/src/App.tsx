@@ -4058,6 +4058,7 @@ function App() {
           <IdeaCenterView
             channels={channelRows}
             ideas={channelScopedIdeas}
+            agentRuntimeRuns={agentRuntimeRuns}
             organizationScope={selectedChannelScope}
             organizationScopeLabel={selectedChannel.name}
             connectorReceipt={connectorReceipt}
@@ -6803,6 +6804,7 @@ function OrganizationScopeBar({
 }
 
 function IdeaCenterView({
+  agentRuntimeRuns,
   channels,
   ideas,
   organizationScope,
@@ -6837,6 +6839,7 @@ function IdeaCenterView({
   setSelectedIdeaId,
   showScopeBar = true,
 }: {
+  agentRuntimeRuns: AgentRuntimeRun[];
   channels: Channel[];
   ideas: IdeaRecord[];
   organizationScope: OrganizationScope;
@@ -6934,6 +6937,7 @@ function IdeaCenterView({
 
       <IdeaWorkspacePanel
         activeTab={activeIdeaTab}
+        agentRuntimeRuns={agentRuntimeRuns}
         canCompleteResearch={canCompleteResearch}
         channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
         idea={selectedIdea}
@@ -7149,6 +7153,7 @@ function IdeaEvidenceSignalSummary({ idea }: { idea: IdeaRecord }) {
 
 function IdeaWorkspacePanel({
   activeTab,
+  agentRuntimeRuns,
   canCompleteResearch,
   channelName,
   idea,
@@ -7174,6 +7179,7 @@ function IdeaWorkspacePanel({
   reviewSession,
 }: {
   activeTab: IdeaWorkspaceTabKey;
+  agentRuntimeRuns: AgentRuntimeRun[];
   canCompleteResearch: boolean;
   channelName: string;
   idea: IdeaRecord;
@@ -7217,6 +7223,14 @@ function IdeaWorkspacePanel({
     dossier: researchDossier,
     idea,
   });
+  const researchArtifactRows = agentRuntimeRuns
+    .filter((run) => run.ideaId === idea.id)
+    .flatMap((run) =>
+      (run.researchArtifacts ?? []).map((artifact) => ({
+        artifact,
+        run,
+      })),
+    );
 
   return (
     <div className="panel wide">
@@ -7371,6 +7385,46 @@ function IdeaWorkspacePanel({
         <>
           {researchDossier.researchPlaybook && <ResearchPlaybookPanel playbook={researchDossier.researchPlaybook} />}
           <ResearchTaskQueuePanel plan={researchExecutionPlan} onQueueResearchTaskAction={onQueueResearchTaskAction} />
+          {researchArtifactRows.length > 0 && (
+            <section className="research-task-panel" role="group" aria-label="Agent 调研产物">
+              <div className="channel-card-header compact">
+                <DatabaseZap size={17} aria-hidden="true" />
+                <h3>Agent 调研产物</h3>
+                <span>{researchArtifactRows.length} 个产物</span>
+              </div>
+              <div className="research-task-grid">
+                {researchArtifactRows.map(({ artifact, run }) => (
+                  <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
+                    <div className="research-task-card-main">
+                      <div>
+                        <strong>{artifact.title}</strong>
+                        <span>
+                          {run.actor} · 置信度 {Math.round(artifact.confidence * 100)}%
+                        </span>
+                      </div>
+                      <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                        {run.status}
+                      </Badge>
+                    </div>
+                    <p>{artifact.summary}</p>
+                    <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>
+                      {artifact.evidenceRefs.slice(0, 5).map((ref) => (
+                        <span key={`${artifact.id}:evidence:${ref}`}>证据 {ref}</span>
+                      ))}
+                    </div>
+                    <div className="research-playbook-tags" aria-label={`${artifact.title}风险与建议`}>
+                      {artifact.riskSignals.slice(0, 3).map((risk) => (
+                        <span key={`${artifact.id}:risk:${risk}`}>风险 {risk}</span>
+                      ))}
+                      {artifact.nextActions.slice(0, 3).map((action) => (
+                        <span key={`${artifact.id}:next:${action}`}>建议 {action}</span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="validation-dossier">
             <div className="channel-card-header compact">
               <ShieldCheck size={17} aria-hidden="true" />
@@ -9607,11 +9661,13 @@ function ConnectorJobsView({
                       <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
                       <span>输入 {run.inputRefs.length}</span>
                       <span>输出 {run.outputRefs.length}</span>
+                      {(run.researchArtifacts?.length ?? 0) > 0 && <span>产物 {run.researchArtifacts?.length}</span>}
                       <span>工具 {trace?.toolCalls.length ?? 0}</span>
                       <span>风险 {run.riskLevel}</span>
                       <span>审批 {trace?.policy.requiresApproval ? '需要' : run.approvalStatus}</span>
                       <span>{trace?.handoffMetadata.nextAction ?? '等待下一步'}</span>
                     </div>
+                    {run.outputSummary && <p className="body-copy compact">{run.outputSummary}</p>}
                   </div>
                 </article>
               );

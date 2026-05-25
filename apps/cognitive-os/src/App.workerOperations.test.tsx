@@ -151,4 +151,57 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
     expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();
   });
+
+  it('shows Agent Runtime research artifact summaries in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-research-playbook-task-market',
+            actor: 'AI 研究员',
+            approvalStatus: 'not_required',
+            completedAt: '2026-05-24T09:00:00.000Z',
+            ideaId: idea.id,
+            inputRefs: [`idea:${idea.id}`],
+            outputRefs: ['research-output:market'],
+            outputSummary: '已完成市场格局研究',
+            researchArtifacts: [
+              {
+                id: 'research-artifact-market',
+                confidence: 0.82,
+                evidenceRefs: [`idea:${idea.id}`],
+                findings: ['市场格局研究已形成结构化结论。'],
+                nextActions: ['人工复核调研结论。'],
+                playbookId: 'business-feasibility-deep-dive',
+                riskSignals: ['风险等级 L1'],
+                skillId: 'market-landscape-research',
+                summary: '已完成市场格局研究',
+                taskId: 'research-task-market',
+                title: '市场格局研究：行业化 ROI 证明材料',
+              },
+            ],
+            riskLevel: 'L1',
+            startedAt: '2026-05-24T09:00:00.000Z',
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Agent Runtime Runs')).toBeTruthy();
+    expect(screen.getByText('产物 1')).toBeTruthy();
+    expect(screen.getByText('已完成市场格局研究')).toBeTruthy();
+  });
 });

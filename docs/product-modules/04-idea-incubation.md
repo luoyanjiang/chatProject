@@ -99,6 +99,16 @@ AI 辅助调研必须生成可回放的 `AgentRuntimeRun`。本地模式下也�
 
 AI 调研页会根据 Playbook 生成调研任务队列。任务可以单独加入行动队列，形成 `ResearchPlaybookTask` 来源的 `ActionItem`，用于追踪外部扫描、知识平台查询、本体对齐、项目/业务数据验证和人工确认。
 
+当后台 worker 成功消费这些 Playbook 调研任务时，会回写 `AgentRuntimeRun.researchArtifacts`。Idea 的 `AI 调研` 页需要把这些产物显示在 `Agent 调研产物` 区块中，至少包括：
+
+- 调研任务标题、执行 Agent、运行状态和置信度
+- `outputSummary`
+- 证据引用 `evidenceRefs`
+- 风险信号 `riskSignals`
+- 下一步人工复核或立项判断动作 `nextActions`
+
+这些产物不是最终立项结论，而是进入验证档案和人工确认前的可回放调研证据。
+
 频道成员反馈：
 
 ```text
@@ -130,4 +140,5 @@ AI 不允许仅凭总结直接把 Idea 标记为 Ready for Project。
 - 表情反馈能影响 AI 的推荐优先级。
 - Idea 讨论消息能写入来源频道，并保留 Idea 引用。
 - AI 调研动作能生成 AgentRuntimeRun 记录。
+- Playbook 调研任务完成后，Idea 调研页能展示 Agent 调研产物、证据引用、风险和下一步动作。
 - 成熟度评分能解释每个维度的依据和缺口。

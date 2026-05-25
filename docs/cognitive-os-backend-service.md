@@ -177,7 +177,7 @@ POST /api/connector-jobs/:jobId/run
 
 该命令会生成 `ActionItem.origin.type = ResearchPlaybookTask`，保留 `researchTaskId`、`playbookId`、`skillId` 和 `sourceRefs`，并通过 normalized resource mutation batch 写入 `actions`、`workflow_outbox_items`、`audit_events` 和幂等 receipt。重复点击或重试返回 `idempotentReplay`，不会重复写 action 或 outbox。
 
-生成的 outbox 为 `kind=agent_run`、`sourceType=ActionItem`、`targetSystem=agent-runtime`。Backend worker 批次成功消费后，会把该调研任务物化为 `AgentRuntimeRun`，其 `inputRefs` 会包含 `research-task:*`、`research-playbook:*`、`idea-research-dossier:*` 等引用；同时把来源 `ActionItem` 标记为 `Completed`，写入 `research_playbook_task.action_completed` 审计事件。后台运营面板可直接看到调研任务、Playbook、技能 id 和调研行动状态。
+生成的 outbox 为 `kind=agent_run`、`sourceType=ActionItem`、`targetSystem=agent-runtime`。Backend worker 批次成功消费后，会把该调研任务物化为 `AgentRuntimeRun`，其 `inputRefs` 会包含 `research-task:*`、`research-playbook:*`、`idea-research-dossier:*` 等引用，并写入 `outputSummary` 与 `researchArtifacts`。每个产物包含 task/playbook/skill id、摘要、发现、证据引用、风险信号、下一步人工动作和置信度；同时 worker 会把来源 `ActionItem` 标记为 `Completed`，写入 `research_playbook_task.action_completed` 审计事件。Idea 调研页和后台运营面板可直接看到调研任务、Playbook、技能 id、调研行动状态和执行产物。
 
 ```json
 {
@@ -308,7 +308,7 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
 
-资源写入运营口径会把每个 mutation receipt 提升为 `resourceMutationAuditTrail`，除状态、失败步骤、幂等 replay 次数外，还包含 `affectedResources`，例如 `actions:action-experiment-...` 与 `audit_events:audit-...`。验证实验加入行动队列后，`overview.validationExperimentSummary` 会按 Suggested、NeedsHuman、Running/Approved、Blocked、Completed 汇总；Playbook 调研任务进入行动队列后，`overview.researchPlaybookTaskSummary` 用同一套状态桶汇总，让运营人员能区分待调研、运行中、阻塞和已完成的 AI 调研行动。
+资源写入运营口径会把每个 mutation receipt 提升为 `resourceMutationAuditTrail`，除状态、失败步骤、幂等 replay 次数外，还包含 `affectedResources`，例如 `actions:action-experiment-...` 与 `audit_events:audit-...`。验证实验加入行动队列后，`overview.validationExperimentSummary` 会按 Suggested、NeedsHuman、Running/Approved、Blocked、Completed 汇总；Playbook 调研任务进入行动队列后，`overview.researchPlaybookTaskSummary` 用同一套状态桶汇总，让运营人员能区分待调研、运行中、阻塞和已完成的 AI 调研行动。Agent Runtime 行会显示结构化产物数量和 `outputSummary`，便于从运营页快速判断执行是否产出了可复核结论。
 
 后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、`waitingForCallback`、`callbackOverdue`、工单完成度和文档同步率；同时保留项目级明细，显示外部项目、目标系统、工单/文档进度、复盘就绪状态、阻塞原因和下一步动作。阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。已同步到外部项目管理系统但超过 24 小时没有收到状态 callback 的项目，会被标记为 `waiting_for_callback`，下一步动作为催办状态回写，并把 Worker 运营健康度提升到 `attention`。
 

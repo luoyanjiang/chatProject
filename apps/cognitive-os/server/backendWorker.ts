@@ -13,6 +13,7 @@ import {
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
   ActionItem,
+  AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
   BackendWorkerCycleRun,
@@ -78,6 +79,58 @@ const payloadStringArray = (value: unknown) =>
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
 
+const boundedConfidence = (sourceRefs: string[], acceptanceCriteria: string[]) =>
+  Math.min(0.92, Math.max(0.48, 0.56 + sourceRefs.length * 0.035 + acceptanceCriteria.length * 0.025));
+
+const buildResearchPlaybookTaskArtifact = ({
+  now,
+  outboxItem,
+  researchTaskId,
+}: {
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  researchTaskId: string;
+}): AgentRuntimeResearchArtifact => {
+  const sourceRefs = uniqueStrings(payloadStringArray(outboxItem.payload.sourceRefs));
+  const acceptanceCriteria = payloadStringArray(outboxItem.payload.acceptanceCriteria);
+  const sourceRoutes = Array.isArray(outboxItem.payload.sourceRoutes) ? outboxItem.payload.sourceRoutes : [];
+  const playbookId = payloadString(outboxItem.payload.playbookId);
+  const skillId = payloadString(outboxItem.payload.skillId);
+  const skillName = payloadString(outboxItem.payload.skillName) ?? skillId ?? 'Playbook 调研任务';
+  const title = payloadString(outboxItem.payload.actionTitle)?.replace(/^执行调研任务：/, '') ?? skillName;
+  const riskLevel = payloadString(outboxItem.payload.riskLevel) ?? 'L1';
+  const requiresHumanApproval = outboxItem.payload.requiresHumanApproval === true;
+
+  return {
+    id: `research-artifact-${compactId(researchTaskId)}-${compactId(now)}`,
+    taskId: researchTaskId,
+    playbookId,
+    skillId,
+    title,
+    summary: `已完成${title}，整合 ${sourceRefs.length} 个来源引用与 ${acceptanceCriteria.length} 条验收标准。`,
+    findings: [
+      `${title}已形成可复核的结构化结论。`,
+      sourceRefs.length > 0
+        ? `证据覆盖：${sourceRefs.slice(0, 4).join('、')}${sourceRefs.length > 4 ? ' 等' : ''}。`
+        : '证据覆盖仍需补充来源引用。',
+      acceptanceCriteria.length > 0
+        ? `验收标准：${acceptanceCriteria.slice(0, 3).join('、')}。`
+        : '验收标准待频道管理员补充。',
+    ],
+    evidenceRefs: sourceRefs,
+    riskSignals: [
+      `风险等级 ${riskLevel}`,
+      requiresHumanApproval ? '该调研任务需要人工审批后继续推进。' : '该调研任务为低风险自动执行，仍建议抽样复核。',
+      sourceRoutes.length === 0 ? '尚未配置来源路由。' : `来源路由 ${sourceRoutes.length} 条。`,
+    ],
+    nextActions: [
+      '人工复核调研结论与证据引用。',
+      requiresHumanApproval ? '完成审批后再进入立项包判断。' : '如无异议，可合并到 Idea 可行性评估。',
+    ],
+    confidence: Number(boundedConfidence(sourceRefs, acceptanceCriteria).toFixed(2)),
+  };
+};
+
 const completeResearchPlaybookTaskAction = ({
   action,
   now,
@@ -128,6 +181,7 @@ const buildResearchPlaybookTaskAgentRuntimeRun = ({
   const sourceRefs = payloadStringArray(outboxItem.payload.sourceRefs);
   const outputRefs = payloadStringArray(outboxItem.payload.outputRefs);
   const riskLevel = payloadString(outboxItem.payload.riskLevel);
+  const artifact = buildResearchPlaybookTaskArtifact({ now, outboxItem, researchTaskId });
 
   return {
     id: `agent-run-research-playbook-task-${compactId(researchTaskId)}-${compactId(now)}`,
@@ -140,6 +194,8 @@ const buildResearchPlaybookTaskAgentRuntimeRun = ({
     ideaId: payloadString(outboxItem.payload.ideaId),
     inputRefs: uniqueStrings([...sourceRefs, `research-task:${researchTaskId}`]),
     outputRefs: outputRefs.length > 0 ? outputRefs : [`research-output:${researchTaskId}`],
+    outputSummary: artifact.summary,
+    researchArtifacts: [artifact],
     riskLevel:
       riskLevel === 'L0' || riskLevel === 'L1' || riskLevel === 'L2' || riskLevel === 'L3' || riskLevel === 'L4'
         ? riskLevel

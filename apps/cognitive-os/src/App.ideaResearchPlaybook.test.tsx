@@ -140,4 +140,64 @@ describe('App idea research playbook', () => {
       );
     });
   });
+
+  it('shows completed Agent Runtime research artifacts in the Idea research tab', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-research-playbook-task-market',
+            actor: 'AI 研究员',
+            approvalStatus: 'not_required',
+            completedAt: '2026-05-24T09:00:00.000Z',
+            ideaId: idea.id,
+            inputRefs: [`idea:${idea.id}`, 'research-playbook:business-feasibility-deep-dive'],
+            outputRefs: ['research-output:business-feasibility-deep-dive:market-landscape-research:市场格局'],
+            outputSummary: '已完成市场格局研究，形成可复核的商业机会判断。',
+            researchArtifacts: [
+              {
+                id: 'research-artifact-market',
+                confidence: 0.82,
+                evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+                findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+                nextActions: ['人工复核调研结论与证据引用。'],
+                playbookId: 'business-feasibility-deep-dive',
+                riskSignals: ['风险等级 L1'],
+                skillId: 'market-landscape-research',
+                summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+                taskId: 'research-task-market',
+                title: '市场格局研究：行业化 ROI 证明材料',
+              },
+            ],
+            riskLevel: 'L1',
+            startedAt: '2026-05-24T09:00:00.000Z',
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'ideas',
+          selectedChannelId: idea.sourceChannelId,
+          selectedIdeaId: idea.id,
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('heading', { name: idea.title });
+    const ideaDetailTabs = await screen.findByRole('group', { name: 'Idea 详情标签' });
+    await userEvent.click(within(ideaDetailTabs).getByRole('button', { name: 'AI 调研' }));
+
+    const artifactPanel = await screen.findByRole('group', { name: 'Agent 调研产物' });
+    expect(within(artifactPanel).getByText('Agent 调研产物')).toBeTruthy();
+    expect(within(artifactPanel).getByText('市场格局研究：行业化 ROI 证明材料')).toBeTruthy();
+    expect(within(artifactPanel).getByText('证据 idea:idea-roi')).toBeTruthy();
+    expect(within(artifactPanel).getByText(/建议 人工复核/)).toBeTruthy();
+  });
 });

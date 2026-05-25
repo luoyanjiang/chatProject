@@ -598,6 +598,21 @@ describe('backend automation worker', () => {
       taskKind: 'idea_research',
     });
     expect(reloaded.agentRuntimeRuns[0].id).toContain(`agent-run-research-playbook-task-${task.id}`);
+    expect(reloaded.agentRuntimeRuns[0]).toMatchObject({
+      outputSummary: expect.stringContaining(task.title),
+      researchArtifacts: [
+        expect.objectContaining({
+          confidence: expect.any(Number),
+          evidenceRefs: expect.arrayContaining([`idea:${idea.id}`]),
+          findings: expect.arrayContaining([expect.stringContaining(task.title)]),
+          nextActions: expect.arrayContaining([expect.stringContaining('人工')]),
+          playbookId: 'business-feasibility-deep-dive',
+          skillId: task.skillId,
+          taskId: task.id,
+          title: task.title,
+        }),
+      ],
+    });
     expect(reloaded.actions.find((item) => item.id === action.id)).toMatchObject({
       status: 'Completed',
     });

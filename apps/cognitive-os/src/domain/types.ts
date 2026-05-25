@@ -1055,6 +1055,20 @@ export interface AgentTraceProjection {
   traces: AgentTrace[];
 }
 
+export interface AgentRuntimeResearchArtifact {
+  id: string;
+  taskId?: string;
+  playbookId?: string;
+  skillId?: string;
+  title: string;
+  summary: string;
+  findings: string[];
+  evidenceRefs: string[];
+  riskSignals: string[];
+  nextActions: string[];
+  confidence: number;
+}
+
 export interface AgentRuntimeRun {
   id: string;
   taskKind: AgentRuntimeTaskKind;
@@ -1066,6 +1080,8 @@ export interface AgentRuntimeRun {
   ideaId?: string;
   inputRefs: string[];
   outputRefs: string[];
+  outputSummary?: string;
+  researchArtifacts?: AgentRuntimeResearchArtifact[];
   auditEventId?: string;
   riskLevel: RiskLevel;
   approvalStatus: 'not_required' | 'pending' | 'approved' | 'rejected';
