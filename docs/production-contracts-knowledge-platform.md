@@ -8,6 +8,16 @@
 
 所有请求必须包含：
 
+机器可读交接物：
+
+- Request JSON Schema: `docs/contracts/knowledge-platform-request-v1.schema.json`
+- Callback JSON Schema: `docs/contracts/knowledge-platform-callback-v2.schema.json`
+- Interaction Record JSON Schema: `docs/contracts/knowledge-interaction-record-v2.schema.json`
+- Request example: `docs/examples/knowledge-platform-sync-intake.request.json`
+- Callback example: `docs/examples/knowledge-platform-callback.ontology-conflict.json`
+- Interaction example: `docs/examples/knowledge-interaction-record-v2.outbound-sync.json`
+- TypeScript contract: `apps/cognitive-os/src/domain/knowledgePlatformContract.ts`
+
 ```ts
 interface KnowledgePlatformRequestEnvelope<T> {
   schemaVersion: 'knowledge-platform.request.v1';

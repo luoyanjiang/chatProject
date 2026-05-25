@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-os.local/contracts/knowledge-interaction-record-v2.schema.json",
+  "title": "Knowledge Interaction Record V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "tenantId",
+    "workspaceId",
+    "direction",
+    "operation",
+    "sourceObjectType",
+    "sourceObjectId",
+    "permissionScope",
+    "sensitivity",
+    "requestedBy",
+    "status",
+    "linkedKnowledgeIds",
+    "ontologyRefs",
+    "sourceRefs",
+    "createdAt"
+  ],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "tenantId": { "type": "string", "minLength": 1 },
+    "workspaceId": { "type": "string", "minLength": 1 },
+    "direction": { "type": "string", "enum": ["outbound_query", "outbound_sync", "inbound_callback"] },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "searchKnowledgeContext",
+        "resolveOntologyRefs",
+        "detectKnowledgeGaps",
+        "recommendReusablePatterns",
+        "syncKnowledgeIntake",
+        "recordInteraction"
+      ]
+    },
+    "sourceObjectType": {
+      "type": "string",
+      "enum": ["channel", "idea", "project_package", "review", "work_order", "signal", "knowledge_callback"]
+    },
+    "sourceObjectId": { "type": "string", "minLength": 1 },
+    "channelId": { "type": "string", "minLength": 1 },
+    "ideaId": { "type": "string", "minLength": 1 },
+    "projectPackageId": { "type": "string", "minLength": 1 },
+    "reviewId": { "type": "string", "minLength": 1 },
+    "permissionScope": { "type": "string", "minLength": 1 },
+    "sensitivity": { "type": "string", "enum": ["public", "internal", "confidential", "restricted"] },
+    "requestedBy": { "type": "string", "minLength": 1 },
+    "serviceAccount": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["queued", "running", "succeeded", "failed", "blocked", "received", "approved", "rejected", "synced"]
+    },
+    "linkedKnowledgeIds": { "type": "array", "items": { "type": "string" } },
+    "ontologyRefs": { "type": "array", "items": { "type": "string" } },
+    "sourceRefs": { "type": "array", "items": { "type": "string" } },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "retryable": { "type": "boolean" }
+      }
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "completedAt": { "type": "string", "format": "date-time" }
+  }
+}

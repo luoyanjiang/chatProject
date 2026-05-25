@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "knowledge-platform.callback.v2",
+  "id": "callback-ontology-conflict-budget-approval",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "kind": "ontologyConflictDetected",
+  "channelId": "channel-sales",
+  "opportunityId": "opp-budget-roi",
+  "projectPackageId": "pip-idea-roi",
+  "knowledgeBaseRef": "knowledge-budget-approval",
+  "linkedKnowledgeIds": ["knowledge-budget-approval"],
+  "summary": "Knowledge platform found a conflict between the budget committee definition and the current ROI evidence package.",
+  "ontologyRefs": ["ontology:budget-approval"],
+  "sourceRefs": ["opportunity:opp-budget-roi"],
+  "permissionScope": "channel:channel-sales",
+  "sensitivity": "internal",
+  "occurredAt": "2026-05-25T11:05:00.000Z"
+}

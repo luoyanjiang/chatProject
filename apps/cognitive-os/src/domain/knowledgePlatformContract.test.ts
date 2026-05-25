@@ -4,6 +4,12 @@ import {
   buildKnowledgePlatformRequestEnvelope,
   createMockKnowledgePlatformClient,
   handleKnowledgePlatformCallback,
+  knowledgeInteractionRecordV2Example,
+  knowledgeInteractionRecordV2JsonSchema,
+  knowledgePlatformCallbackV2Example,
+  knowledgePlatformCallbackV2JsonSchema,
+  knowledgePlatformRequestEnvelopeExample,
+  knowledgePlatformRequestEnvelopeJsonSchema,
   mapKnowledgeInteractionRecordV2ToLegacy,
 } from './knowledgePlatformContract';
 
@@ -198,6 +204,41 @@ describe('knowledge platform contract', () => {
       recommendedAction: 'request_human_review',
       signalType: 'risk',
       tags: ['ontologyRefUpdated'],
+    });
+  });
+
+  it('publishes machine-readable schemas and examples for knowledge platform integration handoff', () => {
+    expect(knowledgePlatformRequestEnvelopeJsonSchema.required).toContain('permissionScope');
+    expect(knowledgePlatformRequestEnvelopeJsonSchema.required).toContain('idempotencyKey');
+    expect(knowledgePlatformRequestEnvelopeJsonSchema.properties.operation.enum).toContain('syncKnowledgeIntake');
+    expect(knowledgePlatformRequestEnvelopeJsonSchema.properties.sensitivity.enum).toEqual([
+      'public',
+      'internal',
+      'confidential',
+      'restricted',
+    ]);
+
+    expect(knowledgePlatformCallbackV2JsonSchema.required).toContain('linkedKnowledgeIds');
+    expect(knowledgePlatformCallbackV2JsonSchema.properties.kind.enum).toContain('ontologyConflictDetected');
+    expect(knowledgePlatformCallbackV2Example).toMatchObject({
+      schemaVersion: 'knowledge-platform.callback.v2',
+      kind: 'ontologyConflictDetected',
+      permissionScope: 'channel:channel-sales',
+    });
+
+    expect(knowledgeInteractionRecordV2JsonSchema.properties.direction.enum).toEqual([
+      'outbound_query',
+      'outbound_sync',
+      'inbound_callback',
+    ]);
+    expect(knowledgeInteractionRecordV2JsonSchema.properties.status.enum).toContain('blocked');
+    expect(knowledgeInteractionRecordV2Example).toMatchObject({
+      direction: 'outbound_sync',
+      operation: 'syncKnowledgeIntake',
+      status: 'succeeded',
+    });
+    expect(knowledgePlatformRequestEnvelopeExample.payload).toMatchObject({
+      sourceRefs: ['review:idea-roi'],
     });
   });
 });

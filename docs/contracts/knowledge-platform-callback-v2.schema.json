@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-os.local/contracts/knowledge-platform-callback-v2.schema.json",
+  "title": "Knowledge Platform Callback V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "tenantId",
+    "workspaceId",
+    "kind",
+    "linkedKnowledgeIds",
+    "summary",
+    "ontologyRefs",
+    "sourceRefs",
+    "permissionScope",
+    "sensitivity",
+    "occurredAt"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "knowledge-platform.callback.v2" },
+    "id": { "type": "string", "minLength": 1 },
+    "tenantId": { "type": "string", "minLength": 1 },
+    "workspaceId": { "type": "string", "minLength": 1 },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "knowledgeUpdated",
+        "similarCaseFound",
+        "ontologyConflictDetected",
+        "knowledgeGapConfirmed",
+        "patternRecommended",
+        "intakeAccepted",
+        "intakeRejected",
+        "ontologyRefUpdated"
+      ]
+    },
+    "channelId": { "type": "string", "minLength": 1 },
+    "opportunityId": { "type": "string", "minLength": 1 },
+    "ideaId": { "type": "string", "minLength": 1 },
+    "projectPackageId": { "type": "string", "minLength": 1 },
+    "reviewId": { "type": "string", "minLength": 1 },
+    "knowledgeBaseRef": { "type": "string", "minLength": 1 },
+    "linkedKnowledgeIds": { "type": "array", "items": { "type": "string" } },
+    "summary": { "type": "string", "minLength": 1 },
+    "ontologyRefs": { "type": "array", "items": { "type": "string" } },
+    "sourceRefs": { "type": "array", "items": { "type": "string" } },
+    "permissionScope": { "type": "string", "minLength": 1 },
+    "sensitivity": { "type": "string", "enum": ["public", "internal", "confidential", "restricted"] },
+    "occurredAt": { "type": "string", "format": "date-time" }
+  }
+}

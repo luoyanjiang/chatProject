@@ -84,6 +84,189 @@ export type KnowledgePlatformCallbackKind =
   | 'intakeRejected'
   | 'ontologyRefUpdated';
 
+const knowledgePlatformOperationValues = [
+  'searchKnowledgeContext',
+  'resolveOntologyRefs',
+  'detectKnowledgeGaps',
+  'recommendReusablePatterns',
+  'syncKnowledgeIntake',
+  'recordInteraction',
+] as const;
+
+const knowledgePlatformCallbackKindValues = [
+  'knowledgeUpdated',
+  'similarCaseFound',
+  'ontologyConflictDetected',
+  'knowledgeGapConfirmed',
+  'patternRecommended',
+  'intakeAccepted',
+  'intakeRejected',
+  'ontologyRefUpdated',
+] as const;
+
+const cognitiveOsSensitivityValues = ['public', 'internal', 'confidential', 'restricted'] as const;
+const knowledgeInteractionDirectionV2Values = ['outbound_query', 'outbound_sync', 'inbound_callback'] as const;
+const knowledgeInteractionSourceObjectTypeValues = [
+  'channel',
+  'idea',
+  'project_package',
+  'review',
+  'work_order',
+  'signal',
+  'knowledge_callback',
+] as const;
+const knowledgeInteractionStatusV2Values = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'blocked',
+  'received',
+  'approved',
+  'rejected',
+  'synced',
+] as const;
+
+const stringArraySchema = {
+  type: 'array',
+  items: { type: 'string' },
+} as const;
+
+export const knowledgePlatformRequestEnvelopeJsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'https://cognitive-os.local/contracts/knowledge-platform-request-v1.schema.json',
+  title: 'Knowledge Platform Request Envelope V1',
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'schemaVersion',
+    'tenantId',
+    'workspaceId',
+    'operation',
+    'actor',
+    'purpose',
+    'permissionScope',
+    'sensitivity',
+    'idempotencyKey',
+    'occurredAt',
+    'payload',
+  ],
+  properties: {
+    schemaVersion: { const: 'knowledge-platform.request.v1' },
+    tenantId: { type: 'string', minLength: 1 },
+    workspaceId: { type: 'string', minLength: 1 },
+    operation: { type: 'string', enum: knowledgePlatformOperationValues },
+    actor: { type: 'string', minLength: 1 },
+    serviceAccount: { type: 'string', minLength: 1 },
+    purpose: { type: 'string', minLength: 1 },
+    permissionScope: { type: 'string', minLength: 1 },
+    sensitivity: { type: 'string', enum: cognitiveOsSensitivityValues },
+    idempotencyKey: { type: 'string', minLength: 1 },
+    occurredAt: { type: 'string', format: 'date-time' },
+    payload: { type: 'object' },
+  },
+} as const;
+
+export const knowledgePlatformCallbackV2JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'https://cognitive-os.local/contracts/knowledge-platform-callback-v2.schema.json',
+  title: 'Knowledge Platform Callback V2',
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'schemaVersion',
+    'id',
+    'tenantId',
+    'workspaceId',
+    'kind',
+    'linkedKnowledgeIds',
+    'summary',
+    'ontologyRefs',
+    'sourceRefs',
+    'permissionScope',
+    'sensitivity',
+    'occurredAt',
+  ],
+  properties: {
+    schemaVersion: { const: 'knowledge-platform.callback.v2' },
+    id: { type: 'string', minLength: 1 },
+    tenantId: { type: 'string', minLength: 1 },
+    workspaceId: { type: 'string', minLength: 1 },
+    kind: { type: 'string', enum: knowledgePlatformCallbackKindValues },
+    channelId: { type: 'string', minLength: 1 },
+    opportunityId: { type: 'string', minLength: 1 },
+    ideaId: { type: 'string', minLength: 1 },
+    projectPackageId: { type: 'string', minLength: 1 },
+    reviewId: { type: 'string', minLength: 1 },
+    knowledgeBaseRef: { type: 'string', minLength: 1 },
+    linkedKnowledgeIds: stringArraySchema,
+    summary: { type: 'string', minLength: 1 },
+    ontologyRefs: stringArraySchema,
+    sourceRefs: stringArraySchema,
+    permissionScope: { type: 'string', minLength: 1 },
+    sensitivity: { type: 'string', enum: cognitiveOsSensitivityValues },
+    occurredAt: { type: 'string', format: 'date-time' },
+  },
+} as const;
+
+export const knowledgeInteractionRecordV2JsonSchema = {
+  $schema: 'https://json-schema.org/draft/2020-12/schema',
+  $id: 'https://cognitive-os.local/contracts/knowledge-interaction-record-v2.schema.json',
+  title: 'Knowledge Interaction Record V2',
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'id',
+    'tenantId',
+    'workspaceId',
+    'direction',
+    'operation',
+    'sourceObjectType',
+    'sourceObjectId',
+    'permissionScope',
+    'sensitivity',
+    'requestedBy',
+    'status',
+    'linkedKnowledgeIds',
+    'ontologyRefs',
+    'sourceRefs',
+    'createdAt',
+  ],
+  properties: {
+    id: { type: 'string', minLength: 1 },
+    tenantId: { type: 'string', minLength: 1 },
+    workspaceId: { type: 'string', minLength: 1 },
+    direction: { type: 'string', enum: knowledgeInteractionDirectionV2Values },
+    operation: { type: 'string', enum: knowledgePlatformOperationValues },
+    sourceObjectType: { type: 'string', enum: knowledgeInteractionSourceObjectTypeValues },
+    sourceObjectId: { type: 'string', minLength: 1 },
+    channelId: { type: 'string', minLength: 1 },
+    ideaId: { type: 'string', minLength: 1 },
+    projectPackageId: { type: 'string', minLength: 1 },
+    reviewId: { type: 'string', minLength: 1 },
+    permissionScope: { type: 'string', minLength: 1 },
+    sensitivity: { type: 'string', enum: cognitiveOsSensitivityValues },
+    requestedBy: { type: 'string', minLength: 1 },
+    serviceAccount: { type: 'string', minLength: 1 },
+    status: { type: 'string', enum: knowledgeInteractionStatusV2Values },
+    linkedKnowledgeIds: stringArraySchema,
+    ontologyRefs: stringArraySchema,
+    sourceRefs: stringArraySchema,
+    error: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['code', 'message', 'retryable'],
+      properties: {
+        code: { type: 'string', minLength: 1 },
+        message: { type: 'string', minLength: 1 },
+        retryable: { type: 'boolean' },
+      },
+    },
+    createdAt: { type: 'string', format: 'date-time' },
+    completedAt: { type: 'string', format: 'date-time' },
+  },
+} as const;
+
 export interface KnowledgePlatformRequestEnvelope<T> {
   schemaVersion: 'knowledge-platform.request.v1';
   tenantId: string;
@@ -125,6 +308,69 @@ export interface KnowledgePlatformCallback {
   sensitivity?: CognitiveOsSensitivity;
   occurredAt: string;
 }
+
+export const knowledgePlatformRequestEnvelopeExample = {
+  schemaVersion: 'knowledge-platform.request.v1',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  operation: 'syncKnowledgeIntake',
+  actor: 'review-owner',
+  serviceAccount: 'svc-cognitive-os-knowledge',
+  purpose: '同步复盘知识包到知识平台 intake',
+  permissionScope: 'channel:channel-sales',
+  sensitivity: 'internal',
+  idempotencyKey: 'knowledge-sync:tenant-acme:ws-1:review:idea-roi',
+  occurredAt: '2026-05-25T11:00:00.000Z',
+  payload: {
+    channelId: 'channel-sales',
+    sourceRefs: ['review:idea-roi'],
+    ontologyRefs: ['ontology:roi-proof'],
+    summary: 'ROI 证据助手复盘产生了可复用验证模式。',
+  },
+} satisfies KnowledgePlatformRequestEnvelope<KnowledgeIntakeSyncRequest>;
+
+export const knowledgePlatformCallbackV2Example = {
+  schemaVersion: 'knowledge-platform.callback.v2',
+  id: 'callback-ontology-conflict-budget-approval',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  kind: 'ontologyConflictDetected',
+  channelId: 'channel-sales',
+  opportunityId: 'opp-budget-roi',
+  projectPackageId: 'pip-idea-roi',
+  knowledgeBaseRef: 'knowledge-budget-approval',
+  linkedKnowledgeIds: ['knowledge-budget-approval'],
+  summary: '知识平台发现预算委员会定义与当前 ROI 证明材料存在冲突。',
+  ontologyRefs: ['ontology:budget-approval'],
+  sourceRefs: ['opportunity:opp-budget-roi'],
+  permissionScope: 'channel:channel-sales',
+  sensitivity: 'internal',
+  occurredAt: '2026-05-25T11:05:00.000Z',
+} satisfies KnowledgePlatformCallback;
+
+export const knowledgeInteractionRecordV2Example = {
+  id: 'knowledge-interaction-sync-review-idea-roi',
+  tenantId: 'tenant-acme',
+  workspaceId: 'ws-1',
+  direction: 'outbound_sync',
+  operation: 'syncKnowledgeIntake',
+  sourceObjectType: 'review',
+  sourceObjectId: 'review-idea-roi',
+  channelId: 'channel-sales',
+  ideaId: 'idea-roi',
+  projectPackageId: 'pip-idea-roi',
+  reviewId: 'review-idea-roi',
+  permissionScope: 'channel:channel-sales',
+  sensitivity: 'internal',
+  requestedBy: 'review-owner',
+  serviceAccount: 'svc-cognitive-os-knowledge',
+  status: 'succeeded',
+  linkedKnowledgeIds: ['knowledge:roi-pattern'],
+  ontologyRefs: ['ontology:roi-proof'],
+  sourceRefs: ['review:idea-roi'],
+  createdAt: '2026-05-25T11:00:00.000Z',
+  completedAt: '2026-05-25T11:01:00.000Z',
+} satisfies KnowledgeInteractionRecordV2;
 
 export interface KnowledgePlatformCallbackResult {
   interactionRecord: KnowledgeInteractionRecord;

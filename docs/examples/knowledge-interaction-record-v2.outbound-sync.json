@@ -1,0 +1,23 @@
+{
+  "id": "knowledge-interaction-sync-review-idea-roi",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "direction": "outbound_sync",
+  "operation": "syncKnowledgeIntake",
+  "sourceObjectType": "review",
+  "sourceObjectId": "review-idea-roi",
+  "channelId": "channel-sales",
+  "ideaId": "idea-roi",
+  "projectPackageId": "pip-idea-roi",
+  "reviewId": "review-idea-roi",
+  "permissionScope": "channel:channel-sales",
+  "sensitivity": "internal",
+  "requestedBy": "review-owner",
+  "serviceAccount": "svc-cognitive-os-knowledge",
+  "status": "succeeded",
+  "linkedKnowledgeIds": ["knowledge:roi-pattern"],
+  "ontologyRefs": ["ontology:roi-proof"],
+  "sourceRefs": ["review:idea-roi"],
+  "createdAt": "2026-05-25T11:00:00.000Z",
+  "completedAt": "2026-05-25T11:01:00.000Z"
+}
