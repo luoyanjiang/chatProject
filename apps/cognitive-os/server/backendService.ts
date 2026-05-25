@@ -83,6 +83,7 @@ import {
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
 import { buildWorkerOperationsOverview } from '../src/domain/workerOperations';
+import { buildWorkerOperationsPrometheusMetrics } from '../src/domain/productionMetrics';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
   downgradeExternalScannerResultPacketV2,
@@ -187,6 +188,15 @@ const jsonResponse = (body: unknown, status = 200) =>
     headers: {
       ...corsHeaders,
       'content-type': 'application/json',
+    },
+  });
+
+const textResponse = (body: string, status = 200, contentType = 'text/plain; charset=utf-8') =>
+  new Response(body, {
+    status,
+    headers: {
+      ...corsHeaders,
+      'content-type': contentType,
     },
   });
 
@@ -4653,6 +4663,68 @@ export function createCognitiveOsBackendService(
           workflowOutboxItems,
           workflowOutboxWorkerRuns,
         });
+      }
+
+      const workspaceMetricsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/metrics$/);
+      if (workspaceMetricsMatch && request.method === 'GET') {
+        const workspaceId = workspaceMetricsMatch[1];
+        const [
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          actions,
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          knowledgeInteractions,
+          now: now(),
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
+
+        return textResponse(
+          buildWorkerOperationsPrometheusMetrics({
+            auditEvents,
+            connectorJobs,
+            overview,
+            tenantId: options.enterpriseAccess?.tenantId,
+            workspaceId,
+          }),
+          200,
+          'text/plain; version=0.0.4; charset=utf-8',
+        );
       }
 
       const innovationOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/operations\/innovation$/);

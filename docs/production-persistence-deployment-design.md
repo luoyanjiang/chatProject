@@ -79,3 +79,10 @@ observability-stack
 - tenant scope violation
 - worker cycle 延迟超过阈值
 - Postgres migration ledger 异常或 pending 时间超过部署窗口
+
+Prometheus scrape endpoint:
+
+- `GET /api/workspaces/:workspaceId/metrics`
+- 格式：`text/plain; version=0.0.4`
+- 标签：`tenant_id`、`workspace_id`，connector 指标额外带 `target_system/status`，worker health 指标额外带 `health`。
+- 推荐告警直接使用 `cognitive_os_workflow_outbox_dead_letters`、`cognitive_os_worker_stale_count`、`cognitive_os_connector_jobs{status="failed"}`、`cognitive_os_authorization_denied_total` 的增长或非零状态。

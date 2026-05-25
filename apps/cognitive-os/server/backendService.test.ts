@@ -266,6 +266,93 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('serves Prometheus metrics for workspace worker operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+    const queuedOutbox = {
+      id: 'outbox-project-handoff-metrics',
+      attempts: 0,
+      createdAt: '2026-05-25T12:00:00.000Z',
+      idempotencyKey: 'project-handoff:pip-idea-roi:jira',
+      kind: 'project_handoff' as const,
+      maxAttempts: 3,
+      payload: {},
+      sourceId: 'pip-idea-roi',
+      sourceType: 'ProjectInitiationPackage' as const,
+      status: 'queued' as const,
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system' as const,
+      updatedAt: '2026-05-25T12:00:00.000Z',
+    };
+    const deadLetterOutbox = {
+      ...queuedOutbox,
+      id: 'outbox-agent-run-dead',
+      deadLetteredAt: '2026-05-25T12:03:00.000Z',
+      idempotencyKey: 'agent-run:idea-roi',
+      kind: 'agent_run' as const,
+      sourceId: 'idea-roi',
+      sourceType: 'ActionItem' as const,
+      status: 'dead_letter' as const,
+      summary: 'AI 调研执行',
+      targetSystem: 'agent-runtime' as const,
+    };
+    await resourceRepository.seedWorkspace('ws-metrics', {
+      ...snapshot,
+      auditEvents: [
+        {
+          id: 'audit-permission-denied',
+          action: 'enterprise.permission_denied',
+          actor: 'svc-scanner',
+          targetId: 'scanner-result',
+          targetType: 'enterprise_permission',
+          summary: 'scanner service denied',
+          createdAt: '2026-05-25T12:02:00.000Z',
+        },
+      ],
+      workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-stale',
+          auditTrail: [],
+          blockedCount: 0,
+          completedAt: '2026-05-25T11:40:00.000Z',
+          failedCount: 0,
+          heartbeatAt: '2026-05-25T11:40:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-25T11:45:00.000Z',
+          processedCount: 0,
+          queueDepthAtEnd: 2,
+          queueDepthAtStart: 3,
+          startedAt: '2026-05-25T11:40:00.000Z',
+          status: 'idle',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [],
+      },
+      resourceRepository,
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+
+    const response = await service.handle(jsonRequest('/api/workspaces/ws-metrics/metrics'));
+    const metrics = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="dead_letter"} 1');
+    expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+  });
+
   it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
@@ -5851,6 +5938,7 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId',
         'GET /api/workspaces/:workspaceId/resources/agent_traces',
         'GET /api/workspaces/:workspaceId/operations/innovation',
+        'GET /api/workspaces/:workspaceId/metrics',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
         'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),

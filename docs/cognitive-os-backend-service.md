@@ -144,6 +144,7 @@ GET  /api/workspaces/:workspaceId/resources/external_scanner_jobs
 GET  /api/workspaces/:workspaceId/resources/agent_model_providers
 GET  /api/workspaces/:workspaceId/resources/agent_model_routes
 GET  /api/workspaces/:workspaceId/resources/service_credentials
+GET  /api/workspaces/:workspaceId/metrics
 POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run
 POST /api/external-scanner/webhooks/results
 GET  /api/workflow-outbox?workspaceId=:workspaceId
@@ -382,6 +383,19 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
+
+`GET /api/workspaces/:workspaceId/metrics` 返回 `text/plain; version=0.0.4` 的 Prometheus 指标，口径与 worker operations overview 相同。当前指标包括：
+
+- `cognitive_os_worker_health{health=...}`
+- `cognitive_os_workflow_outbox_items{status=...}`
+- `cognitive_os_workflow_outbox_retry_due`
+- `cognitive_os_workflow_outbox_dead_letters`
+- `cognitive_os_worker_stale_count`
+- `cognitive_os_worker_active_leases`
+- `cognitive_os_approval_queue_depth`
+- `cognitive_os_connector_jobs{target_system=...,status=...}`
+- `cognitive_os_failure_signals`
+- `cognitive_os_authorization_denied_total`
 
 资源写入运营口径会把每个 mutation receipt 提升为 `resourceMutationAuditTrail`，除状态、失败步骤、幂等 replay 次数外，还包含 `affectedResources`，例如 `actions:action-experiment-...` 与 `audit_events:audit-...`。验证实验加入行动队列后，`overview.validationExperimentSummary` 会按 Suggested、NeedsHuman、Running/Approved、Blocked、Completed 汇总；Playbook 调研任务进入行动队列后，`overview.researchPlaybookTaskSummary` 用同一套状态桶汇总，让运营人员能区分待调研、运行中、阻塞和已完成的 AI 调研行动。Agent Runtime 行会显示结构化产物数量和 `outputSummary`，便于从运营页快速判断执行是否产出了可复核结论。
 
