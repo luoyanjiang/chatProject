@@ -5,6 +5,7 @@ import type {
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
   ProductionWorkOrder,
+  ReviewKnowledgeIntakePackage,
   Signal,
   WorkOrderLearningEntry,
 } from './types';
@@ -221,6 +222,32 @@ export function createLearningSyncOutboxItem(
       sourceArtifactIds: entry.sourceArtifactIds,
       confidence: entry.confidence,
       traceability: entry.traceability,
+    },
+  });
+}
+
+export function createReviewKnowledgeIntakeSyncOutboxItem(
+  interactionRecord: KnowledgeInteractionRecord,
+  intakePackage: ReviewKnowledgeIntakePackage,
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  return createOutboxItem({
+    idSuffix: interactionRecord.id,
+    kind: 'knowledge_sync',
+    sourceId: interactionRecord.id,
+    sourceType: 'KnowledgeInteractionRecord',
+    targetSystem: 'external-knowledge-base',
+    summary: `同步复盘知识包到知识库：${intakePackage.id}`,
+    idempotencyKey: `review_knowledge_intake_sync:${intakePackage.id}`,
+    now,
+    payload: {
+      artifactCount: intakePackage.artifacts.length,
+      interactionRecordId: interactionRecord.id,
+      knowledgeIntakePackageId: intakePackage.id,
+      methodologyUpdates: intakePackage.methodologyUpdates,
+      ontologyUpdates: intakePackage.ontologyUpdates,
+      sourceRefs: interactionRecord.sourceRefs,
+      targetKnowledgeBase: intakePackage.targetKnowledgeBase,
     },
   });
 }

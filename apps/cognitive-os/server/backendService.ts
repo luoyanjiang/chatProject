@@ -49,6 +49,7 @@ import {
   applyProductionWorkOrderTransition,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
+  applyReviewKnowledgeIntakeSync,
   applyResearchPlaybookTaskActionQueue,
   applyWorkOrderLearningSync,
   applyValidationExperimentActionQueue,
@@ -952,6 +953,52 @@ const loadLearningImpactSnapshot = async (
       ...snapshot.workOrderOverrides,
       ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
     },
+  };
+};
+
+const loadReviewKnowledgeIntakeSyncSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    connectorJobs,
+    knowledgeInteractionRecords,
+    learningEntries,
+    projectPackages,
+    productionWorkOrders,
+    workflowOutboxItems,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'connector_jobs'),
+    repository.list(workspaceId, 'knowledge_interaction_records'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'production_work_orders'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    knowledgeInteractionRecords,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+    workflowOutboxItems,
   };
 };
 
@@ -2204,6 +2251,57 @@ const persistLearningImpactResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-learning-impact-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistReviewKnowledgeIntakeSyncResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyReviewKnowledgeIntakeSync>;
+  workspaceId: string;
+}) => {
+  const interactionRecord = result.patch.knowledgeInteractionRecords.find(
+    (record) => record.id === result.auditEvent.targetId,
+  );
+
+  if (!interactionRecord) {
+    throw new Error(`Knowledge interaction ${result.auditEvent.targetId} was not found in sync result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-review-knowledge-intake-sync-${interactionRecord.id}`,
+    idempotencyKey: `resource-batch:review-knowledge-intake-sync:${workspaceId}:${interactionRecord.id}`,
+    operation: '同步复盘知识包到知识平台',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-review-knowledge-intake-interaction-${interactionRecord.id}`,
+        'knowledge_interaction_records',
+        interactionRecord,
+        interactionRecord.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-review-knowledge-intake-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-review-knowledge-intake-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -4100,6 +4198,80 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'External scanner result failed.' }, 400);
+        }
+      }
+
+      const reviewKnowledgeIntakeSyncMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/review-knowledge-intake-sync$/,
+      );
+      if (reviewKnowledgeIntakeSyncMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          actor?: string;
+          targetSystem?: unknown;
+        }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = reviewKnowledgeIntakeSyncMatch[1];
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const snapshot = await loadReviewKnowledgeIntakeSyncSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+        const opportunity =
+          snapshot.opportunities.find((item) => item.relatedIdeaIds.includes(body.ideaId!)) ??
+          snapshot.opportunities.find((item) => item.channelIds.includes(idea?.sourceChannelId ?? ''));
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        try {
+          const bundle = buildPostLaunchReviewBundle({
+            ideaId: body.ideaId,
+            snapshot,
+            targetSystem,
+          });
+          const result = applyReviewKnowledgeIntakeSync({
+            actor: body.actor ?? 'review-admin',
+            channelId: idea.sourceChannelId,
+            knowledgeIntakePackage: bundle.knowledgeIntakePackage,
+            knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
+            now: now(),
+            opportunityId: opportunity?.id,
+          });
+          const receipt = await persistReviewKnowledgeIntakeSyncResources({
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const updatedSnapshot = {
+            ...snapshot,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+            knowledgeInteractionRecords: result.patch.knowledgeInteractionRecords,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Review knowledge intake sync failed.' },
+            400,
+          );
         }
       }
 

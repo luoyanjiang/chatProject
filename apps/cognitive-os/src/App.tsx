@@ -258,6 +258,7 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyReviewKnowledgeIntakeSync,
   applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
@@ -3273,6 +3274,40 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleReviewKnowledgeIntakeSync = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'review_knowledge_intake_sync',
+        actor: 'review-admin',
+        ideaId: activeWorkflowIdea.id,
+        targetSystem: handoffTargetSystem,
+      })
+    ) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const result = applyReviewKnowledgeIntakeSync({
+      actor: 'review-admin',
+      channelId: selectedChannel.id,
+      knowledgeIntakePackage: effectiveReviewKnowledgeIntakePackage,
+      knowledgeInteractionRecords,
+      now,
+      opportunityId: activeWorkflowOpportunity?.id,
+    });
+
+    setKnowledgeInteractionRecords(result.patch.knowledgeInteractionRecords);
+    enqueueOutboxItems(result.outboxItems);
+    setLearningLoopImpactMessages((current) => ({
+      ...current,
+      [postLaunchReviewBundleKey]: result.idempotentReplay
+        ? '复盘知识包同步请求已存在，已跳转到知识素材网关。'
+        : `已提交复盘知识包同步请求：${effectiveReviewKnowledgeIntakePackage.id}`,
+    }));
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+  };
+
   const handleSubmitProject = () => {
     if (
       runBackendWorkflowCommand({
@@ -4299,6 +4334,7 @@ function App() {
               onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
               onPromoteAction={handlePromoteReviewAction}
               onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
+              onSyncKnowledgeIntake={handleReviewKnowledgeIntakeSync}
             />
           </>
         )}
@@ -8093,6 +8129,7 @@ function LearningLoopView({
   onOpenWorkOrders,
   onPromoteAction,
   onRefreshPostLaunchReview,
+  onSyncKnowledgeIntake,
 }: {
   analysisModel: PostLaunchAnalysisModel;
   knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
@@ -8108,6 +8145,7 @@ function LearningLoopView({
   onOpenWorkOrders: () => void;
   onPromoteAction: (actionId: string) => void;
   onRefreshPostLaunchReview: () => void;
+  onSyncKnowledgeIntake: () => void;
 }) {
   const metricTrackingCount = review.metricSignals.filter((signal) => signal.status === 'tracking').length;
   const statusTone: Record<LearningLoopReview['status'], 'neutral' | 'accent' | 'positive' | 'warn'> = {
@@ -8156,6 +8194,9 @@ function LearningLoopView({
           </button>
           <button className="secondary-action" onClick={onOpenKnowledge} type="button">
             查看知识素材
+          </button>
+          <button className="secondary-action" onClick={onSyncKnowledgeIntake} type="button">
+            同步复盘知识包
           </button>
         </div>
         <p className="notice-text">

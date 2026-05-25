@@ -90,6 +90,7 @@ POST /api/workspaces/:workspaceId/commands/project-approve
 POST /api/workspaces/:workspaceId/commands/work-order-transition
 POST /api/workspaces/:workspaceId/commands/learning-sync
 POST /api/workspaces/:workspaceId/commands/learning-impact
+POST /api/workspaces/:workspaceId/commands/review-knowledge-intake-sync
 POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 POST /api/workspaces/:workspaceId/channels/:channelId/messages

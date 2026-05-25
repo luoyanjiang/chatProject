@@ -7,9 +7,13 @@ import {
   buildChannelWorkspace,
   buildIdeaResearchDossier,
   buildLearningLoopReview,
+  buildPostLaunchAnalysisModel,
+  buildPostLaunchReviewSession,
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildProjectInitiationPackage,
+  buildProductionSystemStatusRecord,
+  buildReviewKnowledgeIntakePackage,
   buildWorkOrderLearningEntries,
   evaluateProjectQualityGate,
   transitionProductionWorkOrder,
@@ -29,6 +33,7 @@ import {
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyReviewKnowledgeIntakeSync,
   applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
@@ -1040,5 +1045,62 @@ describe('workflow commands', () => {
     });
     expect(applied.effects).toEqual([{ type: 'open_view', view: 'review' }]);
     expect(applied.outboxItems).toEqual([]);
+  });
+
+  it('queues review knowledge intake package sync as an outgoing knowledge interaction', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const learningEntries = buildWorkOrderLearningEntries(workOrders).map((entry) => ({
+      ...entry,
+      syncStatus: 'synced' as const,
+    }));
+    const review = buildLearningLoopReview(projectPackage, pipeline, learningEntries);
+    const statusRecord = buildProductionSystemStatusRecord(projectPackage, pipeline, undefined, workOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, statusRecord);
+    const reviewSession = buildPostLaunchReviewSession(projectPackage, analysis, review);
+    const intakePackage = buildReviewKnowledgeIntakePackage(reviewSession, analysis, learningEntries);
+
+    const result = applyReviewKnowledgeIntakeSync({
+      actor: 'review-admin',
+      channelId: idea.sourceChannelId,
+      knowledgeIntakePackage: intakePackage,
+      knowledgeInteractionRecords: [],
+      now: '2026-05-24T10:00:00.000Z',
+      opportunityId: 'opp-budget-roi',
+    });
+
+    expect(result.patch.knowledgeInteractionRecords[0]).toMatchObject({
+      direction: 'cognitive_os_to_knowledge',
+      knowledgeBaseRef: 'Knowledge OS',
+      opportunityId: 'opp-budget-roi',
+      sourceRefs: expect.arrayContaining([
+        `review-knowledge-intake:${intakePackage.id}`,
+        `review-session:${reviewSession.id}`,
+        `review-artifact:${intakePackage.artifacts[0].id}`,
+      ]),
+      status: 'proposed',
+      summary: expect.stringContaining('复盘知识包'),
+    });
+    expect(result.auditEvent).toMatchObject({
+      action: 'review_knowledge_intake.sync_requested',
+      targetType: 'KnowledgeInteractionRecord',
+    });
+    expect(result.effects).toEqual([{ type: 'open_view', view: 'knowledge' }]);
+    expect(result.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceType: 'KnowledgeInteractionRecord',
+      targetSystem: 'external-knowledge-base',
+      payload: expect.objectContaining({
+        artifactCount: intakePackage.artifacts.length,
+        knowledgeIntakePackageId: intakePackage.id,
+        targetKnowledgeBase: 'Knowledge OS',
+      }),
+    });
   });
 });

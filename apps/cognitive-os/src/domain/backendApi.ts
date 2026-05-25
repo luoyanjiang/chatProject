@@ -153,6 +153,12 @@ export type CognitiveOsBackendWorkflowCommand =
       targetSystem?: ProjectManagementTargetSystem;
     }
   | {
+      type: 'review_knowledge_intake_sync';
+      ideaId: string;
+      actor?: string;
+      targetSystem?: ProjectManagementTargetSystem;
+    }
+  | {
       type: 'knowledge_platform_callback';
       actor?: string;
       callback: KnowledgePlatformCallback;
@@ -582,6 +588,7 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
     work_order_transition: 'work-order-transition',
     learning_sync: 'learning-sync',
     learning_impact: 'learning-impact',
+    review_knowledge_intake_sync: 'review-knowledge-intake-sync',
     knowledge_platform_callback: 'knowledge-platform-callback',
     project_management_status_callback: 'project-management-status-callback',
   };
@@ -784,6 +791,14 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       actor: command.actor,
       callback: command.callback,
+    };
+  }
+
+  if (command.type === 'review_knowledge_intake_sync') {
+    return {
+      ideaId: command.ideaId,
+      actor: command.actor,
+      targetSystem: command.targetSystem,
     };
   }
 

@@ -5128,4 +5128,66 @@ describe('cognitive os backend service', () => {
     expect(resourceIdeas.find((item) => item.id === idea.id)?.status).toBe('Completed');
     expect(resourceSignals.some((signal) => signal.sourceRef.id.startsWith('learning-loop-'))).toBe(true);
   });
+
+  it('queues review knowledge intake sync through backend command resources when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const preparedSnapshot = {
+      ...snapshot,
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-review-intake-resource': preparedSnapshot,
+      },
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-review-intake-resource', preparedSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-intake-resource/commands/review-knowledge-intake-sync', {
+        actor: 'review-admin',
+        ideaId: idea.id,
+        targetSystem: 'generic',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string };
+      outboxItems: Array<{ kind: string; sourceType: string }>;
+      receipt: { status: string };
+    }>(response);
+    const resourceInteractions = await resourceRepository.list(
+      'ws-review-intake-resource',
+      'knowledge_interaction_records',
+    );
+    const resourceOutboxItems = await resourceRepository.list('ws-review-intake-resource', 'workflow_outbox_items');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.action).toBe('review_knowledge_intake.sync_requested');
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceType: 'KnowledgeInteractionRecord',
+    });
+    expect(payload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(resourceInteractions[0]).toMatchObject({
+      direction: 'cognitive_os_to_knowledge',
+      knowledgeBaseRef: 'Knowledge OS',
+      status: 'proposed',
+    });
+    expect(resourceOutboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
 });

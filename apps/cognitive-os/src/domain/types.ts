@@ -975,6 +975,7 @@ export interface AuditEvent {
     | 'learning.synced'
     | 'learning.impact_applied'
     | 'learning.action_promoted'
+    | 'review_knowledge_intake.sync_requested'
     | 'knowledge.callback_received'
     | 'project_management.status_callback_received';
   actor: string;

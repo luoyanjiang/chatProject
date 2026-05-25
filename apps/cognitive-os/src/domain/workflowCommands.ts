@@ -17,6 +17,7 @@ import {
   createKnowledgeSyncOutboxItem,
   createLearningSyncOutboxItem,
   createProjectHandoffOutboxItem,
+  createReviewKnowledgeIntakeSyncOutboxItem,
   createResearchPlaybookTaskAgentRunOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
@@ -51,6 +52,7 @@ import type {
   ProjectQualityGate,
   ProductionWorkOrder,
   ProductionWorkOrderTransition,
+  ReviewKnowledgeIntakePackage,
   Signal,
   WorkOrderLearningEntry,
 } from './types';
@@ -785,6 +787,89 @@ export function applyWorkOrderLearningSync({
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'knowledge' }],
     outboxItems: [createLearningSyncOutboxItem(result.item)],
+  };
+}
+
+const buildReviewKnowledgeIntakeInteractionId = (intakePackageId: string) =>
+  `knowledge-interaction-review-intake-${compactAuditIdPart(intakePackageId)}`;
+
+const buildReviewKnowledgeIntakeSourceRefs = (intakePackage: ReviewKnowledgeIntakePackage) =>
+  uniqueStrings([
+    `review-knowledge-intake:${intakePackage.id}`,
+    `review-session:${intakePackage.sourceReviewSessionId}`,
+    ...intakePackage.artifacts.map((artifact) => `review-artifact:${artifact.id}`),
+    ...intakePackage.artifacts.flatMap((artifact) => artifact.sourceRefs),
+  ]);
+
+export function applyReviewKnowledgeIntakeSync({
+  actor,
+  channelId,
+  knowledgeIntakePackage,
+  knowledgeInteractionRecords,
+  now = new Date(0).toISOString(),
+  opportunityId,
+}: {
+  actor: string;
+  channelId?: string;
+  knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+  now?: string;
+  opportunityId?: string;
+}): WorkflowCommandResult<{
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+}> {
+  const interactionId = buildReviewKnowledgeIntakeInteractionId(knowledgeIntakePackage.id);
+  const existingInteraction = knowledgeInteractionRecords.find((record) => record.id === interactionId);
+
+  if (existingInteraction) {
+    return {
+      patch: {
+        knowledgeInteractionRecords,
+      },
+      auditEvent: {
+        id: `audit-review-knowledge-intake-sync-replay-${compactAuditIdPart(knowledgeIntakePackage.id)}`,
+        action: 'review_knowledge_intake.sync_requested',
+        actor,
+        targetId: existingInteraction.id,
+        targetType: 'KnowledgeInteractionRecord',
+        summary: `${actor}重复提交复盘知识包同步请求，已按幂等规则复用既有记录：${knowledgeIntakePackage.id}`,
+        createdAt: now,
+      },
+      effects: [{ type: 'open_view', view: 'knowledge' }],
+      idempotentReplay: true,
+      outboxItems: [],
+    };
+  }
+
+  const interactionRecord: KnowledgeInteractionRecord = {
+    id: interactionId,
+    direction: 'cognitive_os_to_knowledge',
+    status: 'proposed',
+    summary: `复盘知识包 ${knowledgeIntakePackage.id} 待同步到 ${knowledgeIntakePackage.targetKnowledgeBase}：${knowledgeIntakePackage.artifacts.length} 条素材，${knowledgeIntakePackage.ontologyUpdates.length} 条本体更新。`,
+    channelId,
+    opportunityId,
+    knowledgeBaseRef: knowledgeIntakePackage.targetKnowledgeBase,
+    ontologyRefs: knowledgeIntakePackage.ontologyUpdates,
+    sourceRefs: buildReviewKnowledgeIntakeSourceRefs(knowledgeIntakePackage),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return {
+    patch: {
+      knowledgeInteractionRecords: upsertById(knowledgeInteractionRecords, interactionRecord),
+    },
+    auditEvent: {
+      id: `audit-review-knowledge-intake-sync-${compactAuditIdPart(knowledgeIntakePackage.id)}`,
+      action: 'review_knowledge_intake.sync_requested',
+      actor,
+      targetId: interactionRecord.id,
+      targetType: 'KnowledgeInteractionRecord',
+      summary: `${actor}提交复盘知识包到知识平台：${knowledgeIntakePackage.id}`,
+      createdAt: now,
+    },
+    effects: [{ type: 'open_view', view: 'knowledge' }],
+    outboxItems: [createReviewKnowledgeIntakeSyncOutboxItem(interactionRecord, knowledgeIntakePackage, now)],
   };
 }
 
