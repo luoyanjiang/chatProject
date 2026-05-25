@@ -62,6 +62,20 @@ describe('agent runtime', () => {
         'idea:idea-roi',
         'research-playbook:business-feasibility-deep-dive',
       ]),
+      outputSummary: expect.stringContaining('行业化 ROI 证明材料'),
+      researchArtifacts: [
+        expect.objectContaining({
+          evidenceRefs: expect.arrayContaining([
+            'idea:idea-roi',
+            'evidence:ev-1',
+            'knowledge:knowledge-budget-approval',
+          ]),
+          findings: expect.arrayContaining([expect.stringContaining('行业化 ROI 证明材料')]),
+          nextActions: expect.arrayContaining([expect.stringContaining('人工复核')]),
+          riskSignals: expect.arrayContaining([expect.stringContaining('风险')]),
+          title: '可行性调研：行业化 ROI 证明材料',
+        }),
+      ],
       status: 'succeeded',
       taskKind: 'idea_research',
     });

@@ -196,3 +196,44 @@ interface KnowledgeInteractionRecord {
 - 正式知识同步需要频道管理员或知识管理员确认。
 - 知识平台回调不能直接改业务状态，只能生成推荐、警报、行动项或质量门 blocker。
 - 所有交互必须进入 audit、outbox 或 worker run，便于追溯和重放。
+
+## 6. 外部扫描与 Agent Worker 边界
+
+外部信息扫描服务保持独立部署，不进入 Cognitive OS 主进程。Cognitive OS 只维护信息源、扫描任务、权限范围和回调收件箱；扫描服务负责抓取、去重、摘要、来源保留和初步结构化，然后把标准化结果回写。
+
+推荐链路：
+
+```text
+Cognitive OS external_scanner_jobs
+  -> External Scanner Service
+  -> POST /api/external-scanner/webhooks/results
+  -> ExternalInformationScanRun
+  -> Signal / CognitiveDiff / AgentRuntimeTask
+```
+
+Agent Worker 同样作为独立 worker 运行。它消费 `workflow_outbox_items` 中的 `agent_run` 任务，读取 Idea、Research Playbook、本体/知识上下文和外部扫描摘要，完成调研后只回写标准运行事实：
+
+```ts
+interface AgentRuntimeRun {
+  id: string;
+  taskKind: 'idea_research' | 'discussion_intervention' | 'production_work_order';
+  actor: string;
+  channelId?: string;
+  ideaId?: string;
+  inputRefs: string[];
+  outputRefs: string[];
+  outputSummary?: string;
+  researchArtifacts?: AgentRuntimeResearchArtifact[];
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+}
+```
+
+`AgentRuntimeResearchArtifact` 必须包含：
+
+- `findings`：调研结论，不能只给建议。
+- `evidenceRefs`：内部知识、外部扫描、频道讨论、项目数据等可追溯来源。
+- `riskSignals`：反证、失败模式或风险边界。
+- `nextActions`：可由人确认后进入行动队列的下一步。
+- `confidence`：给质量门评分使用。
+
+UI 只消费这些标准事实，不依赖 worker 在同进程内运行。调研产物进入 Idea 判断材料前，必须先经过质量门；未通过质量门的产物只能生成补证行动，不能直接进入立项依据。

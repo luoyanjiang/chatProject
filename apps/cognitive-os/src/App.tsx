@@ -179,11 +179,16 @@ import {
 } from './domain/opportunityRadar';
 import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
 import {
+  applyProjectManagementStatusCallback,
+  type ProjectManagementStatusCallback,
+} from './domain/projectManagementStatusCallback';
+import {
   buildResearchArtifactQualityScorecard,
   buildResearchPlaybookExecutionPlan,
   type ResearchPlaybookExecutionPlan,
   type ResearchPlaybookTask,
 } from './domain/researchPlaybooks';
+import { buildLocalIdeaResearchArtifact } from './domain/localAgentResearchArtifacts';
 import {
   buildValidationDossier,
   type ExperimentCard,
@@ -462,6 +467,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareTe
   ideas: Lightbulb,
   package: PackageCheck,
   handoff: GitBranch,
+  workOrders: ListChecks,
   review: RefreshCw,
   governance: ShieldCheck,
 };
@@ -1327,6 +1333,8 @@ function App() {
   const visibleConnectorJobRecords = connectorJobRecords.filter((record) => visibleConnectorJobIds.has(record.job.id));
   const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
+  const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
+  const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
 
   const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
     const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
@@ -1535,14 +1543,21 @@ function App() {
 
   const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
     setAuditEvents((current) => [event, ...current].slice(0, 8));
-    const shouldOpenPanel = options.openPanel ?? isAiEventPanelTriggerEvent(event);
-    if (!shouldOpenPanel) {
+
+    if (options.openPanel === true) {
+      setIsAiEventPanelOpen(true);
+      setIsAiEventPanelDismissed(false);
+      return;
+    }
+
+    const shouldNotify = isAiEventPanelTriggerEvent(event) && options.openPanel !== false;
+    if (!shouldNotify) {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       return;
     }
 
-    setIsAiEventPanelOpen(true);
+    setIsAiEventPanelOpen(false);
     setIsAiEventPanelDismissed(false);
   };
 
@@ -3057,6 +3072,11 @@ function App() {
 
     const now = new Date().toISOString();
     const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const researchArtifact = buildLocalIdeaResearchArtifact({
+      dossier: ideaResearchDossier,
+      idea: activeWorkflowIdea,
+      now,
+    });
     const localAgentRun: AgentRuntimeRun = {
       id: `agent-run-idea-research-${activeWorkflowIdea.id}-${compactNow}`,
       actor: 'AI 调研员',
@@ -3071,6 +3091,8 @@ function App() {
         ...activeWorkflowIdea.knowledgeLinks.map((knowledgeLink) => `knowledge:${knowledgeLink}`),
       ],
       outputRefs: [`idea-research-dossier:${ideaResearchDossier.id}`],
+      outputSummary: researchArtifact.summary,
+      researchArtifacts: [researchArtifact],
       riskLevel: 'L1',
       startedAt: now,
       status: 'succeeded',
@@ -3608,6 +3630,63 @@ function App() {
 
     const result = retryProjectManagementConnectorJob(job, 'connector-worker');
     setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
+    addAuditEvent(result.auditEvent);
+  };
+
+  const handleReceiveProjectManagementStatusCallback = () => {
+    const now = new Date().toISOString();
+    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const callback: ProjectManagementStatusCallback = {
+      id: `pm-status-${projectPackage.packageId}-${handoffTargetSystem}-${compactNow}`,
+      targetSystem: handoffTargetSystem,
+      projectPackageId: projectPackage.packageId,
+      externalProjectId: connectorReceipt?.externalProjectId ?? `${handoffTargetSystem}-${projectPackage.packageId}`,
+      status: 'needs_review',
+      summary: `${handoffTargetSystem} 项目已完成上线任务，等待复盘。`,
+      occurredAt: now,
+      externalItemStatuses: productionWorkOrders.map((workOrder) => ({
+        externalKey: workOrder.taskId,
+        externalId: connectorReceipt?.externalItemIds.find((item) => item.externalKey === workOrder.taskId)?.externalId,
+        status: 'done',
+      })),
+      externalDocumentIds: projectHandoff.documents.map((document) => ({
+        externalKey: document.externalKey,
+        externalId:
+          connectorReceipt?.externalDocumentIds.find((item) => item.externalKey === document.externalKey)?.externalId ??
+          `${handoffTargetSystem}-${document.externalKey}`,
+      })),
+    };
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'project_management_status_callback',
+        actor: 'project-management-webhook',
+        callback,
+      })
+    ) {
+      return;
+    }
+
+    const result = applyProjectManagementStatusCallback({
+      actor: 'project-management-webhook',
+      callback,
+      connectorJobs,
+      connectorRequests: {
+        ...connectorRequests,
+        [handoffStatusKey]: connectorRequest,
+      },
+      handoffStatuses,
+      ideaRows,
+      productionWorkOrders,
+      projectPackage,
+      workOrderOverrides,
+    });
+
+    setConnectorJobs(result.patch.connectorJobs);
+    setHandoffStatuses(result.patch.handoffStatuses);
+    setIdeaRows(result.patch.ideaRows);
+    setWorkOrderOverrides(result.patch.workOrderOverrides);
+    applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent);
   };
 
@@ -4269,6 +4348,7 @@ function App() {
               handoffTargetSystem={handoffTargetSystem}
               onFailConnectorJob={() => handleFailConnectorJob(handoffStatusKey)}
               onQueueConnectorJob={handleQueueConnectorJob}
+              onReceiveProjectStatusCallback={handleReceiveProjectManagementStatusCallback}
               onRetryConnectorJob={() => handleRetryConnectorJob(handoffStatusKey)}
               onRunConnectorJob={() => handleRunConnectorJob(handoffStatusKey)}
               onTargetSystemChange={setHandoffTargetSystem}
@@ -4356,7 +4436,24 @@ function App() {
         )}
       </main>
 
-      {aiEventPanelState.isVisible && (
+      {shouldShowAiEventToast && (
+        <button
+          aria-label="打开 AI 事件通知"
+          className="ai-event-toast"
+          onClick={() => {
+            setIsAiEventPanelOpen(true);
+            setIsAiEventPanelDismissed(false);
+          }}
+          type="button"
+        >
+          <Bot size={17} aria-hidden="true" />
+          <span>{aiEventPanelContext.sourceLabel}</span>
+          <strong>{aiEventPanelContext.primaryActionLabel}</strong>
+          <small>{aiEventPanelState.triggerCount} 个事件</small>
+        </button>
+      )}
+
+      {shouldShowAiEventDrawer && (
         <aside className="ai-event-drawer" aria-label="AI 事件面板">
           <AiRail
             selectedChannel={selectedChannel}
@@ -8443,6 +8540,7 @@ function PipelineView({
   handoffTargetSystem,
   onFailConnectorJob,
   onQueueConnectorJob,
+  onReceiveProjectStatusCallback,
   onRetryConnectorJob,
   onRunConnectorJob,
   onTargetSystemChange,
@@ -8460,6 +8558,7 @@ function PipelineView({
   handoffTargetSystem: ProjectManagementTargetSystem;
   onFailConnectorJob: () => void;
   onQueueConnectorJob: () => void;
+  onReceiveProjectStatusCallback: () => void;
   onRetryConnectorJob: () => void;
   onRunConnectorJob: () => void;
   onTargetSystemChange: (targetSystem: ProjectManagementTargetSystem) => void;
@@ -8676,6 +8775,14 @@ function PipelineView({
           </button>
           <button className="secondary-action" disabled={!canRetryJob} onClick={onRetryConnectorJob} type="button">
             重新排队
+          </button>
+          <button
+            className="secondary-action"
+            disabled={connectorJob?.status !== 'succeeded'}
+            onClick={onReceiveProjectStatusCallback}
+            type="button"
+          >
+            接收上线回写
           </button>
         </div>
       </div>

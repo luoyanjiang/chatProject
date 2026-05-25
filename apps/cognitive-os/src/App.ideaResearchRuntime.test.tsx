@@ -43,7 +43,22 @@ describe('App Idea research runtime', () => {
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        agentRuntimeRuns?: Array<{ ideaId?: string; inputRefs: string[]; outputRefs: string[]; status: string; taskKind: string }>;
+        agentRuntimeRuns?: Array<{
+          ideaId?: string;
+          inputRefs: string[];
+          outputRefs: string[];
+          outputSummary?: string;
+          researchArtifacts?: Array<{
+            confidence: number;
+            evidenceRefs: string[];
+            findings: string[];
+            nextActions: string[];
+            riskSignals: string[];
+            title: string;
+          }>;
+          status: string;
+          taskKind: string;
+        }>;
       };
       expect(saved.agentRuntimeRuns).toEqual(
         expect.arrayContaining([
@@ -51,6 +66,21 @@ describe('App Idea research runtime', () => {
             ideaId: idea.id,
             inputRefs: expect.arrayContaining([`idea:${idea.id}`]),
             outputRefs: expect.arrayContaining([expect.stringMatching(/^idea-research-dossier:/)]),
+            outputSummary: expect.stringContaining(idea.title),
+            researchArtifacts: [
+              expect.objectContaining({
+                confidence: expect.any(Number),
+                evidenceRefs: expect.arrayContaining([
+                  `idea:${idea.id}`,
+                  `evidence:${idea.evidence[0].id}`,
+                  `knowledge:${idea.knowledgeLinks[0]}`,
+                ]),
+                findings: expect.arrayContaining([expect.stringContaining(idea.title)]),
+                nextActions: expect.arrayContaining([expect.stringContaining('人工复核')]),
+                riskSignals: expect.arrayContaining([expect.stringContaining('风险')]),
+                title: `可行性调研：${idea.title}`,
+              }),
+            ],
             status: 'succeeded',
             taskKind: 'idea_research',
           }),

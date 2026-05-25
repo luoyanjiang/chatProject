@@ -89,6 +89,60 @@ const compactId = (value: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 96);
 
+const stripMessageNoise = (value: string) =>
+  value
+    .replace(/\s+/g, ' ')
+    .replace(/[.。…]+$/g, '')
+    .trim();
+
+const stripChannelPrefix = (value: string) => {
+  const normalized = stripMessageNoise(value);
+  const separatorIndex = normalized.indexOf('：');
+
+  if (separatorIndex <= 0) {
+    return normalized;
+  }
+
+  return normalized.slice(separatorIndex + 1).trim();
+};
+
+const extractQuotedIdeaTitle = (value: string) => {
+  const quoted = value.match(/「([^」]{4,48})」/);
+  if (quoted?.[1]) {
+    return stripMessageNoise(quoted[1]);
+  }
+
+  const asciiQuoted = value.match(/"([^"]{4,48})"/);
+  return asciiQuoted?.[1] ? stripMessageNoise(asciiQuoted[1]) : undefined;
+};
+
+const deriveIdeaTitleFromOpportunity = (opportunity: Opportunity) => {
+  const sourceText = [opportunity.title, opportunity.summary].join(' ');
+  const quotedTitle = extractQuotedIdeaTitle(sourceText);
+  if (quotedTitle) {
+    return quotedTitle;
+  }
+
+  const withoutChannelPrefix = stripChannelPrefix(opportunity.title);
+  return withoutChannelPrefix.length > 36 ? `${withoutChannelPrefix.slice(0, 36)}...` : withoutChannelPrefix;
+};
+
+const stripProposalLead = (value: string, ideaTitle: string) =>
+  stripChannelPrefix(value)
+    .replace(new RegExp(`^(我提议|建议|想法|idea|Idea)做?「${ideaTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}」[:：]?`), '')
+    .trim();
+
+const buildIdeaSummaryFromOpportunity = (opportunity: Opportunity, ideaTitle: string) => {
+  const coreSummary = stripProposalLead(opportunity.summary, ideaTitle);
+  const cleanSummary = coreSummary || stripChannelPrefix(opportunity.title);
+  const signalCount = opportunity.signalIds.length || opportunity.sourceRefs.length || 1;
+  const evidenceCount = opportunity.evidenceRefs.length;
+  const knowledgeCount = opportunity.ontologyRefs.length;
+  const riskHint = opportunity.riskLevel === 'L2' ? '存在跨频道或高风险依赖，需要管理员确认。' : '建议先完成可行性调研和人工复核。';
+
+  return `${cleanSummary} 基于 ${signalCount} 条信号、${evidenceCount} 条证据和 ${knowledgeCount} 个知识/本体引用生成，${riskHint}`;
+};
+
 const channelMatchesScope = (
   channelId: string,
   scope: OrganizationScope,
@@ -229,13 +283,14 @@ export function createIdeaFromOpportunity(
 ): IdeaRecord {
   const baseId = `idea-from-${compactId(opportunity.id)}`;
   const id = existingIdeas.some((idea) => idea.id === baseId) ? `${baseId}-${existingIdeas.length + 1}` : baseId;
+  const title = deriveIdeaTitleFromOpportunity(opportunity);
 
   return {
     id,
-    title: opportunity.title,
+    title,
     status: 'Enriched Idea',
     ownerName: opportunity.ownerRole,
-    summary: opportunity.summary,
+    summary: buildIdeaSummaryFromOpportunity(opportunity, title),
     sourceChannelId: opportunity.channelIds[0] ?? '',
     relatedTopicIds: opportunity.ontologyRefs.filter((ref) => ref.startsWith('topic-')),
     evidence: opportunity.evidenceRefs.map((ref, index) => ({
