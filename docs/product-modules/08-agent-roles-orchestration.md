@@ -116,6 +116,14 @@ interface AgentTrace {
 - 本地敏感材料预处理默认使用本地运行时，不配置远程 fallback，避免私有材料外发。
 - OpenAI-compatible provider 统一按 base URL + model + credential ref 适配；非兼容协议通过专用 adapter 接入。
 
+后端资源边界：
+
+- `agent_model_providers` 保存厂商 catalog、协议、默认 base URL、默认模型和能力标签。
+- `agent_model_routes` 保存每个 Agent 工作负载的 provider/model/fallback/credentialRef/policy。
+- `service_credentials` 只保存 `secretRef`、状态、scope 和 service account，不保存明文密钥。
+- `POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run` 用于测试路由；如果 secret 仍是引用未解析，返回 `not_configured + missingFields=["resolvedSecret"]`。
+- 模型资源写入和 dry-run 走企业 RBAC 的 `connector.config_validate` 权限，并写入 `audit_events`。
+
 ## 7. 治理规则
 
 - AI 不能读取用户无权限访问的频道内容。

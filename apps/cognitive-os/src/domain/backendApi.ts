@@ -16,6 +16,13 @@ import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type {
+  AgentModelDryRunRequest,
+  AgentModelDryRunResult,
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
+import type {
   AuditEvent,
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
@@ -389,6 +396,9 @@ export type CognitiveOsBackendResourceTableName =
   | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
   | 'agent_traces'
+  | 'agent_model_providers'
+  | 'agent_model_routes'
+  | 'service_credentials'
   | 'connector_configs'
   | 'connector_requests'
   | 'connector_jobs'
@@ -445,15 +455,21 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                   ? AgentRuntimeRun
                                                   : TableName extends 'agent_traces'
                                                     ? AgentTrace
-                                                    : TableName extends 'connector_configs'
-                                                      ? ProjectManagementConnectorConfig
-                                                      : TableName extends 'connector_requests'
-                                                        ? ProjectManagementConnectorRequest
-                                                        : TableName extends 'connector_jobs'
-                                                          ? ProjectManagementConnectorJob
-                                                          : TableName extends 'audit_events'
-                                                            ? AuditEvent
-                                                            : unknown;
+                                                    : TableName extends 'agent_model_providers'
+                                                      ? AgentModelProviderCatalogItem
+                                                      : TableName extends 'agent_model_routes'
+                                                        ? AgentModelRoute
+                                                        : TableName extends 'service_credentials'
+                                                          ? AgentModelServiceCredential
+                                                          : TableName extends 'connector_configs'
+                                                            ? ProjectManagementConnectorConfig
+                                                            : TableName extends 'connector_requests'
+                                                              ? ProjectManagementConnectorRequest
+                                                              : TableName extends 'connector_jobs'
+                                                                ? ProjectManagementConnectorJob
+                                                                : TableName extends 'audit_events'
+                                                                  ? AuditEvent
+                                                                  : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
@@ -552,6 +568,7 @@ export interface CognitiveOsBackendResourceApi {
     targetSystem: ProjectManagementTargetSystem,
   ) => Promise<CognitiveOsBackendPostLaunchReviewBundle>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
+  dryRunAgentModelRoute: (request: AgentModelDryRunRequest) => Promise<AgentModelDryRunResult>;
 }
 
 export type CognitiveOsApiMode =
@@ -632,6 +649,11 @@ const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(bas
 
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-model-routes/${encodeURIComponent(routeId)}/dry-run`;
 
 const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
@@ -1150,6 +1172,13 @@ export function createCognitiveOsBackendResourceApi(
         await fetchFn(planeConnectorValidatePath(options.baseUrl), {
           method: 'POST',
           ...writeJson(config),
+        }),
+      ),
+    dryRunAgentModelRoute: async (request) =>
+      readJson<AgentModelDryRunResult>(
+        await fetchFn(agentModelRouteDryRunPath(options.baseUrl, workspaceId, request.workload), {
+          method: 'POST',
+          ...writeJson(request),
         }),
       ),
   };

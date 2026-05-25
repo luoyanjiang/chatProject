@@ -10,6 +10,7 @@ import {
   markPostgresWorkflowOutboxFailure,
   type PostgresQueryClient,
 } from './postgresResourceRepository';
+import { createPgMigrationClient, type PostgresMigrationNodeClient } from './postgresMigrationNodeService';
 
 export interface PostgresWorkflowOutboxWorkerBatchOptions {
   client: PostgresQueryClient;
@@ -20,6 +21,12 @@ export interface PostgresWorkflowOutboxWorkerBatchOptions {
   limit: number;
   defaultOutcome?: WorkflowOutboxWorkerOutcome;
   outcomesByIdempotencyKey?: Record<string, WorkflowOutboxWorkerOutcome>;
+}
+
+export interface PostgresWorkflowOutboxWorkerCommandOptions
+  extends Omit<PostgresWorkflowOutboxWorkerBatchOptions, 'client'> {
+  connectClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
+  databaseUrl?: string;
 }
 
 const persistPostgresResourceRow = async <Row>({
@@ -126,4 +133,65 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
     items: persistedItems,
     run: persistedRun,
   };
+}
+
+export async function runPostgresWorkflowOutboxWorkerCommand({
+  connectClient = createPgMigrationClient,
+  databaseUrl = process.env.DATABASE_URL,
+  defaultOutcome,
+  limit = Number(process.env.OUTBOX_WORKER_LIMIT ?? 25),
+  now = new Date().toISOString(),
+  outcomesByIdempotencyKey,
+  tenantId = process.env.TENANT_ID ?? 'default',
+  workerId = process.env.OUTBOX_WORKER_ID ?? `outbox-worker-${process.pid}`,
+  workspaceId = process.env.WORKSPACE_ID ?? 'default',
+}: Partial<PostgresWorkflowOutboxWorkerCommandOptions> & {
+  tenantId?: string;
+  workerId?: string;
+  workspaceId?: string;
+} = {}): Promise<WorkflowOutboxWorkerBatchResult> {
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL is required to run the Postgres workflow outbox worker.');
+  }
+
+  const client = await connectClient(databaseUrl);
+
+  try {
+    return await runPostgresWorkflowOutboxWorkerBatch({
+      client,
+      defaultOutcome,
+      limit,
+      now,
+      outcomesByIdempotencyKey,
+      tenantId,
+      workerId,
+      workspaceId,
+    });
+  } finally {
+    await client.end?.();
+  }
+}
+
+const isMainModule = () => process.argv[1] && import.meta.url.endsWith(process.argv[1]);
+
+if (isMainModule()) {
+  runPostgresWorkflowOutboxWorkerCommand()
+    .then((result) => {
+      console.log(
+        JSON.stringify(
+          {
+            failedCount: result.run.failedCount,
+            processedCount: result.processedCount,
+            runId: result.run.id,
+            succeededCount: result.run.succeededCount,
+          },
+          null,
+          2,
+        ),
+      );
+    })
+    .catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : 'Postgres workflow outbox worker failed.');
+      process.exitCode = 1;
+    });
 }

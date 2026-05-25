@@ -304,8 +304,10 @@ export function buildAuditEventFromEnterpriseDecision(
   decision: EnterpriseAuthorizationDecision,
   now: string,
 ): AuditEvent {
+  const decisionLabel = decision.allowed ? 'allowed' : 'denied';
+
   return {
-    id: `audit-enterprise-permission-${decision.action.replace(/[^a-z0-9_-]/gi, '-')}-${decision.resource.id}`,
+    id: `audit-enterprise-permission-${decisionLabel}-${decision.action.replace(/[^a-z0-9_-]/gi, '-')}-${decision.resource.id}-${now.replace(/[^0-9]/g, '')}`,
     action: decision.allowed ? 'enterprise.permission_allowed' : 'enterprise.permission_denied',
     actor: decision.actorId,
     targetId: decision.resource.id,

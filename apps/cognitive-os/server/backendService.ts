@@ -66,6 +66,10 @@ import type { ExperimentCard } from '../src/domain/validationLab';
 import type { ResearchPlaybookTask } from '../src/domain/researchPlaybooks';
 import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
 import {
+  dryRunAgentModelRoute,
+  type AgentModelDryRunRequest,
+} from '../src/domain/agentModelSettings';
+import {
   buildChannelIdeaCandidate,
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
@@ -3133,6 +3137,20 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (
+    tableName === 'agent_model_providers' ||
+    tableName === 'agent_model_routes' ||
+    tableName === 'service_credentials'
+  ) {
+    return {
+      action: 'connector.config_validate',
+      resource: {
+        id: `${tableName.replace(/_/g, '-').replace(/s$/, '')}:${resourceId}`,
+        type: 'connector',
+      },
+    };
+  }
+
   return undefined;
 };
 
@@ -3244,6 +3262,22 @@ const enterpriseForbiddenResponse = (authorization: NonNullable<ReturnType<typeo
     },
     403,
   );
+
+const persistEnterpriseAuthorizationAuditEvent = async ({
+  authorization,
+  repository,
+  workspaceId,
+}: {
+  authorization?: ReturnType<typeof authorizeEnterpriseBackendAction>;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  if (!authorization) {
+    return;
+  }
+
+  await repository.upsert(workspaceId, 'audit_events', authorization.auditEvent);
+};
 
 const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
   jsonResponse(
@@ -3413,6 +3447,11 @@ export function createCognitiveOsBackendService(
         });
 
         if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
           return enterpriseForbiddenResponse(authorization);
         }
 
@@ -3498,11 +3537,21 @@ export function createCognitiveOsBackendService(
         });
 
         if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
           return enterpriseForbiddenResponse(authorization);
         }
 
         try {
           const resource = await deleteResourceRow(resourceRepository, workspaceId, tableName, resourceId);
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
 
           return resource ? jsonResponse({ resource }) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
         } catch (error) {
@@ -3540,6 +3589,11 @@ export function createCognitiveOsBackendService(
         });
 
         if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
           return enterpriseForbiddenResponse(authorization);
         }
 
@@ -3559,6 +3613,11 @@ export function createCognitiveOsBackendService(
             ...row,
             ...(rawResourceId && !bodyResourceId ? { id: resourceId } : {}),
           });
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
 
           return jsonResponse({ resource });
         } catch (error) {
@@ -3566,6 +3625,64 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: message }, message.includes('read-only') ? 409 : 400);
         }
+      }
+
+      const agentModelDryRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/agent-model-routes\/([^/]+)\/dry-run$/,
+      );
+      if (agentModelDryRunMatch && request.method === 'POST') {
+        const workspaceId = agentModelDryRunMatch[1];
+        const routeId = decodeURIComponent(agentModelDryRunMatch[2]);
+        const body = (await readJsonBody<Partial<AgentModelDryRunRequest>>(request)) ?? {};
+        const identity = readEnterpriseRequestIdentity(request, body);
+        const authorization = authorizeEnterpriseBackendAction({
+          action: 'connector.config_validate',
+          actor: identity.actor,
+          actorType: identity.actorType,
+          idempotencyKey: `agent-model:dry-run:${routeId}`,
+          now: now(),
+          options,
+          resource: {
+            id: `agent-model-route:${routeId}`,
+            type: 'connector',
+          },
+          sourceRefs: [`agent-model-route:${routeId}`],
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        const [providers, routes, credentials] = await Promise.all([
+          resourceRepository.list(workspaceId, 'agent_model_providers'),
+          resourceRepository.list(workspaceId, 'agent_model_routes'),
+          resourceRepository.list(workspaceId, 'service_credentials'),
+        ]);
+
+        const result = await dryRunAgentModelRoute({
+            credentials,
+            now: now(),
+            providers,
+            request: {
+              ...body,
+              actor: body.actor ?? identity.actor,
+              workload: routeId as AgentModelDryRunRequest['workload'],
+            },
+            routes,
+        });
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(result);
       }
 
       const channelListMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels$/);

@@ -127,9 +127,12 @@ import {
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
-  buildAgentModelProviderCatalog,
-  buildDefaultAgentModelRoutes,
+  dryRunAgentModelRoute,
   summarizeAgentModelProviderCatalog,
+  type AgentModelDryRunResult,
+  type AgentModelProviderCatalogItem,
+  type AgentModelRoute,
+  type AgentModelServiceCredential,
 } from './domain/agentModelSettings';
 import {
   applyGovernanceApprovalDecision,
@@ -658,6 +661,14 @@ function App() {
     useState<Record<string, ProjectManagementConnectorJob>>(initialSnapshot.connectorJobs);
   const [connectorRequests, setConnectorRequests] =
     useState<Record<string, ProjectManagementConnectorRequest>>(initialSnapshot.connectorRequests);
+  const [agentModelProviders, setAgentModelProviders] = useState<AgentModelProviderCatalogItem[]>(
+    initialSnapshot.agentModelProviders,
+  );
+  const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
+  const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
+    initialSnapshot.serviceCredentials,
+  );
+  const [agentModelDryRunResults, setAgentModelDryRunResults] = useState<Record<string, AgentModelDryRunResult>>({});
   const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
     initialSnapshot.backendWorkerCycles,
   );
@@ -726,6 +737,9 @@ function App() {
       setConnectorConfigs(snapshot.connectorConfigs);
       setConnectorJobs(snapshot.connectorJobs);
       setConnectorRequests(snapshot.connectorRequests);
+      setAgentModelProviders(snapshot.agentModelProviders);
+      setAgentModelRoutes(snapshot.agentModelRoutes);
+      setServiceCredentials(snapshot.serviceCredentials);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
       setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
@@ -875,6 +889,9 @@ function App() {
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      agentModelProviders,
+      agentModelRoutes,
+      serviceCredentials,
       backendWorkerCycles,
       backendResourceMutationReceipts,
       agentRuntimeRuns,
@@ -889,6 +906,9 @@ function App() {
     agentRuntimeRuns,
     activeChannelSmartLink,
     activeView,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
     auditEvents,
     channelIdeaCandidateStatuses,
     channelIdeaCandidateFeedbackCounts,
@@ -1318,6 +1338,9 @@ function App() {
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      agentModelProviders,
+      agentModelRoutes,
+      serviceCredentials,
       backendWorkerCycles,
       backendResourceMutationReceipts,
       agentRuntimeRuns,
@@ -3570,6 +3593,75 @@ function App() {
     });
   };
 
+  const handleAgentModelRouteChange = (nextRoute: AgentModelRoute) => {
+    setAgentModelRoutes((current) =>
+      current.map((route) => (route.id === nextRoute.id || route.agentWorkload === nextRoute.agentWorkload ? nextRoute : route)),
+    );
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .upsertResource('agent_model_routes', nextRoute, nextRoute.id)
+        .catch((error: unknown) => {
+          addAuditEvent(
+            createBackendResourceMutationFailureAuditEvent({
+              actor: 'Cognitive OS Client',
+              createdAt: new Date().toISOString(),
+              error,
+              operation: '更新 Agent 模型路由',
+              resourceId: nextRoute.id,
+              resourceTable: 'agent_model_routes',
+            }),
+            { openPanel: true },
+          );
+        });
+    }
+  };
+
+  const handleAgentModelRouteDryRun = (routeId: string) => {
+    const route = agentModelRoutes.find((item) => item.id === routeId || item.agentWorkload === routeId);
+    if (!route) {
+      return;
+    }
+
+    const applyResult = (result: AgentModelDryRunResult) => {
+      setAgentModelDryRunResults((current) => ({
+        ...current,
+        [route.id]: result,
+      }));
+    };
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .dryRunAgentModelRoute({
+          actor: 'platform-admin',
+          workload: route.agentWorkload,
+        })
+        .then(applyResult)
+        .catch((error: unknown) => {
+          applyResult({
+            checkedAt: new Date().toISOString(),
+            errorCode: 'FRONTEND_AGENT_MODEL_DRY_RUN_FAILED',
+            errorMessage: error instanceof Error ? error.message : 'Agent model dry-run failed.',
+            missingFields: [],
+            status: 'failed',
+            workload: route.agentWorkload,
+          });
+        });
+      return;
+    }
+
+    void dryRunAgentModelRoute({
+      credentials: serviceCredentials,
+      now: new Date().toISOString(),
+      providers: agentModelProviders,
+      request: {
+        actor: 'platform-admin',
+        workload: route.agentWorkload,
+      },
+      routes: agentModelRoutes,
+    }).then(applyResult);
+  };
+
   const handleWorkOrderTransition = (
     workOrderId: string,
     transition: 'approve' | 'start' | 'complete',
@@ -3957,6 +4049,9 @@ function App() {
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
     backendWorkerCycles,
     backendResourceMutationReceipts,
     agentRuntimeRuns,
@@ -4466,11 +4561,17 @@ function App() {
             apiMode={cognitiveOsApiMode}
             backendApiContract={backendApiContract}
             backendHealth={backendHealth}
+            agentModelDryRunResults={agentModelDryRunResults}
+            agentModelProviders={agentModelProviders}
+            agentModelRoutes={agentModelRoutes}
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
             channels={channelRows}
             planeValidationResult={planeValidationResult}
+            serviceCredentials={serviceCredentials}
             userChannelPreferences={userChannelPreferences}
+            onAgentModelRouteChange={handleAgentModelRouteChange}
+            onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
             onOpenOperations={() => openWorkspaceView('jobs')}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
@@ -9033,22 +9134,34 @@ function SettingsView({
   apiMode,
   backendApiContract,
   backendHealth,
+  agentModelDryRunResults,
+  agentModelProviders,
+  agentModelRoutes,
   channels,
   connectorConfigs,
   connectorDefinitions,
   planeValidationResult,
+  serviceCredentials,
   userChannelPreferences,
+  onAgentModelRouteChange,
+  onAgentModelRouteDryRun,
   onOpenOperations,
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
   backendApiContract?: CognitiveOsApiContract;
   backendHealth?: CognitiveOsBackendHealth;
+  agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
   planeValidationResult?: PlaneConnectorValidationResult;
+  serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onAgentModelRouteChange: (route: AgentModelRoute) => void;
+  onAgentModelRouteDryRun: (routeId: string) => void;
   onOpenOperations: () => void;
   onValidatePlaneConnector: () => void;
 }) {
@@ -9057,43 +9170,28 @@ function SettingsView({
   );
   const joinedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined);
   const followedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed);
-  const agentModelProviders = useMemo(() => buildAgentModelProviderCatalog(), []);
-  const defaultAgentModelRoutes = useMemo(() => buildDefaultAgentModelRoutes(), []);
   const agentModelProviderSummary = useMemo(
     () => summarizeAgentModelProviderCatalog(agentModelProviders),
     [agentModelProviders],
   );
-  const [agentModelDrafts, setAgentModelDrafts] = useState<Record<string, { model: string; providerId: string }>>(() =>
-    Object.fromEntries(
-      buildDefaultAgentModelRoutes().map((route) => [
-        route.agentWorkload,
-        {
-          model: route.model,
-          providerId: route.providerId,
-        },
-      ]),
-    ),
-  );
   const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
-  const updateAgentModelRoute = (agentWorkload: string, providerId: string) => {
+  const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
+  const updateAgentModelRoute = (route: AgentModelRoute, providerId: string) => {
     const provider = agentModelProviderById.get(providerId);
+    const credential = agentModelCredentialByProviderId.get(providerId);
 
-    setAgentModelDrafts((current) => ({
-      ...current,
-      [agentWorkload]: {
-        model: provider?.defaultModels[0] ?? current[agentWorkload]?.model ?? '',
-        providerId,
-      },
-    }));
+    onAgentModelRouteChange({
+      ...route,
+      credentialRef: credential?.secretRef ?? provider?.credentialHint ?? route.credentialRef,
+      model: provider?.defaultModels[0] ?? route.model,
+      providerId,
+    });
   };
-  const updateAgentModelRouteModel = (agentWorkload: string, model: string) => {
-    setAgentModelDrafts((current) => ({
-      ...current,
-      [agentWorkload]: {
-        model,
-        providerId: current[agentWorkload]?.providerId ?? 'openai',
-      },
-    }));
+  const updateAgentModelRouteModel = (route: AgentModelRoute, model: string) => {
+    onAgentModelRouteChange({
+      ...route,
+      model,
+    });
   };
 
   return (
@@ -9185,15 +9283,13 @@ function SettingsView({
           <span>敏感材料默认可切到本地模型</span>
         </div>
         <div className="agent-model-route-grid">
-          {defaultAgentModelRoutes.map((route) => {
-            const draft = agentModelDrafts[route.agentWorkload] ?? {
-              model: route.model,
-              providerId: route.providerId,
-            };
-            const provider = agentModelProviderById.get(draft.providerId) ?? agentModelProviders[0];
+          {agentModelRoutes.map((route) => {
+            const provider = agentModelProviderById.get(route.providerId) ?? agentModelProviders[0];
             const fallbackProvider = route.fallbackProviderId
               ? agentModelProviderById.get(route.fallbackProviderId)
               : undefined;
+            const credential = agentModelCredentialByProviderId.get(route.providerId);
+            const dryRun = agentModelDryRunResults[route.id];
 
             return (
               <article className="agent-model-route-card" key={route.agentWorkload}>
@@ -9211,8 +9307,8 @@ function SettingsView({
                     <span>模型厂商</span>
                     <select
                       aria-label={`${route.label}模型厂商`}
-                      onChange={(event) => updateAgentModelRoute(route.agentWorkload, event.target.value)}
-                      value={draft.providerId}
+                      onChange={(event) => updateAgentModelRoute(route, event.target.value)}
+                      value={route.providerId}
                     >
                       <optgroup label="远程托管">
                         {agentModelProviders
@@ -9238,8 +9334,8 @@ function SettingsView({
                     <span>默认模型</span>
                     <select
                       aria-label={`${route.label}默认模型`}
-                      onChange={(event) => updateAgentModelRouteModel(route.agentWorkload, event.target.value)}
-                      value={draft.model}
+                      onChange={(event) => updateAgentModelRouteModel(route, event.target.value)}
+                      value={route.model}
                     >
                       {provider.defaultModels.map((model) => (
                         <option key={model} value={model}>
@@ -9253,13 +9349,22 @@ function SettingsView({
                   items={[
                     ['协议', provider.protocol],
                     ['Base URL', provider.defaultBaseUrl],
-                    ['Credential', provider.credentialHint],
+                    ['Credential', credential?.secretRef ?? route.credentialRef],
+                    ['Credential 状态', credential?.status ?? 'missing'],
                     ['Fallback', fallbackProvider ? `${fallbackProvider.displayName} · ${route.fallbackModel}` : '无，保留本地私有'],
                     ['敏感审批', route.policy.requiresApprovalForSensitiveData ? '需要审批' : '本地私有免外发'],
                     ['外发数据', route.policy.allowExternalData ? '允许，遵守权限与审批' : '禁止外发'],
+                    ['最近测试', dryRun ? `${dryRun.status} · ${dryRun.checkedAt}` : '未测试'],
                   ]}
                 />
                 <p className="agent-model-note">{provider.deploymentNote}</p>
+                {dryRun?.errorMessage && <p className="notice-text">{dryRun.errorMessage}</p>}
+                <div className="package-actions">
+                  <button className="secondary-action" onClick={() => onAgentModelRouteDryRun(route.id)} type="button">
+                    测试路由
+                  </button>
+                  {dryRun && <Badge tone={dryRun.status === 'ready' ? 'positive' : dryRun.status === 'failed' ? 'warn' : 'neutral'}>{dryRun.status}</Badge>}
+                </div>
               </article>
             );
           })}

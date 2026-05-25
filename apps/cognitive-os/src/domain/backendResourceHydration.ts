@@ -5,6 +5,11 @@ import type {
   CognitiveOsBackendWorkerOperations,
 } from './backendApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
   ActionItem,
@@ -48,6 +53,9 @@ export interface BackendResourceHydrationInput {
   productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
+  agentModelProviders?: AgentModelProviderCatalogItem[];
+  agentModelRoutes?: AgentModelRoute[];
+  serviceCredentials?: AgentModelServiceCredential[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   innovationOperations?: CognitiveOsBackendInnovationOperations;
   workerOperations?: CognitiveOsBackendWorkerOperations;
@@ -74,6 +82,9 @@ const resourceStartupTables = [
   'external_information_scan_runs',
   'connector_configs',
   'connector_requests',
+  'agent_model_providers',
+  'agent_model_routes',
+  'service_credentials',
   'backend_resource_mutation_receipts',
 ] as const satisfies CognitiveOsBackendResourceTableName[];
 
@@ -145,6 +156,9 @@ export async function loadBackendResourceHydrationInput(
     externalInformationScanRuns,
     connectorConfigs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
     backendResourceMutationReceipts,
   ] = resourceRows as [
     Channel[],
@@ -162,6 +176,9 @@ export async function loadBackendResourceHydrationInput(
     ExternalInformationScanRun[],
     ProjectManagementConnectorConfig[],
     ProjectManagementConnectorRequest[],
+    AgentModelProviderCatalogItem[],
+    AgentModelRoute[],
+    AgentModelServiceCredential[],
     BackendResourceMutationBatchReceipt[],
   ];
 
@@ -173,6 +190,9 @@ export async function loadBackendResourceHydrationInput(
     cognitiveDiffs,
     connectorConfigs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
     externalInformationScanRuns,
     externalInformationSources,
     externalScannerJobs,
@@ -204,6 +224,9 @@ export function hydrateSnapshotWithBackendResources(
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,
     connectorConfigs: buildConnectorConfigMap(snapshot, resources.connectorConfigs),
     connectorRequests: buildConnectorRequestMap(resources.connectorRequests) ?? snapshot.connectorRequests,
+    agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
+    agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
+    serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
     externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,
     externalScannerJobs: resources.externalScannerJobs ?? snapshot.externalScannerJobs,

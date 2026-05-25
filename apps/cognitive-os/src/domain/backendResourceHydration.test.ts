@@ -240,6 +240,9 @@ describe('backend resource hydration', () => {
           cognitive_diffs: snapshot.cognitiveDiffs,
           connector_configs: Object.values(snapshot.connectorConfigs),
           connector_requests: Object.values(snapshot.connectorRequests),
+          agent_model_providers: snapshot.agentModelProviders,
+          agent_model_routes: snapshot.agentModelRoutes,
+          service_credentials: snapshot.serviceCredentials,
           backend_resource_mutation_receipts: [resourceMutationReceipt],
           external_information_scan_runs: snapshot.externalInformationScanRuns,
           external_information_sources: snapshot.externalInformationSources,
@@ -316,6 +319,9 @@ describe('backend resource hydration', () => {
     expect(resources.knowledgeInteractionRecords).toEqual(snapshot.knowledgeInteractionRecords);
     expect(resources.knowledgeCandidates).toEqual(snapshot.knowledgeCandidates);
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
+    expect(resources.agentModelProviders).toEqual(snapshot.agentModelProviders);
+    expect(resources.agentModelRoutes).toEqual(snapshot.agentModelRoutes);
+    expect(resources.serviceCredentials).toEqual(snapshot.serviceCredentials);
     expect(
       (resources as { backendResourceMutationReceipts?: unknown[] }).backendResourceMutationReceipts,
     ).toEqual([resourceMutationReceipt]);
@@ -340,6 +346,9 @@ describe('backend resource hydration', () => {
       'external_information_scan_runs',
       'connector_configs',
       'connector_requests',
+      'agent_model_providers',
+      'agent_model_routes',
+      'service_credentials',
       'backend_resource_mutation_receipts',
     ]);
   });

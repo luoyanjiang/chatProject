@@ -28,6 +28,11 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
 
 export type BackendResourceWriteModel =
   | 'read_model'
@@ -97,6 +102,9 @@ export interface BackendResourceProjection {
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraces: AgentTrace[];
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
+  serviceCredentials: AgentModelServiceCredential[];
   auditEvents: AuditEvent[];
 }
 
@@ -134,6 +142,9 @@ export function projectBackendResources(
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     agentTraces,
+    agentModelProviders: snapshot.agentModelProviders,
+    agentModelRoutes: snapshot.agentModelRoutes,
+    serviceCredentials: snapshot.serviceCredentials,
     auditEvents: snapshot.auditEvents,
   };
 }
@@ -491,6 +502,44 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'append_only_audit',
       persistenceNote: '资源批次写入 receipt 记录幂等键、每个资源步骤状态、部分失败和跳过步骤，供后台运营追踪。',
+    },
+    {
+      key: 'agent_model_providers',
+      aggregateRoot: 'AgentModelProvider',
+      collectionName: 'agent_model_providers',
+      count: resources.agentModelProviders.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_model_providers',
+        detail: '/api/workspaces/:workspaceId/resources/agent_model_providers/:providerId',
+      },
+      writeModel: 'read_model',
+      persistenceNote: '模型厂商 catalog 是平台级默认配置，管理员可在后端资源层覆盖 provider 元数据。',
+    },
+    {
+      key: 'agent_model_routes',
+      aggregateRoot: 'AgentModelRoute',
+      collectionName: 'agent_model_routes',
+      count: resources.agentModelRoutes.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_model_routes',
+        detail: '/api/workspaces/:workspaceId/resources/agent_model_routes/:routeId',
+        update: '/api/workspaces/:workspaceId/resources/agent_model_routes/:routeId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'Agent 工作负载到模型厂商、模型名、fallback 和敏感数据策略的路由表，写入必须经集成管理员权限校验。',
+    },
+    {
+      key: 'service_credentials',
+      aggregateRoot: 'ServiceCredential',
+      collectionName: 'service_credentials',
+      count: resources.serviceCredentials.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/service_credentials',
+        detail: '/api/workspaces/:workspaceId/resources/service_credentials/:credentialId',
+        update: '/api/workspaces/:workspaceId/resources/service_credentials/:credentialId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '服务凭据只保存 secret ref、scope 和状态，不保存明文密钥。',
     },
     {
       key: 'audit_events',

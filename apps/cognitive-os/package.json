@@ -12,6 +12,7 @@
     "db:migrations:plan": "tsx server/postgresMigrationNodeService.ts plan",
     "db:migrate": "tsx server/postgresMigrationNodeService.ts apply",
     "db:seed:demo": "tsx server/postgresMigrationNodeService.ts seed-demo",
+    "worker:outbox:postgres": "tsx server/postgresWorkflowOutboxWorker.ts",
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "lint": "eslint .",

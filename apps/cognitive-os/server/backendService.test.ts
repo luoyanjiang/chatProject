@@ -557,6 +557,146 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
   });
 
+  it('serves agent model settings resources and dry-runs a route without plaintext secrets', async () => {
+    const service = createCognitiveOsBackendService({
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-models': createInitialCognitiveOsSnapshot('2026-05-25T18:42:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:42:00.000Z',
+    });
+
+    const [providers, routes, credentials, dryRun] = await Promise.all([
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/agent_model_providers')),
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/agent_model_routes')),
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/service_credentials')),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-agent-models/agent-model-routes/discussion/dry-run', {
+          actor: 'platform-admin',
+        }),
+      ),
+    ]);
+    const providerRows = await readJson<Array<{ id: string; kind: string }>>(providers);
+    const routeRows = await readJson<Array<{ id: string; credentialRef: string; providerId: string }>>(routes);
+    const credentialRows = await readJson<Array<{ id: string; secretRef: string; status: string }>>(credentials);
+    const dryRunPayload = await readJson<{
+      credentialRef: string;
+      missingFields: string[];
+      providerId: string;
+      status: string;
+    }>(dryRun);
+
+    expect(providerRows.map((provider) => provider.id)).toContain('openai');
+    expect(routeRows.find((route) => route.id === 'discussion')).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      providerId: 'openai',
+    });
+    expect(credentialRows.find((credential) => credential.id === 'llm-openai-api-key')).toMatchObject({
+      secretRef: 'secret://llm/openai-api-key',
+      status: 'reference_only',
+    });
+    expect(dryRunPayload).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: ['resolvedSecret'],
+      providerId: 'openai',
+      status: 'not_configured',
+    });
+    expect(JSON.stringify({ providerRows, routeRows, credentialRows, dryRunPayload })).not.toContain('sk-');
+  });
+
+  it('enforces enterprise RBAC before writing agent model settings resources', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-ordinary-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
+          {
+            id: 'rb-integration-admin',
+            principalId: 'integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-agent-model-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-model-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:45:00.000Z',
+    });
+    const patch = {
+      model: 'gpt-5.5',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/agent_model_routes/discussion', patch, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/agent_model_routes/discussion', patch, {
+        headers: {
+          'x-cognitive-os-actor': 'integration-admin',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { id: string; model: string } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/audit_events'),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:agent-model-route:discussion.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource).toMatchObject({
+      id: 'discussion',
+      model: 'gpt-5.5',
+    });
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('enforces enterprise RBAC before running normalized resource mutation batches when configured', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

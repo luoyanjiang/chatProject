@@ -48,6 +48,7 @@ CREATE TABLE resource_rows (
 - outbox worker：消费 `workflow_outbox_items`，支持 claim、retry、dead-letter。
 - Postgres outbox 持久化基线：`claimPostgresWorkflowOutboxItems()` 使用 tenant/workspace scope 和 `FOR UPDATE SKIP LOCKED` 把 due item 标记为 `running`；`markPostgresWorkflowOutboxFailure()` 原子递增 attempts，未耗尽时写入 `failed + nextAttemptAt`，耗尽时写入 `dead_letter + blockedReason=max_attempts_exceeded`；`markPostgresWorkflowOutboxDeadLetter()` 保留人工或策略触发的直接死信入口。
 - `runPostgresWorkflowOutboxWorkerBatch()` 是生产 outbox worker 的最小运行时入口：先 claim due rows，再执行 outbox batch，成功项写回 `succeeded`，失败项走 retry/dead-letter helper，并把 `WorkflowOutboxWorkerRun` 写入 `workflow_outbox_worker_runs`。
+- `npm run worker:outbox:postgres` 是可部署的单批次 worker 入口，读取 `DATABASE_URL`、`TENANT_ID`、`WORKSPACE_ID`、`OUTBOX_WORKER_ID`、`OUTBOX_WORKER_LIMIT`，执行后关闭 pg client 并输出批次摘要。
 - connector worker：执行 Jira/Plane/Generic/Feishu/Linear adapter。
 - scanner worker：独立服务，拉取 source/job 并回写 result。
 - knowledge relay：同步 intake 和 callback。

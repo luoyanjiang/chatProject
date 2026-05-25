@@ -1145,6 +1145,17 @@ describe('cognitive os backend api client', () => {
             idempotentReplay: true,
           });
         }
+        if (url.endsWith('/agent-model-routes/discussion/dry-run')) {
+          return jsonResponse({
+            checkedAt: '2026-05-21T12:12:00.000Z',
+            credentialRef: 'secret://llm/openai-api-key',
+            missingFields: ['resolvedSecret'],
+            model: 'gpt-5.4-mini',
+            providerId: 'openai',
+            status: 'not_configured',
+            workload: 'discussion',
+          });
+        }
         if (url.endsWith('/resources/channel_members')) {
           return jsonResponse(snapshot.channelMembers);
         }
@@ -1205,6 +1216,10 @@ describe('cognitive os backend api client', () => {
         },
       ],
     });
+    const agentModelDryRun = await resourceApi.dryRunAgentModelRoute({
+      actor: 'platform-admin',
+      workload: 'discussion',
+    });
 
     expect(channel).toMatchObject({ id: 'channel-sales' });
     expect(members.every((item) => item.channelId === 'channel-sales')).toBe(true);
@@ -1224,6 +1239,11 @@ describe('cognitive os backend api client', () => {
       status: 'succeeded',
       succeededCount: 1,
       idempotentReplay: true,
+    });
+    expect(agentModelDryRun).toMatchObject({
+      providerId: 'openai',
+      status: 'not_configured',
+      workload: 'discussion',
     });
     expect(requests).toEqual([
       {
@@ -1289,6 +1309,14 @@ describe('cognitive os backend api client', () => {
               },
             },
           ],
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/agent-model-routes/discussion/dry-run',
+        method: 'POST',
+        body: {
+          actor: 'platform-admin',
+          workload: 'discussion',
         },
       },
     ]);

@@ -14,6 +14,7 @@
 - 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
 - 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint，并支持 HMAC 签名校验。
 - 接收项目管理平台状态回写，把外部项目、任务、文档进度同步回 connector job、生产工单和复盘入口。
+- 提供 AI Agent 模型配置资源和 dry-run API，按工作负载管理 provider、route、credential ref 和敏感数据策略。
 - 可选使用文件型 workspace store，把原型状态持久化到本地 JSON 文件，便于后端服务重启后继续工作。
 
 ## 启动
@@ -48,6 +49,17 @@ TENANT_ID=tenant-acme
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
 
 `RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
+
+Postgres outbox worker 可单次执行一批 due items：
+
+```bash
+DATABASE_URL=postgres://user:password@host:5432/cognitive_os \
+TENANT_ID=tenant-acme \
+WORKSPACE_ID=default \
+OUTBOX_WORKER_ID=outbox-worker-1 \
+OUTBOX_WORKER_LIMIT=25 \
+npm run worker:outbox:postgres
+```
 
 前端默认仍使用 localStorage mock。要让前端走本机后端，在启动 Vite 时设置：
 
@@ -102,6 +114,10 @@ POST /api/workspaces/:workspaceId/channels/:channelId/messages
 GET  /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
 POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
 GET  /api/workspaces/:workspaceId/resources/external_scanner_jobs
+GET  /api/workspaces/:workspaceId/resources/agent_model_providers
+GET  /api/workspaces/:workspaceId/resources/agent_model_routes
+GET  /api/workspaces/:workspaceId/resources/service_credentials
+POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run
 POST /api/external-scanner/webhooks/results
 GET  /api/workflow-outbox?workspaceId=:workspaceId
 GET  /api/workflow-outbox/worker-runs?workspaceId=:workspaceId

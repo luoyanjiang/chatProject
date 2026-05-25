@@ -14,6 +14,8 @@ export type AgentModelWorkload =
   | 'idea_research'
   | 'project_planning'
   | 'local_private';
+export type AgentModelCredentialStatus = 'reference_only' | 'configured' | 'missing' | 'disabled';
+export type AgentModelDryRunStatus = 'ready' | 'not_configured' | 'blocked' | 'failed';
 
 export interface AgentModelProviderCatalogItem {
   id: string;
@@ -28,6 +30,7 @@ export interface AgentModelProviderCatalogItem {
 }
 
 export interface AgentModelRoute {
+  id: AgentModelWorkload;
   agentWorkload: AgentModelWorkload;
   label: string;
   providerId: string;
@@ -40,6 +43,48 @@ export interface AgentModelRoute {
     requiresApprovalForSensitiveData: boolean;
     maxOutputTokens: number;
   };
+}
+
+export interface AgentModelServiceCredential {
+  id: string;
+  providerId: string;
+  serviceAccountId: string;
+  secretRef: string;
+  status: AgentModelCredentialStatus;
+  scopes: AgentModelWorkload[];
+  createdAt?: string;
+  rotatedAt?: string;
+  metadata: {
+    allowExternalData: boolean;
+    providerKind: AgentModelProviderKind;
+  };
+}
+
+export interface AgentModelRouteRuntime {
+  credential: AgentModelServiceCredential;
+  provider: AgentModelProviderCatalogItem;
+  route: AgentModelRoute;
+}
+
+export interface AgentModelDryRunRequest {
+  actor?: string;
+  model?: string;
+  providerId?: string;
+  workload: AgentModelWorkload;
+}
+
+export interface AgentModelDryRunResult {
+  actor?: string;
+  baseUrl?: string;
+  checkedAt: string;
+  credentialRef?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  missingFields: string[];
+  model?: string;
+  providerId?: string;
+  status: AgentModelDryRunStatus;
+  workload: AgentModelWorkload;
 }
 
 export const buildAgentModelProviderCatalog = (): AgentModelProviderCatalogItem[] => [
@@ -135,6 +180,7 @@ export const buildAgentModelProviderCatalog = (): AgentModelProviderCatalogItem[
 
 export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
   {
+    id: 'discussion',
     agentWorkload: 'discussion',
     label: '频道讨论与即时插话',
     providerId: 'openai',
@@ -149,6 +195,7 @@ export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
     },
   },
   {
+    id: 'daily_summary',
     agentWorkload: 'daily_summary',
     label: 'Daily Diff 与每日洞察',
     providerId: 'google-gemini',
@@ -163,6 +210,7 @@ export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
     },
   },
   {
+    id: 'idea_research',
     agentWorkload: 'idea_research',
     label: 'Idea 可行性调研',
     providerId: 'anthropic',
@@ -177,6 +225,7 @@ export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
     },
   },
   {
+    id: 'project_planning',
     agentWorkload: 'project_planning',
     label: '立项包拆解与生产计划',
     providerId: 'openai',
@@ -191,6 +240,7 @@ export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
     },
   },
   {
+    id: 'local_private',
     agentWorkload: 'local_private',
     label: '本地敏感材料预处理',
     providerId: 'ollama',
@@ -203,6 +253,138 @@ export const buildDefaultAgentModelRoutes = (): AgentModelRoute[] => [
     },
   },
 ];
+
+const credentialIdFromSecretRef = (secretRef: string) => secretRef.replace(/^secret:\/\//, '').replace(/[^a-z0-9]+/gi, '-');
+
+export const buildDefaultAgentModelServiceCredentials = (): AgentModelServiceCredential[] =>
+  buildAgentModelProviderCatalog().map((provider) => ({
+    id: credentialIdFromSecretRef(provider.credentialHint),
+    metadata: {
+      allowExternalData: provider.kind === 'hosted',
+      providerKind: provider.kind,
+    },
+    providerId: provider.id,
+    scopes: buildDefaultAgentModelRoutes()
+      .filter((route) => route.providerId === provider.id || route.fallbackProviderId === provider.id)
+      .map((route) => route.agentWorkload),
+    secretRef: provider.credentialHint,
+    serviceAccountId: `llm-${provider.id}`,
+    status: provider.kind === 'local' ? 'configured' : 'reference_only',
+  }));
+
+export const resolveAgentModelRouteRuntime = ({
+  credentials,
+  providers,
+  routes,
+  workload,
+}: {
+  credentials: AgentModelServiceCredential[];
+  providers: AgentModelProviderCatalogItem[];
+  routes: AgentModelRoute[];
+  workload: AgentModelWorkload;
+}): AgentModelRouteRuntime => {
+  const route = routes.find((item) => item.id === workload || item.agentWorkload === workload);
+  if (!route) {
+    throw new Error(`Agent model route ${workload} was not found.`);
+  }
+
+  const provider = providers.find((item) => item.id === route.providerId);
+  if (!provider) {
+    throw new Error(`Agent model provider ${route.providerId} was not found.`);
+  }
+
+  const credential = credentials.find(
+    (item) => item.providerId === provider.id && item.secretRef === route.credentialRef,
+  );
+  if (!credential) {
+    throw new Error(`Agent model credential ${route.credentialRef} was not found.`);
+  }
+
+  return {
+    credential,
+    provider,
+    route,
+  };
+};
+
+export const dryRunAgentModelRoute = async ({
+  credentials,
+  now,
+  providers,
+  request,
+  routes,
+}: {
+  credentials: AgentModelServiceCredential[];
+  now: string;
+  providers: AgentModelProviderCatalogItem[];
+  request: AgentModelDryRunRequest;
+  routes: AgentModelRoute[];
+}): Promise<AgentModelDryRunResult> => {
+  try {
+    const baseRoute = routes.find(
+      (item) => item.id === request.workload || item.agentWorkload === request.workload,
+    );
+    if (!baseRoute) {
+      return {
+        actor: request.actor,
+        checkedAt: now,
+        errorCode: 'AGENT_MODEL_ROUTE_NOT_FOUND',
+        errorMessage: `Agent model route ${request.workload} was not found.`,
+        missingFields: ['route'],
+        status: 'blocked',
+        workload: request.workload,
+      };
+    }
+    const route: AgentModelRoute = {
+      ...baseRoute,
+      model: request.model ?? baseRoute.model,
+      providerId: request.providerId ?? baseRoute.providerId,
+    };
+    const provider = providers.find((item) => item.id === route.providerId);
+    if (!provider) {
+      return {
+        actor: request.actor,
+        checkedAt: now,
+        errorCode: 'AGENT_MODEL_PROVIDER_NOT_FOUND',
+        errorMessage: `Agent model provider ${route.providerId} was not found.`,
+        missingFields: ['provider'],
+        model: route.model,
+        providerId: route.providerId,
+        status: 'blocked',
+        workload: route.agentWorkload,
+      };
+    }
+    const credential =
+      credentials.find((item) => item.providerId === provider.id && item.secretRef === route.credentialRef) ??
+      credentials.find((item) => item.providerId === provider.id);
+    const missingFields = [
+      ...(credential ? [] : ['credential']),
+      ...(credential && credential.status !== 'configured' ? ['resolvedSecret'] : []),
+    ];
+
+    return {
+      actor: request.actor,
+      baseUrl: provider.defaultBaseUrl,
+      checkedAt: now,
+      credentialRef: credential?.secretRef ?? route.credentialRef,
+      missingFields,
+      model: route.model,
+      providerId: provider.id,
+      status: missingFields.length > 0 ? 'not_configured' : 'ready',
+      workload: route.agentWorkload,
+    };
+  } catch (error) {
+    return {
+      actor: request.actor,
+      checkedAt: now,
+      errorCode: 'AGENT_MODEL_DRY_RUN_FAILED',
+      errorMessage: error instanceof Error ? error.message : 'Agent model dry-run failed.',
+      missingFields: [],
+      status: 'failed',
+      workload: request.workload,
+    };
+  }
+};
 
 export const summarizeAgentModelProviderCatalog = (catalog: AgentModelProviderCatalogItem[]) => ({
   hostedCount: catalog.filter((provider) => provider.kind === 'hosted').length,

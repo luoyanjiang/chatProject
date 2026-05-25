@@ -21,6 +21,14 @@ import {
 import { buildKnowledgeCandidates } from './selectors';
 import type { UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import {
+  buildAgentModelProviderCatalog,
+  buildDefaultAgentModelRoutes,
+  buildDefaultAgentModelServiceCredentials,
+  type AgentModelProviderCatalogItem,
+  type AgentModelRoute,
+  type AgentModelServiceCredential,
+} from './agentModelSettings';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
@@ -112,6 +120,9 @@ export interface CognitiveOsSnapshot {
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
+  serviceCredentials: AgentModelServiceCredential[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
@@ -356,6 +367,9 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorConfigs: defaultConnectorConfigs,
     connectorJobs: {},
     connectorRequests: {},
+    agentModelProviders: buildAgentModelProviderCatalog(),
+    agentModelRoutes: buildDefaultAgentModelRoutes(),
+    serviceCredentials: buildDefaultAgentModelServiceCredentials(),
     backendWorkerCycles: [],
     backendResourceMutationReceipts: [],
     agentRuntimeRuns: [],
@@ -430,6 +444,9 @@ export function normalizeCognitiveOsSnapshot(
     },
     connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
     connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
+    agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+    agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
+    serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(
       input.backendResourceMutationReceipts,

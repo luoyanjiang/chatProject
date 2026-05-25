@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowOutboxItem } from '../src/domain/workflowOutbox';
-import { runPostgresWorkflowOutboxWorkerBatch } from './postgresWorkflowOutboxWorker';
+import {
+  runPostgresWorkflowOutboxWorkerBatch,
+  runPostgresWorkflowOutboxWorkerCommand,
+} from './postgresWorkflowOutboxWorker';
 import type { PostgresQueryClient } from './postgresResourceRepository';
 
 class RecordingPostgresClient implements PostgresQueryClient {
   calls: Array<{ sql: string; params: unknown[] }> = [];
+  closed = false;
   rows: unknown[][] = [];
 
   async query<Row = unknown>(sql: string, params: unknown[] = []) {
@@ -13,6 +17,10 @@ class RecordingPostgresClient implements PostgresQueryClient {
     return {
       rows: (this.rows.shift() ?? []) as Row[],
     };
+  }
+
+  async end() {
+    this.closed = true;
   }
 }
 
@@ -114,5 +122,58 @@ describe('Postgres workflow outbox worker', () => {
       'worker-run-2026-05-25T13-05-00-000Z',
     ]);
     expect((client.calls[3].params[4] as { failedCount: number }).failedCount).toBe(1);
+  });
+
+  it('runs a one-shot CLI command with env-like options and closes the Postgres client', async () => {
+    const now = '2026-05-25T13:15:00.000Z';
+    const claim = {
+      ...buildOutboxItem('outbox-cli', 'running'),
+      claimedAt: now,
+      claimedBy: 'worker-cli',
+    };
+    const persisted = {
+      ...claim,
+      status: 'succeeded' as const,
+      completedAt: now,
+      updatedAt: now,
+    };
+    const client = new RecordingPostgresClient();
+    client.rows.push([{ row_data: claim }], [{ row_data: persisted }], []);
+    const connectedUrls: string[] = [];
+
+    const result = await runPostgresWorkflowOutboxWorkerCommand({
+      connectClient: async (databaseUrl) => {
+        connectedUrls.push(databaseUrl);
+
+        return client;
+      },
+      databaseUrl: 'postgres://cognitive-os.local/outbox',
+      limit: 5,
+      now,
+      tenantId: 'tenant-acme',
+      workerId: 'worker-cli',
+      workspaceId: 'ws-prod',
+    });
+
+    expect(connectedUrls).toEqual(['postgres://cognitive-os.local/outbox']);
+    expect(result.processedCount).toBe(1);
+    expect(result.run).toMatchObject({
+      id: 'worker-run-2026-05-25T13-15-00-000Z',
+      succeededCount: 1,
+      triggeredBy: 'worker-cli',
+    });
+    expect(client.closed).toBe(true);
+  });
+
+  it('fails the CLI command clearly when DATABASE_URL is missing', async () => {
+    await expect(
+      runPostgresWorkflowOutboxWorkerCommand({
+        databaseUrl: '',
+        now: '2026-05-25T13:15:00.000Z',
+        tenantId: 'tenant-acme',
+        workerId: 'worker-cli',
+        workspaceId: 'ws-prod',
+      }),
+    ).rejects.toThrow('DATABASE_URL is required to run the Postgres workflow outbox worker.');
   });
 });

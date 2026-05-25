@@ -40,6 +40,11 @@ import type {
 } from '../src/domain/types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 import type { WorkspaceStore } from './workspaceStore';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from '../src/domain/agentModelSettings';
 
 export const resourceTableNames = [
   'channels',
@@ -67,6 +72,9 @@ export const resourceTableNames = [
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
   'agent_traces',
+  'agent_model_providers',
+  'agent_model_routes',
+  'service_credentials',
   'connector_configs',
   'connector_requests',
   'connector_jobs',
@@ -101,6 +109,9 @@ export type ResourceRowByTable = {
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
   agent_traces: AgentTrace;
+  agent_model_providers: AgentModelProviderCatalogItem;
+  agent_model_routes: AgentModelRoute;
+  service_credentials: AgentModelServiceCredential;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
   connector_jobs: ProjectManagementConnectorJob;
@@ -338,6 +349,9 @@ export function buildResourceDatabaseFromSnapshot({
       workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
       agent_runtime_runs: toTable('agent_runtime_runs', resources.agentRuntimeRuns),
       agent_traces: toTable('agent_traces', resources.agentTraces),
+      agent_model_providers: toTable('agent_model_providers', resources.agentModelProviders),
+      agent_model_routes: toTable('agent_model_routes', resources.agentModelRoutes),
+      service_credentials: toTable('service_credentials', resources.serviceCredentials),
     },
   };
 }
@@ -370,6 +384,27 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: AgentRuntimeRun[]) => ({
       ...snapshot,
       agentRuntimeRuns: rows,
+    }),
+  },
+  agent_model_providers: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentModelProviders,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelProviderCatalogItem[]) => ({
+      ...snapshot,
+      agentModelProviders: rows,
+    }),
+  },
+  agent_model_routes: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentModelRoutes,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelRoute[]) => ({
+      ...snapshot,
+      agentModelRoutes: rows,
+    }),
+  },
+  service_credentials: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.serviceCredentials,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelServiceCredential[]) => ({
+      ...snapshot,
+      serviceCredentials: rows,
     }),
   },
   channel_members: {
