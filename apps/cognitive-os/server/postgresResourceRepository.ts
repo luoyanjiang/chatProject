@@ -23,6 +23,17 @@ export interface PostgresProductionMigration {
   sql: string;
 }
 
+export interface PostgresProductionMigrationRunOptions {
+  client: PostgresQueryClient;
+  migrations?: PostgresProductionMigration[];
+  now: string;
+}
+
+export interface PostgresProductionMigrationRunResult {
+  appliedIds: PostgresProductionMigration['id'][];
+  skippedIds: PostgresProductionMigration['id'][];
+}
+
 export interface PostgresResourceRepositoryOptions {
   client: PostgresQueryClient;
   tenantId?: string;
@@ -143,6 +154,57 @@ CREATE TABLE IF NOT EXISTS service_credentials (
 `.trim(),
     },
   ];
+}
+
+export async function runPostgresProductionMigrations({
+  client,
+  migrations = buildPostgresProductionMigrations(),
+  now,
+}: PostgresProductionMigrationRunOptions): Promise<PostgresProductionMigrationRunResult> {
+  await client.query(`
+CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations (
+  migration_id text PRIMARY KEY,
+  description text NOT NULL,
+  applied_at timestamptz NOT NULL
+)
+  `.trim());
+
+  const appliedRows = await client.query<{ migration_id: PostgresProductionMigration['id'] }>(`
+SELECT migration_id
+FROM cognitive_os_schema_migrations
+ORDER BY migration_id
+  `.trim());
+  const alreadyApplied = new Set(appliedRows.rows.map((row) => row.migration_id));
+  const result: PostgresProductionMigrationRunResult = {
+    appliedIds: [],
+    skippedIds: [],
+  };
+
+  for (const migration of migrations) {
+    if (alreadyApplied.has(migration.id)) {
+      result.skippedIds.push(migration.id);
+      continue;
+    }
+
+    try {
+      await client.query('BEGIN');
+      await client.query(migration.sql);
+      await client.query(
+        `
+INSERT INTO cognitive_os_schema_migrations (migration_id, description, applied_at)
+VALUES ($1, $2, $3::timestamptz)
+        `.trim(),
+        [migration.id, migration.description, now],
+      );
+      await client.query('COMMIT');
+      result.appliedIds.push(migration.id);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  }
+
+  return result;
 }
 
 const rowData = <Row>(row: { row_data?: Row; rowData?: Row }) => row.row_data ?? row.rowData;

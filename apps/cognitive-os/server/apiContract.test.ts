@@ -53,7 +53,7 @@ describe('api contract generation', () => {
         }),
         expect.objectContaining({
           capability: 'postgres-persistence',
-          status: 'migration_skeleton_ready',
+          status: 'migration_runner_ready',
           docPath: 'docs/production-persistence-deployment-design.md',
         }),
       ]),

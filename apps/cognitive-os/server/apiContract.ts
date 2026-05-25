@@ -15,6 +15,7 @@ export type ProductionContractStatus =
   | 'contract_ready'
   | 'reference_adapter_ready'
   | 'migration_skeleton_ready'
+  | 'migration_runner_ready'
   | 'design_ready';
 
 export interface CognitiveOsProductionContract {
@@ -69,10 +70,10 @@ const productionContracts: CognitiveOsProductionContract[] = [
   },
   {
     capability: 'postgres-persistence',
-    status: 'migration_skeleton_ready',
+    status: 'migration_runner_ready',
     docPath: 'docs/production-persistence-deployment-design.md',
     ownerSystem: 'cognitive-os',
-    handoffSummary: 'Postgres resource row repository, operational migrations, and queue claim/dead-letter SQL are defined.',
+    handoffSummary: 'Postgres resource row repository, migration runner, and queue claim/dead-letter SQL are defined.',
   },
 ];
 

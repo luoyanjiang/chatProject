@@ -27,6 +27,13 @@ CREATE TABLE resource_rows (
 
 同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`knowledge_interaction_records`、`role_bindings`、`service_credentials`。
 
+迁移执行：
+
+- `buildPostgresProductionMigrations()` 生成生产迁移 SQL。
+- `runPostgresProductionMigrations()` 使用 `cognitive_os_schema_migrations` ledger 跳过已应用迁移。
+- 每条 pending migration 独立事务执行，失败时 rollback 并保留已完成迁移记录。
+- `/api/health` 暴露迁移清单，API contract 中 `postgres-persistence` 状态为 `migration_runner_ready`。
+
 ## 3. 租户隔离
 
 - 所有表带 `tenant_id`、`workspace_id`。
@@ -63,4 +70,4 @@ observability-stack
 - knowledge callback signature failure
 - tenant scope violation
 - worker cycle 延迟超过阈值
-- Postgres migration 未完成
+- Postgres migration ledger 异常或 pending 时间超过部署窗口

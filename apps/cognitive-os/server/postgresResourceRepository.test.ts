@@ -4,6 +4,7 @@ import {
   buildPostgresProductionMigrations,
   claimPostgresWorkflowOutboxItems,
   markPostgresWorkflowOutboxDeadLetter,
+  runPostgresProductionMigrations,
   type PostgresQueryClient,
 } from './postgresResourceRepository';
 import type { Channel } from '../src/domain/types';
@@ -35,6 +36,28 @@ describe('Postgres resource repository', () => {
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS connector_jobs');
     expect(migrations[2].sql).toContain('CREATE TABLE IF NOT EXISTS role_bindings');
     expect(migrations[2].sql).toContain('CREATE TABLE IF NOT EXISTS service_credentials');
+  });
+
+  it('applies pending production migrations through an idempotent schema migration ledger', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push([], [{ migration_id: '001_resource_rows' }]);
+
+    const result = await runPostgresProductionMigrations({
+      client,
+      now: '2026-05-25T13:00:00.000Z',
+    });
+
+    expect(result).toEqual({
+      appliedIds: ['002_operational_tables', '003_rbac_and_credentials'],
+      skippedIds: ['001_resource_rows'],
+    });
+    expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
+    expect(client.calls[1].sql).toContain('SELECT migration_id');
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(2);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(2);
+    expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
+    expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(2);
   });
 
   it('scopes list, get, upsert and delete by tenant and workspace', async () => {
