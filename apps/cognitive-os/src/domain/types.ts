@@ -1828,6 +1828,8 @@ export interface ProjectManagementConnectorReceipt {
   idempotencyKey: string;
   attempt: number;
   submittedAt: string;
+  requestedBy?: string;
+  serviceAccountId?: string;
   externalProjectId?: string;
   externalItemIds: Array<{
     externalKey: string;

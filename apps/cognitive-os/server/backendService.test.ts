@@ -6623,13 +6623,80 @@ describe('cognitive os backend service', () => {
         },
       ),
     );
-    const allowedPayload = await readJson<{ auditEvent: { actor: string }; job: { status: string } }>(allowed);
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      job: { receipt: { requestedBy?: string }; status: string };
+      receipt: { requestedBy?: string };
+    }>(allowed);
 
     expect(spoofed.status).toBe(403);
     expect(allowed.status).toBe(200);
     expect(allowedPayload.auditEvent.actor).toBe('user-integration-admin');
     expect(allowedPayload.job.status).toBe('succeeded');
+    expect(allowedPayload.job.receipt.requestedBy).toBe('user-integration-admin');
+    expect(allowedPayload.receipt.requestedBy).toBe('user-integration-admin');
     expect(endpoint.received).toHaveLength(1);
+  });
+
+  it('records request identity on direct connector run receipts', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:40:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'generic'),
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.run'],
+            id: 'rb-direct-connector-service',
+            principalId: 'svc-generic-connector',
+            principalType: 'service_account',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-direct-connector-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-connector-identity',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/connectors/generic/projects',
+        {
+          ...request,
+          actor: 'spoofed-connector-runner',
+          workspaceId: 'ws-direct-connector-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-generic-connector',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ requestedBy: string; serviceAccountId: string; status: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      requestedBy: 'svc-generic-connector',
+      serviceAccountId: 'svc-generic-connector',
+      status: 'accepted',
+    });
   });
 
   it('validates Plane connector configuration through the backend boundary', async () => {

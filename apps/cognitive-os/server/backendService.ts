@@ -3392,6 +3392,42 @@ const resolveCommandActor = ({
   return identity.actor ?? bodyActor ?? fallback;
 };
 
+const traceConnectorReceiptRequestIdentity = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  receipt,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  receipt: ProjectManagementConnectorReceipt;
+  request: Request;
+}): ProjectManagementConnectorReceipt => {
+  const requestedBy = resolveCommandActor({
+    authorization,
+    body,
+    fallback,
+    options,
+    request,
+  });
+  const serviceAccountId =
+    options.enterpriseAccess &&
+    authorization?.decision.allowed &&
+    authorization.decision.actorType === 'service_account'
+      ? authorization.decision.actorId
+      : undefined;
+
+  return {
+    ...receipt,
+    requestedBy,
+    ...(serviceAccountId ? { serviceAccountId } : {}),
+  };
+};
+
 const enterpriseResourceWriteTarget = (
   tableName: ResourceTableName,
   resourceId: string,
@@ -9178,10 +9214,19 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const receipt = await runGenericProjectManagementAdapter(body, {
+          ...options.genericConnector,
+          now,
+        });
+
         return jsonResponse(
-          await runGenericProjectManagementAdapter(body, {
-            ...options.genericConnector,
-            now,
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'generic-connector-runner',
+            options,
+            receipt,
+            request,
           }),
         );
       }
@@ -9216,10 +9261,19 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const receipt = await runPlaneProjectManagementAdapter(body, {
+          ...options.planeConnector,
+          now,
+        });
+
         return jsonResponse(
-          await runPlaneProjectManagementAdapter(body, {
-            ...options.planeConnector,
-            now,
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'plane-connector-runner',
+            options,
+            receipt,
+            request,
           }),
         );
       }
@@ -9267,7 +9321,18 @@ export function createCognitiveOsBackendService(
           resolver: options.secretResolver,
         });
 
-        return jsonResponse(await runJiraProjectManagementAdapter(body, materializedConfig.config));
+        const receipt = await runJiraProjectManagementAdapter(body, materializedConfig.config);
+
+        return jsonResponse(
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'jira-connector-runner',
+            options,
+            receipt,
+            request,
+          }),
+        );
       }
 
       const connectorRunMatch = pathname.match(/^\/api\/connector-jobs\/([^/]+)\/run$/);
@@ -9324,18 +9389,27 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Connector ${connectorRequest.targetSystem} is not implemented yet.` }, 501);
         }
 
+        const tracedReceipt = traceConnectorReceiptRequestIdentity({
+          authorization,
+          body,
+          fallback: 'backend-connector-worker',
+          options,
+          receipt,
+          request,
+        });
+
         const result = applyConnectorJobResultToSnapshot({
           actor,
           job,
           jobKey,
           now: now(),
-          receipt,
+          receipt: tracedReceipt,
           snapshot,
         });
 
         try {
           const resourceReceipt = await persistConnectorJobRunResources({
-            connectorReceipt: receipt,
+            connectorReceipt: tracedReceipt,
             repository: resourceRepository,
             result,
             snapshot,
@@ -9345,7 +9419,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({
             snapshot: result.snapshot,
             job: result.job,
-            receipt,
+            receipt: tracedReceipt,
             auditEvent: result.auditEvent,
             resourceReceipt,
           });
