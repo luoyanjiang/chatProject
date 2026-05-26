@@ -6580,6 +6580,33 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Action ${body.actionId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.decide',
+          body,
+          idempotencyKey: `action-decision:${body.actionId}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: action.id,
+            type: 'approval',
+          },
+          sourceRefs: [`action:${action.id}`, ...(body.channelId ? [`channel:${body.channelId}`] : [])],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const actor = body.actor ?? 'channel-admin';
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'high_risk_action_decision',
@@ -6654,6 +6681,38 @@ export function createCognitiveOsBackendService(
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `validation-experiment-action-queue:${body.ideaId}:${body.card.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `validation-experiment:${body.card.id}`,
+            ...(body.card.dossierId ? [`validation-dossier:${body.card.dossierId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const commandNow = now();
@@ -6745,6 +6804,38 @@ export function createCognitiveOsBackendService(
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `research-playbook-task-action-queue:${body.ideaId}:${body.task.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `research-playbook-task:${body.task.id}`,
+            `research-playbook:${body.task.playbookId}`,
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const commandNow = now();
@@ -6974,6 +7065,34 @@ export function createCognitiveOsBackendService(
 
         if (!diff) {
           return jsonResponse({ error: `Daily Diff for ${body.actionId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.promote',
+          body,
+          idempotencyKey: `approved-action-idea-promotion:${body.actionId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: diff.channelId,
+            id: diff.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`action:${action.id}`, `cognitive-diff:${diff.id}`, `channel:${diff.channelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const result = applyApprovedActionIdeaPromotion({
@@ -7591,8 +7710,9 @@ export function createCognitiveOsBackendService(
         const workspaceId = workOrderTransitionMatch[1];
         const snapshot = await loadProductionWorkOrderTransitionSnapshot(resourceRepository, store, workspaceId);
         const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
+        const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
 
-        if (!workOrders) {
+        if (!workOrders || !projectPackage) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
@@ -7600,6 +7720,33 @@ export function createCognitiveOsBackendService(
 
         if (!workOrder) {
           return jsonResponse({ error: `Work order ${body.workOrderId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `work-order-transition:${body.workOrderId}:${body.transition}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${body.ideaId}`, `production-work-order:${body.workOrderId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const result = applyProductionWorkOrderTransition({
@@ -7670,6 +7817,33 @@ export function createCognitiveOsBackendService(
 
         if (!learningEntry) {
           return jsonResponse({ error: `Learning entry ${body.learningEntryId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `learning-sync:${body.learningEntryId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `learning-sync:${learningEntry.id}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: [`idea:${body.ideaId}`, `work-order-learning-entry:${learningEntry.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const result = applyWorkOrderLearningSync({

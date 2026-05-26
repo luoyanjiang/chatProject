@@ -665,8 +665,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
       capability: 'production',
       resources: ['actions', 'production_work_orders', 'work_order_learning_entries'],
       endpoints: [
-        'PATCH /api/workspaces/:workspaceId/actions/:actionId/decision',
-        'PATCH /api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition',
+        'POST /api/workspaces/:workspaceId/commands/action-decision',
+        'POST /api/workspaces/:workspaceId/commands/work-order-transition',
         'POST /api/workspaces/:workspaceId/commands/learning-sync',
       ],
       notes: ['高风险动作和生产工单通过 workflow command 写入，不允许 UI 直接改数据库状态。'],

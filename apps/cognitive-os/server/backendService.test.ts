@@ -6517,6 +6517,213 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.actions.find((item) => item.id === `action-${task.id}`)).toBeUndefined();
   });
 
+  it('enforces enterprise RBAC before action promotion and research task queue commands', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-rbac-idea-2026-05-25',
+      channelId: 'channel-sales',
+      confidence: 0.9,
+      evidenceCount: 9,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const promotionAction: ActionItem = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const validationCard = {
+      dossierId: 'validation-dossier-idea-roi',
+      hypothesisId: 'hyp-idea-roi-asm-2',
+      id: 'experiment-validation-dossier-idea-roi-rbac',
+      method: '围绕“预算审批阶段推进率”设计小范围试点。',
+      status: 'proposed',
+      successMetric: '预算审批阶段推进率',
+      title: '验证假设：销售能稳定记录审批结果',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-action-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+          {
+            id: 'rb-action-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-action-lifecycle-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+          {
+            id: 'rb-action-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-action-lifecycle-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-action-lifecycle-rbac': {
+            ...snapshot,
+            actions: [promotionAction, ...snapshot.actions],
+            cognitiveDiffs: [diff, ...snapshot.cognitiveDiffs],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:30:00.000Z',
+    });
+
+    const deniedDecision = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/action-decision', {
+        actionId: 'action-3',
+        actor: 'channel-admin',
+        channelId: 'channel-sales',
+        decision: 'approve',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedPromotion = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/approved-action-idea-promotion', {
+        actionId: promotionAction.id,
+        actor: '销售负责人',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedValidation = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        card: validationCard,
+        ideaId: idea.id,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedResearch = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedDecision = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/action-decision', {
+        actionId: 'action-3',
+        actor: 'channel-admin',
+        channelId: 'channel-sales',
+        decision: 'approve',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedPromotion = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/approved-action-idea-promotion', {
+        actionId: promotionAction.id,
+        actor: '销售负责人',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedValidation = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        card: validationCard,
+        ideaId: idea.id,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedResearch = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedDecisionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDecision);
+    const deniedPromotionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedPromotion);
+    const deniedValidationPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedValidation);
+    const deniedResearchPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedResearch);
+    const allowedDecisionPayload = await readJson<{ auditEvent: { action: string } }>(allowedDecision);
+    const allowedPromotionPayload = await readJson<{ auditEvent: { action: string } }>(allowedPromotion);
+    const allowedValidationPayload = await readJson<{ auditEvent: { action: string } }>(allowedValidation);
+    const allowedResearchPayload = await readJson<{ auditEvent: { action: string } }>(allowedResearch);
+
+    expect(deniedDecision.status).toBe(403);
+    expect(deniedDecisionPayload.authorizationDecision.reason).toBe(
+      'No role binding permits approval.decide on approval:action-3.',
+    );
+    expect(deniedPromotion.status).toBe(403);
+    expect(deniedPromotionPayload.authorizationDecision.reason).toBe(
+      'No role binding permits idea.promote on channel:channel-sales.',
+    );
+    expect(deniedValidation.status).toBe(403);
+    expect(deniedValidationPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(deniedResearch.status).toBe(403);
+    expect(deniedResearchPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(allowedDecision.status).toBe(200);
+    expect(allowedDecisionPayload.auditEvent.action).toBe('action.approved');
+    expect(allowedPromotion.status).toBe(200);
+    expect(allowedPromotionPayload.auditEvent.action).toBe('cognitive_diff.idea_created');
+    expect(allowedValidation.status).toBe(200);
+    expect(allowedValidationPayload.auditEvent.action).toBe('validation_experiment.action_queued');
+    expect(allowedResearch.status).toBe(200);
+    expect(allowedResearchPayload.auditEvent.action).toBe('research_playbook_task.action_queued');
+  });
+
   it('replays research playbook task queueing idempotently without duplicate writes', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
@@ -8791,6 +8998,156 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.learningEntryOverrides[learningEntry.id]).toBeUndefined();
     expect(legacySnapshot.workflowOutboxItems.find((item) => item.id === payload.outboxItems[0].id)).toBeUndefined();
     expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
+  });
+
+  it('enforces enterprise RBAC before production work order transitions and learning sync', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const runningWorkOrder = transitionProductionWorkOrder(readyWorkOrder!, 'start', 'ai-worker').item;
+    const completedWorkOrder = transitionProductionWorkOrder(runningWorkOrder, 'complete', 'ai-worker').item;
+    const learningEntry = buildWorkOrderLearningEntries([completedWorkOrder])[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-production-member-work-order',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-rbac',
+          },
+          {
+            id: 'rb-production-admin-work-order',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-work-order-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-rbac',
+          },
+          {
+            id: 'rb-production-member-learning',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-learning-sync-rbac',
+          },
+          {
+            id: 'rb-production-admin-learning',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-learning-sync-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-learning-sync-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-work-order-rbac': {
+            ...snapshot,
+            projectStatuses: {
+              [idea.id]: 'approved',
+            },
+          },
+          'ws-learning-sync-rbac': {
+            ...snapshot,
+            projectStatuses: {
+              [idea.id]: 'approved',
+            },
+            workOrderOverrides: {
+              [completedWorkOrder.id]: completedWorkOrder,
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T13:20:00.000Z',
+    });
+    const transitionBody = {
+      actor: 'ai-worker',
+      ideaId: idea.id,
+      transition: 'start',
+      workOrderId: readyWorkOrder!.id,
+    };
+    const learningBody = {
+      actor: 'knowledge-admin',
+      ideaId: idea.id,
+      learningEntryId: learningEntry.id,
+    };
+
+    const deniedTransition = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-order-rbac/commands/work-order-transition', transitionBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-sync-rbac/commands/learning-sync', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedTransition = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-order-rbac/commands/work-order-transition', transitionBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-sync-rbac/commands/learning-sync', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedTransitionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedTransition);
+    const deniedLearningPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedLearning);
+    const allowedTransitionPayload = await readJson<{ auditEvent: { action: string } }>(allowedTransition);
+    const allowedLearningPayload = await readJson<{ auditEvent: { action: string } }>(allowedLearning);
+
+    expect(deniedTransition.status).toBe(403);
+    expect(deniedTransitionPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(deniedLearning.status).toBe(403);
+    expect(deniedLearningPayload.authorizationDecision.reason).toBe(
+      `No role binding permits knowledge.sync on knowledge_interaction:learning-sync:${learningEntry.id}.`,
+    );
+    expect(allowedTransition.status).toBe(200);
+    expect(allowedTransitionPayload.auditEvent.action).toBe('work_order.started');
+    expect(allowedLearning.status).toBe(200);
+    expect(allowedLearningPayload.auditEvent.action).toBe('learning.synced');
   });
 
   it('applies learning impact through backend command resources when configured', async () => {

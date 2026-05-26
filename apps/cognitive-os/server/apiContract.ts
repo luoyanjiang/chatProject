@@ -108,6 +108,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
       {
         group: 'commands',
         endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/action-decision', summary: 'Approve or reject a governed ActionItem.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion', summary: 'Promote an approved Daily Diff action into an Idea candidate.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/validation-experiment-action-queue', summary: 'Queue a validation experiment card as a traceable ActionItem.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/research-playbook-task-action-queue', summary: 'Queue a research playbook task as a traceable ActionItem.' },
@@ -118,6 +119,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-submit', summary: 'Submit a project package.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-approve', summary: 'Approve a project package with approval governance.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/learning-sync', summary: 'Queue a production learning entry for knowledge platform sync.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/learning-impact', summary: 'Apply post-launch review impact back to ideas, opportunities, and signals.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/review-knowledge-intake-sync', summary: 'Queue a review knowledge intake package as an outgoing KnowledgeInteractionRecord and knowledge sync outbox item.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/knowledge-platform-callback', summary: 'Receive knowledge platform callbacks as auditable Signals and KnowledgeInteractionRecords.' },
