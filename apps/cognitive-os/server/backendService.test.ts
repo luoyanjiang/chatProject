@@ -29,6 +29,7 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/
 import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
+  ChannelMember,
   ChannelMessage,
   CognitiveDiff,
   KnowledgeInteractionRecord,
@@ -4094,6 +4095,68 @@ describe('cognitive os backend service', () => {
       status: 'succeeded',
     });
     expect(legacySnapshot.channelMembers.some((member) => member.id === invitedPayload.member.id)).toBe(false);
+  });
+
+  it('requires request identity to match invitation decision actor in enterprise mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:45:00.000Z');
+    const pendingMember: ChannelMember = {
+      id: 'member-growth-pending',
+      channelId: 'channel-sales',
+      name: '增长分析师',
+      kind: 'human',
+      role: '增长分析',
+      presence: 'offline',
+      invitationStatus: 'pending',
+      invitedAt: '2026-05-25T15:40:00.000Z',
+      invitedBy: 'member-sales-owner',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-invitation-decision-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-invitation-decision-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-invitation-decision-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-invitation-decision-rbac': {
+            ...snapshot,
+            channelMembers: [pendingMember, ...snapshot.channelMembers],
+          },
+        },
+      }),
+      now: () => '2026-05-25T15:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-invitation-decision-rbac/channels/channel-sales/invitations/${pendingMember.id}/decision`,
+        {
+          actorId: pendingMember.id,
+          decision: 'accept',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('Enterprise invitation decisions must be made by the request actor.');
   });
 
   it('persists channel member role updates through resource mutation batches when configured', async () => {

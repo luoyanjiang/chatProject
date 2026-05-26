@@ -5765,6 +5765,49 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
         }
 
+        const isSelfInvitationDecision =
+          body.actorId === member.id && (body.decision === 'accept' || body.decision === 'reject');
+
+        if (options.enterpriseAccess) {
+          const identity = readEnterpriseRequestIdentity(request, body, {
+            enterpriseRequired: true,
+          });
+
+          if (identity.actor !== body.actorId) {
+            return jsonResponse({ error: 'Enterprise invitation decisions must be made by the request actor.' }, 403);
+          }
+
+          if (!isSelfInvitationDecision) {
+            const authorization = await authorizeEnterpriseRequestAction({
+              action: 'channel.manage',
+              body,
+              idempotencyKey: `channel-invitation-decision:${channelId}:${memberId}:${body.decision}`,
+              now: now(),
+              options,
+              repository: resourceRepository,
+              request,
+              resource: {
+                channelId,
+                id: channelId,
+                type: 'channel',
+              },
+              sourceRefs: [`channel:${channelId}`, `channel-member:${memberId}`],
+              workspaceId,
+            });
+
+            if (authorization) {
+              await persistEnterpriseAuthorizationAuditEvent({
+                authorization,
+                repository: resourceRepository,
+                workspaceId: authorization.decision.workspaceId,
+              });
+              if (!authorization.decision.allowed) {
+                return enterpriseForbiddenResponse(authorization);
+              }
+            }
+          }
+        }
+
         if (!actor || (actor.id !== member.id && !actor.isAdmin)) {
           return jsonResponse({ error: 'Only the invited member or a channel admin can decide an invitation.' }, 403);
         }
