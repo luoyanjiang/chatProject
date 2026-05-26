@@ -24,7 +24,8 @@ export interface PostgresProductionMigration {
     | '002_operational_tables'
     | '003_rbac_and_credentials'
     | '004_runtime_fact_tables'
-    | '005_outbox_claim_indexes';
+    | '005_outbox_claim_indexes'
+    | '006_tenant_workspace_rls_policies';
   description: string;
   sql: string;
 }
@@ -89,9 +90,44 @@ export interface PostgresResourceSeedResult {
 const defaultTenantId = 'default';
 const workflowOutboxRetryDelaySeconds = 300;
 const workflowOutboxLeaseSeconds = 300;
+const tenantWorkspaceScopedPostgresTables = [
+  'resource_rows',
+  'audit_events',
+  'workflow_outbox_items',
+  'connector_jobs',
+  'role_bindings',
+  'service_credentials',
+  'knowledge_interaction_records',
+  'workflow_outbox_worker_runs',
+  'backend_worker_cycles',
+  'agent_runtime_runs',
+] as const;
 
 const addSeconds = (isoString: string, seconds: number) =>
   new Date(Date.parse(isoString) + seconds * 1000).toISOString();
+
+const buildTenantWorkspaceRlsPolicySql = () =>
+  tenantWorkspaceScopedPostgresTables
+    .map((tableName) => {
+      const policyName = `${tableName}_tenant_workspace_isolation`;
+
+      return `
+DROP POLICY IF EXISTS ${policyName} ON ${tableName};
+CREATE POLICY ${policyName}
+  ON ${tableName}
+  USING (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  )
+  WITH CHECK (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  );
+COMMENT ON POLICY ${policyName} ON ${tableName}
+  IS 'Cognitive OS tenant/workspace RLS policy scaffold. Enable RLS after the API connection sets cognitive_os.tenant_id and cognitive_os.workspace_id.';
+      `.trim();
+    })
+    .join('\n');
 
 export function buildPostgresProductionMigrations(): PostgresProductionMigration[] {
   return [
@@ -267,6 +303,11 @@ CREATE INDEX IF NOT EXISTS resource_rows_workflow_outbox_claim_idx
   )
   WHERE table_name = 'workflow_outbox_items';
       `.trim(),
+    },
+    {
+      id: '006_tenant_workspace_rls_policies',
+      description: 'Install optional tenant/workspace RLS policies for all production-scoped Postgres tables.',
+      sql: buildTenantWorkspaceRlsPolicySql(),
     },
   ];
 }

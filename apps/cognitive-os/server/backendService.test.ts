@@ -260,6 +260,7 @@ describe('cognitive os backend service', () => {
         { id: '003_rbac_and_credentials' },
         { id: '004_runtime_fact_tables' },
         { id: '005_outbox_claim_indexes' },
+        { id: '006_tenant_workspace_rls_policies' },
       ],
     });
     expect(saved.status).toBe(200);

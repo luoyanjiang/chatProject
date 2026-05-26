@@ -46,11 +46,12 @@ CREATE TABLE resource_rows (
 - `003_rbac_and_credentials`：角色绑定和服务凭证。
 - `004_runtime_fact_tables`：知识交互、outbox worker run、backend worker cycle、agent runtime run 四类运行事实表。
 - `005_outbox_claim_indexes`：为 Postgres outbox worker 的租户/工作区/status/nextAttemptAt/leaseExpiresAt claim 查询建立表达式索引。
+- `006_tenant_workspace_rls_policies`：为所有带 `tenant_id/workspace_id` 的生产表安装可选 RLS policy scaffold，但不默认 `ENABLE ROW LEVEL SECURITY`，避免尚未设置 session scope 的连接被锁死。
 
 ## 3. 租户隔离
 
 - 所有表带 `tenant_id`、`workspace_id`。
-- repository 强制 scope；生产可进一步启用 Postgres RLS。
+- repository 强制 scope；migration `006_tenant_workspace_rls_policies` 预安装 policy，生产环境可在 API 连接层每次请求设置 `cognitive_os.tenant_id` 与 `cognitive_os.workspace_id` 后，对目标表执行 `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`。
 - service account token 只能访问授权 workspace 和 operation。
 
 ## 4. Worker 队列

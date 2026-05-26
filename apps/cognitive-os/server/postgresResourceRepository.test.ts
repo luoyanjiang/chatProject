@@ -46,6 +46,7 @@ describe('Postgres resource repository', () => {
       '003_rbac_and_credentials',
       '004_runtime_fact_tables',
       '005_outbox_claim_indexes',
+      '006_tenant_workspace_rls_policies',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -58,6 +59,10 @@ describe('Postgres resource repository', () => {
     expect(migrations[3].sql).toContain('CREATE TABLE IF NOT EXISTS agent_runtime_runs');
     expect(migrations[4].sql).toContain('resource_rows_workflow_outbox_claim_idx');
     expect(migrations[4].sql).toContain("row_data->>'status'");
+    expect(migrations[5].sql).toContain('CREATE POLICY resource_rows_tenant_workspace_isolation');
+    expect(migrations[5].sql).toContain("current_setting('cognitive_os.tenant_id', true)");
+    expect(migrations[5].sql).toContain("current_setting('cognitive_os.workspace_id', true)");
+    expect(migrations[5].sql).not.toContain('ENABLE ROW LEVEL SECURITY');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -75,18 +80,20 @@ describe('Postgres resource repository', () => {
         '003_rbac_and_credentials',
         '004_runtime_fact_tables',
         '005_outbox_claim_indexes',
+        '006_tenant_workspace_rls_policies',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(4);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(4);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(5);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(5);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_workflow_outbox_claim_idx'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(4);
+    expect(client.calls.some((call) => call.sql.includes('resource_rows_tenant_workspace_isolation'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(5);
   });
 
   it('mirrors workflow worker run upserts into the typed runtime fact table', async () => {
