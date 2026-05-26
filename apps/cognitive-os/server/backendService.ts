@@ -6171,6 +6171,36 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'targetSystem is invalid.' }, 400);
         }
 
+        const requestNow = now();
+        const packageId = `pip-${ideaId}`;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `review-session-${packageId}`,
+          tableName: 'post_launch_review_sessions',
+          targetOverrides: await buildProjectPackageReadTargetsForPackageId(
+            resourceRepository,
+            workspaceId,
+            packageId,
+            packageId,
+          ),
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           return jsonResponse(
             buildPostLaunchReviewBundle({

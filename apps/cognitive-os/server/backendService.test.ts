@@ -2478,6 +2478,61 @@ describe('cognitive os backend service', () => {
     expect(deniedLearningEntry.status).toBe(403);
   });
 
+  it('guards direct post-launch review bundles by source channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:18:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-post-launch-direct-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-post-launch-review',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-post-launch-review': {
+            ...snapshot,
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              'idea-channel-diff': 'approved',
+              'idea-roi': 'approved',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:18:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-post-launch-review/post-launch-reviews/idea-roi', undefined, {
+        headers,
+      }),
+    );
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-post-launch-review/post-launch-reviews/idea-channel-diff', undefined, {
+        headers,
+      }),
+    );
+    const allowedPayload = await readJson<{ projectPackage: { ideaId: string } }>(allowed);
+
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.projectPackage.ideaId).toBe('idea-roi');
+    expect(denied.status).toBe(403);
+  });
+
   it('filters action reads by origin channel context', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:40:00.000Z');
     const salesAction: ActionItem = {
