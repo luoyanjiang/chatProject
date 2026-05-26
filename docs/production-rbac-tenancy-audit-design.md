@@ -96,6 +96,7 @@ Node 服务通过 `enterpriseAccess` 启动参数或 `ENTERPRISE_TENANT_ID` + `E
 - 非通用运营读取接口同样不是旁路：`GET /worker-operations`、`GET /metrics`、`GET /operations/innovation` 都映射为 `audit.read`，并以 `audit:worker-operations:{workspaceId}`、`audit:metrics:{workspaceId}`、`audit:operations:innovation:{workspaceId}` 作为审计 target。这样管理员运营面板、Prometheus 指标和创新运营汇总与通用资源 API 使用同一授权与审计链路。
 - Agent Runtime 执行入口同样不是旁路：`POST /agent-runtime/run` 会在执行前要求 `operations.manage`，target 为 `operations:agent-runtime:{kind}`，并把 channel/idea scope refs 写入授权审计。讨论型 AI 介入如果由前端触发，生产环境应通过受控 worker/service account 或 workspace 管理员权限调用该执行入口。
 - 命令式业务状态变更也要先过企业 gate：治理审批决策要求 `approval.decide`，不能只信任 body 中的 `actorId`；Idea Owner 指派要求 `idea.assign_owner`，并通过 Idea 的 `sourceChannelId` 支持频道级授权匹配，然后再执行原有频道管理员治理校验。
+- 频道内知识包确认和 Idea 候选确认分别要求频道范围内的 `knowledge.sync` 与 `idea.promote`，因此 `channel_admin` 角色允许在自己管理的频道内执行知识同步确认。Idea 调研完成、Agent 调研产物采纳要求目标 Idea 的 `idea.write`；复盘学习影响要求对应项目包的 `project_package.write`；复盘知识入库同步要求 `knowledge.sync`。
 - 授权 gate 每次决策都会读取当前 workspace 的持久化 `role_bindings`，并与服务端 bootstrap 绑定合并；因此管理员写入的新授权可以立即影响后续 API、connector、callback 和 worker 操作。
 - 幂等 receipt 也受同一授权保护，避免低权限用户通过已知 `idempotencyKey` 查看或 replay 高权限操作结果。
 - Connector validate/run endpoint 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题。

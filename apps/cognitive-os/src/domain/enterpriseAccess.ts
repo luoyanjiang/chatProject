@@ -134,6 +134,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'idea.read',
     'idea.write',
     'knowledge.query',
+    'knowledge.sync',
     'project_package.read',
     'scanner.job_run',
   ],

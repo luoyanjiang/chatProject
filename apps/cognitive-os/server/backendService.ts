@@ -6235,6 +6235,33 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `review-knowledge-intake-sync:${body.ideaId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `review-knowledge-intake:${idea.id}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           const bundle = buildPostLaunchReviewBundle({
             ideaId: body.ideaId,
@@ -6817,6 +6844,38 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `agent-research-artifact-acceptance:${body.ideaId}:${body.artifact.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `agent-runtime-run:${body.runId}`,
+            `agent-research-artifact:${body.artifact.id}`,
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const actor = body.actor ?? idea.ownerName ?? '产品负责人';
         const result = applyAgentResearchArtifactAcceptance({
           actor,
@@ -7084,6 +7143,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `channel-knowledge-packet-review:${context.packet.id}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: body.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `channel-knowledge-packet:${context.packet.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const actor = body.actor ?? 'channel-admin';
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_knowledge_packet_review',
@@ -7162,6 +7249,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.promote',
+          body,
+          idempotencyKey: `channel-idea-candidate-review:${context.candidate.id}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: body.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `channel-idea-candidate:${context.candidate.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const actor = body.actor ?? 'channel-admin';
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_idea_candidate_review',
@@ -7236,6 +7351,34 @@ export function createCognitiveOsBackendService(
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `idea-research-complete:${body.ideaId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
@@ -7590,6 +7733,33 @@ export function createCognitiveOsBackendService(
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `learning-impact:${body.ideaId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: buildProjectInitiationPackage(idea).packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         try {
