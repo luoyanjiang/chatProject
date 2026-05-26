@@ -1,10 +1,28 @@
 import type { ProjectManagementStatusCallback } from '../src/domain/projectManagementStatusCallback';
-import { runProjectManagementStatusCallbackRelay } from './projectManagementStatusCallbackService';
+import {
+  runProjectManagementStatusCallbackRelay,
+  type ProjectManagementStatusCallbackRelayResult,
+} from './projectManagementStatusCallbackService';
 
-const buildDefaultCallback = (): ProjectManagementStatusCallback => {
+export interface ProjectManagementStatusCallbackNodeServiceConfig {
+  workspaceId: string;
+  backendBaseUrl: string;
+  callback: ProjectManagementStatusCallback;
+  actor: string;
+  serviceAccountId?: string;
+  sharedSecret?: string;
+}
+
+export interface ProjectManagementStatusCallbackNodeServiceOptions {
+  env?: Record<string, string | undefined>;
+  fetchFn?: typeof fetch;
+  timestamp?: string;
+}
+
+const buildDefaultCallback = (env: Record<string, string | undefined>): ProjectManagementStatusCallback => {
   const now = new Date().toISOString();
-  const targetSystem = process.env.COGNITIVE_OS_PM_TARGET_SYSTEM ?? 'plane';
-  const projectPackageId = process.env.COGNITIVE_OS_PM_PROJECT_PACKAGE_ID ?? 'pip-idea-roi';
+  const targetSystem = env.COGNITIVE_OS_PM_TARGET_SYSTEM ?? 'plane';
+  const projectPackageId = env.COGNITIVE_OS_PM_PROJECT_PACKAGE_ID ?? 'pip-idea-roi';
 
   if (!['generic', 'plane', 'linear', 'jira', 'feishu'].includes(targetSystem)) {
     throw new Error(`Unsupported project management target system ${targetSystem}.`);
@@ -14,35 +32,54 @@ const buildDefaultCallback = (): ProjectManagementStatusCallback => {
     id: `pm-status-cli-${targetSystem}-${projectPackageId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
     targetSystem: targetSystem as ProjectManagementStatusCallback['targetSystem'],
     projectPackageId,
-    externalProjectId: process.env.COGNITIVE_OS_PM_EXTERNAL_PROJECT_ID ?? `${targetSystem}-${projectPackageId}`,
+    externalProjectId: env.COGNITIVE_OS_PM_EXTERNAL_PROJECT_ID ?? `${targetSystem}-${projectPackageId}`,
     status: 'needs_review',
-    summary: process.env.COGNITIVE_OS_PM_STATUS_SUMMARY ?? '项目管理平台回写：上线任务已完成，等待复盘。',
+    summary: env.COGNITIVE_OS_PM_STATUS_SUMMARY ?? '项目管理平台回写：上线任务已完成，等待复盘。',
     occurredAt: now,
   };
 };
 
-const parseCallback = (): ProjectManagementStatusCallback => {
-  const rawCallback = process.env.COGNITIVE_OS_PM_STATUS_CALLBACK_JSON;
+const parseCallback = (env: Record<string, string | undefined>): ProjectManagementStatusCallback => {
+  const rawCallback = env.COGNITIVE_OS_PM_STATUS_CALLBACK_JSON;
 
   if (!rawCallback) {
-    return buildDefaultCallback();
+    return buildDefaultCallback(env);
   }
 
   return JSON.parse(rawCallback) as ProjectManagementStatusCallback;
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const backendBaseUrl = process.env.COGNITIVE_OS_BACKEND_URL ?? 'http://127.0.0.1:4180';
-  const workspaceId = process.env.COGNITIVE_OS_WORKSPACE_ID ?? 'default';
-  const actor = process.env.COGNITIVE_OS_PM_ACTOR ?? 'Project Management Webhook';
-  const sharedSecret = process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
-  const result = await runProjectManagementStatusCallbackRelay({
-    actor,
-    backendBaseUrl,
-    callback: parseCallback(),
-    sharedSecret,
-    workspaceId,
+export function readProjectManagementStatusCallbackNodeServiceConfig(
+  env: Record<string, string | undefined> = process.env,
+): ProjectManagementStatusCallbackNodeServiceConfig {
+  const serviceAccountId = env.COGNITIVE_OS_PM_SERVICE_ACCOUNT_ID ?? env.COGNITIVE_OS_SERVICE_ACCOUNT_ID;
+
+  return {
+    actor: env.COGNITIVE_OS_PM_ACTOR ?? 'Project Management Webhook',
+    backendBaseUrl: env.COGNITIVE_OS_BACKEND_URL ?? 'http://127.0.0.1:4180',
+    callback: parseCallback(env),
+    workspaceId: env.COGNITIVE_OS_WORKSPACE_ID ?? 'default',
+    ...(serviceAccountId ? { serviceAccountId } : {}),
+    ...(env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET
+      ? { sharedSecret: env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET }
+      : {}),
+  };
+}
+
+export async function runProjectManagementStatusCallbackNodeService({
+  env = process.env,
+  fetchFn,
+  timestamp,
+}: ProjectManagementStatusCallbackNodeServiceOptions = {}): Promise<ProjectManagementStatusCallbackRelayResult> {
+  return runProjectManagementStatusCallbackRelay({
+    ...readProjectManagementStatusCallbackNodeServiceConfig(env),
+    ...(fetchFn ? { fetchFn } : {}),
+    ...(timestamp ? { timestamp } : {}),
   });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const result = await runProjectManagementStatusCallbackNodeService();
 
   console.log(
     JSON.stringify(

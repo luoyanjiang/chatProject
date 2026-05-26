@@ -401,11 +401,12 @@ COGNITIVE_OS_PM_ACTOR="Plane Webhook"
 COGNITIVE_OS_PM_TARGET_SYSTEM=plane
 COGNITIVE_OS_PM_PROJECT_PACKAGE_ID=pip-idea-roi
 COGNITIVE_OS_PM_EXTERNAL_PROJECT_ID=plane-project-roi
+COGNITIVE_OS_PM_SERVICE_ACCOUNT_ID=svc-project-management-webhook
 PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem":"plane","projectPackageId":"pip-idea-roi","externalProjectId":"plane-project-roi","status":"needs_review","occurredAt":"2026-05-24T09:10:00.000Z"}'
 ```
 
-如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
+如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。企业模式下，relay 会把 `COGNITIVE_OS_PM_SERVICE_ACCOUNT_ID` 作为 `x-cognitive-os-service-account-id`，该服务账号需要 `connector.sync_callback`。重复 status callback 会按 callback id 命中幂等重放。
 
 Jira 没有配置 webhook 或 webhook 不稳定时，可使用 JQL polling fallback worker：
 
