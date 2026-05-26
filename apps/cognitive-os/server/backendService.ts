@@ -6682,21 +6682,35 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const snapshot = await store.getSnapshot(workspaceId);
-        const context = resolveChannelAccessContext({
-          channelId: body.channelId,
-          channelMembers: snapshot.channelMembers,
-          userId: body.userId,
-          users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
-        });
+        const tokenActorId =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.userId;
 
-        if (!context.canApproveKnowledge && !context.canApproveHighRiskActions) {
-          return jsonResponse({ error: 'Only channel admins can mint approval tokens.', context }, 403);
+        if (options.enterpriseAccess && body.userId !== tokenActorId) {
+          return jsonResponse(
+            { error: 'Enterprise approval tokens can only be minted for the requesting actor.' },
+            403,
+          );
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        if (!options.enterpriseAccess) {
+          const context = resolveChannelAccessContext({
+            channelId: body.channelId,
+            channelMembers: snapshot.channelMembers,
+            userId: tokenActorId,
+            users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
+          });
+
+          if (!context.canApproveKnowledge && !context.canApproveHighRiskActions) {
+            return jsonResponse({ error: 'Only channel admins can mint approval tokens.', context }, 403);
+          }
         }
 
         return jsonResponse(
           createAdminApprovalToken({
-            actorId: body.userId,
+            actorId: tokenActorId,
             channelId: body.channelId,
             issuedAt: now(),
             operation: body.operation,

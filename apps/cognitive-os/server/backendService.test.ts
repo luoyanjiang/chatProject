@@ -9672,6 +9672,73 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('uses request identity as the enterprise admin approval token actor', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-admin-token-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-admin-token-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-admin-token-identity': createInitialCognitiveOsSnapshot('2026-05-25T20:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:45:00.000Z',
+    });
+
+    const mismatched = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-admin-token-identity/approvals/admin-token',
+        {
+          channelId: 'channel-sales',
+          operation: 'project_approve',
+          userId: 'member-sales-owner',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-admin-token-identity/approvals/admin-token',
+        {
+          channelId: 'channel-sales',
+          operation: 'project_approve',
+          userId: 'workspace-admin',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const allowedPayload = await readJson<{ actorId: string; token: string }>(allowed);
+
+    expect(mismatched.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      actorId: 'workspace-admin',
+      token: expect.stringContaining('approval:'),
+    });
+  });
+
   it('requires enterprise channel read and self identity for identity context reads', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
