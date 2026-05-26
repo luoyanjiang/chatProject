@@ -5616,6 +5616,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.manage',
+          body,
+          idempotencyKey: `channel-member-management:${request.method}:${channelId}:${memberId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${memberId}`, `actor:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const governanceDecision = evaluateGovernanceEnforcement({
           actor: body.actorId,
           channelId,

@@ -3713,6 +3713,106 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channels.find((item) => item.id === 'channel-sales')?.members).toBe(channel.members);
   });
 
+  it('enforces enterprise RBAC before channel member management endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-member-management-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-member-management-rbac',
+          },
+          {
+            id: 'rb-member-management-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-member-management-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-member-management-rbac': createInitialCognitiveOsSnapshot('2026-05-25T16:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+
+    const deniedPatch = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-product',
+        role: '客户增长协同',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowedPatch = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-sales-owner',
+        role: '客户增长协同',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-product',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+        method: 'DELETE',
+      }),
+    );
+    const allowedDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-sales-owner',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+        method: 'DELETE',
+      }),
+    );
+    const deniedPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedPatch);
+    const deniedDeletePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDelete);
+    const allowedPatchPayload = await readJson<{ auditEvent: { action: string } }>(allowedPatch);
+    const allowedDeletePayload = await readJson<{ auditEvent: { action: string } }>(allowedDelete);
+
+    expect(deniedPatch.status).toBe(403);
+    expect(deniedPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedPatch.status).toBe(200);
+    expect(allowedPatchPayload.auditEvent.action).toBe('channel.member_role_updated');
+    expect(deniedDelete.status).toBe(403);
+    expect(deniedDeletePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedDelete.status).toBe(200);
+    expect(allowedDeletePayload.auditEvent.action).toBe('channel.member_removed');
+  });
+
   it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
