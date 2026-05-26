@@ -67,6 +67,13 @@
     {
       "capability": "knowledge-platform-connector",
       "kind": "example",
+      "path": "docs/examples/knowledge-integration-query.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.query.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
       "path": "docs/examples/knowledge-platform-callback.ontology-conflict.json",
       "ownerSystem": "knowledge-platform",
       "contractVersion": "knowledge-platform.callback.v2"

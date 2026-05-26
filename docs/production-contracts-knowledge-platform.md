@@ -93,6 +93,32 @@ npm run knowledge-intake-sync
 - `docs/examples/knowledge-integration-project-retrospective.request.json`
 - `docs/examples/knowledge-integration-source.request.json`
 
+### 2.2 Stable Integration API Read Client
+
+Cognitive OS 也支持读取侧 integration API，用于在 Idea 调研、立项包生成和复盘分析时查询知识平台。
+
+支持端点：
+
+- `GET /api/integrations/knowledge/contract`
+- `POST /api/integrations/knowledge/query`
+
+Reference 入口：`npm run knowledge-query`，对应 `server/knowledgeIntegrationQueryNodeService.ts`。
+
+示例：
+
+```bash
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL=http://localhost:3001
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_ACTION=query
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID=external_pm_system
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES=viewer
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_QUERY='CRM Revamp 上次复盘有哪些数据迁移风险？'
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_QUERY_MODE=both
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_QUERY_MAX_ITEMS=8
+npm run knowledge-query
+```
+
+`COGNITIVE_OS_KNOWLEDGE_INTEGRATION_ACTION=contract` 时只读取 contract discovery。Query 请求示例见 `docs/examples/knowledge-integration-query.request.json`。
+
 ## 3. Knowledge Platform -> Cognitive OS
 
 继续使用：
