@@ -1883,6 +1883,52 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('filters direct project handoff reads by source channel permissions', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T19:53:00.000Z');
+    const salesIdea = snapshot.ideas.find((idea) => idea.id === 'idea-roi')!;
+    const salesPackage = {
+      ...buildProjectInitiationPackage(salesIdea),
+      status: 'approved' as const,
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-direct-handoff-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-handoff-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-handoff-filter': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T19:53:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-handoff-filter/project-handoffs', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const handoffs = await readJson<Array<{ project: { externalKey: string } }>>(response);
+
+    expect(response.status).toBe(200);
+    expect(handoffs.map((handoff) => handoff.project.externalKey)).toEqual([salesPackage.packageId]);
+  });
+
   it('filters channel child resource lists to rows visible to channel scoped members', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

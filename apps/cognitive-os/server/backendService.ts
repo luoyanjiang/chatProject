@@ -6111,7 +6111,54 @@ export function createCognitiveOsBackendService(
 
       const projectHandoffMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/project-handoffs$/);
       if (projectHandoffMatch && request.method === 'GET') {
-        return jsonResponse(await resourceRepository.list(projectHandoffMatch[1], 'project_handoff_payloads'));
+        const workspaceId = projectHandoffMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          tableName: 'project_handoff_payloads',
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          const rows = await resourceRepository.list(workspaceId, 'project_handoff_payloads');
+          const filtered = await filterEnterpriseResourceListRows({
+            authorization,
+            now: requestNow,
+            options,
+            repository: resourceRepository,
+            rows,
+            tableName: 'project_handoff_payloads',
+            workspaceId,
+          });
+
+          if (filtered) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization: filtered.authorization,
+              repository: resourceRepository,
+              workspaceId,
+            });
+
+            return jsonResponse(filtered.rows);
+          }
+
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'project_handoff_payloads'));
       }
 
       const postLaunchReviewMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/post-launch-reviews\/([^/]+)$/);
