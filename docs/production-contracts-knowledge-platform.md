@@ -55,6 +55,44 @@ interface KnowledgePlatformRequestEnvelope<T> {
 
 Reference relay 入口：`npm run knowledge-intake-sync`，对应 `server/knowledgePlatformIntakeSyncNodeService.ts`。它从环境变量读取 intake endpoint、tenant/workspace、service account、idempotency key 和 `KnowledgeIntakeSyncRequest` JSON，发送正式 `KnowledgePlatformRequestEnvelope`。若配置 `COGNITIVE_OS_KNOWLEDGE_INTAKE_SHARED_SECRET`，relay 会对 envelope body 加 HMAC 签名；无论是否签名，`Idempotency-Key` 都必须与 envelope 的 `idempotencyKey` 一致。
 
+### 2.1 Stable Integration API Adapter
+
+外部知识系统当前提供稳定集成 API：
+
+- `GET /api/integrations/knowledge/contract`
+- `POST /api/integrations/knowledge/project-retrospectives`
+- `POST /api/integrations/knowledge/items`
+- `POST /api/integrations/knowledge/sources`
+- `POST /api/integrations/knowledge/query`
+
+Cognitive OS 的 `knowledge-intake-sync` relay 已支持两种出站模式：
+
+- legacy envelope：配置 `COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL`，发送 `KnowledgePlatformRequestEnvelope<KnowledgeIntakeSyncRequest>`。
+- stable integration API：配置 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL`，relay 会调用外部知识系统的 `/api/integrations/knowledge/*` 端点，并使用 `x-user-id`、`x-user-roles` 认证头。
+
+最小环境变量：
+
+```bash
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL=http://localhost:3001
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_TARGET=items
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID=external_pm_system
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES=admin
+COGNITIVE_OS_KNOWLEDGE_INTAKE_JSON='{"channelId":"channel-sales","interactionRecordRef":"knowledge-interaction-sync-review-idea-roi","evidencePackageRefs":["project-package:pip-idea-roi"],"sourceRefs":["review:idea-roi"],"ontologyRefs":["ontology:roi-proof"],"summary":"ROI 证据助手复盘产生了可复用验证模式。"}'
+npm run knowledge-intake-sync
+```
+
+`COGNITIVE_OS_KNOWLEDGE_INTEGRATION_TARGET` 支持：
+
+- `items`：默认值，把 Cognitive OS intake payload 转成 `POST /api/integrations/knowledge/items`，适合结构化决策、经验、观察和风险。
+- `project-retrospectives`：把复盘 intake 转成 `POST /api/integrations/knowledge/project-retrospectives`，适合项目上线后的复盘沉淀。
+- `sources`：把复盘正文或原始材料转成 `POST /api/integrations/knowledge/sources`，适合会议纪要、项目周报、事故报告和 PRD notes。
+
+示例交接物：
+
+- `docs/examples/knowledge-integration-items.request.json`
+- `docs/examples/knowledge-integration-project-retrospective.request.json`
+- `docs/examples/knowledge-integration-source.request.json`
+
 ## 3. Knowledge Platform -> Cognitive OS
 
 继续使用：

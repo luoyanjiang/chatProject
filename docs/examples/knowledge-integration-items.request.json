@@ -1,0 +1,17 @@
+{
+  "sourceSystem": "cognitive_os",
+  "externalBatchId": "knowledge-sync:tenant-acme:ws-1:review:idea-roi",
+  "domain": "channel-sales",
+  "scope": "project",
+  "scopeRef": "project-package:pip-idea-roi",
+  "promoteMode": "memory_and_review_candidates",
+  "items": [
+    {
+      "externalId": "knowledge-interaction-sync-review-idea-roi",
+      "kind": "observation",
+      "summary": "ROI 证据助手复盘产生了可复用验证模式。",
+      "details": "review:idea-roi\nmetric:conversion-rate\nproject-package:pip-idea-roi",
+      "tags": ["ontology:roi-proof"]
+    }
+  ]
+}

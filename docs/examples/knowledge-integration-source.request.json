@@ -1,0 +1,13 @@
+{
+  "sourceSystem": "cognitive_os",
+  "externalId": "knowledge-interaction-sync-review-idea-roi",
+  "title": "这里是 Cognitive OS 同步过来的复盘原始内容，包含足够长度用于解析。",
+  "sourceType": "project_retrospective",
+  "domain": "channel-sales",
+  "scope": "project",
+  "projectId": "pip-idea-roi",
+  "projectName": "pip-idea-roi",
+  "content": "这里是 Cognitive OS 同步过来的复盘原始内容，包含足够长度用于解析。",
+  "autoParse": true,
+  "autoExtract": false
+}

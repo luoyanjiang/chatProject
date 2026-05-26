@@ -1,6 +1,7 @@
 import type { KnowledgeIntakeSyncRequest } from '../src/domain/knowledgePlatformContract';
 import {
   runKnowledgePlatformIntakeSyncRelay,
+  type KnowledgeIntegrationApiEndpointKind,
   type KnowledgePlatformIntakeSyncRelayOptions,
   type KnowledgePlatformIntakeSyncRelayResult,
 } from './knowledgePlatformIntakeSyncService';
@@ -37,26 +38,56 @@ const parseIntakePayload = (env: Record<string, string | undefined>): KnowledgeI
   return JSON.parse(rawPayload) as KnowledgeIntakeSyncRequest;
 };
 
+const parseIntegrationApiTarget = (value?: string): KnowledgeIntegrationApiEndpointKind | undefined => {
+  if (value === 'items' || value === 'project-retrospectives' || value === 'sources') {
+    return value;
+  }
+
+  return undefined;
+};
+
 export function readKnowledgePlatformIntakeSyncNodeServiceConfig(
   env: Record<string, string | undefined> = process.env,
 ): KnowledgePlatformIntakeSyncNodeServiceConfig {
   const endpointUrl = env.COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL ?? env.KNOWLEDGE_PLATFORM_INTAKE_URL;
+  const integrationApiBaseUrl =
+    env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL ??
+    env.KNOWLEDGE_PLATFORM_INTEGRATION_BASE_URL ??
+    env.KNOWLEDGE_PLATFORM_BASE_URL;
 
-  if (!endpointUrl) {
-    throw new Error('COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL is required.');
+  if (!endpointUrl && !integrationApiBaseUrl) {
+    throw new Error('COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL or COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL is required.');
   }
 
   const serviceAccountId =
     env.COGNITIVE_OS_KNOWLEDGE_INTAKE_SERVICE_ACCOUNT_ID ??
     env.COGNITIVE_OS_KNOWLEDGE_SERVICE_ACCOUNT_ID ??
     env.COGNITIVE_OS_SERVICE_ACCOUNT_ID;
+  const integrationApiTarget = parseIntegrationApiTarget(env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_TARGET);
 
   return {
     actor: env.COGNITIVE_OS_KNOWLEDGE_INTAKE_ACTOR ?? 'Cognitive OS',
-    endpointUrl,
     payload: parseIntakePayload(env),
     tenantId: env.COGNITIVE_OS_TENANT_ID ?? 'tenant-local',
     workspaceId: env.COGNITIVE_OS_WORKSPACE_ID ?? 'default',
+    ...(endpointUrl ? { endpointUrl } : {}),
+    ...(integrationApiBaseUrl
+      ? {
+          integrationApiBaseUrl,
+          ...(integrationApiTarget ? { integrationApiTarget } : {}),
+          integrationAuth: {
+            roles: (env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES ?? 'admin')
+              .split(',')
+              .map((item) => item.trim())
+              .filter(Boolean),
+            userId:
+              env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID ??
+              serviceAccountId ??
+              env.COGNITIVE_OS_KNOWLEDGE_INTAKE_ACTOR ??
+              'external_pm_system',
+          },
+        }
+      : {}),
     ...(env.COGNITIVE_OS_KNOWLEDGE_INTAKE_SYNC_IDEMPOTENCY_KEY
       ? { idempotencyKey: env.COGNITIVE_OS_KNOWLEDGE_INTAKE_SYNC_IDEMPOTENCY_KEY }
       : {}),

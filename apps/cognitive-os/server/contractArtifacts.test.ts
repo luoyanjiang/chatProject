@@ -33,13 +33,28 @@ describe('production contract artifacts manifest', () => {
           path: 'docs/contracts/knowledge-platform-request-v1.schema.json',
         }),
         expect.objectContaining({
+          capability: 'knowledge-platform-connector',
+          kind: 'example',
+          path: 'docs/examples/knowledge-integration-items.request.json',
+        }),
+        expect.objectContaining({
+          capability: 'knowledge-platform-connector',
+          kind: 'example',
+          path: 'docs/examples/knowledge-integration-project-retrospective.request.json',
+        }),
+        expect.objectContaining({
+          capability: 'knowledge-platform-connector',
+          kind: 'example',
+          path: 'docs/examples/knowledge-integration-source.request.json',
+        }),
+        expect.objectContaining({
           capability: 'project-management-status-callback',
           kind: 'example',
           path: 'docs/examples/project-management-status-callback.jira.needs-review.json',
         }),
       ]),
     );
-    expect(manifest.artifacts).toHaveLength(10);
+    expect(manifest.artifacts).toHaveLength(13);
 
     for (const artifact of manifest.artifacts) {
       expect(existsSync(new URL(`../../../${artifact.path}`, import.meta.url))).toBe(true);

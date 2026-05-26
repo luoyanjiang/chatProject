@@ -47,6 +47,31 @@ describe('knowledge platform intake sync node service entrypoint', () => {
     });
   });
 
+  it('reads stable knowledge integration API config from environment', () => {
+    expect(
+      readKnowledgePlatformIntakeSyncNodeServiceConfig({
+        COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL: 'https://knowledge.example.com',
+        COGNITIVE_OS_KNOWLEDGE_INTEGRATION_TARGET: 'project-retrospectives',
+        COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID: 'external_pm_system',
+        COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES: 'admin,knowledge_writer',
+        COGNITIVE_OS_KNOWLEDGE_INTAKE_JSON: intakeJson,
+        COGNITIVE_OS_KNOWLEDGE_INTAKE_SYNC_IDEMPOTENCY_KEY: 'knowledge-sync:tenant-acme:ws-1:review:idea-roi',
+        COGNITIVE_OS_TENANT_ID: 'tenant-acme',
+        COGNITIVE_OS_WORKSPACE_ID: 'ws-1',
+      }),
+    ).toMatchObject({
+      integrationApiBaseUrl: 'https://knowledge.example.com',
+      integrationApiTarget: 'project-retrospectives',
+      integrationAuth: {
+        userId: 'external_pm_system',
+        roles: ['admin', 'knowledge_writer'],
+      },
+      idempotencyKey: 'knowledge-sync:tenant-acme:ws-1:review:idea-roi',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+  });
+
   it('runs outbound intake sync from environment config', async () => {
     const requests: Array<{ body?: unknown; headers: Headers }> = [];
 

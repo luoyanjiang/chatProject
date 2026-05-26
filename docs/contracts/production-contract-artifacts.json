@@ -46,6 +46,27 @@
     {
       "capability": "knowledge-platform-connector",
       "kind": "example",
+      "path": "docs/examples/knowledge-integration-items.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.items.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-project-retrospective.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.project-retrospective.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-source.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.source.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
       "path": "docs/examples/knowledge-platform-callback.ontology-conflict.json",
       "ownerSystem": "knowledge-platform",
       "contractVersion": "knowledge-platform.callback.v2"
