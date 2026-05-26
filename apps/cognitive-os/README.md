@@ -9,6 +9,7 @@ npm run dev      # Vite frontend
 npm run backend  # Node backend service, default http://127.0.0.1:4180
 npm run external-scanner  # Reference external scanner worker
 npm run jira-status-poll  # Jira JQL polling fallback worker
+npm run knowledge-intake-sync  # Outbound knowledge platform intake sync relay
 npm test
 npm run lint
 npm run build

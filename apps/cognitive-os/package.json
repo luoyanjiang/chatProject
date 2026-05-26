@@ -9,6 +9,7 @@
     "external-scanner": "tsx server/externalScannerNodeService.ts",
     "jira-status-poll": "tsx server/jiraStatusPollingNodeService.ts",
     "knowledge-callback": "tsx server/knowledgePlatformCallbackNodeService.ts",
+    "knowledge-intake-sync": "tsx server/knowledgePlatformIntakeSyncNodeService.ts",
     "pm-status-callback": "tsx server/projectManagementStatusCallbackNodeService.ts",
     "db:migrations:plan": "tsx server/postgresMigrationNodeService.ts plan",
     "db:migrate": "tsx server/postgresMigrationNodeService.ts apply",

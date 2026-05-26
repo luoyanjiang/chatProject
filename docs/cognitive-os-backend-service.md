@@ -357,6 +357,27 @@ x-cognitive-os-signature: v1=<hex hmac sha256 over "timestamp.body">
 
 重复的 knowledge callback 会按 callback id 命中幂等重放，返回 `idempotentReplay: true`，不会重复生成 Signal、审批 outbox 或资源写入批次。
 
+复盘知识包出站同步 relay 可在 `apps/cognitive-os` 下运行：
+
+```bash
+npm run knowledge-intake-sync
+```
+
+常用环境变量：
+
+```text
+COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL=https://knowledge.example.com/api/intake
+COGNITIVE_OS_TENANT_ID=tenant-acme
+COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_KNOWLEDGE_INTAKE_ACTOR="Cognitive OS"
+COGNITIVE_OS_KNOWLEDGE_INTAKE_SERVICE_ACCOUNT_ID=svc-cognitive-os-knowledge
+COGNITIVE_OS_KNOWLEDGE_INTAKE_SHARED_SECRET=optional-outbound-shared-secret
+COGNITIVE_OS_KNOWLEDGE_INTAKE_SYNC_IDEMPOTENCY_KEY=knowledge-sync:tenant-acme:default:review:idea-roi
+COGNITIVE_OS_KNOWLEDGE_INTAKE_JSON='{"channelId":"channel-sales","interactionRecordRef":"knowledge-interaction-sync-review-idea-roi","evidencePackageRefs":["project-package:pip-idea-roi","review:review-idea-roi"],"sourceRefs":["review:idea-roi"],"ontologyRefs":["ontology:roi-proof"],"summary":"ROI 证据助手复盘产生了可复用验证模式。"}'
+```
+
+relay 会发送 `KnowledgePlatformRequestEnvelope.operation=syncKnowledgeIntake`，同时带 `Idempotency-Key`、可选 HMAC 签名和 `serviceAccount` 字段。知识平台完成 intake 后，可通过 `intakeAccepted/intakeRejected` callback 回写 Cognitive OS。
+
 项目管理平台状态回写 body：
 
 ```json

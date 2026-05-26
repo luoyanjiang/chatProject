@@ -53,6 +53,8 @@ interface KnowledgePlatformRequestEnvelope<T> {
 - `syncKnowledgeIntake.payload.interactionRecordRef` 必须指向 Cognitive OS 侧的 `KnowledgeInteractionRecordV2`，方便知识平台回传 `intakeAccepted/intakeRejected` 时对齐原始意图、权限范围和证据链。
 - `syncKnowledgeIntake.payload.evidencePackageRefs` 用于引用立项包、项目交付文档、复盘包等证据容器；知识平台只按权限标签读取对应可见内容。
 
+Reference relay 入口：`npm run knowledge-intake-sync`，对应 `server/knowledgePlatformIntakeSyncNodeService.ts`。它从环境变量读取 intake endpoint、tenant/workspace、service account、idempotency key 和 `KnowledgeIntakeSyncRequest` JSON，发送正式 `KnowledgePlatformRequestEnvelope`。若配置 `COGNITIVE_OS_KNOWLEDGE_INTAKE_SHARED_SECRET`，relay 会对 envelope body 加 HMAC 签名；无论是否签名，`Idempotency-Key` 都必须与 envelope 的 `idempotencyKey` 一致。
+
 ## 3. Knowledge Platform -> Cognitive OS
 
 继续使用：
