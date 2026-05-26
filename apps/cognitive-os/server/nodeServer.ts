@@ -29,6 +29,9 @@ export interface CognitiveOsNodeServerOptions {
   jiraPersonalAccessToken?: string;
   jiraProjectKey?: string;
   knowledgeCallbackSharedSecret?: string;
+  knowledgeIntegrationBaseUrl?: string;
+  knowledgeIntegrationUserId?: string;
+  knowledgeIntegrationUserRoles?: string[];
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
@@ -101,6 +104,12 @@ const resolveEnterpriseAccess = (
   };
 };
 
+const parseKnowledgeIntegrationUserRoles = (value?: string) =>
+  (value ?? 'viewer')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 4180);
   const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
@@ -130,6 +139,20 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   };
   const knowledgeCallbackSharedSecret =
     options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
+  const knowledgeIntegrationBaseUrl =
+    options.knowledgeIntegrationBaseUrl ??
+    process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL ??
+    process.env.KNOWLEDGE_PLATFORM_INTEGRATION_BASE_URL ??
+    process.env.KNOWLEDGE_PLATFORM_BASE_URL;
+  const knowledgeIntegration = {
+    auth: {
+      roles:
+        options.knowledgeIntegrationUserRoles ??
+        parseKnowledgeIntegrationUserRoles(process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES),
+      userId: options.knowledgeIntegrationUserId ?? process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID ?? 'external_pm_system',
+    },
+    baseUrl: knowledgeIntegrationBaseUrl,
+  };
   const projectManagementCallbackSharedSecret =
     options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
   const enterpriseAccess = resolveEnterpriseAccess(options.enterpriseAccess);
@@ -173,6 +196,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     enterpriseAccess,
     jiraConnector,
     knowledgeCallbackSharedSecret,
+    knowledgeIntegration,
     planeConnector,
     projectManagementCallbackSharedSecret,
     now,

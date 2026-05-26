@@ -13,6 +13,7 @@
 - 暴露 Worker 运营读模型，用于查看 backend cycle、outbox run、connector job、项目状态回写、失败重试和 dead-letter。
 - 通过真实 Generic HTTP connector adapter 推送项目管理交接包。
 - 提供独立知识平台回调 relay 服务，把外部知识/本体系统回调转发到 Cognitive OS command endpoint，并支持 HMAC 签名校验。
+- 提供知识平台读取网关，把产品内 Idea 调研、频道讨论和复盘分析查询统一走后端 RBAC、审计和 `KnowledgeInteractionRecord` 追踪。
 - 接收项目管理平台状态回写，把外部项目、任务、文档进度同步回 connector job、生产工单和复盘入口。
 - 提供 AI Agent 模型配置资源和 dry-run API，按工作负载管理 provider、route、credential ref 和敏感数据策略。
 - 可选使用文件型 workspace store，把原型状态持久化到本地 JSON 文件，便于后端服务重启后继续工作。
@@ -40,6 +41,9 @@ GENERIC_PM_CONNECTOR_URL=http://127.0.0.1:9000/projects
 GENERIC_PM_CONNECTOR_TOKEN=optional-token
 BACKEND_WORKER_INTERVAL_MS=30000
 KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL=http://127.0.0.1:3001
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID=external_pm_system
+COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES=viewer,knowledge_reader
 PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 RESOURCE_REPOSITORY_MODE=postgres
 DATABASE_URL=postgres://user:password@host:5432/cognitive_os
@@ -56,6 +60,8 @@ JIRA_API_TOKEN=optional-jira-api-token
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
+
+`COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL` 会启用 `POST /api/workspaces/:workspaceId/knowledge-integration/query` 后端网关。Node 服务会用 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID` 与 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES` 作为 `x-user-id`、`x-user-roles` 调用外部知识系统的 `/api/integrations/knowledge/query`，同时在本系统写入查询审计和知识交互流水。
 
 `ENTERPRISE_TENANT_ID` 会启用企业 RBAC。`ENTERPRISE_ROLE_BINDINGS_JSON` 是启动时 bootstrap 角色绑定数组，生产环境通常只放少量 tenant/workspace 管理员和服务账号最小权限；后续授权通过 `role_bindings` 资源表治理。未设置 `ENTERPRISE_TENANT_ID` 时，Node 服务保持本地开发的开放模式。
 

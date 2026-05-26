@@ -38,7 +38,7 @@ CREATE TABLE resource_rows (
 - `DATABASE_URL=postgres://... TENANT_ID=tenant-acme WORKSPACE_ID=demo npm run db:seed:demo` 会先执行 pending migration，再把当前 demo snapshot 写入 `resource_rows`，用于预生产验收或新环境 smoke test。
 - 每条 pending migration 独立事务执行，失败时 rollback 并保留已完成迁移记录。
 - `/api/health` 暴露迁移清单，API contract 中 `postgres-persistence` 状态为 `migration_runner_ready`。
-- `/api/readiness` 暴露部署就绪检查：workspace store、resource repository、企业 RBAC、Generic/Jira/Plane connector 配置状态。该接口只做本地配置检查，不访问外部项目管理平台，也不返回任何密钥明文，适合作为 Kubernetes readiness probe 或托管平台健康门禁。
+- `/api/readiness` 暴露部署就绪检查：workspace store、resource repository、企业 RBAC、Generic/Jira/Plane connector、知识集成 API 配置状态。该接口只做本地配置检查，不访问外部项目管理平台或知识平台，也不返回任何密钥明文，适合作为 Kubernetes readiness probe 或托管平台健康门禁。
 
 当前迁移清单：
 

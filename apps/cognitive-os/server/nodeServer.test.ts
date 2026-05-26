@@ -1,7 +1,8 @@
+import { createServer as createHttpServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
 import { createActionApprovalOutboxItem } from '../src/domain/workflowOutbox';
 import { startCognitiveOsServer, type CognitiveOsServerRuntime } from './nodeServer';
@@ -9,6 +10,7 @@ import type { PostgresMigrationNodeClient } from './postgresMigrationNodeService
 import { MemoryWorkspaceStore } from './workspaceStore';
 
 const runtimes: CognitiveOsServerRuntime[] = [];
+const auxiliaryServers: Array<{ close: () => Promise<void> }> = [];
 const temporaryDirectories: string[] = [];
 
 const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 500) => {
@@ -29,7 +31,9 @@ const waitFor = async (predicate: () => Promise<boolean>, timeoutMs = 500) => {
 
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.close()));
+  await Promise.all(auxiliaryServers.splice(0).map((runtime) => runtime.close()));
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { force: true, recursive: true })));
+  vi.unstubAllEnvs();
 });
 
 const createTemporaryResourceDatabaseFile = async () => {
@@ -37,6 +41,61 @@ const createTemporaryResourceDatabaseFile = async () => {
   temporaryDirectories.push(directory);
 
   return join(directory, 'resources.json');
+};
+
+const startKnowledgeIntegrationEndpoint = async () => {
+  const received: Array<{ body: unknown; headers: Record<string, string | string[] | undefined>; url?: string }> = [];
+  const server = createHttpServer((request, response) => {
+    const chunks: Buffer[] = [];
+
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const bodyText = Buffer.concat(chunks).toString('utf8');
+      received.push({
+        body: bodyText ? JSON.parse(bodyText) : undefined,
+        headers: request.headers,
+        url: request.url,
+      });
+      response.statusCode = request.url === '/api/integrations/knowledge/query' ? 200 : 404;
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          answer: {
+            citations: ['knowledge:item:node-gateway'],
+            text: 'Node runtime knowledge gateway is configured.',
+          },
+        }),
+      );
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+
+  if (!address || typeof address === 'string') {
+    throw new Error('Knowledge integration test server did not open a TCP port');
+  }
+
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve();
+      });
+    });
+  auxiliaryServers.push({ close });
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    received,
+  };
 };
 
 class RecordingPostgresNodeClient implements PostgresMigrationNodeClient {
@@ -280,6 +339,67 @@ describe('cognitive os node server', () => {
       summary: '文件资源数据库在服务重启后仍保留频道变更。',
     });
     expect(snapshotAfterRestart.channels.find((item) => item.id === channel.id)?.summary).toBe(channel.summary);
+  });
+
+  it('wires knowledge integration environment config into the node backend service', async () => {
+    const knowledgeEndpoint = await startKnowledgeIntegrationEndpoint();
+    vi.stubEnv('COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL', knowledgeEndpoint.baseUrl);
+    vi.stubEnv('COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID', 'node-knowledge-gateway');
+    vi.stubEnv('COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES', 'viewer,knowledge_reader');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-node-knowledge-query': snapshot,
+      },
+      now: () => '2026-05-23T11:00:00.000Z',
+    });
+
+    const runtime = await startCognitiveOsServer({
+      port: 0,
+      store,
+      now: () => '2026-05-23T11:08:00.000Z',
+    });
+    runtimes.push(runtime);
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/workspaces/ws-node-knowledge-query/knowledge-integration/query`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        actorId: 'user-sales-member',
+        channelId: 'channel-sales',
+        maxItems: 8,
+        mode: 'both',
+        query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+      }),
+    });
+    const body = (await response.json()) as {
+      auditEvent?: { action: string };
+      interactionRecord?: { id: string; status: string };
+      result?: { answer?: { citations?: string[] } };
+    };
+    const snapshotAfterQuery = await store.getSnapshot('ws-node-knowledge-query');
+
+    expect(response.status).toBe(200);
+    expect(knowledgeEndpoint.received[0]).toMatchObject({
+      body: {
+        maxItems: 8,
+        mode: 'both',
+        query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+      },
+      url: '/api/integrations/knowledge/query',
+    });
+    expect(knowledgeEndpoint.received[0]?.headers['x-user-id']).toBe('node-knowledge-gateway');
+    expect(knowledgeEndpoint.received[0]?.headers['x-user-roles']).toBe('viewer,knowledge_reader');
+    expect(body.auditEvent).toMatchObject({ action: 'knowledge.query_requested' });
+    expect(body.result?.answer?.citations).toEqual(['knowledge:item:node-gateway']);
+    expect(body.interactionRecord).toMatchObject({
+      status: 'synced',
+    });
+    expect(snapshotAfterQuery.knowledgeInteractionRecords[0]).toMatchObject({
+      id: body.interactionRecord?.id,
+      status: 'synced',
+    });
   });
 
   it('can serve resource routes from the Postgres repository runtime mode', async () => {
