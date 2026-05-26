@@ -3084,6 +3084,148 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('enforces enterprise RBAC before channel write and management endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-entry-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-entry-rbac',
+          },
+          {
+            id: 'rb-channel-entry-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-entry-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-entry-rbac': createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:20:00.000Z',
+    });
+
+    const deniedMessage = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/messages', {
+        actorId: 'member-product',
+        content: '未授权身份不应能写入频道讨论。',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedMessage = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/messages', {
+        actorId: 'member-product',
+        content: '普通频道成员可以继续参与 IM 讨论。',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedDailyDiff = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/daily-diffs', {
+        actorId: 'member-product',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const deniedInvitation = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/invitations', {
+        actorId: 'member-product',
+        memberName: '增长分析师',
+        role: '增长分析',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedInvitation = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '增长分析师',
+        role: '增长分析',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+    const deniedAiRole = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/ai-roles', {
+        actorId: 'member-product',
+        aiName: 'AI 增长研究员',
+        role: '增长研究',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedAiRole = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/ai-roles', {
+        actorId: 'member-sales-owner',
+        aiName: 'AI 增长研究员',
+        role: '增长研究',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+    const deniedMessagePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedMessage);
+    const deniedInvitationPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedInvitation);
+    const deniedAiRolePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedAiRole);
+    const allowedMessagePayload = await readJson<{ auditEvent: { action: string } }>(allowedMessage);
+    const allowedDailyDiffPayload = await readJson<{ auditEvent: { action: string } }>(allowedDailyDiff);
+    const allowedInvitationPayload = await readJson<{ auditEvent: { action: string } }>(allowedInvitation);
+    const allowedAiRolePayload = await readJson<{ auditEvent: { action: string } }>(allowedAiRole);
+
+    expect(deniedMessage.status).toBe(403);
+    expect(deniedMessagePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(allowedMessage.status).toBe(200);
+    expect(allowedMessagePayload.auditEvent.action).toBe('channel.message_sent');
+    expect(allowedDailyDiff.status).toBe(200);
+    expect(allowedDailyDiffPayload.auditEvent.action).toBe('cognitive_diff.created');
+    expect(deniedInvitation.status).toBe(403);
+    expect(deniedInvitationPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.invite on channel:channel-sales.',
+    );
+    expect(allowedInvitation.status).toBe(200);
+    expect(allowedInvitationPayload.auditEvent.action).toBe('channel.member_invited');
+    expect(deniedAiRole.status).toBe(403);
+    expect(deniedAiRolePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedAiRole.status).toBe(200);
+    expect(allowedAiRolePayload.auditEvent.action).toBe('channel.ai_role_added');
+  });
+
   it('creates daily cognitive diffs through the backend resource boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

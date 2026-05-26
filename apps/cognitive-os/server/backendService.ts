@@ -5059,6 +5059,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Channel actor was not found.' }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `daily-diff:${channelId}:${body.actorId}:${now()}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           const result = createDailyCognitiveDiff({
             actor,
@@ -5134,6 +5162,38 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Channel actor was not found.' }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `channel-message:${channelId}:${body.actorId}:${body.kind ?? 'text'}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [
+            `channel:${channelId}`,
+            `channel-member:${body.actorId}`,
+            ...(body.replyToMessageId ? [`channel-message:${body.replyToMessageId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           const replyToMessage = body.replyToMessageId
             ? snapshot.channelMessages.find(
@@ -5206,6 +5266,34 @@ export function createCognitiveOsBackendService(
 
         if (!channel) {
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.invite',
+          body,
+          idempotencyKey: `channel-invitation:${channelId}:${body.memberName}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const governanceDecision = evaluateGovernanceEnforcement({
@@ -5307,6 +5395,34 @@ export function createCognitiveOsBackendService(
 
         if (!channel) {
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.manage',
+          body,
+          idempotencyKey: `channel-ai-role:${channelId}:${body.aiName ?? 'ai-role'}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const governanceDecision = evaluateGovernanceEnforcement({
