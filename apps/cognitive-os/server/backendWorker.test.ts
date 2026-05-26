@@ -570,6 +570,120 @@ describe('backend automation worker', () => {
     });
   });
 
+  it('resumes failed Jira connector jobs from partial receipts in backend worker cycles', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-25T10:30:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T09:30:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const existingItem = request.body.items[0];
+    const partialReceipt = {
+      adapterPayloadId: request.adapterPayloadId,
+      attempt: 1,
+      externalDocumentIds: request.body.documents.map((document) => ({
+        externalId: `COPS-1:description:${document.externalKey}`,
+        externalKey: document.externalKey,
+      })),
+      externalItemIds: [
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ],
+      externalProjectId: 'COPS-1',
+      id: `receipt-${request.id}`,
+      idempotencyKey: request.idempotencyKey,
+      requestId: request.id,
+      status: 'failed' as const,
+      submittedAt: '2026-05-25T10:25:00.000Z',
+      targetSystem: 'jira' as const,
+    };
+    const jiraCalls: Array<{ body?: { fields?: { summary?: string } }; url: string }> = [];
+    let createdIndex = 20;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-worker-resume': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': {
+              ...job,
+              attempt: 1,
+              nextRunAt: '2026-05-25T10:29:00.000Z',
+              receipt: partialReceipt,
+              retryable: true,
+              status: 'failed',
+            },
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          jiraCalls.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            url: String(input),
+          });
+
+          if (String(input).includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-jira-worker-resume');
+    const issueCreateCalls = jiraCalls.filter((call) => call.url.endsWith('/issue'));
+
+    expect(result).toMatchObject({
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalItemIds: expect.arrayContaining([
+          {
+            externalId: 'COPS-2',
+            externalKey: existingItem.externalKey,
+          },
+        ]),
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(issueCreateCalls).toHaveLength(request.body.items.length - 1);
+    expect(issueCreateCalls.map((call) => call.body?.fields?.summary)).not.toContain(existingItem.title);
+  });
+
   it('applies agent runtime side effects for successful agent_run outbox items', async () => {
     const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
     const now = '2026-05-21T16:30:00.000Z';

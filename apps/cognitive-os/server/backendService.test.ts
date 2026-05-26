@@ -2437,6 +2437,87 @@ describe('cognitive os backend service', () => {
     ]));
   });
 
+  it('enforces enterprise RBAC before dry-running agent model routes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-agent-model-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-dry-run-rbac',
+          },
+          {
+            id: 'rb-agent-model-integration-admin',
+            principalId: 'integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-agent-model-dry-run-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-dry-run-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-model-dry-run-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:47:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:47:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          LLM_OPENAI_API_KEY: 'sk-live-secret',
+        },
+      }),
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-dry-run-rbac/agent-model-routes/discussion/dry-run', {}, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-dry-run-rbac/agent-model-routes/discussion/dry-run', {}, {
+        headers: {
+          'x-cognitive-os-actor': 'integration-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedText = await allowed.text();
+    const allowedPayload = JSON.parse(allowedText) as {
+      credentialRef: string;
+      missingFields: string[];
+      providerId: string;
+      status: string;
+    };
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:agent-model-route:discussion.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: [],
+      providerId: 'openai',
+      status: 'ready',
+    });
+    expect(allowedText).not.toContain('sk-live-secret');
+  });
+
   it('enforces enterprise RBAC before running normalized resource mutation batches when configured', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
@@ -5120,6 +5201,124 @@ describe('cognitive os backend service', () => {
         externalProjectId: 'COPS-1',
       },
     });
+  });
+
+  it('resumes a failed Jira connector job from its partial receipt', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const existingItem = request.body.items[0];
+    const partialReceipt = {
+      adapterPayloadId: request.adapterPayloadId,
+      attempt: 1,
+      externalDocumentIds: request.body.documents.map((document) => ({
+        externalId: `COPS-1:description:${document.externalKey}`,
+        externalKey: document.externalKey,
+      })),
+      externalItemIds: [
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ],
+      externalProjectId: 'COPS-1',
+      id: `receipt-${request.id}`,
+      idempotencyKey: request.idempotencyKey,
+      requestId: request.id,
+      status: 'failed' as const,
+      submittedAt: '2026-05-25T12:21:00.000Z',
+      targetSystem: 'jira' as const,
+    };
+    const calls: Array<{ body?: { fields?: { summary?: string } }; url: string }> = [];
+    let createdIndex = 20;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-resume': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': {
+              ...job,
+              attempt: 2,
+              receipt: partialReceipt,
+              retryable: true,
+              status: 'failed',
+            },
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => '2026-05-25T12:22:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          calls.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            url: String(input),
+          });
+
+          if (String(input).includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-jira-resume',
+      }),
+    );
+    const payload = await readJson<{
+      job: {
+        receipt?: {
+          externalItemIds: Array<{ externalId: string; externalKey: string }>;
+          externalProjectId?: string;
+        };
+        status: string;
+      };
+    }>(response);
+    const issueCreateCalls = calls.filter((call) => call.url.endsWith('/issue'));
+
+    expect(response.status).toBe(200);
+    expect(payload.job.status).toBe('succeeded');
+    expect(payload.job.receipt).toMatchObject({
+      externalItemIds: expect.arrayContaining([
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ]),
+      externalProjectId: 'COPS-1',
+    });
+    expect(issueCreateCalls).toHaveLength(request.body.items.length - 1);
+    expect(issueCreateCalls.map((call) => call.body?.fields?.summary)).not.toContain(existingItem.title);
   });
 
   it('enforces enterprise RBAC before running connector jobs when configured', async () => {

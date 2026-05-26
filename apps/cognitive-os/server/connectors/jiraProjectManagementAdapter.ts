@@ -46,6 +46,7 @@ export interface JiraProjectManagementAdapterConfig {
   webhookSecretRef?: string;
   fetchFn?: typeof fetch;
   now?: () => string;
+  resumeReceipt?: ProjectManagementConnectorReceipt;
 }
 
 export interface JiraProjectManagementAdapterValidation {
@@ -485,8 +486,9 @@ export async function runJiraProjectManagementAdapter(
   const issueUrl = `${jiraApiBaseUrl(config)}/issue`;
   const headers = createJiraHeaders(config, request.idempotencyKey);
   const partial: Partial<ProjectManagementConnectorReceipt> = {
-    externalItemIds: [],
-    externalDocumentIds: [],
+    externalDocumentIds: config.resumeReceipt?.externalDocumentIds ?? [],
+    externalItemIds: config.resumeReceipt?.externalItemIds ?? [],
+    externalProjectId: config.resumeReceipt?.externalProjectId,
   };
 
   try {
@@ -511,24 +513,36 @@ export async function runJiraProjectManagementAdapter(
       };
     }
 
-    const epicResponse = await fetchFn(issueUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(createEpicBody(request, config)),
-    });
+    let epicKey = partial.externalProjectId;
 
-    if (!epicResponse.ok) {
-      return classifyJiraFailure(request, now, epicResponse, partial);
+    if (!epicKey) {
+      const epicResponse = await fetchFn(issueUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(createEpicBody(request, config)),
+      });
+
+      if (!epicResponse.ok) {
+        return classifyJiraFailure(request, now, epicResponse, partial);
+      }
+
+      const epicPayload = (await readResponseJson<JiraIssueCreateResponse>(epicResponse)) ?? {};
+      epicKey = epicPayload.key ?? `${config.projectKey}-COGNITIVE-OS`;
+      partial.externalProjectId = epicKey;
     }
 
-    const epicPayload = (await readResponseJson<JiraIssueCreateResponse>(epicResponse)) ?? {};
-    const epicKey = epicPayload.key ?? `${config.projectKey}-COGNITIVE-OS`;
-    partial.externalProjectId = epicKey;
-    partial.externalDocumentIds = createDocumentReceipts(request.body.documents, epicKey);
+    if ((partial.externalDocumentIds ?? []).length === 0) {
+      partial.externalDocumentIds = createDocumentReceipts(request.body.documents, epicKey);
+    }
 
-    const externalItemIds: ProjectManagementConnectorReceipt['externalItemIds'] = [];
+    const externalItemIds: ProjectManagementConnectorReceipt['externalItemIds'] = partial.externalItemIds ?? [];
+    const completedExternalItemKeys = new Set(externalItemIds.map((item) => item.externalKey));
 
     for (const item of request.body.items) {
+      if (completedExternalItemKeys.has(item.externalKey)) {
+        continue;
+      }
+
       const response = await fetchFn(issueUrl, {
         method: 'POST',
         headers,

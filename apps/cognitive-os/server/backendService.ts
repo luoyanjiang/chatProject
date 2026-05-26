@@ -2932,6 +2932,7 @@ const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
   options: CognitiveOsBackendServiceOptions,
   now: () => string,
+  resumeReceipt?: ProjectManagementConnectorReceipt,
 ) => {
   if (request.targetSystem === 'generic') {
     return runGenericProjectManagementAdapter(request, {
@@ -2951,6 +2952,7 @@ const runProjectManagementConnectorRequest = (
     return runJiraProjectManagementAdapter(request, {
       ...options.jiraConnector,
       now,
+      resumeReceipt,
     });
   }
 
@@ -7961,7 +7963,7 @@ export function createCognitiveOsBackendService(
           return enterpriseForbiddenResponse(authorization);
         }
 
-        const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now);
+        const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now, job.receipt);
 
         if (!receipt) {
           return jsonResponse({ error: `Connector ${connectorRequest.targetSystem} is not implemented yet.` }, 501);

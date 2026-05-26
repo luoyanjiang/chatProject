@@ -126,3 +126,13 @@ project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncA
 | 5xx/network | `JIRA_TRANSIENT_ERROR`, failed + retryAfter |
 
 如果部分 issue 已创建，receipt 必须保留 `externalProjectId`、`externalItemIds` 和 `externalDocumentIds`；重试时跳过已知 external ids。
+
+## 7. 部分成功续跑
+
+Jira adapter 支持从上一轮 failed receipt 续跑：
+
+- 如果 receipt 已有 `externalProjectId`，重试不会重新创建 Epic。
+- 如果 receipt 已有某个 `externalItemIds[].externalKey`，重试不会重新创建对应 Story/Task。
+- 如果 receipt 已有 `externalDocumentIds`，重试会沿用这些文档引用；否则在已有 Epic 上重新生成 description/document receipts。
+- backend worker 和 `POST /api/connector-jobs/:jobId/run` 都会把失败 job 的上一轮 receipt 传给 Jira adapter，因此自动重试和手动重试具备相同行为。
+- 重试仍会先执行 createmeta 校验；字段配置已失效时会在新增 issue 前阻断，保留上一轮 external ids 作为排障依据。

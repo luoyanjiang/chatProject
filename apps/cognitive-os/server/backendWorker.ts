@@ -18,6 +18,7 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   BackendWorkerWorkspaceResult,
+  ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
 } from '../src/domain/types';
@@ -383,6 +384,7 @@ const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
   options: CognitiveOsBackendWorkerCycleOptions,
   now: string,
+  resumeReceipt?: ProjectManagementConnectorReceipt,
 ) => {
   if (request.targetSystem === 'generic') {
     return runGenericProjectManagementAdapter(request, {
@@ -402,6 +404,7 @@ const runProjectManagementConnectorRequest = (
     return runJiraProjectManagementAdapter(request, {
       ...options.jiraConnector,
       now: () => now,
+      resumeReceipt,
     });
   }
 
@@ -644,6 +647,7 @@ export async function runCognitiveOsBackendWorkerCycle(
         },
         options,
         now,
+        runnableJob.receipt,
       );
 
       if (!receipt) {

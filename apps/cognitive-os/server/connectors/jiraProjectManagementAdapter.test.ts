@@ -344,6 +344,79 @@ describe('Jira project management adapter', () => {
     });
   });
 
+  it('resumes a partial Jira receipt without recreating existing issues', async () => {
+    const request = buildJiraRequest();
+    const alreadyCreatedItem = request.body.items[0];
+    const calls: Array<{ body?: { fields?: { parent?: { key?: string }; summary?: string } }; url: string }> = [];
+    let createdIndex = 20;
+    const receipt = await runJiraProjectManagementAdapter(request, {
+      apiToken: 'jira-token',
+      authMode: 'api_token',
+      baseUrl: 'https://acme.atlassian.net',
+      deploymentKind: 'cloud',
+      email: 'ops@example.com',
+      fetchFn: async (input, init) => {
+        calls.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          url: String(input),
+        });
+
+        if (String(input).includes('/createmeta')) {
+          return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+
+        createdIndex += 1;
+
+        return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+      now: () => '2026-05-25T09:18:00.000Z',
+      projectKey: 'COPS',
+      resumeReceipt: {
+        adapterPayloadId: request.adapterPayloadId,
+        attempt: 1,
+        externalDocumentIds: request.body.documents.map((document) => ({
+          externalId: `COPS-1:description:${document.externalKey}`,
+          externalKey: document.externalKey,
+        })),
+        externalItemIds: [
+          {
+            externalId: 'COPS-2',
+            externalKey: alreadyCreatedItem.externalKey,
+          },
+        ],
+        externalProjectId: 'COPS-1',
+        id: `receipt-${request.id}`,
+        idempotencyKey: request.idempotencyKey,
+        requestId: request.id,
+        status: 'failed',
+        submittedAt: '2026-05-25T09:16:00.000Z',
+        targetSystem: 'jira',
+      },
+    });
+
+    const issueCreateCalls = calls.filter((call) => call.url.endsWith('/issue'));
+
+    expect(receipt).toMatchObject({
+      externalItemIds: expect.arrayContaining([
+        {
+          externalId: 'COPS-2',
+          externalKey: alreadyCreatedItem.externalKey,
+        },
+      ]),
+      externalProjectId: 'COPS-1',
+      status: 'accepted',
+    });
+    expect(issueCreateCalls).toHaveLength(request.body.items.length - 1);
+    expect(issueCreateCalls.map((call) => call.body?.fields?.summary)).not.toContain(alreadyCreatedItem.title);
+    expect(issueCreateCalls.every((call) => call.body?.fields?.parent?.key === 'COPS-1')).toBe(true);
+  });
+
   it('maps Jira issue updates into the project management status callback model', () => {
     const callback = mapJiraIssueUpdateToProjectManagementStatusCallback({
       externalProjectId: 'COPS-1',
