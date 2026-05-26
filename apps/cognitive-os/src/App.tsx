@@ -46,6 +46,7 @@ import {
   type CognitiveOsApiMode,
   type CognitiveOsBackendHealth,
   type CognitiveOsBackendPostLaunchReviewBundle,
+  type CognitiveOsBackendReadiness,
   type CognitiveOsBackendWorkflowCommand,
   type JiraConnectorValidationResult,
   type PlaneConnectorValidationResult,
@@ -693,6 +694,7 @@ function App() {
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
   const [jiraValidationResult, setJiraValidationResult] = useState<JiraConnectorValidationResult | undefined>();
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
+  const [backendReadiness, setBackendReadiness] = useState<CognitiveOsBackendReadiness | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
   const [backendInnovationOperations, setBackendInnovationOperations] = useState<
     InnovationOperationsReadModel | undefined
@@ -816,13 +818,17 @@ function App() {
           }
         }
 
-        const [healthResult, contractResult] = await Promise.allSettled([
+        const [healthResult, readinessResult, contractResult] = await Promise.allSettled([
           cognitiveOsResourceApi.getHealth(),
+          cognitiveOsResourceApi.getReadiness(),
           cognitiveOsResourceApi.getApiContract(),
         ]);
 
         if (isMounted && healthResult.status === 'fulfilled') {
           setBackendHealth(healthResult.value);
+        }
+        if (isMounted && readinessResult.status === 'fulfilled') {
+          setBackendReadiness(readinessResult.value);
         }
         if (isMounted && contractResult.status === 'fulfilled') {
           setBackendApiContract(contractResult.value);
@@ -4641,6 +4647,7 @@ function App() {
             apiMode={cognitiveOsApiMode}
             backendApiContract={backendApiContract}
             backendHealth={backendHealth}
+            backendReadiness={backendReadiness}
             agentModelDryRunResults={agentModelDryRunResults}
             agentModelProviders={agentModelProviders}
             agentModelRoutes={agentModelRoutes}
@@ -9212,10 +9219,20 @@ function ProductionWorkOrdersView({
   );
 }
 
+const backendReadinessCheckLabels: Record<string, string> = {
+  enterprise_rbac: '企业 RBAC',
+  generic_project_management_connector: 'Generic 项目管理',
+  jira_project_management_connector: 'Jira 项目管理',
+  plane_project_management_connector: 'Plane 项目管理',
+  resource_repository: '资源仓库',
+  workspace_store: 'Workspace Store',
+};
+
 function SettingsView({
   apiMode,
   backendApiContract,
   backendHealth,
+  backendReadiness,
   agentModelDryRunResults,
   agentModelProviders,
   agentModelRoutes,
@@ -9235,6 +9252,7 @@ function SettingsView({
   apiMode: CognitiveOsApiMode;
   backendApiContract?: CognitiveOsApiContract;
   backendHealth?: CognitiveOsBackendHealth;
+  backendReadiness?: CognitiveOsBackendReadiness;
   agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
@@ -9262,6 +9280,8 @@ function SettingsView({
   );
   const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
   const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
+  const backendReadyCheckCount =
+    backendReadiness?.checks.filter((check) => check.status === 'ready' || check.status === 'configured').length ?? 0;
   const updateAgentModelRoute = (route: AgentModelRoute, providerId: string) => {
     const provider = agentModelProviderById.get(providerId);
     const credential = agentModelCredentialByProviderId.get(providerId);
@@ -9363,10 +9383,24 @@ function SettingsView({
           items={[
             ['健康状态', apiMode.mode === 'backend' ? (backendHealth?.ok ? 'healthy' : '未确认') : 'localStorage mock'],
             ['服务', backendHealth?.service ?? (apiMode.mode === 'backend' ? '等待 /api/health' : '未启用后端')],
+            ['就绪状态', apiMode.mode === 'backend' ? (backendReadiness?.ok ? 'ready' : '等待 /api/readiness') : 'localStorage mock'],
+            [
+              '就绪检查',
+              backendReadiness ? `${backendReadyCheckCount}/${backendReadiness.checks.length} ready` : '0/0 ready',
+            ],
             ['API Contract', backendApiContract?.schemaVersion ?? '未加载'],
             ['Endpoint Groups', backendApiContract ? `${backendApiContract.endpointGroups.length} 组` : '0 组'],
           ]}
         />
+        {backendReadiness && (
+          <div className="connector-config-meta">
+            {backendReadiness.checks.map((check) => (
+              <span key={check.name}>
+                {backendReadinessCheckLabels[check.name] ?? check.name} · {check.status}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="connector-config-meta">
           {(backendApiContract?.endpointGroups ?? []).map((group) => (
             <span key={group.group}>

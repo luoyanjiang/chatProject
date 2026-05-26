@@ -1419,7 +1419,7 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
-  it('loads runtime health, API contract, external scanner resources, and post-launch review bundles', async () => {
+  it('loads runtime health, readiness, API contract, external scanner resources, and post-launch review bundles', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
@@ -1435,6 +1435,16 @@ describe('cognitive os backend api client', () => {
 
         if (url.endsWith('/api/health')) {
           return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+        }
+        if (url.endsWith('/api/readiness')) {
+          return jsonResponse({
+            ok: true,
+            service: 'cognitive-os-backend',
+            checks: [
+              { name: 'workspace_store', status: 'ready' },
+              { name: 'jira_project_management_connector', status: 'configured' },
+            ],
+          });
         }
         if (url.endsWith('/api/contracts/cognitive-os')) {
           return jsonResponse({
@@ -1485,6 +1495,7 @@ describe('cognitive os backend api client', () => {
     });
 
     const health = await resourceApi.getHealth();
+    const readiness = await resourceApi.getReadiness();
     const contract = await resourceApi.getApiContract();
     const sources = await resourceApi.listExternalInformationSources();
     const jobs = await resourceApi.listExternalScannerJobs();
@@ -1493,6 +1504,9 @@ describe('cognitive os backend api client', () => {
     const reviewBundle = await resourceApi.loadPostLaunchReview('idea-roi', 'plane');
 
     expect(health).toEqual({ ok: true, service: 'cognitive-os-backend' });
+    expect(readiness.checks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'jira_project_management_connector', status: 'configured' })]),
+    );
     expect(contract.endpointGroups.map((group) => group.group)).toContain('external-scanner');
     expect(sources).toHaveLength(snapshot.externalInformationSources.length);
     expect(jobs).toHaveLength(snapshot.externalScannerJobs.length);
@@ -1504,6 +1518,7 @@ describe('cognitive os backend api client', () => {
     expect(reviewBundle.projectPackage).toMatchObject({ packageId: 'pip-idea-roi' });
     expect(requests).toEqual([
       { url: 'http://127.0.0.1:4180/api/health', method: 'GET' },
+      { url: 'http://127.0.0.1:4180/api/readiness', method: 'GET' },
       { url: 'http://127.0.0.1:4180/api/contracts/cognitive-os', method: 'GET' },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_information_sources',

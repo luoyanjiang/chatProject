@@ -286,6 +286,18 @@ export interface CognitiveOsBackendHealth {
   [key: string]: unknown;
 }
 
+export interface CognitiveOsBackendReadinessCheck {
+  name: string;
+  status: 'ready' | 'configured' | 'not_configured';
+  detail?: Record<string, unknown>;
+}
+
+export interface CognitiveOsBackendReadiness {
+  ok: boolean;
+  service: string;
+  checks: CognitiveOsBackendReadinessCheck[];
+}
+
 export interface CognitiveOsApiContractEndpoint {
   method: string;
   path: string;
@@ -546,6 +558,7 @@ export interface CognitiveOsBackendResourceMutationBatchRequest {
 
 export interface CognitiveOsBackendResourceApi {
   getHealth: () => Promise<CognitiveOsBackendHealth>;
+  getReadiness: () => Promise<CognitiveOsBackendReadiness>;
   getApiContract: () => Promise<CognitiveOsApiContract>;
   getChannel: (channelId: string) => Promise<Channel>;
   listChannels: () => Promise<Channel[]>;
@@ -686,6 +699,8 @@ const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
 
 const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
+
+const backendReadinessPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/readiness`;
 
 const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
 
@@ -1128,6 +1143,7 @@ export function createCognitiveOsBackendResourceApi(
 
   return {
     getHealth: async () => readJson<CognitiveOsBackendHealth>(await fetchFn(backendHealthPath(options.baseUrl))),
+    getReadiness: async () => readJson<CognitiveOsBackendReadiness>(await fetchFn(backendReadinessPath(options.baseUrl))),
     getApiContract: async () => readJson<CognitiveOsApiContract>(await fetchFn(apiContractPath(options.baseUrl))),
     getChannel: (channelId) => load<Channel>(`/channels/${encodeURIComponent(channelId)}`),
     listChannels: () => load<Channel[]>('/channels'),
