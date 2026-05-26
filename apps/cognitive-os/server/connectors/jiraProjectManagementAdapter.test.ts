@@ -8,6 +8,7 @@ import {
 } from '../../src/domain/selectors';
 import type { IdeaRecord, ProjectManagementConnectorRequest } from '../../src/domain/types';
 import {
+  mapJiraIssueWebhookToProjectManagementStatusCallback,
   mapJiraIssueUpdateToProjectManagementStatusCallback,
   pollJiraProjectManagementStatusCallbacks,
   runJiraProjectManagementAdapter,
@@ -440,6 +441,48 @@ describe('Jira project management adapter', () => {
         {
           externalKey: 'task-define-roi',
           externalId: 'COPS-3',
+          status: 'done',
+        },
+      ],
+    });
+  });
+
+  it('maps Jira issue webhook payloads into project management status callbacks', () => {
+    const callback = mapJiraIssueWebhookToProjectManagementStatusCallback({
+      externalProjectId: 'COPS-1',
+      payload: {
+        webhookEvent: 'jira:issue_updated',
+        timestamp: Date.parse('2026-05-25T10:30:00.000Z'),
+        issue: {
+          key: 'COPS-5',
+          fields: {
+            customfield_12000: 'work-order-idea-roi-3',
+            status: {
+              name: 'Done',
+              statusCategory: {
+                name: 'Done',
+              },
+            },
+            updated: '2026-05-25T10:29:30.000Z',
+          },
+        },
+      },
+      projectPackageId: 'pip-idea-roi',
+      sourceIdField: 'customfield_12000',
+    });
+
+    expect(callback).toEqual({
+      id: 'jira-status-COPS-5-2026-05-25T10-29-30-000Z',
+      targetSystem: 'jira',
+      projectPackageId: 'pip-idea-roi',
+      externalProjectId: 'COPS-1',
+      status: 'measuring',
+      summary: 'Jira issue COPS-5 changed to Done.',
+      occurredAt: '2026-05-25T10:29:30.000Z',
+      externalItemStatuses: [
+        {
+          externalKey: 'work-order-idea-roi-3',
+          externalId: 'COPS-5',
           status: 'done',
         },
       ],

@@ -106,6 +106,8 @@ project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncA
 
 实现入口：`pollJiraProjectManagementStatusCallbacks()`。
 
+Webhook relay 实现入口：`mapJiraIssueWebhookToProjectManagementStatusCallback()`。它读取 Jira issue payload 中的 `issue.key`、`issue.fields.status.statusCategory.name`、`issue.fields.updated` 和可选的 `fieldMap.sourceId` 字段，输出同一个 `ProjectManagementStatusCallback`；当没有 `sourceId` custom field 时，回退使用 Jira issue key 作为 `externalKey`，只适合作为人工排查兜底。
+
 字段要求：
 
 - `fields=key,updated,status,<sourceIdField>`

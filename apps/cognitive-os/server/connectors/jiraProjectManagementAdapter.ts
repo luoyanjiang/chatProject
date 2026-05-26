@@ -74,6 +74,14 @@ interface JiraSearchResponse {
   issues?: JiraSearchIssue[];
 }
 
+export interface JiraIssueWebhookMappingOptions {
+  externalProjectId?: string;
+  occurredAt?: string;
+  payload: unknown;
+  projectPackageId: string;
+  sourceIdField?: string;
+}
+
 interface JiraCreatemetaIssueType {
   name?: string;
   fields?: Record<string, unknown>;
@@ -604,6 +612,9 @@ const itemStatusByJiraStatusCategory = (statusCategory: string): ProjectManageme
   return 'todo';
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
 const getNestedString = (value: unknown, path: string[]) => {
   let current = value;
 
@@ -616,6 +627,36 @@ const getNestedString = (value: unknown, path: string[]) => {
   }
 
   return typeof current === 'string' ? current : undefined;
+};
+
+const getNestedNumber = (value: unknown, path: string[]) => {
+  let current = value;
+
+  for (const segment of path) {
+    if (!isRecord(current) || !(segment in current)) {
+      return undefined;
+    }
+
+    current = current[segment];
+  }
+
+  return typeof current === 'number' ? current : undefined;
+};
+
+const getJiraWebhookChangelogStatus = (payload: unknown) => {
+  if (!isRecord(payload) || !isRecord(payload.changelog) || !Array.isArray(payload.changelog.items)) {
+    return undefined;
+  }
+
+  const statusChange = payload.changelog.items.find((item) => {
+    const toStatus = isRecord(item) ? item['toString'] : undefined;
+
+    return isRecord(item) && item.field === 'status' && typeof toStatus === 'string';
+  });
+
+  return isRecord(statusChange) && typeof statusChange['toString'] === 'string'
+    ? statusChange['toString']
+    : undefined;
 };
 
 export function mapJiraIssueUpdateToProjectManagementStatusCallback({
@@ -651,6 +692,45 @@ export function mapJiraIssueUpdateToProjectManagementStatusCallback({
       },
     ],
   };
+}
+
+export function mapJiraIssueWebhookToProjectManagementStatusCallback({
+  externalProjectId,
+  occurredAt,
+  payload,
+  projectPackageId,
+  sourceIdField,
+}: JiraIssueWebhookMappingOptions): ProjectManagementStatusCallback | undefined {
+  const issueKey = getNestedString(payload, ['issue', 'key']);
+  const issueFields = isRecord(payload) && isRecord(payload.issue) ? payload.issue.fields : undefined;
+
+  if (!issueKey || !isRecord(issueFields)) {
+    return undefined;
+  }
+
+  const statusCategory =
+    getNestedString(issueFields.status, ['statusCategory', 'name']) ??
+    getNestedString(issueFields.status, ['name']) ??
+    getJiraWebhookChangelogStatus(payload) ??
+    'To Do';
+  const timestamp = getNestedNumber(payload, ['timestamp']);
+  const updatedAt =
+    getNestedString(issueFields, ['updated']) ??
+    (timestamp ? new Date(timestamp).toISOString() : undefined) ??
+    occurredAt ??
+    new Date(0).toISOString();
+  const workItemExternalKey =
+    sourceIdField && typeof issueFields[sourceIdField] === 'string' ? issueFields[sourceIdField] : issueKey;
+
+  return mapJiraIssueUpdateToProjectManagementStatusCallback({
+    externalProjectId,
+    issueKey,
+    projectPackageId,
+    statusCategory,
+    targetSystem: 'jira',
+    updatedAt,
+    workItemExternalKey,
+  });
 }
 
 export async function pollJiraProjectManagementStatusCallbacks({
