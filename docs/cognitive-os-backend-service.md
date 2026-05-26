@@ -339,6 +339,7 @@ npm run knowledge-callback
 COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
 COGNITIVE_OS_WORKSPACE_ID=default
 COGNITIVE_OS_KNOWLEDGE_ACTOR="Knowledge OS"
+COGNITIVE_OS_KNOWLEDGE_SERVICE_ACCOUNT_ID=svc-knowledge-platform
 KNOWLEDGE_CALLBACK_SHARED_SECRET=optional-shared-secret
 COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON='{"id":"callback-gap-roi","kind":"knowledgeGapConfirmed","channelId":"channel-sales","summary":"知识库确认 ROI 证明仍缺少行业样本。","ontologyRefs":["ontology:roi-proof"],"sourceRefs":["idea:idea-roi"],"occurredAt":"2026-05-24T08:00:00.000Z"}'
 ```
@@ -351,6 +352,8 @@ COGNITIVE_OS_KNOWLEDGE_CALLBACK_JSON='{"id":"callback-gap-roi","kind":"knowledge
 x-cognitive-os-timestamp: 2026-05-24T08:01:00.000Z
 x-cognitive-os-signature: v1=<hex hmac sha256 over "timestamp.body">
 ```
+
+企业模式下，relay 会把 `COGNITIVE_OS_KNOWLEDGE_SERVICE_ACCOUNT_ID` 作为 `x-cognitive-os-service-account-id`，该服务账号需要 `knowledge.approve_callback`。
 
 重复的 knowledge callback 会按 callback id 命中幂等重放，返回 `idempotentReplay: true`，不会重复生成 Signal、审批 outbox 或资源写入批次。
 

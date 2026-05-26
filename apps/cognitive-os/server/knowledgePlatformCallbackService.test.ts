@@ -92,6 +92,33 @@ describe('knowledge platform callback relay service', () => {
     expect(headers[0].get('x-cognitive-os-signature')).toMatch(/^v1=[a-f0-9]{64}$/);
   });
 
+  it('sends service account identity for enterprise knowledge callbacks', async () => {
+    const headers: Headers[] = [];
+    const callback: KnowledgePlatformCallback = {
+      id: 'callback-gap-roi',
+      kind: 'knowledgeGapConfirmed',
+      channelId: 'channel-sales',
+      summary: '知识库确认 ROI 证明材料仍缺少行业样本。',
+      ontologyRefs: ['ontology:roi-proof'],
+      sourceRefs: ['idea:idea-roi'],
+      occurredAt: '2026-05-24T08:00:00.000Z',
+    };
+
+    await runKnowledgePlatformCallbackRelay({
+      backendBaseUrl: 'http://127.0.0.1:4180',
+      callback,
+      fetchFn: async (_input, init) => {
+        headers.push(new Headers(init?.headers));
+
+        return jsonResponse({ ok: true });
+      },
+      serviceAccountId: 'svc-knowledge-platform',
+      workspaceId: 'ws-knowledge',
+    });
+
+    expect(headers[0].get('x-cognitive-os-service-account-id')).toBe('svc-knowledge-platform');
+  });
+
   it('surfaces idempotent replay responses for callback troubleshooting', async () => {
     const callback: KnowledgePlatformCallback = {
       id: 'callback-gap-roi',

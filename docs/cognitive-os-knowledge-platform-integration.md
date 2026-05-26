@@ -104,6 +104,8 @@ PostLaunchReviewSession
 POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 ```
 
+企业模式下，知识平台 relay 使用 `x-cognitive-os-service-account-id` 传递服务账号身份；该账号需要在目标 workspace 上显式授予 `knowledge.approve_callback`。HMAC 签名继续用于校验消息完整性，服务账号身份用于 RBAC 和审计 actor 归因。
+
 该命令不会直接改写最终业务判断，而是把回调落成可追踪资源：
 
 - `KnowledgeInteractionRecord`：记录回调方向、来源、知识库引用、本体引用和状态。

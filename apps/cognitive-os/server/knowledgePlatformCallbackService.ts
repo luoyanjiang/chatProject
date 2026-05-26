@@ -11,6 +11,7 @@ export interface KnowledgePlatformCallbackRelayOptions {
   callback: KnowledgePlatformCallback;
   actor?: string;
   fetchFn?: typeof fetch;
+  serviceAccountId?: string;
   sharedSecret?: string;
   timestamp?: string;
 }
@@ -40,6 +41,7 @@ export async function runKnowledgePlatformCallbackRelay({
   backendBaseUrl,
   callback,
   fetchFn = fetch,
+  serviceAccountId,
   sharedSecret,
   timestamp = new Date().toISOString(),
   workspaceId,
@@ -55,6 +57,7 @@ export async function runKnowledgePlatformCallbackRelay({
     method: 'POST',
     headers: {
       'content-type': 'application/json',
+      ...(serviceAccountId ? { 'x-cognitive-os-service-account-id': serviceAccountId } : {}),
       ...(sharedSecret
         ? {
             [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
