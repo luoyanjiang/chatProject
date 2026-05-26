@@ -570,6 +570,146 @@ describe('cognitive os backend service', () => {
     expect(await readJson<{ summary: unknown }>(allowedInnovationOperations)).toHaveProperty('summary');
   });
 
+  it('guards raw operational outbox and backend worker endpoints with enterprise RBAC', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-raw-ops-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-raw-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-raw-ops-rbac',
+          },
+          {
+            id: 'rb-raw-ops-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-raw-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-raw-ops-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-raw-ops-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:10:00.000Z',
+    });
+
+    const deniedOutbox = await service.handle(
+      jsonRequest('/api/workflow-outbox?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedOutbox = await service.handle(
+      jsonRequest('/api/workflow-outbox?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedWorkerRuns = await service.handle(
+      jsonRequest('/api/workflow-outbox/worker-runs?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedWorkerCycles = await service.handle(
+      jsonRequest('/api/backend-worker/cycles?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedOutboxRun = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        triggeredBy: 'audit-reader',
+        workspaceId: 'ws-raw-ops-rbac',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const allowedOutboxRun = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        triggeredBy: 'workspace-admin',
+        workspaceId: 'ws-raw-ops-rbac',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedWorkerCycleRun = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        triggeredBy: 'audit-reader',
+        workspaceIds: ['ws-raw-ops-rbac'],
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const allowedWorkerCycleRun = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        triggeredBy: 'workspace-admin',
+        workspaceIds: ['ws-raw-ops-rbac'],
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedOutboxPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutbox);
+    const deniedWorkerRunsPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedWorkerRuns);
+    const deniedOutboxRunPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutboxRun);
+    const deniedWorkerCyclePayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedWorkerCycleRun,
+    );
+
+    expect(deniedOutbox.status).toBe(403);
+    expect(deniedOutboxPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:workflow-outbox:ws-raw-ops-rbac.',
+    );
+    expect(allowedOutbox.status).toBe(200);
+    expect(await readJson<unknown[]>(allowedOutbox)).toBeInstanceOf(Array);
+    expect(deniedWorkerRuns.status).toBe(403);
+    expect(deniedWorkerRunsPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:workflow-outbox-worker-runs:ws-raw-ops-rbac.',
+    );
+    expect(allowedWorkerCycles.status).toBe(200);
+    expect(await readJson<unknown[]>(allowedWorkerCycles)).toBeInstanceOf(Array);
+    expect(deniedOutboxRun.status).toBe(403);
+    expect(deniedOutboxRunPayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:workflow-outbox:ws-raw-ops-rbac.',
+    );
+    expect(allowedOutboxRun.status).toBe(200);
+    expect(await readJson<{ run: unknown }>(allowedOutboxRun)).toHaveProperty('run');
+    expect(deniedWorkerCycleRun.status).toBe(403);
+    expect(deniedWorkerCyclePayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:backend-worker:ws-raw-ops-rbac.',
+    );
+    expect(allowedWorkerCycleRun.status).toBe(200);
+    expect(await readJson<{ workspaceResults: unknown }>(allowedWorkerCycleRun)).toHaveProperty('workspaceResults');
+  });
+
   it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

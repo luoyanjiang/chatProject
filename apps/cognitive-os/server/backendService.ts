@@ -8295,12 +8295,36 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/workflow-outbox' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `workflow-outbox:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_items'));
       }
 
       if (pathname === '/api/workflow-outbox/worker-runs' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `workflow-outbox-worker-runs:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'));
       }
@@ -8308,6 +8332,33 @@ export function createCognitiveOsBackendService(
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
         const body = await readJsonBody<{ workspaceId?: string; triggeredBy?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `workflow-outbox-run-batch:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `workflow-outbox:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'workflow-outbox'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const workflowOutboxItems = await resourceRepository.list(workspaceId, 'workflow_outbox_items');
         const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
           now: now(),
@@ -8361,6 +8412,18 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/backend-worker/cycles' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `backend-worker-cycles:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'backend_worker_cycles'));
       }
@@ -8373,6 +8436,37 @@ export function createCognitiveOsBackendService(
 
         if (!isOptionalWorkspaceIdList(body?.workspaceIds)) {
           return jsonResponse({ error: 'workspaceIds must be an array of workspace ids when provided.' }, 400);
+        }
+
+        const targetWorkspaceIds = body?.workspaceIds?.length ? body.workspaceIds : [defaultWorkspaceId];
+
+        for (const workspaceId of targetWorkspaceIds) {
+          const authorization = await authorizeEnterpriseRequestAction({
+            action: 'operations.manage',
+            body,
+            idempotencyKey: `backend-worker-run-cycle:${workspaceId}`,
+            now: now(),
+            options,
+            repository: resourceRepository,
+            request,
+            resource: {
+              id: `backend-worker:${workspaceId}`,
+              type: 'operations',
+            },
+            sourceRefs: [`workspace:${workspaceId}`, 'backend-worker'],
+            workspaceId,
+          });
+
+          if (authorization) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization,
+              repository: resourceRepository,
+              workspaceId: authorization.decision.workspaceId,
+            });
+            if (!authorization.decision.allowed) {
+              return enterpriseForbiddenResponse(authorization);
+            }
+          }
         }
 
         return jsonResponse(
