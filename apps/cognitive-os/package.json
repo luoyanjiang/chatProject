@@ -7,6 +7,7 @@
     "dev": "vite",
     "backend": "tsx server/nodeServer.ts",
     "external-scanner": "tsx server/externalScannerNodeService.ts",
+    "jira-status-poll": "tsx server/jiraStatusPollingNodeService.ts",
     "knowledge-callback": "tsx server/knowledgePlatformCallbackNodeService.ts",
     "pm-status-callback": "tsx server/projectManagementStatusCallbackNodeService.ts",
     "db:migrations:plan": "tsx server/postgresMigrationNodeService.ts plan",

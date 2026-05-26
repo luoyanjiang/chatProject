@@ -407,6 +407,33 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 
 如果后端设置了 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`，项目管理状态回写同样必须带 `x-cognitive-os-timestamp` 与 `x-cognitive-os-signature`。重复 status callback 会按 callback id 命中幂等重放。
 
+Jira 没有配置 webhook 或 webhook 不稳定时，可使用 JQL polling fallback worker：
+
+```bash
+npm run jira-status-poll
+```
+
+常用环境变量：
+
+```text
+COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
+COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_PM_PROJECT_PACKAGE_ID=pip-idea-roi
+COGNITIVE_OS_PM_EXTERNAL_PROJECT_ID=COPS-1
+COGNITIVE_OS_JIRA_LAST_SYNC_AT=2026-05-25T09:00:00.000Z
+COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID=svc-jira-poller
+PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
+JIRA_DEPLOYMENT_KIND=cloud
+JIRA_AUTH_MODE=api_token
+JIRA_BASE_URL=https://acme.atlassian.net
+JIRA_PROJECT_KEY=COPS
+JIRA_EMAIL=ops@example.com
+JIRA_API_TOKEN=optional-jira-api-token
+JIRA_SOURCE_ID_FIELD=customfield_12000
+```
+
+worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"`，把 Jira issue 状态映射为标准 `ProjectManagementStatusCallback`，再调用 Cognitive OS 的 project-management status callback 命令。企业模式下，`COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送，服务账号需要 `connector.sync_callback`。
+
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
 
 `GET /api/workspaces/:workspaceId/metrics` 返回 `text/plain; version=0.0.4` 的 Prometheus 指标，口径与 worker operations overview 相同。当前指标包括：

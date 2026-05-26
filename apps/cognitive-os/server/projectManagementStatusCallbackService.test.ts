@@ -60,4 +60,29 @@ describe('project management status callback relay service', () => {
     expect(headers[0].get('x-cognitive-os-timestamp')).toBe('2026-05-24T09:11:00.000Z');
     expect(headers[0].get('x-cognitive-os-signature')).toMatch(/^v1=[a-f0-9]{64}$/);
   });
+
+  it('sends service account identity for enterprise status callbacks', async () => {
+    const headers: Headers[] = [];
+    const callback: ProjectManagementStatusCallback = {
+      id: 'jira-status-idea-roi-1',
+      targetSystem: 'jira',
+      projectPackageId: 'pip-idea-roi',
+      status: 'measuring',
+      occurredAt: '2026-05-25T09:10:00.000Z',
+    };
+
+    await runProjectManagementStatusCallbackRelay({
+      backendBaseUrl: 'http://127.0.0.1:4180',
+      callback,
+      fetchFn: async (_input, init) => {
+        headers.push(new Headers(init?.headers));
+
+        return jsonResponse({ ok: true });
+      },
+      serviceAccountId: 'svc-jira-poller',
+      workspaceId: 'ws-project',
+    });
+
+    expect(headers[0].get('x-cognitive-os-service-account-id')).toBe('svc-jira-poller');
+  });
 });
