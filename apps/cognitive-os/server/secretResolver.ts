@@ -4,7 +4,8 @@ import type { JiraProjectManagementAdapterConfig } from './connectors/jiraProjec
 export type SecretResolvePurpose =
   | 'agent_model_dry_run'
   | 'jira_connector_validate'
-  | 'jira_connector_run';
+  | 'jira_connector_run'
+  | 'jira_webhook';
 
 export type SecretResolutionStatus = 'blocked' | 'missing' | 'resolved';
 

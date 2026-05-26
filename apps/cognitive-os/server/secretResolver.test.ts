@@ -99,6 +99,7 @@ describe('server secret resolver', () => {
         JIRA_BASE_URL: 'https://acme.atlassian.net',
         JIRA_EMAIL: 'ops@example.com',
         JIRA_PROJECT_KEY: 'COPS',
+        JIRA_WEBHOOK_SECRET: 'jira-webhook-secret',
       },
     });
 
@@ -110,6 +111,7 @@ describe('server secret resolver', () => {
         deploymentKind: 'cloud',
         emailRef: 'secret://jira/email',
         projectKeyRef: 'secret://jira/project-key',
+        webhookSecretRef: 'secret://jira/webhook-secret',
       },
       context: {
         purpose: 'jira_connector_validate',
@@ -123,7 +125,9 @@ describe('server secret resolver', () => {
       baseUrl: 'https://acme.atlassian.net',
       email: 'ops@example.com',
       projectKey: 'COPS',
+      webhookSecret: 'jira-webhook-secret',
     });
     expect(JSON.stringify(result.resolutions)).not.toContain('jira-token-secret');
+    expect(JSON.stringify(result.resolutions)).not.toContain('jira-webhook-secret');
   });
 });

@@ -5804,6 +5804,65 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('requires the configured Jira webhook secret for Jira issue webhook relay payloads', async () => {
+    const timestamp = '2026-05-24T09:20:00.000Z';
+    const body = JSON.stringify({
+      externalProjectId: 'COPS-1',
+      payload: {
+        issue: {
+          fields: {
+            status: {
+              statusCategory: {
+                name: 'Done',
+              },
+            },
+            updated: '2026-05-24T09:19:30.000Z',
+          },
+          key: 'COPS-5',
+        },
+      },
+      projectPackageId: 'pip-idea-roi',
+    });
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        webhookSecret: 'jira-webhook-secret',
+      },
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-signed/connectors/jira/webhooks/issues', {
+        body,
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        method: 'POST',
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-signed/connectors/jira/webhooks/issues', {
+        body,
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'jira-webhook-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        method: 'POST',
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
   it('enforces enterprise service-account RBAC for project management status callbacks', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

@@ -4726,6 +4726,26 @@ export function createCognitiveOsBackendService(
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
   const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
   const projectManagementCallbackSharedSecret = options.projectManagementCallbackSharedSecret?.trim();
+  const resolveJiraWebhookSharedSecret = async (workspaceId: string) => {
+    if (projectManagementCallbackSharedSecret) {
+      return projectManagementCallbackSharedSecret;
+    }
+
+    const materialized = await materializeJiraProjectManagementAdapterConfig({
+      config: {
+        ...options.jiraConnector,
+        now,
+      },
+      context: {
+        purpose: 'jira_webhook',
+        tenantId: options.enterpriseAccess?.tenantId,
+        workspaceId,
+      },
+      resolver: options.secretResolver,
+    });
+
+    return materialized.config.webhookSecret?.trim();
+  };
   const handleProjectManagementStatusCallback = async ({
     body,
     callback,
@@ -7274,11 +7294,12 @@ export function createCognitiveOsBackendService(
       );
       if (jiraIssueWebhookMatch && request.method === 'POST') {
         const rawBody = await request.text();
-        if (projectManagementCallbackSharedSecret) {
+        const jiraWebhookSharedSecret = await resolveJiraWebhookSharedSecret(jiraIssueWebhookMatch[1]);
+        if (jiraWebhookSharedSecret) {
           const verification = verifyKnowledgeCallbackSignature({
             body: rawBody,
             now,
-            secret: projectManagementCallbackSharedSecret,
+            secret: jiraWebhookSharedSecret,
             signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
             timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
           });

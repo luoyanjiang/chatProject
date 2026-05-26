@@ -98,7 +98,7 @@ POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 POST /api/workspaces/:workspaceId/connectors/jira/webhooks/issues
 ```
 
-body 为 `{ actor?, actorType?, projectPackageId, externalProjectId?, sourceIdField?, payload }`。其中 `payload` 是 Jira issue webhook 原始 JSON；后端会先调用 `mapJiraIssueWebhookToProjectManagementStatusCallback()`，再进入标准 project-management status callback 链路。
+body 为 `{ actor?, actorType?, projectPackageId, externalProjectId?, sourceIdField?, payload }`。其中 `payload` 是 Jira issue webhook 原始 JSON；后端会先调用 `mapJiraIssueWebhookToProjectManagementStatusCallback()`，再进入标准 project-management status callback 链路。签名校验优先使用全局 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET`；未配置全局 secret 时，使用 Jira connector 的 `webhookSecret` 或 `webhookSecretRef`，后者可由 `secret://jira/webhook-secret` 解析到 `JIRA_WEBHOOK_SECRET`。
 
 机器可读交接物：
 
