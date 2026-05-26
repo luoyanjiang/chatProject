@@ -7695,6 +7695,36 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = agentRuntimeRunMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `agent-runtime:${body.kind}:${body.channelId ?? body.ideaId ?? workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `agent-runtime:${body.kind}`,
+            type: 'operations',
+          },
+          sourceRefs: [
+            ...(body.channelId ? [`channel:${body.channelId}`] : []),
+            ...(body.ideaId ? [`idea:${body.ideaId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
 
         try {

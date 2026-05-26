@@ -7494,6 +7494,111 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channelMessages.some((message) => message.id === payload.createdMessages[0].id)).toBe(false);
   });
 
+  it('enforces enterprise RBAC before running agent runtime tasks', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-agent-runtime-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+          {
+            id: 'rb-agent-runtime-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-agent-runtime-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+          {
+            id: 'rb-agent-runtime-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-agent-runtime-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-runtime-rbac': createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:05:00.000Z',
+    });
+    const body = {
+      actor: 'AI 讨论主持',
+      channelId: 'channel-sales',
+      kind: 'daily_summary',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/agent-runtime/run', body, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/agent-runtime/run', body, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ agentRun: { taskKind: string } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:agent-runtime:daily_summary.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.agentRun.taskKind).toBe('daily_summary');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('serves identity access context and mints channel admin approval tokens', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
