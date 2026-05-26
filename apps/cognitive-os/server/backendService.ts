@@ -6480,6 +6480,34 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = adminApprovalTokenMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.request',
+          body,
+          idempotencyKey: `admin-approval-token:${workspaceId}:${body.channelId}:${body.operation}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: `admin-token:${body.channelId}:${body.operation}`,
+            type: 'approval',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `operation:${body.operation}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await store.getSnapshot(workspaceId);
         const context = resolveChannelAccessContext({
           channelId: body.channelId,

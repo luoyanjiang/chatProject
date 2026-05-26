@@ -9121,6 +9121,72 @@ describe('cognitive os backend service', () => {
     expect(deniedResponse.status).toBe(403);
   });
 
+  it('requires enterprise approval permission before minting admin approval tokens', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-admin-token-channel-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-rbac',
+          },
+          {
+            id: 'rb-admin-token-channel-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-admin-token-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:32:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:32:00.000Z',
+    });
+    const tokenBody = {
+      channelId: 'channel-sales',
+      operation: 'channel_idea_candidate_review',
+      userId: 'member-sales-owner',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-admin-token-rbac/approvals/admin-token', tokenBody, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-admin-token-rbac/approvals/admin-token', tokenBody, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+
+    expect(denied.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(await readJson<{ token: string }>(allowed)).toMatchObject({
+      token: expect.stringContaining('approval:'),
+    });
+  });
+
   it('serves generated API contracts and post-launch review bundles', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
