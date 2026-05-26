@@ -6830,7 +6830,16 @@ export function createCognitiveOsBackendService(
           });
         }
 
-        const scanRun = acceptExternalScannerResultPacket(source, packet, now());
+        const scanRun = {
+          ...acceptExternalScannerResultPacket(source, packet, now()),
+          receivedBy: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'external-scanner-service',
+            options,
+            request,
+          }),
+        };
         const updatedSource = {
           ...source,
           lastScannedAt: packet.fetchedAt,
@@ -9239,7 +9248,6 @@ export function createCognitiveOsBackendService(
       if (connectorRunMatch && request.method === 'POST') {
         const body = await readJsonBody<{ workspaceId?: string; actor?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
-        const actor = body?.actor ?? 'backend-connector-worker';
         const snapshot = await loadConnectorJobRunSnapshot(resourceRepository, store, workspaceId);
         const jobEntry = findConnectorJobEntry(snapshot.connectorJobs, connectorRunMatch[1]);
 
@@ -9277,6 +9285,13 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'backend-connector-worker',
+          options,
+          request,
+        });
         const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now, job.receipt);
 
         if (!receipt) {

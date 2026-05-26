@@ -108,7 +108,7 @@ Node 服务通过 `enterpriseAccess` 启动参数或 `ENTERPRISE_TENANT_ID` + `E
 - 频道内知识包确认和 Idea 候选确认分别要求频道范围内的 `knowledge.sync` 与 `idea.promote`，因此 `channel_admin` 角色允许在自己管理的频道内执行知识同步确认。Approved Action 转 Idea 要求来源频道的 `idea.promote`；Validation Lab 实验入行动队列、Research Playbook 任务入行动队列、Idea 调研完成和 Agent 调研产物采纳要求目标 Idea 的 `idea.write`；立项提交、生产工单流转和复盘学习影响要求对应项目包的 `project_package.write`；立项批准要求 `project_package.approve`，且企业模式下审批 actor 来自请求身份，旧版 `project-admin` / channel-admin token 只服务非企业兼容；工单流转、工单学习同步、复盘影响和复盘知识入库同步在企业模式下也使用请求身份写入审计 actor，其中知识同步类要求 `knowledge.sync`。
 - 授权 gate 每次决策都会读取当前 workspace 的持久化 `role_bindings`，并与服务端 bootstrap 绑定合并；因此管理员写入的新授权可以立即影响后续 API、connector、callback 和 worker 操作。
 - 幂等 receipt 也受同一授权保护，避免低权限用户通过已知 `idempotencyKey` 查看或 replay 高权限操作结果。
-- Connector validate/run endpoint、queued connector job run endpoint 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题；当 header / verified claims 提供 actor 或 service account 时，不得被 body 中的 `actor` 覆盖，callback 产生的业务审计 actor 也必须使用已授权请求身份。
+- Connector validate/run endpoint、queued connector job run endpoint、外部扫描 webhook 和外部 callback endpoint 必须把 allowed/denied 授权结果写入 `audit_events`，便于排查服务账号、Webhook、字段映射和权限链路问题；当 header / verified claims 提供 actor 或 service account 时，不得被 body 中的 `actor` 覆盖，callback 和 connector job 产生的业务审计 actor、scanner run 的 `receivedBy` 也必须使用已授权请求身份。
 
 ## 5. 审计事件
 

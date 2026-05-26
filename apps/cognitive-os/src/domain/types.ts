@@ -290,6 +290,7 @@ export interface ExternalInformationScanRun {
   startedAt: string;
   completedAt?: string;
   receivedAt?: string;
+  receivedBy?: string;
   createdBy?: 'external_scanner_service' | 'local_demo_fixture';
   idempotencyKey?: string;
   signalCount: number;

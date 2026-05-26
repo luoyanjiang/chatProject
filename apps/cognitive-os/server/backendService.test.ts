@@ -6604,9 +6604,27 @@ describe('cognitive os backend service', () => {
         },
       ),
     );
+    const allowed = await service.handle(
+      jsonRequest(
+        `/api/connector-jobs/${job.id}/run`,
+        {
+          actor: 'user-channel-admin',
+          workspaceId: 'ws-connector-run-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-integration-admin',
+          },
+        },
+      ),
+    );
+    const allowedPayload = await readJson<{ auditEvent: { actor: string }; job: { status: string } }>(allowed);
 
     expect(spoofed.status).toBe(403);
-    expect(endpoint.received).toHaveLength(0);
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('user-integration-admin');
+    expect(allowedPayload.job.status).toBe('succeeded');
+    expect(endpoint.received).toHaveLength(1);
   });
 
   it('validates Plane connector configuration through the backend boundary', async () => {
@@ -7041,6 +7059,7 @@ describe('cognitive os backend service', () => {
       jsonRequest(
         '/api/external-scanner/webhooks/results',
         {
+          actor: 'spoofed-scanner-actor',
           workspaceId: 'ws-scanner-rbac',
           packet,
         },
@@ -7052,7 +7071,7 @@ describe('cognitive os backend service', () => {
       ),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { allowed: boolean; reason: string } }>(denied);
-    const allowedPayload = await readJson<{ scanRun: { signalCount: number } }>(allowed);
+    const allowedPayload = await readJson<{ scanRun: { receivedBy: string; signalCount: number } }>(allowed);
     const auditEvents = await service.handle(
       jsonRequest('/api/workspaces/ws-scanner-rbac/resources/audit_events', undefined, {
         headers: {
@@ -7071,6 +7090,7 @@ describe('cognitive os backend service', () => {
     });
     expect(allowed.status).toBe(200);
     expect(allowedPayload.scanRun.signalCount).toBe(packet.signals.length);
+    expect(allowedPayload.scanRun.receivedBy).toBe('svc-scanner');
     expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
       expect.objectContaining({
         action: 'enterprise.permission_denied',
