@@ -3360,6 +3360,36 @@ const resolveGovernanceActor = ({
   return identity.actor ?? bodyActor ?? fallback;
 };
 
+const resolveCommandActor = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+}) => {
+  const bodyActor = readBodyActor(body);
+
+  if (!options.enterpriseAccess) {
+    return bodyActor ?? fallback;
+  }
+
+  if (authorization?.decision.allowed) {
+    return authorization.decision.actorId;
+  }
+
+  const identity = readEnterpriseRequestIdentity(request, body, {
+    enterpriseRequired: true,
+  });
+
+  return identity.actor ?? bodyActor ?? fallback;
+};
+
 const enterpriseResourceWriteTarget = (
   tableName: ResourceTableName,
   resourceId: string,
@@ -6909,7 +6939,13 @@ export function createCognitiveOsBackendService(
             targetSystem,
           });
           const result = applyReviewKnowledgeIntakeSync({
-            actor: body.actor ?? 'review-admin',
+            actor: resolveCommandActor({
+              authorization,
+              body,
+              fallback: 'review-admin',
+              options,
+              request,
+            }),
             channelId: idea.sourceChannelId,
             knowledgeIntakePackage: bundle.knowledgeIntakePackage,
             knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
@@ -8471,7 +8507,13 @@ export function createCognitiveOsBackendService(
         }
 
         const result = applyProductionWorkOrderTransition({
-          actor: body.actor ?? 'ai-worker',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'ai-worker',
+            options,
+            request,
+          }),
           transition: body.transition,
           workOrder,
           workOrderOverrides: snapshot.workOrderOverrides,
@@ -8568,7 +8610,13 @@ export function createCognitiveOsBackendService(
         }
 
         const result = applyWorkOrderLearningSync({
-          actor: body.actor ?? 'knowledge-admin',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-admin',
+            options,
+            request,
+          }),
           learningEntry,
           learningEntryOverrides: snapshot.learningEntryOverrides,
         });
@@ -8665,7 +8713,13 @@ export function createCognitiveOsBackendService(
           });
           const review = buildLearningLoopReview(bundle.projectPackage, bundle.pipeline, bundle.learningEntries, bundle.analysis);
           const result = applyLearningLoopImpact({
-            actor: body.actor ?? 'review-admin',
+            actor: resolveCommandActor({
+              authorization,
+              body,
+              fallback: 'review-admin',
+              options,
+              request,
+            }),
             idea,
             ideaRows: snapshot.ideas,
             opportunity,

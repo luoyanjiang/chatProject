@@ -10693,8 +10693,12 @@ describe('cognitive os backend service', () => {
     );
     const deniedTransitionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedTransition);
     const deniedLearningPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedLearning);
-    const allowedTransitionPayload = await readJson<{ auditEvent: { action: string } }>(allowedTransition);
-    const allowedLearningPayload = await readJson<{ auditEvent: { action: string } }>(allowedLearning);
+    const allowedTransitionPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(
+      allowedTransition,
+    );
+    const allowedLearningPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(
+      allowedLearning,
+    );
 
     expect(deniedTransition.status).toBe(403);
     expect(deniedTransitionPayload.authorizationDecision.reason).toBe(
@@ -10706,8 +10710,10 @@ describe('cognitive os backend service', () => {
     );
     expect(allowedTransition.status).toBe(200);
     expect(allowedTransitionPayload.auditEvent.action).toBe('work_order.started');
+    expect(allowedTransitionPayload.auditEvent.actor).toBe('workspace-admin');
     expect(allowedLearning.status).toBe(200);
     expect(allowedLearningPayload.auditEvent.action).toBe('learning.synced');
+    expect(allowedLearningPayload.auditEvent.actor).toBe('workspace-admin');
   });
 
   it('applies learning impact through backend command resources when configured', async () => {
@@ -10953,8 +10959,8 @@ describe('cognitive os backend service', () => {
     );
     const deniedLearningPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedLearning);
     const deniedKnowledgePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedKnowledge);
-    const allowedLearningPayload = await readJson<{ auditEvent: { action: string } }>(allowedLearning);
-    const allowedKnowledgePayload = await readJson<{ auditEvent: { action: string } }>(allowedKnowledge);
+    const allowedLearningPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(allowedLearning);
+    const allowedKnowledgePayload = await readJson<{ auditEvent: { action: string; actor: string } }>(allowedKnowledge);
     const auditEvents = await service.handle(
       jsonRequest('/api/workspaces/ws-review-rbac/resources/audit_events', undefined, {
         headers: {
@@ -10976,8 +10982,10 @@ describe('cognitive os backend service', () => {
     );
     expect(allowedLearning.status).toBe(200);
     expect(allowedLearningPayload.auditEvent.action).toBe('learning.impact_applied');
+    expect(allowedLearningPayload.auditEvent.actor).toBe('workspace-admin');
     expect(allowedKnowledge.status).toBe(200);
     expect(allowedKnowledgePayload.auditEvent.action).toBe('review_knowledge_intake.sync_requested');
+    expect(allowedKnowledgePayload.auditEvent.actor).toBe('workspace-admin');
     expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
       expect.objectContaining({
         action: 'enterprise.permission_denied',
