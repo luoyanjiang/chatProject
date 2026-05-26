@@ -113,6 +113,7 @@ import {
   type GenericProjectManagementAdapterConfig,
 } from './connectors/genericProjectManagementAdapter';
 import {
+  mapJiraIssueWebhookToProjectManagementStatusCallback,
   runJiraProjectManagementAdapter,
   validateJiraProjectManagementAdapterConfig,
   type JiraProjectManagementAdapterConfig,
@@ -4725,6 +4726,119 @@ export function createCognitiveOsBackendService(
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
   const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
   const projectManagementCallbackSharedSecret = options.projectManagementCallbackSharedSecret?.trim();
+  const handleProjectManagementStatusCallback = async ({
+    body,
+    callback,
+    request,
+    workspaceId,
+  }: {
+    body: Record<string, unknown>;
+    callback: ProjectManagementStatusCallback;
+    request: Request;
+    workspaceId: string;
+  }) => {
+    const authorization = await authorizeEnterpriseRequestAction({
+      action: 'connector.sync_callback',
+      body,
+      idempotencyKey: callback.id,
+      now: now(),
+      options,
+      repository: resourceRepository,
+      request,
+      resource: {
+        id: callback.targetSystem,
+        type: 'connector',
+      },
+      sourceRefs: [`project-package:${callback.projectPackageId}`, `external-project:${callback.externalProjectId}`],
+      workspaceId,
+    });
+
+    if (authorization) {
+      await persistEnterpriseAuthorizationAuditEvent({
+        authorization,
+        repository: resourceRepository,
+        workspaceId: authorization.decision.workspaceId,
+      });
+      if (!authorization.decision.allowed) {
+        return enterpriseForbiddenResponse(authorization);
+      }
+    }
+
+    const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
+    const idea = snapshot.ideas.find(
+      (item) => buildProjectInitiationPackage(item).packageId === callback.projectPackageId,
+    );
+
+    if (!idea) {
+      return jsonResponse({ error: `Project package ${callback.projectPackageId} was not found.` }, 404);
+    }
+
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: snapshot.projectStatuses[idea.id] ?? buildProjectInitiationPackage(idea).status,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const generatedWorkOrders = buildProductionWorkOrders(pipeline);
+    const productionWorkOrders = generatedWorkOrders.map(
+      (workOrder) => snapshot.workOrderOverrides[workOrder.id] ?? workOrder,
+    );
+    const result = applyProjectManagementStatusCallback({
+      actor: resolveCommandActor({
+        authorization,
+        body,
+        fallback: `${callback.targetSystem}-webhook`,
+        options,
+        request,
+      }),
+      callback,
+      connectorJobs: snapshot.connectorJobs,
+      connectorRequests: snapshot.connectorRequests,
+      handoffStatuses: snapshot.handoffStatuses,
+      ideaRows: snapshot.ideas,
+      productionWorkOrders,
+      projectPackage,
+      workOrderOverrides: snapshot.workOrderOverrides,
+    });
+
+    try {
+      const persistResult = await persistProjectManagementStatusCallbackResources({
+        callback,
+        repository: resourceRepository,
+        result,
+        snapshot,
+        workspaceId,
+      });
+      const updatedSnapshot =
+        persistResult.idempotentReplay
+          ? snapshot
+          : {
+              ...snapshot,
+              ...normalizeWorkflowPatchForSnapshot(result.patch),
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+            };
+
+      return jsonResponse({
+        snapshot: updatedSnapshot,
+        auditEvent: result.auditEvent,
+        callback,
+        effects: result.effects,
+        idempotentReplay: persistResult.idempotentReplay || undefined,
+        outboxItems: [],
+        receipt: persistResult.receipt,
+      });
+    } catch (error) {
+      if (error instanceof BackendResourceMutationBatchError) {
+        await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+        return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+      }
+
+      return jsonResponse(
+        { error: error instanceof Error ? error.message : 'Project management status callback failed.' },
+        400,
+      );
+    }
+  };
 
   return {
     handle: async (request) => {
@@ -7155,6 +7269,63 @@ export function createCognitiveOsBackendService(
         }
       }
 
+      const jiraIssueWebhookMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/connectors\/jira\/webhooks\/issues$/,
+      );
+      if (jiraIssueWebhookMatch && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (projectManagementCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: projectManagementCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<Record<string, unknown>>(rawBody);
+        const projectPackageId = isRecord(body) && typeof body.projectPackageId === 'string'
+          ? body.projectPackageId
+          : undefined;
+
+        if (!projectPackageId) {
+          return jsonResponse({ error: 'Jira webhook relay requires projectPackageId.' }, 400);
+        }
+
+        const callback = mapJiraIssueWebhookToProjectManagementStatusCallback({
+          externalProjectId: isRecord(body) && typeof body.externalProjectId === 'string' ? body.externalProjectId : undefined,
+          occurredAt: now(),
+          payload: isRecord(body) && 'payload' in body ? body.payload : body,
+          projectPackageId,
+          sourceIdField: isRecord(body) && typeof body.sourceIdField === 'string' ? body.sourceIdField : undefined,
+        });
+
+        if (!callback) {
+          return jsonResponse({ error: 'A valid Jira issue webhook payload is required.' }, 400);
+        }
+
+        return handleProjectManagementStatusCallback({
+          body: {
+            ...(isRecord(body) ? body : {}),
+            callback,
+          },
+          callback,
+          request,
+          workspaceId: jiraIssueWebhookMatch[1],
+        });
+      }
+
       const projectManagementStatusCallbackMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/commands\/project-management-status-callback$/,
       );
@@ -7192,106 +7363,16 @@ export function createCognitiveOsBackendService(
 
         const callback = body.callback;
         const workspaceId = projectManagementStatusCallbackMatch[1];
-        const authorization = await authorizeEnterpriseRequestAction({
-          action: 'connector.sync_callback',
-          body,
-          idempotencyKey: callback.id,
-          now: now(),
-          options,
-          repository: resourceRepository,
-          request,
-          resource: {
-            id: callback.targetSystem,
-            type: 'connector',
+
+        return handleProjectManagementStatusCallback({
+          body: {
+            ...(isRecord(body) ? body : {}),
+            callback,
           },
-          sourceRefs: [`project-package:${callback.projectPackageId}`, `external-project:${callback.externalProjectId}`],
+          callback,
+          request,
           workspaceId,
         });
-
-        if (authorization) {
-          await persistEnterpriseAuthorizationAuditEvent({
-            authorization,
-            repository: resourceRepository,
-            workspaceId: authorization.decision.workspaceId,
-          });
-          if (!authorization.decision.allowed) {
-            return enterpriseForbiddenResponse(authorization);
-          }
-        }
-
-        const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
-        const idea = snapshot.ideas.find(
-          (item) => buildProjectInitiationPackage(item).packageId === callback.projectPackageId,
-        );
-
-        if (!idea) {
-          return jsonResponse({ error: `Project package ${callback.projectPackageId} was not found.` }, 404);
-        }
-
-        const projectPackage = {
-          ...buildProjectInitiationPackage(idea),
-          status: snapshot.projectStatuses[idea.id] ?? buildProjectInitiationPackage(idea).status,
-        };
-        const pipeline = buildProductionPipeline(projectPackage);
-        const generatedWorkOrders = buildProductionWorkOrders(pipeline);
-        const productionWorkOrders = generatedWorkOrders.map(
-          (workOrder) => snapshot.workOrderOverrides[workOrder.id] ?? workOrder,
-        );
-        const result = applyProjectManagementStatusCallback({
-          actor: resolveCommandActor({
-            authorization,
-            body,
-            fallback: `${callback.targetSystem}-webhook`,
-            options,
-            request,
-          }),
-          callback,
-          connectorJobs: snapshot.connectorJobs,
-          connectorRequests: snapshot.connectorRequests,
-          handoffStatuses: snapshot.handoffStatuses,
-          ideaRows: snapshot.ideas,
-          productionWorkOrders,
-          projectPackage,
-          workOrderOverrides: snapshot.workOrderOverrides,
-        });
-
-        try {
-          const persistResult = await persistProjectManagementStatusCallbackResources({
-            callback,
-            repository: resourceRepository,
-            result,
-            snapshot,
-            workspaceId,
-          });
-          const updatedSnapshot =
-            persistResult.idempotentReplay
-              ? snapshot
-              : {
-                  ...snapshot,
-                  ...normalizeWorkflowPatchForSnapshot(result.patch),
-                  auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-                };
-
-          return jsonResponse({
-            snapshot: updatedSnapshot,
-            auditEvent: result.auditEvent,
-            effects: result.effects,
-            idempotentReplay: persistResult.idempotentReplay || undefined,
-            outboxItems: [],
-            receipt: persistResult.receipt,
-          });
-        } catch (error) {
-          if (error instanceof BackendResourceMutationBatchError) {
-            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
-
-            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
-          }
-
-          return jsonResponse(
-            { error: error instanceof Error ? error.message : 'Project management status callback failed.' },
-            400,
-          );
-        }
       }
 
       const actionDecisionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/action-decision$/);

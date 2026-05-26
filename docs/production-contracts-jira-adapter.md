@@ -92,6 +92,14 @@ Jira webhook 或 polling worker 统一转换为：
 POST /api/workspaces/:workspaceId/commands/project-management-status-callback
 ```
 
+如果接入方不想自行构造标准 callback，也可以使用 Jira relay endpoint：
+
+```http
+POST /api/workspaces/:workspaceId/connectors/jira/webhooks/issues
+```
+
+body 为 `{ actor?, actorType?, projectPackageId, externalProjectId?, sourceIdField?, payload }`。其中 `payload` 是 Jira issue webhook 原始 JSON；后端会先调用 `mapJiraIssueWebhookToProjectManagementStatusCallback()`，再进入标准 project-management status callback 链路。
+
 机器可读交接物：
 
 - Callback JSON Schema: `docs/contracts/project-management-status-callback.schema.json`

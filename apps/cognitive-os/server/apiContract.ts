@@ -162,6 +162,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/connectors/generic/projects', summary: 'Submit a direct generic project handoff and return a request-identity-stamped receipt.' },
           { method: 'POST', path: '/api/connectors/plane/projects', summary: 'Submit a direct Plane project handoff and return a request-identity-stamped receipt.' },
           { method: 'POST', path: '/api/connectors/jira/projects', summary: 'Create Jira Epic and child issue hierarchy with a request-identity-stamped receipt.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/connectors/jira/webhooks/issues', summary: 'Relay Jira issue webhook payloads into project status callbacks.' },
           { method: 'POST', path: '/api/connector-jobs/:jobId/run', summary: 'Run a queued connector job and persist a request-identity-stamped receipt.' },
         ],
       },

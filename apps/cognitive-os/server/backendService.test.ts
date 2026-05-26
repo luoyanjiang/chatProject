@@ -5715,6 +5715,95 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('receives Jira issue webhook relay payloads and persists production progress', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:jira': job,
+      },
+      connectorRequests: {
+        'idea-roi:jira': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-jira-webhook-relay', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-jira-webhook-relay/connectors/jira/webhooks/issues', {
+        actor: 'jira-webhook-relay',
+        externalProjectId: 'COPS-1',
+        payload: {
+          issue: {
+            fields: {
+              customfield_12000: workOrders[0].taskId,
+              status: {
+                statusCategory: {
+                  name: 'Done',
+                },
+              },
+              updated: '2026-05-24T09:19:30.000Z',
+            },
+            key: 'COPS-5',
+          },
+          timestamp: Date.parse('2026-05-24T09:20:00.000Z'),
+          webhookEvent: 'jira:issue_updated',
+        },
+        projectPackageId: projectPackage.packageId,
+        sourceIdField: 'customfield_12000',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string };
+      callback: { id: string; targetSystem: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.callback).toMatchObject({
+      id: 'jira-status-COPS-5-2026-05-24T09-19-30-000Z',
+      targetSystem: 'jira',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_callback_received',
+      actor: 'jira-webhook-relay',
+    });
+    expect(Object.values(payload.snapshot.connectorJobs).find((item) => item.id === job.id)).toMatchObject({
+      receipt: {
+        externalItemIds: [
+          {
+            externalId: 'COPS-5',
+            externalKey: workOrders[0].taskId,
+          },
+        ],
+      },
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.workOrderOverrides[workOrders[0].id]).toMatchObject({
+      status: 'completed',
+    });
+  });
+
   it('enforces enterprise service-account RBAC for project management status callbacks', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
