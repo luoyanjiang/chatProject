@@ -269,6 +269,114 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('enforces enterprise RBAC on compatibility snapshot reads and writes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-snapshot-channel-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+          {
+            id: 'rb-snapshot-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-snapshot-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+          {
+            id: 'rb-snapshot-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-snapshot-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-snapshot-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:10:00.000Z',
+    });
+
+    const deniedRead = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedRead = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedWrite = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', {
+        projectStatuses: {
+          'idea-roi': 'approved',
+        },
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowedWrite = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', {
+        projectStatuses: {
+          'idea-roi': 'approved',
+        },
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedReadPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedRead);
+    const deniedWritePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedWrite);
+    const allowedReadPayload = await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(allowedRead);
+    const allowedWritePayload = await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(allowedWrite);
+
+    expect(deniedRead.status).toBe(403);
+    expect(deniedReadPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:snapshot:ws-snapshot-rbac.',
+    );
+    expect(allowedRead.status).toBe(200);
+    expect(allowedReadPayload.schemaVersion).toBeDefined();
+    expect(deniedWrite.status).toBe(403);
+    expect(deniedWritePayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:snapshot:ws-snapshot-rbac.',
+    );
+    expect(allowedWrite.status).toBe(200);
+    expect(allowedWritePayload.projectStatuses['idea-roi']).toBe('approved');
+  });
+
   it('serves Prometheus metrics for workspace worker operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

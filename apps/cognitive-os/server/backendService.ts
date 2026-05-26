@@ -4639,25 +4639,109 @@ export function createCognitiveOsBackendService(
 
       const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);
       if (snapshotMatch && request.method === 'GET') {
-        return jsonResponse(await store.getSnapshot(snapshotMatch[1]));
+        const workspaceId = snapshotMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'audit.read',
+          body: undefined,
+          idempotencyKey: `snapshot-read:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'audit',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.getSnapshot(workspaceId));
       }
       if (snapshotMatch && request.method === 'PUT') {
         const body = await readJsonBody<Parameters<WorkspaceStore['putSnapshot']>[1]>(request);
+        const workspaceId = snapshotMatch[1];
 
         if (!body) {
           return jsonResponse({ error: 'Snapshot body is required.' }, 400);
         }
 
-        return jsonResponse(await store.putSnapshot(snapshotMatch[1], body));
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `snapshot-put:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.putSnapshot(workspaceId, body));
       }
       if (snapshotMatch && request.method === 'PATCH') {
         const body = await readJsonBody<Parameters<WorkspaceStore['patchSnapshot']>[1]>(request);
+        const workspaceId = snapshotMatch[1];
 
         if (!body) {
           return jsonResponse({ error: 'Snapshot patch body is required.' }, 400);
         }
 
-        return jsonResponse(await store.patchSnapshot(snapshotMatch[1], body));
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `snapshot-patch:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.patchSnapshot(workspaceId, body));
       }
 
       const resourcesMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/backend-resources$/);

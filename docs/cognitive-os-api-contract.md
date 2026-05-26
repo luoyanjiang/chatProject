@@ -18,7 +18,7 @@ Core endpoint groups:
 - `connectors`: Plane validation and connector job execution.
 - `post-launch-review`: analysis model, SQL metric model, review session, and knowledge intake bundle.
 
-The snapshot API remains a compatibility boundary for the current frontend, but new integrations should prefer resource and command endpoints.
+The snapshot API remains a compatibility boundary for the current frontend, but new integrations should prefer resource and command endpoints. In enterprise mode, `GET /api/workspaces/:workspaceId/snapshot` requires `audit.read` on `audit:snapshot:{workspaceId}` because it exposes a full workspace view, while `PUT|PATCH /api/workspaces/:workspaceId/snapshot` requires `operations.manage` on `operations:snapshot:{workspaceId}` because it can replace or patch cross-domain state.
 
 Current backend-owned hard boundaries:
 
