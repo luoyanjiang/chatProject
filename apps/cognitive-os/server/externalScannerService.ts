@@ -10,6 +10,7 @@ import type { ExternalInformationSource, ExternalScannerJob, ExternalScannerResu
 export interface ExternalScannerServiceRunOptions {
   workspaceId: string;
   tenantId?: string;
+  serviceAccountId?: string;
   source: ExternalInformationSource;
   callbackBaseUrl: string;
   callbackPath: string;
@@ -32,6 +33,7 @@ export interface ExternalScannerServiceRunResult {
 export interface ExternalScannerServiceCycleOptions {
   workspaceId: string;
   tenantId?: string;
+  serviceAccountId?: string;
   backendBaseUrl: string;
   fetchFn?: typeof fetch;
   now?: () => string;
@@ -50,12 +52,18 @@ export interface ExternalScannerServiceCycleResult {
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 
+const buildExternalScannerResultHeaders = (serviceAccountId?: string): HeadersInit => ({
+  'content-type': 'application/json',
+  ...(serviceAccountId ? { 'x-cognitive-os-service-account-id': serviceAccountId } : {}),
+});
+
 export async function runExternalScannerServiceOnce({
   callbackBaseUrl,
   callbackPath,
   fetchFn = fetch,
   job,
   now,
+  serviceAccountId,
   source,
   tenantId = 'tenant-local',
   workspaceId,
@@ -85,9 +93,7 @@ export async function runExternalScannerServiceOnce({
 
   const response = await fetchFn(callbackUrl, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-    },
+    headers: buildExternalScannerResultHeaders(serviceAccountId),
     body: JSON.stringify({
       jobId: job?.id,
       workspaceId,
@@ -118,6 +124,7 @@ export async function runExternalScannerServiceCycle({
   backendBaseUrl,
   fetchFn = fetch,
   now,
+  serviceAccountId,
   tenantId = 'tenant-local',
   workspaceId,
 }: ExternalScannerServiceCycleOptions): Promise<ExternalScannerServiceCycleResult> {
@@ -171,6 +178,7 @@ export async function runExternalScannerServiceCycle({
         fetchFn,
         job: item.job,
         now,
+        serviceAccountId,
         source: item.source,
         tenantId,
         workspaceId,

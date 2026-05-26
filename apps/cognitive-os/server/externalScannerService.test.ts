@@ -47,6 +47,61 @@ describe('external scanner service', () => {
     expect(reloaded.externalInformationScanRuns[0].createdBy).toBe('external_scanner_service');
   });
 
+  it('sends scanner service account identity when posting results to enterprise backend', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+
+    expect(source).toBeDefined();
+
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-service-account': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+    const backend = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['scanner.result_ingest'],
+            id: 'rb-scanner-service-client',
+            principalId: 'svc-scanner',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-scanner-service-account',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-scanner-service-account',
+          },
+        ],
+      },
+      store,
+      now: () => '2026-05-21T14:01:00.000Z',
+    });
+
+    const result = await runExternalScannerServiceOnce({
+      callbackBaseUrl: 'http://localhost',
+      callbackPath: '/api/external-scanner/webhooks/results',
+      fetchFn: (input, init) => backend.handle(new Request(input, init)),
+      now: () => '2026-05-21T14:00:00.000Z',
+      serviceAccountId: 'svc-scanner',
+      source: source!,
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-scanner-service-account',
+    });
+    const reloaded = await store.getSnapshot('ws-scanner-service-account');
+
+    expect(result.responseStatus).toBe(200);
+    expect(reloaded.externalInformationScanRuns).toHaveLength(1);
+    expect(reloaded.externalInformationScanRuns[0].receivedBy).toBe('svc-scanner');
+  });
+
   it('polls enabled information sources from the main system resource API and posts each result back', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
