@@ -14,6 +14,7 @@ export type GovernanceApprovalDecision = 'approve' | 'reject';
 
 export interface ApplyGovernanceApprovalDecisionInput {
   actorId: string;
+  actorOverride?: ChannelMember;
   decision: GovernanceApprovalDecision;
   now: string;
   outboxItemId: string;
@@ -303,6 +304,7 @@ const executeApprovedGovernanceRequest = (
 
 export function applyGovernanceApprovalDecision({
   actorId,
+  actorOverride,
   decision,
   now,
   outboxItemId,
@@ -327,7 +329,9 @@ export function applyGovernanceApprovalDecision({
   const channelId =
     payloadText(item.payload, 'channelId') ??
     (item.sourceType === 'ActionItem' ? snapshot.uiState.selectedChannelId : undefined);
-  const actor = snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
+  const actor =
+    actorOverride ??
+    snapshot.channelMembers.find((member) => member.id === actorId && member.channelId === channelId);
 
   if (!actor?.isAdmin) {
     throw new Error('Only channel admins can decide governance approval requests.');

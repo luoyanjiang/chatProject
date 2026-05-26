@@ -26,6 +26,7 @@ import type {
   AgentRuntimeResearchArtifact,
   Channel,
   ChannelKnowledgePacket,
+  ChannelMember,
   ChannelMessage,
   CognitiveDiff,
   ExternalInformationScanRun,
@@ -6098,10 +6099,44 @@ export function createCognitiveOsBackendService(
         }
 
         const snapshot = await loadGovernanceApprovalDecisionSnapshot(resourceRepository, store, workspaceId);
+        const reviewerActorId =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actorId;
+        const approvalItem = snapshot.workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
+        const approvalChannelId =
+          typeof approvalItem?.payload.channelId === 'string'
+            ? approvalItem.payload.channelId
+            : approvalItem?.sourceType === 'ActionItem'
+              ? snapshot.uiState.selectedChannelId
+              : undefined;
+        const existingReviewer = approvalChannelId
+          ? snapshot.channelMembers.find(
+              (member) => member.id === reviewerActorId && member.channelId === approvalChannelId,
+            )
+          : undefined;
+        const reviewerOverride: ChannelMember | undefined =
+          options.enterpriseAccess && authorization?.decision.allowed && approvalChannelId
+            ? {
+                ...(existingReviewer ?? {
+                  channelId: approvalChannelId,
+                  id: reviewerActorId,
+                  kind: 'human' as const,
+                  name: reviewerActorId,
+                  presence: 'online' as const,
+                  role:
+                    'matchedRole' in authorization.decision
+                      ? (authorization.decision.matchedRole ?? 'enterprise_reviewer')
+                      : 'enterprise_reviewer',
+                }),
+                isAdmin: true,
+              }
+            : undefined;
 
         try {
           const result = applyGovernanceApprovalDecision({
-            actorId: body.actorId,
+            actorId: reviewerActorId,
+            actorOverride: reviewerOverride,
             decision: body.decision,
             now: now(),
             outboxItemId,

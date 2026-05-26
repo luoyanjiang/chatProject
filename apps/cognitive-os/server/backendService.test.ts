@@ -4915,6 +4915,81 @@ describe('cognitive os backend service', () => {
     ]));
   });
 
+  it('uses request identity as the enterprise governance approval reviewer', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-25T12:21:00.000Z',
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-governance-reviewer-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-governance-reviewer-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-reviewer-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-governance-reviewer-identity': {
+            ...snapshot,
+            workflowOutboxItems: [approvalItem],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-governance-reviewer-identity/governance-approvals/${encodeURIComponent(
+          approvalItem.id,
+        )}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ auditEvents: Array<{ actor: string }> }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvents[0].actor).toBe('workspace-admin');
+  });
+
   it('persists action approval decisions through governance approval resource batches', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action: ActionItem = {
