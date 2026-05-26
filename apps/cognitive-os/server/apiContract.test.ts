@@ -10,7 +10,16 @@ describe('api contract generation', () => {
       generatedAt: '2026-05-21T16:00:00.000Z',
     });
     expect(contract.endpointGroups.map((group) => group.group)).toEqual(
-      expect.arrayContaining(['operations', 'resources', 'commands', 'external-scanner', 'agent-runtime', 'identity', 'post-launch-review']),
+      expect.arrayContaining([
+        'operations',
+        'resources',
+        'commands',
+        'external-scanner',
+        'knowledge-platform',
+        'agent-runtime',
+        'identity',
+        'post-launch-review',
+      ]),
     );
     expect(contract.endpointGroups.flatMap((group) => group.endpoints.map((endpoint) => endpoint.path))).toEqual(
       expect.arrayContaining([
@@ -35,6 +44,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/commands/idea-owner-assignment',
         '/api/workspaces/:workspaceId/commands/learning-impact',
         '/api/workspaces/:workspaceId/commands/project-management-status-callback',
+        '/api/workspaces/:workspaceId/knowledge-integration/query',
         '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',
         '/api/external-scanner/webhooks/results',

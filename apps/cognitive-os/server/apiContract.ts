@@ -146,6 +146,12 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         ],
       },
       {
+        group: 'knowledge-platform',
+        endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/knowledge-integration/query', summary: 'Proxy stable knowledge integration queries through Cognitive OS RBAC and audit before calling the external knowledge platform.' },
+        ],
+      },
+      {
         group: 'agent-runtime',
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-runtime/run', summary: 'Run a deterministic agent runtime task.' },

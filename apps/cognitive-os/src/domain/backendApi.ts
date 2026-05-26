@@ -327,6 +327,45 @@ export interface CognitiveOsBackendPostLaunchReviewBundle {
   learningEntries: WorkOrderLearningEntry[];
 }
 
+export type CognitiveOsKnowledgeIntegrationQueryMode = 'ask' | 'both' | 'search';
+
+export interface CognitiveOsKnowledgeIntegrationQueryRequest {
+  actorId?: string;
+  channelId?: string;
+  ideaId?: string;
+  maxItems?: number;
+  mode?: CognitiveOsKnowledgeIntegrationQueryMode;
+  projectPackageId?: string;
+  query: string;
+}
+
+export interface CognitiveOsKnowledgeIntegrationQueryResult {
+  answer?: {
+    citations?: string[];
+    text?: string;
+    [key: string]: unknown;
+  };
+  search?: {
+    items?: Array<{
+      id?: string;
+      summary?: string;
+      title?: string;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface CognitiveOsBackendKnowledgeIntegrationQueryResponse {
+  auditEvent: AuditEvent;
+  interactionRecord: KnowledgeInteractionRecord;
+  query: CognitiveOsKnowledgeIntegrationQueryRequest & {
+    mode: CognitiveOsKnowledgeIntegrationQueryMode;
+  };
+  result: CognitiveOsKnowledgeIntegrationQueryResult;
+}
+
 export interface AdminApprovalTokenMintRequest {
   channelId: string;
   operation: string;
@@ -623,6 +662,9 @@ export interface CognitiveOsBackendResourceApi {
     ideaId: string,
     targetSystem: ProjectManagementTargetSystem,
   ) => Promise<CognitiveOsBackendPostLaunchReviewBundle>;
+  queryKnowledgeIntegration: (
+    request: CognitiveOsKnowledgeIntegrationQueryRequest,
+  ) => Promise<CognitiveOsBackendKnowledgeIntegrationQueryResponse>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
   validateJiraConnector: (config: JiraConnectorValidationRequest) => Promise<JiraConnectorValidationResult>;
   dryRunAgentModelRoute: (request: AgentModelDryRunRequest) => Promise<AgentModelDryRunResult>;
@@ -703,6 +745,9 @@ const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/ap
 const backendReadinessPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/readiness`;
 
 const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
+
+const knowledgeIntegrationQueryPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/knowledge-integration/query`;
 
 const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
 
@@ -1228,6 +1273,13 @@ export function createCognitiveOsBackendResourceApi(
     loadPostLaunchReview: async (ideaId, targetSystem) =>
       readJson<CognitiveOsBackendPostLaunchReviewBundle>(
         await fetchFn(postLaunchReviewPath(options.baseUrl, workspaceId, ideaId, targetSystem)),
+      ),
+    queryKnowledgeIntegration: async (request) =>
+      readJson<CognitiveOsBackendKnowledgeIntegrationQueryResponse>(
+        await fetchFn(knowledgeIntegrationQueryPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
       ),
     validatePlaneConnector: async (config) =>
       readJson<PlaneConnectorValidationResult>(

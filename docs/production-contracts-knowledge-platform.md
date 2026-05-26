@@ -119,6 +119,36 @@ npm run knowledge-query
 
 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_ACTION=contract` 时只读取 contract discovery。Query 请求示例见 `docs/examples/knowledge-integration-query.request.json`。
 
+### 2.3 Cognitive OS Query Gateway
+
+产品内 Idea 调研、立项评估、频道讨论和复盘分析不应直接调用外部知识平台。Cognitive OS 提供统一后端网关：
+
+```http
+POST /api/workspaces/:workspaceId/knowledge-integration/query
+```
+
+请求体：
+
+```json
+{
+  "actorId": "user-sales-member",
+  "channelId": "channel-sales",
+  "ideaId": "idea-roi",
+  "projectPackageId": "pip-idea-roi",
+  "query": "CRM Revamp 上次复盘有哪些数据迁移风险？",
+  "mode": "both",
+  "maxItems": 8
+}
+```
+
+规则：
+
+- `query` 必填；`mode` 支持 `search | ask | both`，默认 `both`；`maxItems` 必须为正数。
+- scope 优先级为 `channelId -> ideaId -> projectPackageId -> workspaceId`，审计目标为 `KnowledgeInteractionRecord` 投影 `knowledge-query:{scopeId}`。
+- 企业模式下先执行 `knowledge.query` 授权，频道级查询要求请求身份拥有目标频道的可读/知识查询权限。
+- 后端用配置的 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL` 对接外部 `/api/integrations/knowledge/query`，并用 `x-user-id`、`x-user-roles` 转发服务账号身份。
+- 成功响应包含 `result`、规范化 `query`、一条 `KnowledgeInteractionRecord` 和 `knowledge.query_requested` 审计事件；拒绝访问只写 enterprise permission audit，不调用外部知识平台。
+
 ## 3. Knowledge Platform -> Cognitive OS
 
 继续使用：

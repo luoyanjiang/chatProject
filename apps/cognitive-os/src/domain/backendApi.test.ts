@@ -1543,6 +1543,86 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('queries the knowledge integration gateway through the resource api facade', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-knowledge-query',
+      fetchFn: async (input, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-knowledge-query-channel-sales',
+            action: 'knowledge.query_requested',
+            actor: 'user-sales-member',
+            targetId: 'knowledge-query:channel-sales',
+            targetType: 'KnowledgeInteractionRecord',
+            summary: '查询知识平台',
+            createdAt: '2026-05-23T11:08:00.000Z',
+          },
+          interactionRecord: {
+            id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+            direction: 'cognitive_os_to_knowledge',
+            status: 'synced',
+            summary: 'Knowledge integration query',
+            channelId: 'channel-sales',
+            knowledgeBaseRef: 'external-knowledge-integration',
+            ontologyRefs: [],
+            sourceRefs: ['channel:channel-sales'],
+            createdAt: '2026-05-23T11:08:00.000Z',
+            updatedAt: '2026-05-23T11:08:00.000Z',
+          },
+          query: {
+            actorId: 'user-sales-member',
+            channelId: 'channel-sales',
+            maxItems: 8,
+            mode: 'both',
+            query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+          },
+          result: {
+            answer: {
+              citations: ['knowledge:item:crm-risk'],
+              text: '历史风险集中在字段口径漂移。',
+            },
+          },
+        });
+      },
+    });
+
+    const response = await resourceApi.queryKnowledgeIntegration({
+      actorId: 'user-sales-member',
+      channelId: 'channel-sales',
+      maxItems: 8,
+      mode: 'both',
+      query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+    });
+
+    expect(response.result.answer?.citations).toEqual(['knowledge:item:crm-risk']);
+    expect(response.auditEvent.action).toBe('knowledge.query_requested');
+    expect(response.interactionRecord).toMatchObject({
+      id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+      status: 'synced',
+    });
+    expect(requests).toEqual([
+      {
+        body: {
+          actorId: 'user-sales-member',
+          channelId: 'channel-sales',
+          maxItems: 8,
+          mode: 'both',
+          query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+        },
+        method: 'POST',
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-knowledge-query/knowledge-integration/query',
+      },
+    ]);
+  });
+
   it('mints channel admin approval tokens through the backend identity endpoint', async () => {
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({

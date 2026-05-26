@@ -33,6 +33,7 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   ExternalScannerResultPacket,
+  KnowledgeInteractionRecord,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
@@ -119,6 +120,11 @@ import {
   type JiraProjectManagementAdapterConfig,
 } from './connectors/jiraProjectManagementAdapter';
 import {
+  createKnowledgeIntegrationApiClient,
+  type KnowledgeIntegrationQueryMode,
+} from './knowledgeIntegrationApiClient';
+import type { KnowledgeIntegrationApiAuth } from './knowledgePlatformIntakeSyncService';
+import {
   materializeAgentModelCredentials,
   materializeJiraProjectManagementAdapterConfig,
   type SecretResolver,
@@ -166,6 +172,11 @@ export interface CognitiveOsBackendServiceOptions {
   };
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
   jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
+  knowledgeIntegration?: {
+    auth?: KnowledgeIntegrationApiAuth;
+    baseUrl?: string;
+    fetchFn?: typeof fetch;
+  };
   knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   projectManagementCallbackSharedSecret?: string;
@@ -248,6 +259,7 @@ const agentRuntimeTaskKindValues = new Set<CognitiveOsAgentRuntimeTaskKind>([
   'discussion_intervention',
   'idea_research',
 ]);
+const knowledgeIntegrationQueryModeValues = new Set<KnowledgeIntegrationQueryMode>(['ask', 'both', 'search']);
 const resourceTableNameValues = new Set<ResourceTableName>(resourceTableNames);
 
 const isActionDecision = (value: unknown): value is 'approve' | 'reject' =>
@@ -258,6 +270,9 @@ const isIdeaCandidateDecision = (value: unknown): value is 'accept' | 'reject' =
 
 const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
   typeof value === 'string' && targetSystemValues.has(value as ProjectManagementTargetSystem);
+
+const isKnowledgeIntegrationQueryMode = (value: unknown): value is KnowledgeIntegrationQueryMode =>
+  typeof value === 'string' && knowledgeIntegrationQueryModeValues.has(value as KnowledgeIntegrationQueryMode);
 
 const isProductionWorkOrderTransition = (value: unknown): value is ProductionWorkOrderTransition =>
   typeof value === 'string' && workOrderTransitionValues.has(value as ProductionWorkOrderTransition);
@@ -4812,6 +4827,21 @@ const buildJiraConnectorReadiness = (
   };
 };
 
+const buildKnowledgeIntegrationReadiness = (
+  config?: CognitiveOsBackendServiceOptions['knowledgeIntegration'],
+): BackendReadinessCheck => ({
+  name: 'knowledge_integration_api',
+  status: hasConfiguredValue(config?.baseUrl) ? 'configured' : 'not_configured',
+  detail: hasConfiguredValue(config?.baseUrl)
+    ? {
+        baseUrl: config?.baseUrl,
+        authConfigured: !!config?.auth?.userId,
+      }
+    : {
+        missingFields: ['baseUrl'],
+      },
+});
+
 const buildBackendReadiness = (options: CognitiveOsBackendServiceOptions): { ok: boolean; service: string; checks: BackendReadinessCheck[] } => ({
   ok: true,
   service: 'cognitive-os-backend',
@@ -4839,6 +4869,7 @@ const buildBackendReadiness = (options: CognitiveOsBackendServiceOptions): { ok:
     },
     buildGenericConnectorReadiness(options.genericConnector),
     buildJiraConnectorReadiness(options.jiraConnector),
+    buildKnowledgeIntegrationReadiness(options.knowledgeIntegration),
     buildPlaneConnectorReadiness(options.planeConnector),
   ],
 });
@@ -5009,6 +5040,155 @@ export function createCognitiveOsBackendService(
 
       if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
         return jsonResponse(buildCognitiveOsApiContract(now()));
+      }
+
+      const knowledgeIntegrationQueryMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/knowledge-integration\/query$/,
+      );
+      if (knowledgeIntegrationQueryMatch && request.method === 'POST') {
+        const workspaceId = knowledgeIntegrationQueryMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body) || typeof body.query !== 'string' || !body.query.trim()) {
+          return jsonResponse({ error: 'Knowledge integration query is required.' }, 400);
+        }
+
+        if (body.mode !== undefined && !isKnowledgeIntegrationQueryMode(body.mode)) {
+          return jsonResponse({ error: 'Knowledge integration query mode must be search, ask, or both.' }, 400);
+        }
+
+        if (
+          body.maxItems !== undefined &&
+          (typeof body.maxItems !== 'number' || !Number.isFinite(body.maxItems) || body.maxItems <= 0)
+        ) {
+          return jsonResponse({ error: 'Knowledge integration maxItems must be a positive number.' }, 400);
+        }
+
+        const channelId = typeof body.channelId === 'string' ? body.channelId : undefined;
+        const ideaId = typeof body.ideaId === 'string' ? body.ideaId : undefined;
+        const projectPackageId = typeof body.projectPackageId === 'string' ? body.projectPackageId : undefined;
+        const mode = body.mode ?? 'both';
+        const maxItems = body.maxItems;
+        const scopeId = channelId ?? ideaId ?? projectPackageId ?? workspaceId;
+        const sourceRefs = [
+          channelId ? `channel:${channelId}` : undefined,
+          ideaId ? `idea:${ideaId}` : undefined,
+          projectPackageId ? `project_package:${projectPackageId}` : undefined,
+          'knowledge-integration:query',
+        ].filter((ref): ref is string => typeof ref === 'string');
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `knowledge-query:${workspaceId}:${scopeId}:${compactResourceBatchId(body.query)}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.query',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            ...(channelId ? { channelId } : {}),
+            id: `knowledge-query:${scopeId}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const baseUrl = options.knowledgeIntegration?.baseUrl?.trim();
+        if (!baseUrl) {
+          return jsonResponse({ error: 'Knowledge integration base URL is not configured.' }, 503);
+        }
+
+        const client = createKnowledgeIntegrationApiClient({
+          auth: options.knowledgeIntegration?.auth,
+          baseUrl,
+          ...(options.knowledgeIntegration?.fetchFn ? { fetchFn: options.knowledgeIntegration.fetchFn } : {}),
+        });
+
+        try {
+          const result = await client.query({
+            ...(maxItems !== undefined ? { maxItems } : {}),
+            mode,
+            query: body.query,
+          });
+          const actor = resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-query-user',
+            options,
+            request,
+          });
+          const completedAt = now();
+          const queryRecordId = `knowledge-query-${compactResourceBatchId(scopeId)}-${compactResourceBatchId(completedAt)}`;
+          const queryAuditId = `audit-${queryRecordId}`;
+          const interactionRecord: KnowledgeInteractionRecord = {
+            channelId,
+            createdAt: completedAt,
+            direction: 'cognitive_os_to_knowledge',
+            id: queryRecordId,
+            knowledgeBaseRef: 'external-knowledge-integration',
+            ontologyRefs: [],
+            sourceRefs,
+            status: 'synced',
+            summary: `Knowledge integration query: ${body.query}`,
+            updatedAt: completedAt,
+          };
+          const auditEvent: AuditEvent = {
+            actor,
+            createdAt: completedAt,
+            id: queryAuditId,
+            metadata: {
+              ...(channelId ? { channelId } : {}),
+              ...(ideaId ? { ideaId } : {}),
+              ...(projectPackageId ? { projectPackageId } : {}),
+              interactionRecordId: interactionRecord.id,
+              idempotencyKey,
+              knowledgeQueryMode: mode,
+              ...(maxItems !== undefined ? { maxItems } : {}),
+              sourceRefs,
+            },
+            summary: `${actor} queried knowledge platform for "${body.query}".`,
+            targetId: interactionRecord.id,
+            targetType: 'KnowledgeInteractionRecord',
+            action: 'knowledge.query_requested',
+          };
+
+          await resourceRepository.upsert(workspaceId, 'knowledge_interaction_records', interactionRecord);
+          await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+          return jsonResponse({
+            auditEvent,
+            interactionRecord,
+            query: {
+              ...(channelId ? { channelId } : {}),
+              ...(ideaId ? { ideaId } : {}),
+              ...(projectPackageId ? { projectPackageId } : {}),
+              ...(maxItems !== undefined ? { maxItems } : {}),
+              mode,
+              query: body.query,
+            },
+            result,
+          });
+        } catch (error) {
+          return jsonResponse(
+            {
+              error: error instanceof Error ? error.message : 'Knowledge integration query failed.',
+            },
+            502,
+          );
+        }
       }
 
       const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);

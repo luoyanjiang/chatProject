@@ -304,6 +304,13 @@ describe('cognitive os backend service', () => {
         email: 'ops@example.test',
         projectKey: 'ACME',
       },
+      knowledgeIntegration: {
+        auth: {
+          roles: ['viewer'],
+          userId: 'knowledge-query-service',
+        },
+        baseUrl: 'https://knowledge.example.test',
+      },
       planeConnector: {
         apiKey: 'plane-secret-key',
         baseUrl: 'https://plane.example.test',
@@ -330,6 +337,7 @@ describe('cognitive os backend service', () => {
         expect.objectContaining({ name: 'enterprise_rbac', status: 'configured' }),
         expect.objectContaining({ name: 'generic_project_management_connector', status: 'configured' }),
         expect.objectContaining({ name: 'jira_project_management_connector', status: 'configured' }),
+        expect.objectContaining({ name: 'knowledge_integration_api', status: 'configured' }),
         expect.objectContaining({ name: 'plane_project_management_connector', status: 'configured' }),
       ]),
     });
@@ -9391,6 +9399,208 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.snapshot.knowledgeInteractionRecords.map((record) => record.id)).toContain(
       'knowledge-interaction-callback-rbac-budget-approval',
     );
+  });
+
+  it('proxies stable knowledge integration queries through backend and persists audit trail', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-knowledge-query': snapshot,
+      },
+      now: () => '2026-05-23T11:08:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-23T11:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-query', snapshot);
+    const received: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      received.push({
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        headers: new Headers(init?.headers),
+        url: String(input),
+      });
+
+      return new Response(
+        JSON.stringify({
+          answer: {
+            citations: ['knowledge:item:crm-risk'],
+            text: '历史 CRM 改造复盘中，主风险集中在字段口径漂移和灰度迁移回滚窗口。',
+          },
+          search: {
+            items: [
+              {
+                id: 'knowledge:item:crm-risk',
+                summary: 'CRM 数据迁移风险复盘',
+                title: 'CRM Revamp 复盘',
+              },
+            ],
+          },
+        }),
+        {
+          headers: {
+            'content-type': 'application/json',
+          },
+          status: 200,
+        },
+      );
+    };
+    const service = createCognitiveOsBackendService({
+      knowledgeIntegration: {
+        auth: {
+          roles: ['viewer', 'analyst'],
+          userId: 'cognitive-os-query-service',
+        },
+        baseUrl: 'https://knowledge.example.com',
+        fetchFn,
+      },
+      now: () => '2026-05-23T11:08:00.000Z',
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query/knowledge-integration/query', {
+        actorId: 'user-sales-member',
+        channelId: 'channel-sales',
+        maxItems: 8,
+        mode: 'both',
+        query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string; metadata: { channelId: string; knowledgeQueryMode: string } };
+      result: {
+        answer?: { citations?: string[]; text?: string };
+        search?: { items?: Array<{ id?: string; title?: string }> };
+      };
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-knowledge-query', 'audit_events');
+    const resourceInteractions = await resourceRepository.list(
+      'ws-knowledge-query',
+      'knowledge_interaction_records',
+    );
+
+    expect(response.status).toBe(200);
+    expect(received).toEqual([
+      expect.objectContaining({
+        body: {
+          maxItems: 8,
+          mode: 'both',
+          query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+        },
+        url: 'https://knowledge.example.com/api/integrations/knowledge/query',
+      }),
+    ]);
+    expect(received[0]?.headers.get('x-user-id')).toBe('cognitive-os-query-service');
+    expect(received[0]?.headers.get('x-user-roles')).toBe('viewer,analyst');
+    expect(payload.result.answer?.citations).toEqual(['knowledge:item:crm-risk']);
+    expect(payload.result.search?.items?.[0]).toMatchObject({
+      id: 'knowledge:item:crm-risk',
+      title: 'CRM Revamp 复盘',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'knowledge.query_requested',
+      actor: 'user-sales-member',
+      metadata: {
+        channelId: 'channel-sales',
+        knowledgeQueryMode: 'both',
+      },
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('knowledge.query_requested');
+    expect(resourceInteractions[0]).toMatchObject({
+      direction: 'cognitive_os_to_knowledge',
+      id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+      status: 'synced',
+      channelId: 'channel-sales',
+      sourceRefs: ['channel:channel-sales', 'knowledge-integration:query'],
+    });
+  });
+
+  it('enforces enterprise RBAC before proxying stable knowledge integration queries', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const fetchCalls: unknown[] = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      fetchCalls.push({ input, init });
+
+      return new Response(JSON.stringify({ answer: { text: 'ok' } }), {
+        headers: {
+          'content-type': 'application/json',
+        },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-knowledge-query-channel-other',
+            principalId: 'member-other-channel',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-product',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-query-rbac',
+          },
+          {
+            id: 'rb-knowledge-query-channel-sales',
+            principalId: 'member-sales-channel',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-query-rbac',
+          },
+        ],
+      },
+      knowledgeIntegration: {
+        baseUrl: 'https://knowledge.example.com',
+        fetchFn,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-knowledge-query-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-23T11:09:00.000Z',
+    });
+    const body = {
+      actorId: 'spoofed-user',
+      channelId: 'channel-sales',
+      query: '销售频道有哪些可复用的预算审批经验？',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query-rbac/knowledge-integration/query', body, {
+        headers: {
+          'x-cognitive-os-actor': 'member-other-channel',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query-rbac/knowledge-integration/query', body, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-channel',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ auditEvent: { actor: string; metadata: { channelId: string } } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits knowledge.query on knowledge_interaction:knowledge-query:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('member-sales-channel');
+    expect(allowedPayload.auditEvent.metadata.channelId).toBe('channel-sales');
+    expect(fetchCalls).toHaveLength(1);
   });
 
   it('applies extended knowledge platform callback kinds through the backend command endpoint', async () => {
