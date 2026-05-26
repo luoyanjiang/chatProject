@@ -339,21 +339,127 @@ describe('cognitive os backend service', () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
         tenantId: 'tenant-acme',
-        roleBindings: [],
+        roleBindings: [
+          {
+            id: 'rb-metrics-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-metrics',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-metrics',
+          },
+        ],
       },
       resourceRepository,
       now: () => '2026-05-25T12:06:00.000Z',
     });
 
-    const response = await service.handle(jsonRequest('/api/workspaces/ws-metrics/metrics'));
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-metrics/metrics', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-metrics/metrics', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
     const metrics = await response.text();
 
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:metrics:ws-metrics.',
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/plain');
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1');
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
-    expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 2');
+  });
+
+  it('requires audit.read for worker and innovation operations endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-ops-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-ops-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-ops-rbac': createInitialCognitiveOsSnapshot('2026-05-25T12:10:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const deniedWorkerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/worker-operations', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowedWorkerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/worker-operations', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedInnovationOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/operations/innovation', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowedInnovationOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/operations/innovation', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const workerDeniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedWorkerOperations,
+    );
+    const innovationDeniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedInnovationOperations,
+    );
+
+    expect(deniedWorkerOperations.status).toBe(403);
+    expect(workerDeniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:worker-operations:ws-ops-rbac.',
+    );
+    expect(allowedWorkerOperations.status).toBe(200);
+    expect(await readJson<{ overview: unknown }>(allowedWorkerOperations)).toHaveProperty('overview');
+    expect(deniedInnovationOperations.status).toBe(403);
+    expect(innovationDeniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:operations:innovation:ws-ops-rbac.',
+    );
+    expect(allowedInnovationOperations.status).toBe(200);
+    expect(await readJson<{ summary: unknown }>(allowedInnovationOperations)).toHaveProperty('summary');
   });
 
   it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {

@@ -4503,6 +4503,40 @@ const persistEnterpriseAuthorizationAuditEvent = async ({
   await repository.upsert(workspaceId, 'audit_events', authorization.auditEvent);
 };
 
+const authorizeAuditReadEndpoint = async ({
+  now,
+  options,
+  repository,
+  request,
+  resourceId,
+  workspaceId,
+}: {
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resourceId: string;
+  workspaceId: string;
+}) => {
+  const authorization = await authorizeResourceReadEndpointRequest({
+    now,
+    options,
+    repository,
+    request,
+    resourceId,
+    tableName: 'audit_events',
+    workspaceId,
+  });
+
+  await persistEnterpriseAuthorizationAuditEvent({
+    authorization,
+    repository,
+    workspaceId,
+  });
+
+  return authorization && !authorization.decision.allowed ? enterpriseForbiddenResponse(authorization) : undefined;
+};
+
 const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
   jsonResponse(
     {
@@ -5744,6 +5778,19 @@ export function createCognitiveOsBackendService(
       const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
       if (workerOperationsMatch && request.method === 'GET') {
         const workspaceId = workerOperationsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `worker-operations:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
         const [
           actions,
           agentRuntimeRuns,
@@ -5807,6 +5854,19 @@ export function createCognitiveOsBackendService(
       const workspaceMetricsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/metrics$/);
       if (workspaceMetricsMatch && request.method === 'GET') {
         const workspaceId = workspaceMetricsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `metrics:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
         const [
           actions,
           agentRuntimeRuns,
@@ -5869,6 +5929,19 @@ export function createCognitiveOsBackendService(
       const innovationOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/operations\/innovation$/);
       if (innovationOperationsMatch && request.method === 'GET') {
         const workspaceId = innovationOperationsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `operations:innovation:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
         const [
           actions,
           agentRuntimeRuns,
