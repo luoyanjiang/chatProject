@@ -269,6 +269,66 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('guards backend resource catalog as an audit endpoint in enterprise mode', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-resource-catalog-channel-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-catalog-rbac',
+          },
+          {
+            id: 'rb-resource-catalog-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-resource-catalog-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-catalog-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-catalog-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:25:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:25:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-catalog-rbac/backend-resources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-catalog-rbac/backend-resources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const catalog = await readJson<Array<{ collectionName: string }>>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(catalog.map((resource) => resource.collectionName)).toContain('audit_events');
+  });
+
   it('enforces enterprise RBAC on compatibility snapshot reads and writes', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

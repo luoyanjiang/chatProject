@@ -23,6 +23,7 @@ The snapshot API remains a compatibility boundary for the current frontend, but 
 Current backend-owned hard boundaries:
 
 - `PATCH /api/workspaces/:workspaceId/resources/:tableName/:resourceId` updates native mutable tables such as `channels`, `channel_members`, `channel_messages`, `ideas`, `actions`, outbox rows, worker runs and `agent_runtime_runs`. Generated read models such as `project_initiation_packages` reject direct writes.
+- `GET /api/workspaces/:workspaceId/backend-resources` returns the backend resource catalog and collection counts. In enterprise mode it is treated as an operational/audit projection and requires `audit.read` on `audit:backend-resources:{workspaceId}`.
 - `GET /api/workspaces/:workspaceId/channels` and `GET /api/workspaces/:workspaceId/channels/:channelId` are convenience channel projections. In enterprise mode they use the same `channel.read` row filtering and detail authorization as `GET /resources/channels`, so channel-scoped users only see channels they can access.
 - `GET /api/workspaces/:workspaceId/resources/agent_traces` returns the generated `AgentTrace` read model derived from `AgentRuntimeRun` and channel AI roles. It is read-only and explains tool calls, approval policy, risk level and next handoff action.
 - `POST /api/workspaces/:workspaceId/channels/:channelId/invitations` creates a pending human channel invitation, appends an IM action-card message and writes an audit event. In enterprise mode it requires `channel.invite` on the target channel before the channel-admin governance check executes.

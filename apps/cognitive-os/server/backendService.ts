@@ -4746,7 +4746,21 @@ export function createCognitiveOsBackendService(
 
       const resourcesMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/backend-resources$/);
       if (resourcesMatch && request.method === 'GET') {
-        const snapshot = await store.getSnapshot(resourcesMatch[1]);
+        const workspaceId = resourcesMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `backend-resources:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
 
         return jsonResponse(buildBackendResourceCatalog(snapshot));
       }
