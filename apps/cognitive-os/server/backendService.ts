@@ -3317,6 +3317,48 @@ const authorizeConnectorEndpointRequest = async ({
   });
 };
 
+const readBodyActor = (body: unknown) => {
+  if (!isRecord(body)) {
+    return undefined;
+  }
+
+  return typeof body.actor === 'string'
+    ? body.actor
+    : typeof body.actorId === 'string'
+      ? body.actorId
+      : undefined;
+};
+
+const resolveGovernanceActor = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+}) => {
+  const bodyActor = readBodyActor(body);
+
+  if (!options.enterpriseAccess) {
+    return bodyActor ?? fallback;
+  }
+
+  if (authorization?.decision.allowed && authorization.decision.matchedRole === 'channel_admin') {
+    return bodyActor ?? authorization.decision.actorId ?? fallback;
+  }
+
+  const identity = readEnterpriseRequestIdentity(request, body, {
+    enterpriseRequired: true,
+  });
+
+  return identity.actor ?? bodyActor ?? fallback;
+};
+
 const enterpriseResourceWriteTarget = (
   tableName: ResourceTableName,
   resourceId: string,
@@ -7778,7 +7820,13 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const actor = body.actor ?? 'channel-admin';
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_knowledge_packet_review',
           actor,
@@ -7884,7 +7932,13 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const actor = body.actor ?? 'channel-admin';
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_idea_candidate_review',
           actor,

@@ -8532,6 +8532,57 @@ describe('cognitive os backend service', () => {
     ]));
   });
 
+  it('uses request identity for channel governance checks in enterprise review commands', async () => {
+    const { channel, snapshot } = buildChannelCommandFixtures(
+      createInitialCognitiveOsSnapshot('2026-05-25T13:30:00.000Z'),
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-review-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-review-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-review-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-review-governance': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T13:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-review-governance/commands/channel-idea-candidate-review',
+        {
+          actor: '销售负责人',
+          channelId: channel.id,
+          decision: 'accept',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道级知识、Idea 推荐和 Owner 指派必须由本频道管理员确认。');
+  });
+
   it('applies knowledge platform callbacks through a backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
     const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
