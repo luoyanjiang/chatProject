@@ -7560,6 +7560,33 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `project-submit:${projectPackage.packageId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const result = applyProjectPackageSubmission({
           actor: body.actor ?? 'project-owner',
           idea,
@@ -7626,6 +7653,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.approve',
+          body,
+          idempotencyKey: `project-approve:${projectPackage.packageId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const actor = body.actor ?? 'project-admin';
         const tokenVerification =
           body.approvalToken && !isPrivilegedProjectApprover(actor)
@@ -7648,7 +7703,6 @@ export function createCognitiveOsBackendService(
           );
         }
 
-        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
         const result = applyProjectPackageApproval({
           actor,
           idea,

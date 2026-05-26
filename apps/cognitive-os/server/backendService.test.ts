@@ -7145,6 +7145,104 @@ describe('cognitive os backend service', () => {
     expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
   });
 
+  it('enforces enterprise RBAC before project submission and approval commands', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = buildProjectInitiationPackage(idea);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-project-command-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-command-rbac',
+          },
+          {
+            id: 'rb-project-command-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-project-command-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-command-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-command-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:15:00.000Z',
+    });
+    const submitBody = {
+      actor: 'project-owner',
+      ideaId: idea.id,
+    };
+    const approveBody = {
+      actor: 'project-admin',
+      ideaId: idea.id,
+      targetSystem: 'generic',
+    };
+
+    const deniedSubmit = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-submit', submitBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedSubmit = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-submit', submitBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedApprove = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-approve', approveBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedApprove = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-approve', approveBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedSubmitPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedSubmit);
+    const deniedApprovePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedApprove);
+    const allowedSubmitPayload = await readJson<{ auditEvent: { action: string } }>(allowedSubmit);
+    const allowedApprovePayload = await readJson<{ auditEvent: { action: string } }>(allowedApprove);
+
+    expect(deniedSubmit.status).toBe(403);
+    expect(deniedSubmitPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(deniedApprove.status).toBe(403);
+    expect(deniedApprovePayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.approve on project_package:${projectPackage.packageId}.`,
+    );
+    expect(allowedSubmit.status).toBe(200);
+    expect(allowedSubmitPayload.auditEvent.action).toBe('project.submitted_for_approval');
+    expect(allowedApprove.status).toBe(200);
+    expect(allowedApprovePayload.auditEvent.action).toBe('project.approved');
+  });
+
   it('persists project submission and approval through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
