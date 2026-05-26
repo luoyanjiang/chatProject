@@ -3327,7 +3327,9 @@ const readBodyActor = (body: unknown) => {
     ? body.actor
     : typeof body.actorId === 'string'
       ? body.actorId
-      : undefined;
+      : typeof body.triggeredBy === 'string'
+        ? body.triggeredBy
+        : undefined;
 };
 
 const resolveGovernanceActor = ({
@@ -8849,7 +8851,13 @@ export function createCognitiveOsBackendService(
         const workflowOutboxItems = await resourceRepository.list(workspaceId, 'workflow_outbox_items');
         const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
           now: now(),
-          triggeredBy: body?.triggeredBy ?? 'backend-worker',
+          triggeredBy: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'backend-worker',
+            options,
+            request,
+          }),
         });
         const batchId = `resource-batch-workflow-outbox-${result.run.id}-${workspaceId}`;
 
@@ -8926,6 +8934,7 @@ export function createCognitiveOsBackendService(
         }
 
         const targetWorkspaceIds = body?.workspaceIds?.length ? body.workspaceIds : [defaultWorkspaceId];
+        let runAuthorization: EnterpriseBackendAuthorization;
 
         for (const workspaceId of targetWorkspaceIds) {
           const authorization = await authorizeEnterpriseRequestAction({
@@ -8953,6 +8962,8 @@ export function createCognitiveOsBackendService(
             if (!authorization.decision.allowed) {
               return enterpriseForbiddenResponse(authorization);
             }
+
+            runAuthorization = authorization;
           }
         }
 
@@ -8964,7 +8975,13 @@ export function createCognitiveOsBackendService(
             jiraConnector: options.jiraConnector,
             planeConnector: options.planeConnector,
             now,
-            triggeredBy: body?.triggeredBy ?? 'backend-worker',
+            triggeredBy: resolveCommandActor({
+              authorization: runAuthorization,
+              body,
+              fallback: 'backend-worker',
+              options,
+              request,
+            }),
             workspaceIds: body?.workspaceIds,
           }),
         );

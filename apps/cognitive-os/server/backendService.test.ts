@@ -711,7 +711,7 @@ describe('cognitive os backend service', () => {
     );
     const allowedOutboxRun = await service.handle(
       jsonRequest('/api/workflow-outbox/run-batch', {
-        triggeredBy: 'workspace-admin',
+        triggeredBy: 'spoofed-ops-runner',
         workspaceId: 'ws-raw-ops-rbac',
       }, {
         headers: {
@@ -731,7 +731,7 @@ describe('cognitive os backend service', () => {
     );
     const allowedWorkerCycleRun = await service.handle(
       jsonRequest('/api/backend-worker/run-cycle', {
-        triggeredBy: 'workspace-admin',
+        triggeredBy: 'spoofed-ops-runner',
         workspaceIds: ['ws-raw-ops-rbac'],
       }, {
         headers: {
@@ -744,6 +744,10 @@ describe('cognitive os backend service', () => {
     const deniedOutboxRunPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutboxRun);
     const deniedWorkerCyclePayload = await readJson<{ authorizationDecision: { reason: string } }>(
       deniedWorkerCycleRun,
+    );
+    const allowedOutboxRunPayload = await readJson<{ run: { triggeredBy: string } }>(allowedOutboxRun);
+    const allowedWorkerCyclePayload = await readJson<{ triggeredBy: string; workspaceResults: unknown }>(
+      allowedWorkerCycleRun,
     );
 
     expect(deniedOutbox.status).toBe(403);
@@ -763,13 +767,14 @@ describe('cognitive os backend service', () => {
       'No role binding permits operations.manage on operations:workflow-outbox:ws-raw-ops-rbac.',
     );
     expect(allowedOutboxRun.status).toBe(200);
-    expect(await readJson<{ run: unknown }>(allowedOutboxRun)).toHaveProperty('run');
+    expect(allowedOutboxRunPayload.run.triggeredBy).toBe('workspace-admin');
     expect(deniedWorkerCycleRun.status).toBe(403);
     expect(deniedWorkerCyclePayload.authorizationDecision.reason).toBe(
       'No role binding permits operations.manage on operations:backend-worker:ws-raw-ops-rbac.',
     );
     expect(allowedWorkerCycleRun.status).toBe(200);
-    expect(await readJson<{ workspaceResults: unknown }>(allowedWorkerCycleRun)).toHaveProperty('workspaceResults');
+    expect(allowedWorkerCyclePayload.triggeredBy).toBe('workspace-admin');
+    expect(allowedWorkerCyclePayload).toHaveProperty('workspaceResults');
   });
 
   it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {
