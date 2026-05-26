@@ -334,6 +334,7 @@ describe('backend automation worker', () => {
       status: 'succeeded',
       receipt: {
         externalProjectId: 'worker-remote-project',
+        requestedBy: 'automation-worker',
       },
     });
     expect(connectorSnapshot.connectorJobs['idea-roi:generic:future']).toMatchObject({

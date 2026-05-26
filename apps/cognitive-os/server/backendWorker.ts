@@ -411,6 +411,14 @@ const runProjectManagementConnectorRequest = (
   return undefined;
 };
 
+const traceWorkerConnectorReceipt = (
+  receipt: ProjectManagementConnectorReceipt,
+  triggeredBy: string,
+): ProjectManagementConnectorReceipt => ({
+  ...receipt,
+  requestedBy: triggeredBy,
+});
+
 const loadWorkerSnapshot = async ({
   resourceRepository,
   snapshot,
@@ -654,12 +662,13 @@ export async function runCognitiveOsBackendWorkerCycle(
         continue;
       }
 
+      const tracedReceipt = traceWorkerConnectorReceipt(receipt, triggeredBy);
       const connectorResult = applyConnectorJobResultToSnapshot({
         actor: triggeredBy,
         job: runnableJob,
         jobKey,
         now,
-        receipt,
+        receipt: tracedReceipt,
         snapshot,
       });
 

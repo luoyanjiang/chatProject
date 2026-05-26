@@ -427,7 +427,7 @@ COGNITIVE_OS_PM_STATUS_CALLBACK_JSON='{"id":"pm-status-idea-roi-1","targetSystem
 }
 ```
 
-`workspaceIds` 为空时会从 workspace store 枚举全部已知 workspace。返回值包含本轮扫描 ID、触发者、workspace 数、outbox 处理数、connector job 成功/失败数，以及每个 workspace 的处理统计。
+`workspaceIds` 为空时会从 workspace store 枚举全部已知 workspace。返回值包含本轮扫描 ID、触发者、workspace 数、outbox 处理数、connector job 成功/失败数，以及每个 workspace 的处理统计。Backend worker 自动执行 connector job 时，会把本轮 `triggeredBy` 写入 `ProjectManagementConnectorReceipt.requestedBy`，让运营面板、外部系统回执和审计链路能追到具体 worker 或服务账号。
 
 `GET /api/backend-worker/cycles?workspaceId=ws-1` 返回当前 workspace 保存的 backend worker cycle history。前端 Worker 运营页会把它与 Workflow Outbox、worker run、connector job、dead-letter 和失败重试信号合并成一个运营视图。
 
