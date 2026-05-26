@@ -45,6 +45,7 @@ CREATE TABLE resource_rows (
 - `002_operational_tables`：审计、outbox item、connector job。
 - `003_rbac_and_credentials`：角色绑定和服务凭证。
 - `004_runtime_fact_tables`：知识交互、outbox worker run、backend worker cycle、agent runtime run 四类运行事实表。
+- `005_outbox_claim_indexes`：为 Postgres outbox worker 的租户/工作区/status/nextAttemptAt/leaseExpiresAt claim 查询建立表达式索引。
 
 ## 3. 租户隔离
 

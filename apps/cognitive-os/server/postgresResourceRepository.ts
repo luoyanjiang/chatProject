@@ -23,7 +23,8 @@ export interface PostgresProductionMigration {
     | '001_resource_rows'
     | '002_operational_tables'
     | '003_rbac_and_credentials'
-    | '004_runtime_fact_tables';
+    | '004_runtime_fact_tables'
+    | '005_outbox_claim_indexes';
   description: string;
   sql: string;
 }
@@ -251,6 +252,21 @@ CREATE INDEX IF NOT EXISTS agent_runtime_runs_workspace_status_idx
 CREATE INDEX IF NOT EXISTS knowledge_interaction_records_workspace_status_idx
   ON knowledge_interaction_records (tenant_id, workspace_id, status, updated_at DESC);
 `.trim(),
+    },
+    {
+      id: '005_outbox_claim_indexes',
+      description: 'Create expression indexes for Postgres workflow outbox worker claim queries.',
+      sql: `
+CREATE INDEX IF NOT EXISTS resource_rows_workflow_outbox_claim_idx
+  ON resource_rows (
+    tenant_id,
+    workspace_id,
+    ((row_data->>'status')),
+    ((COALESCE(row_data->>'nextAttemptAt', row_data->>'leaseExpiresAt', ''))),
+    updated_at
+  )
+  WHERE table_name = 'workflow_outbox_items';
+      `.trim(),
     },
   ];
 }

@@ -66,6 +66,7 @@ describe('Postgres migration node service', () => {
         '002_operational_tables',
         '003_rbac_and_credentials',
         '004_runtime_fact_tables',
+        '005_outbox_claim_indexes',
       ],
       mode: 'apply',
       skippedIds: [],
@@ -92,6 +93,7 @@ describe('Postgres migration node service', () => {
       '002_operational_tables',
       '003_rbac_and_credentials',
       '004_runtime_fact_tables',
+      '005_outbox_claim_indexes',
     ]);
     expect(result.seedResult?.tableCount).toBeGreaterThan(0);
     expect(result.seedResult?.rowCount).toBeGreaterThan(0);
