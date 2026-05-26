@@ -1821,6 +1821,68 @@ describe('cognitive os backend service', () => {
     expect(channels.map((channel) => channel.id)).toEqual(['channel-sales']);
   });
 
+  it('filters direct channel endpoints by channel scoped permissions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-direct-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-channel-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-channel-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:52:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:52:00.000Z',
+    });
+
+    const list = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels/channel-sales', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels/channel-customer-insight', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const channels = await readJson<Array<{ id: string }>>(list);
+    const allowedChannel = await readJson<{ id: string }>(allowedDetail);
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDetail);
+
+    expect(list.status).toBe(200);
+    expect(channels.map((channel) => channel.id)).toEqual(['channel-sales']);
+    expect(allowedDetail.status).toBe(200);
+    expect(allowedChannel.id).toBe('channel-sales');
+    expect(deniedDetail.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-customer-insight.',
+    );
+  });
+
   it('filters channel child resource lists to rows visible to channel scoped members', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

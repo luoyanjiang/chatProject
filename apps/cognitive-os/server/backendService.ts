@@ -5102,14 +5102,92 @@ export function createCognitiveOsBackendService(
 
       const channelListMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels$/);
       if (channelListMatch && request.method === 'GET') {
-        return jsonResponse(await resourceRepository.list(channelListMatch[1], 'channels'));
+        const workspaceId = channelListMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          tableName: 'channels',
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          const rows = await resourceRepository.list(workspaceId, 'channels');
+          const filtered = await filterEnterpriseResourceListRows({
+            authorization,
+            now: requestNow,
+            options,
+            repository: resourceRepository,
+            rows,
+            tableName: 'channels',
+            workspaceId,
+          });
+
+          if (filtered) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization: filtered.authorization,
+              repository: resourceRepository,
+              workspaceId,
+            });
+
+            return jsonResponse(filtered.rows);
+          }
+
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'channels'));
       }
 
       const channelDetailMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/);
       if (channelDetailMatch && request.method === 'GET') {
-        const channel = await resourceRepository.get(channelDetailMatch[1], 'channels', channelDetailMatch[2]);
+        const workspaceId = channelDetailMatch[1];
+        const channelId = channelDetailMatch[2];
+        const requestNow = now();
+        const channel = await resourceRepository.get(workspaceId, 'channels', channelId);
+        const rowReadTargets = channel
+          ? await enterpriseResourceReadTargetsForRow('channels', channel, resourceRepository, workspaceId)
+          : undefined;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: channelId,
+          tableName: 'channels',
+          targetOverrides: rowReadTargets,
+          workspaceId,
+        });
 
-        return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
       }
 
       const dailyCognitiveDiffCreateMatch = pathname.match(
