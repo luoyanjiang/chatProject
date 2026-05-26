@@ -243,6 +243,13 @@ describe('backend resource boundary', () => {
       collectionName: 'project_initiation_packages',
       writeModel: 'approval_required',
     });
+    expect(byKey.get('idea_research_dossiers')).toMatchObject({
+      aggregateRoot: 'IdeaResearchDossier',
+      parentKey: 'ideas',
+      collectionName: 'idea_research_dossiers',
+      count: snapshot.ideas.length,
+      writeModel: 'approval_required',
+    });
     expect(byKey.get('project_handoff_payloads')).toMatchObject({
       aggregateRoot: 'ProjectHandoffPayload',
       parentKey: 'project_initiation_packages',
@@ -366,6 +373,7 @@ describe('backend resource boundary', () => {
             'signals',
             'opportunities',
             'ideas',
+            'idea_research_dossiers',
             'project_initiation_packages',
             'project_handoff_payloads',
             'post_launch_review_sessions',

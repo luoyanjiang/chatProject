@@ -8,6 +8,7 @@ import {
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
   buildAgentTraceProjection,
+  buildIdeaResearchDossier,
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from '../src/domain/selectors';
@@ -26,6 +27,7 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -55,6 +57,7 @@ export const resourceTableNames = [
   'signals',
   'opportunities',
   'ideas',
+  'idea_research_dossiers',
   'project_initiation_packages',
   'project_handoff_payloads',
   'post_launch_review_sessions',
@@ -93,6 +96,7 @@ export type ResourceRowByTable = {
   signals: Signal;
   opportunities: Opportunity;
   ideas: IdeaRecord;
+  idea_research_dossiers: IdeaResearchDossier;
   project_initiation_packages: ProjectInitiationPackage;
   project_handoff_payloads: ProjectHandoffPayload;
   post_launch_review_sessions: PostLaunchReviewSession;
@@ -289,6 +293,19 @@ const buildProjectInitiationPackagesFromSnapshot = (snapshot: CognitiveOsSnapsho
     };
   });
 
+const buildIdeaResearchDossiersFromSnapshot = (
+  snapshot: CognitiveOsSnapshot,
+  now: string,
+): IdeaResearchDossier[] =>
+  snapshot.ideas.map((idea) => {
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates, now);
+
+    return {
+      ...dossier,
+      status: snapshot.ideaResearchDossierStatuses[dossier.id] ?? dossier.status,
+    };
+  });
+
 export function buildResourceDatabaseFromSnapshot({
   now,
   snapshot,
@@ -333,6 +350,7 @@ export function buildResourceDatabaseFromSnapshot({
       external_information_sources: toTable('external_information_sources', resources.externalInformationSources),
       external_scanner_jobs: toTable('external_scanner_jobs', resources.externalScannerJobs),
       ideas: toTable('ideas', resources.ideas),
+      idea_research_dossiers: toTable('idea_research_dossiers', buildIdeaResearchDossiersFromSnapshot(snapshot, now)),
       knowledge_interaction_records: toTable(
         'knowledge_interaction_records',
         resources.knowledgeInteractionRecords,

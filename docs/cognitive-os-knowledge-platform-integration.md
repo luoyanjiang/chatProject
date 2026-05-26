@@ -192,6 +192,7 @@ interface KnowledgeInteractionRecord {
 
 - Cognitive OS 只能查询用户有权限访问的知识。
 - 知识平台返回的内容必须带权限标签和敏感等级。
+- `KnowledgeInteractionRecord` 必须携带可解析权限上下文，优先使用 `channelId`、`permissionScope=channel:*`、`ideaId`、`projectPackageId` 或 `sourceRefs`。Cognitive OS 的资源读取会按这些字段回溯频道权限；无法回溯来源的旧记录只对具备整表审计权限的角色可见。
 - 跨频道推荐默认只展示脱敏摘要。
 - 正式知识同步需要频道管理员或知识管理员确认。
 - 知识平台回调不能直接改业务状态，只能生成推荐、警报、行动项或质量门 blocker。

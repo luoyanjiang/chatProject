@@ -3353,10 +3353,38 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (tableName === 'cognitive_diffs') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
   if (tableName === 'ideas') {
+    const sourceChannelId = typeof record.sourceChannelId === 'string' ? record.sourceChannelId : undefined;
+
     return {
       action: 'idea.write',
       resource: {
+        channelId: sourceChannelId,
+        id: resourceId,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (tableName === 'signals' || tableName === 'opportunities') {
+    const scopedChannelId = Array.isArray(record.channelIds)
+      ? record.channelIds.find((item): item is string => typeof item === 'string')
+      : undefined;
+
+    return {
+      action: 'idea.write',
+      resource: {
+        channelId: scopedChannelId,
         id: resourceId,
         type: 'idea',
       },
@@ -3373,6 +3401,26 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (tableName === 'actions') {
+    return {
+      action: 'approval.decide',
+      resource: {
+        id: resourceId,
+        type: 'approval',
+      },
+    };
+  }
+
+  if (tableName === 'knowledge_interaction_records' || tableName === 'channel_knowledge_packets') {
+    return {
+      action: 'knowledge.sync',
+      resource: {
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    };
+  }
+
   if (tableName === 'external_information_sources') {
     return {
       action: 'scanner.source_manage',
@@ -3383,12 +3431,40 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
-  if (tableName === 'external_scanner_jobs') {
+  if (tableName === 'external_scanner_jobs' || tableName === 'external_information_scan_runs') {
     return {
       action: 'scanner.job_run',
       resource: {
         id: resourceId,
         type: 'scanner_run',
+      },
+    };
+  }
+
+  if (
+    tableName === 'audit_events' ||
+    tableName === 'backend_resource_mutation_receipts'
+  ) {
+    return {
+      action: 'audit.write',
+      resource: {
+        id: resourceId,
+        type: 'audit',
+      },
+    };
+  }
+
+  if (
+    tableName === 'workflow_outbox_items' ||
+    tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'backend_worker_cycles' ||
+    tableName === 'agent_runtime_runs'
+  ) {
+    return {
+      action: 'operations.manage',
+      resource: {
+        id: resourceId,
+        type: 'operations',
       },
     };
   }
@@ -3430,6 +3506,145 @@ const enterpriseResourceWriteTarget = (
   return undefined;
 };
 
+const getResourceForWriteAuthorization = async (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+  tableName: ResourceTableName,
+  resourceId: string,
+) => repository.get(workspaceId, tableName, resourceId);
+
+const mergeWriteAuthorizationBody = (method: string, body: unknown, existing: unknown) => {
+  if (isRecord(body) && isRecord(existing) && (method === 'PATCH' || method === 'BATCH:patch')) {
+    return {
+      ...existing,
+      ...body,
+    };
+  }
+
+  return body ?? existing;
+};
+
+const buildProjectPackageWriteTarget = async ({
+  action,
+  packageId,
+  repository,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  packageId?: string;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}): Promise<EnterpriseResourceReadTarget | undefined> => {
+  if (!packageId) {
+    return undefined;
+  }
+
+  const projectPackage = await repository.get(workspaceId, 'project_initiation_packages', packageId);
+  const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+  return {
+    action,
+    resource: {
+      channelId: idea?.sourceChannelId,
+      id: packageId,
+      type: 'project_package',
+    },
+  };
+};
+
+const enterpriseResourceWriteTargets = async ({
+  body,
+  repository,
+  resourceId,
+  tableName,
+  workspaceId,
+}: {
+  body: unknown;
+  repository: CognitiveOsResourceRepository;
+  resourceId: string;
+  tableName: ResourceTableName;
+  workspaceId: string;
+}): Promise<EnterpriseResourceReadTarget[]> => {
+  const record = isRecord(body) ? body : {};
+
+  if (tableName === 'knowledge_candidates' && typeof record.sourceChannelId === 'string') {
+    return [{
+      action: 'knowledge.sync',
+      resource: {
+        channelId: record.sourceChannelId,
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+  if (tableName === 'knowledge_candidates') {
+    return [{
+      action: 'knowledge.sync',
+      resource: {
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+
+  if (tableName === 'project_initiation_packages' && typeof record.packageId === 'string') {
+    const target = await buildProjectPackageWriteTarget({
+      action: 'project_package.write',
+      packageId: record.packageId,
+      repository,
+      workspaceId,
+    });
+
+    return target ? [target] : [];
+  }
+
+  if (tableName === 'project_handoff_payloads') {
+    const ideaId = getProjectHandoffIdeaId(record);
+    const idea = ideaId ? await repository.get(workspaceId, 'ideas', ideaId) : undefined;
+    const packageId = isRecord(record.project) && typeof record.project.externalKey === 'string'
+      ? record.project.externalKey
+      : ideaId
+        ? `pip-${ideaId}`
+        : undefined;
+
+    return [{
+      action: 'project_package.handoff',
+      resource: {
+        channelId: idea?.sourceChannelId,
+        id: packageId ?? resourceId,
+        type: 'project_package',
+      },
+    }];
+  }
+
+  if (
+    tableName === 'post_launch_review_sessions' ||
+    tableName === 'production_work_orders' ||
+    tableName === 'work_order_learning_entries'
+  ) {
+    const target = await buildProjectPackageWriteTarget({
+      action: 'project_package.write',
+      packageId: getProjectPackageIdFromLifecycleRow(tableName, record),
+      repository,
+      workspaceId,
+    });
+
+    return target
+      ? [target]
+      : [{
+          action: 'project_package.write',
+          resource: {
+            id: resourceId,
+            type: 'project_package',
+          },
+        }];
+  }
+
+  const fallbackTarget = enterpriseResourceWriteTarget(tableName, resourceId, body);
+
+  return fallbackTarget ? [fallbackTarget] : [];
+};
+
 const enterpriseResourceReadTarget = (
   tableName: ResourceTableName,
   resourceId?: string,
@@ -3452,7 +3667,12 @@ const enterpriseResourceReadTarget = (
     };
   }
 
-  if (tableName === 'ideas' || tableName === 'signals' || tableName === 'opportunities') {
+  if (
+    tableName === 'ideas' ||
+    tableName === 'idea_research_dossiers' ||
+    tableName === 'signals' ||
+    tableName === 'opportunities'
+  ) {
     return {
       action: 'idea.read',
       resource: {
@@ -3664,6 +3884,69 @@ const authorizeResourceReadEndpointRequest = async ({
     : undefined;
 };
 
+const getProjectHandoffIdeaId = (row: Record<string, unknown>) => {
+  const documents = row.documents;
+
+  if (Array.isArray(documents)) {
+    for (const document of documents) {
+      const traceability = isRecord(document) ? document.traceability : undefined;
+
+      if (isRecord(traceability) && typeof traceability.ideaId === 'string') {
+        return traceability.ideaId;
+      }
+    }
+  }
+
+  const project = row.project;
+  if (isRecord(project) && typeof project.externalKey === 'string') {
+    return project.externalKey.match(/pip-(.+)$/)?.[1];
+  }
+
+  return typeof row.id === 'string' ? row.id.match(/handoff-pipeline-pip-(.+)$/)?.[1] : undefined;
+};
+
+const getProjectPackageIdFromLifecycleRow = (tableName: ResourceTableName, row: Record<string, unknown>) => {
+  if (tableName === 'post_launch_review_sessions') {
+    if (typeof row.id === 'string') {
+      return row.id.match(/^review-session-(.+)$/)?.[1];
+    }
+
+    return typeof row.knowledgeIntakePackageId === 'string'
+      ? row.knowledgeIntakePackageId.match(/^knowledge-intake-(.+)$/)?.[1]
+      : undefined;
+  }
+
+  if (
+    (tableName === 'production_work_orders' || tableName === 'work_order_learning_entries') &&
+    typeof row.pipelineId === 'string'
+  ) {
+    return row.pipelineId.match(/^pipeline-(.+)$/)?.[1];
+  }
+
+  return undefined;
+};
+
+const buildProjectPackageReadTargetsForPackageId = async (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+  packageId: string | undefined,
+  resourceId: string,
+): Promise<EnterpriseResourceReadTarget[]> => {
+  const projectPackage = packageId ? await repository.get(workspaceId, 'project_initiation_packages', packageId) : undefined;
+  const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+  return idea?.sourceChannelId
+    ? [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: resourceId,
+          type: 'project_package',
+        },
+      }]
+    : [];
+};
+
 const enterpriseResourceReadTargetsForRow = async (
   tableName: ResourceTableName,
   row: unknown,
@@ -3684,6 +3967,51 @@ const enterpriseResourceReadTargetsForRow = async (
     }];
   }
 
+  if (tableName === 'actions' && typeof row.id === 'string') {
+    const origin = isRecord(row.origin) ? row.origin : undefined;
+    const channelId = typeof origin?.channelId === 'string' ? origin.channelId : undefined;
+
+    if (channelId) {
+      return [{
+        action: 'channel.read',
+        resource: {
+          id: channelId,
+          type: 'channel',
+        },
+      }];
+    }
+
+    if (typeof origin?.ideaId === 'string') {
+      const idea = await repository.get(workspaceId, 'ideas', origin.ideaId);
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'idea.read',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'idea',
+            },
+          }]
+        : [];
+    }
+
+    if (typeof origin?.dossierId === 'string') {
+      const dossier = await repository.get(workspaceId, 'idea_research_dossiers', origin.dossierId);
+
+      return dossier?.sourceChannelId
+        ? [{
+            action: 'idea.read',
+            resource: {
+              channelId: dossier.sourceChannelId,
+              id: row.id,
+              type: 'idea',
+            },
+          }]
+        : [];
+    }
+  }
+
   if (
     (tableName === 'channel_members' ||
       tableName === 'channel_messages' ||
@@ -3701,6 +4029,90 @@ const enterpriseResourceReadTargetsForRow = async (
   }
 
   if (tableName === 'ideas' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
+    return [{
+      action: 'idea.read',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'idea',
+      },
+    }];
+  }
+
+  if (tableName === 'knowledge_candidates' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
+    return [{
+      action: 'knowledge.query',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+
+  if (tableName === 'knowledge_interaction_records' && typeof row.id === 'string') {
+    const sourceRefs = Array.isArray(row.sourceRefs)
+      ? row.sourceRefs.filter((ref): ref is string => typeof ref === 'string')
+      : [];
+    const channelId =
+      (typeof row.channelId === 'string' ? row.channelId : undefined) ??
+      (typeof row.permissionScope === 'string' ? row.permissionScope.match(/^channel:(.+)$/)?.[1] : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^channel:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+
+    if (channelId) {
+      return [{
+        action: 'knowledge.query',
+        resource: {
+          channelId,
+          id: row.id,
+          type: 'knowledge_interaction',
+        },
+      }];
+    }
+
+    const ideaId =
+      (typeof row.ideaId === 'string' ? row.ideaId : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^idea:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+    if (ideaId) {
+      const idea = await repository.get(workspaceId, 'ideas', ideaId);
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'knowledge.query',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'knowledge_interaction',
+            },
+          }]
+        : [];
+    }
+
+    const projectPackageId =
+      (typeof row.projectPackageId === 'string' ? row.projectPackageId : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^project_package:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+    if (projectPackageId) {
+      const projectPackage = await repository.get(workspaceId, 'project_initiation_packages', projectPackageId);
+      const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'knowledge.query',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'knowledge_interaction',
+            },
+          }]
+        : [];
+    }
+  }
+
+  if (
+    tableName === 'idea_research_dossiers' &&
+    typeof row.id === 'string' &&
+    typeof row.sourceChannelId === 'string'
+  ) {
     return [{
       action: 'idea.read',
       resource: {
@@ -3743,6 +4155,36 @@ const enterpriseResourceReadTargetsForRow = async (
     }
   }
 
+  if (tableName === 'project_handoff_payloads' && typeof row.id === 'string') {
+    const ideaId = getProjectHandoffIdeaId(row);
+    const idea = ideaId ? await repository.get(workspaceId, 'ideas', ideaId) : undefined;
+
+    if (idea?.sourceChannelId) {
+      return [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: row.id,
+          type: 'project_package',
+        },
+      }];
+    }
+  }
+
+  if (
+    (tableName === 'post_launch_review_sessions' ||
+      tableName === 'production_work_orders' ||
+      tableName === 'work_order_learning_entries') &&
+    typeof row.id === 'string'
+  ) {
+    return buildProjectPackageReadTargetsForPackageId(
+      repository,
+      workspaceId,
+      getProjectPackageIdFromLifecycleRow(tableName, row),
+      row.id,
+    );
+  }
+
   return [];
 };
 
@@ -3752,10 +4194,18 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||
   tableName === 'cognitive_diffs' ||
+  tableName === 'actions' ||
   tableName === 'ideas' ||
+  tableName === 'knowledge_interaction_records' ||
+  tableName === 'knowledge_candidates' ||
+  tableName === 'idea_research_dossiers' ||
   tableName === 'signals' ||
   tableName === 'opportunities' ||
-  tableName === 'project_initiation_packages';
+  tableName === 'project_handoff_payloads' ||
+  tableName === 'project_initiation_packages' ||
+  tableName === 'post_launch_review_sessions' ||
+  tableName === 'production_work_orders' ||
+  tableName === 'work_order_learning_entries';
 
 const buildFilteredResourceReadAuthorization = ({
   authorization,
@@ -3818,6 +4268,10 @@ const filterEnterpriseResourceListRows = async <TableName extends ResourceTableN
     const targets = await enterpriseResourceReadTargetsForRow(tableName, row, repository, workspaceId);
 
     if (targets.length === 0) {
+      if (tableName === 'actions' || tableName === 'knowledge_interaction_records') {
+        continue;
+      }
+
       return undefined;
     }
 
@@ -3884,11 +4338,20 @@ const authorizeResourceWriteEndpointRequest = async ({
   targetBody?: unknown;
   workspaceId: string;
 }) => {
-  const target = enterpriseResourceWriteTarget(tableName, resourceId, targetBody ?? body);
+  const existing = await getResourceForWriteAuthorization(repository, workspaceId, tableName, resourceId);
+  const authorizationBody = mergeWriteAuthorizationBody(method, targetBody ?? body, existing);
+  const targets = await enterpriseResourceWriteTargets({
+    body: authorizationBody,
+    repository,
+    resourceId,
+    tableName,
+    workspaceId,
+  });
 
-  if (!target) {
+  if (targets.length === 0) {
     return undefined;
   }
+  const firstTarget = targets[0];
 
   let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
 
@@ -3899,12 +4362,12 @@ const authorizeResourceWriteEndpointRequest = async ({
   } catch (error) {
     if (error instanceof RequestIdentityError) {
       return buildRequestIdentityErrorAuthorization({
-        action: target.action,
+        action: firstTarget.action,
         error,
         idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
         now,
         options,
-        resource: target.resource,
+        resource: firstTarget.resource,
         sourceRefs: [`resource:${tableName}:${resourceId}`],
         workspaceId,
       });
@@ -3914,12 +4377,12 @@ const authorizeResourceWriteEndpointRequest = async ({
   }
 
   const scopeAuthorization = buildRequestIdentityScopeAuthorization({
-    action: target.action,
+    action: firstTarget.action,
     identity,
     idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
     now,
     options,
-    resource: target.resource,
+    resource: firstTarget.resource,
     sourceRefs: [`resource:${tableName}:${resourceId}`],
     workspaceId,
   });
@@ -3928,18 +4391,30 @@ const authorizeResourceWriteEndpointRequest = async ({
     return scopeAuthorization;
   }
 
-  return authorizeEnterpriseBackendAction({
-    action: target.action,
-    actor: identity.actor,
-    actorType: identity.actorType,
-    idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
-    now,
-    options,
-    repository,
-    resource: target.resource,
-    sourceRefs: [`resource:${tableName}:${resourceId}`],
-    workspaceId,
-  });
+  let deniedAuthorization: EnterpriseBackendAuthorization;
+
+  for (const target of targets) {
+    const authorization = await authorizeEnterpriseBackendAction({
+      action: target.action,
+      actor: identity.actor,
+      actorType: identity.actorType,
+      idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+      now,
+      options,
+      repository,
+      resource: target.resource,
+      sourceRefs: [`resource:${tableName}:${resourceId}`],
+      workspaceId,
+    });
+
+    if (authorization?.decision.allowed) {
+      return authorization;
+    }
+
+    deniedAuthorization = deniedAuthorization ?? authorization;
+  }
+
+  return deniedAuthorization;
 };
 
 const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => {

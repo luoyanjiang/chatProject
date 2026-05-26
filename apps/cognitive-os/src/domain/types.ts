@@ -1118,7 +1118,8 @@ export interface AuditEvent {
     | 'scanner_run'
     | 'approval'
     | 'knowledge_interaction'
-    | 'enterprise_permission';
+    | 'enterprise_permission'
+    | 'operations';
   summary: string;
   createdAt: string;
   metadata?: Record<string, unknown>;

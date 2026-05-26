@@ -39,6 +39,7 @@ import type {
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -414,6 +415,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'signals'
   | 'opportunities'
   | 'ideas'
+  | 'idea_research_dossiers'
   | 'project_initiation_packages'
   | 'project_handoff_payloads'
   | 'post_launch_review_sessions'
@@ -456,28 +458,30 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
               ? Opportunity
               : TableName extends 'ideas'
                 ? IdeaRecord
-                : TableName extends 'project_initiation_packages'
-                  ? ProjectInitiationPackage
-                  : TableName extends 'project_handoff_payloads'
-                    ? ProjectHandoffPayload
-                    : TableName extends 'post_launch_review_sessions'
-                      ? PostLaunchReviewSession
-                      : TableName extends 'actions'
-                        ? ActionItem
-                        : TableName extends 'knowledge_interaction_records'
-                          ? KnowledgeInteractionRecord
-                          : TableName extends 'knowledge_candidates'
-                            ? KnowledgeCandidate
-                            : TableName extends 'channel_knowledge_packets'
-                              ? ChannelKnowledgePacket
-                              : TableName extends 'external_information_sources'
-                                ? ExternalInformationSource
-                                : TableName extends 'external_scanner_jobs'
-                                  ? ExternalScannerJob
-                                  : TableName extends 'external_information_scan_runs'
-                                    ? ExternalInformationScanRun
-                                    : TableName extends 'production_work_orders'
-                                      ? ProductionWorkOrder
+                : TableName extends 'idea_research_dossiers'
+                  ? IdeaResearchDossier
+                  : TableName extends 'project_initiation_packages'
+                    ? ProjectInitiationPackage
+                    : TableName extends 'project_handoff_payloads'
+                      ? ProjectHandoffPayload
+                      : TableName extends 'post_launch_review_sessions'
+                        ? PostLaunchReviewSession
+                        : TableName extends 'actions'
+                          ? ActionItem
+                          : TableName extends 'knowledge_interaction_records'
+                            ? KnowledgeInteractionRecord
+                            : TableName extends 'knowledge_candidates'
+                              ? KnowledgeCandidate
+                              : TableName extends 'channel_knowledge_packets'
+                                ? ChannelKnowledgePacket
+                                : TableName extends 'external_information_sources'
+                                  ? ExternalInformationSource
+                                  : TableName extends 'external_scanner_jobs'
+                                    ? ExternalScannerJob
+                                    : TableName extends 'external_information_scan_runs'
+                                      ? ExternalInformationScanRun
+                                      : TableName extends 'production_work_orders'
+                                        ? ProductionWorkOrder
                                       : TableName extends 'work_order_learning_entries'
                                         ? WorkOrderLearningEntry
                                         : TableName extends 'workflow_outbox_items'

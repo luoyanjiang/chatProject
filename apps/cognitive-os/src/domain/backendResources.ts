@@ -2,7 +2,7 @@ import type { CognitiveOsSnapshot } from './mockApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
-import { buildAgentTraceProjection } from './selectors';
+import { buildAgentTraceProjection, buildIdeaResearchDossier } from './selectors';
 import type {
   ActionItem,
   AgentRuntimeRun,
@@ -18,6 +18,7 @@ import type {
   ExternalScannerJob,
   ExternalInformationSource,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -85,6 +86,7 @@ export interface BackendResourceProjection {
   signals: Signal[];
   opportunities: Opportunity[];
   ideas: IdeaRecord[];
+  ideaResearchDossiers: IdeaResearchDossier[];
   projectInitiationPackages: ProjectInitiationPackage[];
   projectHandoffPayloads: ProjectHandoffPayload[];
   postLaunchReviewSessions: PostLaunchReviewSession[];
@@ -116,7 +118,21 @@ export function projectBackendResources(
 ): BackendResourceProjection {
   const channelObjectIndexes = derivatives.channelObjectIndexes ?? [];
   const ideas = channelObjectIndexes.flatMap((index) => index.ideas);
+  const projectedIdeas = ideas.length > 0 ? ideas : snapshot.ideas;
   const agentTraces = buildAgentTraceProjection(snapshot.agentRuntimeRuns, snapshot.channelMembers).traces;
+  const ideaResearchDossiers = projectedIdeas.map((idea) => {
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      snapshot.persistedAt,
+    );
+
+    return {
+      ...dossier,
+      status: snapshot.ideaResearchDossierStatuses[dossier.id] ?? dossier.status,
+    };
+  });
 
   return {
     channels: snapshot.channels,
@@ -125,7 +141,8 @@ export function projectBackendResources(
     cognitiveDiffs: snapshot.cognitiveDiffs,
     signals: snapshot.signals,
     opportunities: snapshot.opportunities,
-    ideas: ideas.length > 0 ? ideas : snapshot.ideas,
+    ideas: projectedIdeas,
+    ideaResearchDossiers,
     projectInitiationPackages: channelObjectIndexes.flatMap((index) => index.projectPackages),
     projectHandoffPayloads: channelObjectIndexes.flatMap((index) => index.handoffPayloads),
     postLaunchReviewSessions: channelObjectIndexes.flatMap((index) => index.reviewSessions),
@@ -260,6 +277,21 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'approval_required',
       persistenceNote: 'Idea 是频道内机会对象，保留来源频道、反馈表情、Owner、证据链和可行性研究状态。',
+    },
+    {
+      key: 'idea_research_dossiers',
+      aggregateRoot: 'IdeaResearchDossier',
+      collectionName: 'idea_research_dossiers',
+      parentKey: 'ideas',
+      count: resources.ideaResearchDossiers.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/idea-research-dossiers',
+        detail: '/api/workspaces/:workspaceId/idea-research-dossiers/:dossierId',
+        create: '/api/workspaces/:workspaceId/commands/research-playbook-task-action-queue',
+        update: '/api/workspaces/:workspaceId/commands/idea-research-complete',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '调研论证档案由 Idea、内外部信号和 Research Playbook 生成，按源频道继承读取权限。',
     },
     {
       key: 'project_initiation_packages',
@@ -607,6 +639,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'signals',
         'opportunities',
         'ideas',
+        'idea_research_dossiers',
         'project_initiation_packages',
         'project_handoff_payloads',
         'post_launch_review_sessions',
@@ -615,8 +648,10 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
         'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
         'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+        'GET /api/workspaces/:workspaceId/idea-research-dossiers',
         'POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
         'POST /api/workspaces/:workspaceId/commands/idea-owner-assignment',
+        'POST /api/workspaces/:workspaceId/commands/idea-research-complete',
         'GET /api/workspaces/:workspaceId/channels/:channelId/project-packages',
         'POST /api/workspaces/:workspaceId/commands/project-submit',
         'POST /api/workspaces/:workspaceId/commands/project-approve',

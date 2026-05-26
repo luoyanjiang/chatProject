@@ -167,7 +167,7 @@ POST /knowledge/intake
 - `agent_runtime_runs`
 - `workflow_outbox_items`, `workflow_outbox_worker_runs`
 
-当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。
+当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`ideas`、`idea_research_dossiers`、`project_initiation_packages`、`project_handoff_payloads`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。
 
 第二阶段再引入图关系层：
 

@@ -43,7 +43,9 @@ export type EnterprisePermissionAction =
   | 'approval.decide'
   | 'rbac.manage'
   | 'audit.read'
-  | 'audit.export';
+  | 'audit.export'
+  | 'audit.write'
+  | 'operations.manage';
 
 export type EnterpriseResourceType =
   | 'channel'
@@ -55,7 +57,8 @@ export type EnterpriseResourceType =
   | 'connector'
   | 'approval'
   | 'enterprise_permission'
-  | 'audit';
+  | 'audit'
+  | 'operations';
 
 export interface EnterpriseScope {
   type: 'tenant' | 'workspace' | 'channel' | 'idea' | 'project_package' | 'connector';
@@ -145,6 +148,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'approval.request',
     'audit.export',
     'audit.read',
+    'audit.write',
     'channel.archive',
     'channel.invite',
     'channel.manage',
@@ -165,6 +169,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'project_package.read',
     'project_package.write',
     'rbac.manage',
+    'operations.manage',
     'scanner.job_run',
     'scanner.legal_review',
     'scanner.result_ingest',
@@ -174,6 +179,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'approval.decide',
     'approval.request',
     'audit.read',
+    'audit.write',
     'channel.archive',
     'channel.invite',
     'channel.manage',
@@ -192,6 +198,7 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'project_package.read',
     'project_package.write',
     'rbac.manage',
+    'operations.manage',
     'scanner.job_run',
     'scanner.source_manage',
   ],
