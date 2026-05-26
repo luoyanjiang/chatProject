@@ -5779,20 +5779,31 @@ describe('cognitive os backend service', () => {
       }),
     );
     const allowed = await service.handle(
-      jsonRequest('/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback', {
-        actor: 'svc-plane',
-        actorType: 'service_account',
-        callback,
-      }),
+      jsonRequest(
+        '/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback',
+        {
+          actor: 'spoofed-plane-actor',
+          callback,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-plane',
+          },
+        },
+      ),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
-    const allowedPayload = await readJson<{ snapshot: { connectorJobs: Record<string, { status: string }> } }>(allowed);
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      snapshot: { connectorJobs: Record<string, { status: string }> };
+    }>(allowed);
 
     expect(denied.status).toBe(403);
     expect(deniedPayload.authorizationDecision.reason).toBe(
       'No role binding permits connector.sync_callback on connector:plane.',
     );
     expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('svc-plane');
     expect(allowedPayload.snapshot.connectorJobs['idea-roi:plane']).toMatchObject({
       status: 'succeeded',
     });
@@ -9045,20 +9056,31 @@ describe('cognitive os backend service', () => {
       }),
     );
     const allowed = await service.handle(
-      jsonRequest('/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback', {
-        actor: 'svc-knowledge',
-        actorType: 'service_account',
-        callback,
-      }),
+      jsonRequest(
+        '/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback',
+        {
+          actor: 'spoofed-knowledge-actor',
+          callback,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-knowledge',
+          },
+        },
+      ),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
-    const allowedPayload = await readJson<{ snapshot: { knowledgeInteractionRecords: Array<{ id: string }> } }>(allowed);
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      snapshot: { knowledgeInteractionRecords: Array<{ id: string }> };
+    }>(allowed);
 
     expect(denied.status).toBe(403);
     expect(deniedPayload.authorizationDecision.reason).toBe(
       'No role binding permits knowledge.approve_callback on knowledge_interaction:callback-rbac-budget-approval.',
     );
     expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('svc-knowledge');
     expect(allowedPayload.snapshot.knowledgeInteractionRecords.map((record) => record.id)).toContain(
       'knowledge-interaction-callback-rbac-budget-approval',
     );

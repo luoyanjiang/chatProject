@@ -7051,7 +7051,13 @@ export function createCognitiveOsBackendService(
 
         const snapshot = await loadKnowledgePlatformCallbackSnapshot(resourceRepository, store, workspaceId);
         const result = applyKnowledgePlatformCallback({
-          actor: body.actor ?? 'knowledge-webhook',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-webhook',
+            options,
+            request,
+          }),
           callback: body.callback,
           knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
           opportunityRows: snapshot.opportunities,
@@ -7185,7 +7191,13 @@ export function createCognitiveOsBackendService(
           (workOrder) => snapshot.workOrderOverrides[workOrder.id] ?? workOrder,
         );
         const result = applyProjectManagementStatusCallback({
-          actor: body.actor ?? `${callback.targetSystem}-webhook`,
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: `${callback.targetSystem}-webhook`,
+            options,
+            request,
+          }),
           callback,
           connectorJobs: snapshot.connectorJobs,
           connectorRequests: snapshot.connectorRequests,
