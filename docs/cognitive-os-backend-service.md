@@ -310,6 +310,23 @@ POST /api/connector-jobs/:jobId/run
 }
 ```
 
+外部扫描 reference worker 可在 `apps/cognitive-os` 下运行：
+
+```bash
+npm run external-scanner
+```
+
+可选环境变量：
+
+```text
+COGNITIVE_OS_BACKEND_URL=http://127.0.0.1:4180
+COGNITIVE_OS_WORKSPACE_ID=default
+COGNITIVE_OS_TENANT_ID=tenant-acme
+COGNITIVE_OS_SCANNER_SERVICE_ACCOUNT_ID=svc-external-scanner
+```
+
+企业模式下，`COGNITIVE_OS_SCANNER_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送到信息源读取、任务读取和结果回调接口。该服务账号需要在目标 workspace 上显式授予 `scanner.source_manage`、`scanner.job_run` 和 `scanner.result_ingest`。
+
 知识平台回调 relay 可在 `apps/cognitive-os` 下运行：
 
 ```bash

@@ -7,6 +7,7 @@ AI 原生组织认知操作台的前端原型与第一版后端服务骨架。
 ```bash
 npm run dev      # Vite frontend
 npm run backend  # Node backend service, default http://127.0.0.1:4180
+npm run external-scanner  # Reference external scanner worker
 npm test
 npm run lint
 npm run build
