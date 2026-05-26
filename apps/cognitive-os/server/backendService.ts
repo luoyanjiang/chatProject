@@ -6455,7 +6455,43 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'userId and channelId are required.' }, 400);
         }
 
-        const snapshot = await store.getSnapshot(identityContextMatch[1]);
+        const workspaceId = identityContextMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body: undefined,
+          idempotencyKey: `identity-context:${workspaceId}:${channelId}:${userId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `user:${userId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        if (options.enterpriseAccess) {
+          const identity = readEnterpriseRequestIdentity(request, undefined, { enterpriseRequired: true });
+
+          if (identity.actor !== userId) {
+            return jsonResponse({ error: 'Identity context can only be read by the same enterprise actor.' }, 403);
+          }
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
         return jsonResponse(
           resolveChannelAccessContext({
             channelId,

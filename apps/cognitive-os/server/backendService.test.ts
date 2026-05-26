@@ -9187,6 +9187,63 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('requires enterprise channel read and self identity for identity context reads', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-identity-context-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-identity-context-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-identity-context-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:36:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:36:00.000Z',
+    });
+
+    const ownContext = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-identity-context-rbac/identity/context?userId=member-product&channelId=channel-sales',
+        undefined,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'member-product',
+          },
+        },
+      ),
+    );
+    const impersonatedContext = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-identity-context-rbac/identity/context?userId=member-sales-owner&channelId=channel-sales',
+        undefined,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'member-product',
+          },
+        },
+      ),
+    );
+
+    expect(ownContext.status).toBe(200);
+    expect(await readJson<{ userId: string }>(ownContext)).toMatchObject({
+      userId: 'member-product',
+    });
+    expect(impersonatedContext.status).toBe(403);
+  });
+
   it('serves generated API contracts and post-launch review bundles', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
