@@ -9576,7 +9576,9 @@ describe('cognitive os backend service', () => {
       }),
     );
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
-    const allowedPayload = await readJson<{ agentRun: { taskKind: string } }>(allowed);
+    const allowedPayload = await readJson<{ agentRun: { actor: string; requestedBy: string; taskKind: string } }>(
+      allowed,
+    );
     const auditEvents = await service.handle(
       jsonRequest('/api/workspaces/ws-agent-runtime-rbac/resources/audit_events', undefined, {
         headers: {
@@ -9594,6 +9596,8 @@ describe('cognitive os backend service', () => {
     );
     expect(allowed.status).toBe(200);
     expect(allowedPayload.agentRun.taskKind).toBe('daily_summary');
+    expect(allowedPayload.agentRun.actor).toBe('AI 讨论主持');
+    expect(allowedPayload.agentRun.requestedBy).toBe('workspace-admin');
     expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
       expect.objectContaining({
         action: 'enterprise.permission_denied',

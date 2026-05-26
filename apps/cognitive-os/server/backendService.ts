@@ -9023,6 +9023,15 @@ export function createCognitiveOsBackendService(
             ideaId: body?.ideaId,
             kind: body.kind,
             now: now(),
+            requestedBy: options.enterpriseAccess
+              ? resolveCommandActor({
+                  authorization,
+                  body,
+                  fallback: 'agent-runtime-requester',
+                  options,
+                  request,
+                })
+              : undefined,
             snapshot,
           });
           const receipt = await persistAgentRuntimeResources({

@@ -1229,6 +1229,7 @@ export interface AgentRuntimeRun {
   id: string;
   taskKind: AgentRuntimeTaskKind;
   actor: string;
+  requestedBy?: string;
   status: AgentRuntimeRunStatus;
   startedAt: string;
   completedAt?: string;

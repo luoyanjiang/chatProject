@@ -25,6 +25,7 @@ export interface CognitiveOsAgentRuntimeTaskInput {
   snapshot: CognitiveOsSnapshot;
   kind: CognitiveOsAgentRuntimeTaskKind;
   actor?: string;
+  requestedBy?: string;
   channelId?: string;
   ideaId?: string;
   now: string;
@@ -288,6 +289,7 @@ const buildAgentRuntimeRun = (
     id: `agent-run-${input.kind}-${input.ideaId ?? channelId ?? 'workspace'}-${compactTimestamp(input.now)}`,
     taskKind: input.kind,
     actor: result.auditEvent.actor,
+    requestedBy: input.requestedBy,
     status: 'succeeded',
     startedAt: input.now,
     completedAt: input.now,
