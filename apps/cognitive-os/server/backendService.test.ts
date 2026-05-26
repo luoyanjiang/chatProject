@@ -7702,6 +7702,56 @@ describe('cognitive os backend service', () => {
     expect(allowedResearchPayload.auditEvent.action).toBe('research_playbook_task.action_queued');
   });
 
+  it('uses request identity as the enterprise action decision actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:45:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-action-decision-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-action-decision-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-decision-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-action-decision-identity': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T12:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-action-decision-identity/commands/action-decision',
+        {
+          actionId: 'action-3',
+          actor: 'channel-admin',
+          channelId: 'channel-sales',
+          decision: 'approve',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ auditEvent: { actor: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.actor).toBe('workspace-admin');
+  });
+
   it('replays research playbook task queueing idempotently without duplicate writes', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
@@ -8276,6 +8326,67 @@ describe('cognitive os backend service', () => {
     expect(allowedSubmitPayload.auditEvent.action).toBe('project.submitted_for_approval');
     expect(allowedApprove.status).toBe(200);
     expect(allowedApprovePayload.auditEvent.action).toBe('project.approved');
+  });
+
+  it('uses request identity as the enterprise project approval actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:30:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-project-approve-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-project-approve-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-approve-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-approve-identity': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:30:00.000Z',
+    });
+    const requestOptions = {
+      headers: {
+        'x-cognitive-os-actor': 'workspace-admin',
+      },
+    };
+
+    await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-project-approve-identity/commands/project-submit',
+        {
+          actor: 'project-owner',
+          ideaId: idea.id,
+        },
+        requestOptions,
+      ),
+    );
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-project-approve-identity/commands/project-approve',
+        {
+          actor: 'project-admin',
+          ideaId: idea.id,
+          targetSystem: 'generic',
+        },
+        requestOptions,
+      ),
+    );
+    const payload = await readJson<{ auditEvent: { actor: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.actor).toBe('workspace-admin');
   });
 
   it('persists project submission and approval through resource mutation batches when configured', async () => {

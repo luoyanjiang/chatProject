@@ -7198,16 +7198,22 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const actor = body.actor ?? 'channel-admin';
-        const governanceDecision = evaluateGovernanceEnforcement({
-          operation: 'high_risk_action_decision',
-          actor,
-          riskLevel: action.riskLevel,
-          channelMembers: snapshot.channelMembers,
-        });
+        const actor =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actor ?? 'channel-admin';
 
-        if (!governanceDecision.allowed) {
-          return governanceForbiddenResponse(governanceDecision);
+        if (!options.enterpriseAccess) {
+          const governanceDecision = evaluateGovernanceEnforcement({
+            operation: 'high_risk_action_decision',
+            actor,
+            riskLevel: action.riskLevel,
+            channelMembers: snapshot.channelMembers,
+          });
+
+          if (!governanceDecision.allowed) {
+            return governanceForbiddenResponse(governanceDecision);
+          }
         }
 
         const result = applyActionDecision({
@@ -8290,9 +8296,12 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const actor = body.actor ?? 'project-admin';
+        const actor =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actor ?? 'project-admin';
         const tokenVerification =
-          body.approvalToken && !isPrivilegedProjectApprover(actor)
+          !options.enterpriseAccess && body.approvalToken && !isPrivilegedProjectApprover(actor)
             ? verifyAdminApprovalToken(body.approvalToken, {
                 actorId: actor,
                 channelId: idea.sourceChannelId,
@@ -8302,7 +8311,7 @@ export function createCognitiveOsBackendService(
               })
             : undefined;
 
-        if (!isPrivilegedProjectApprover(actor) && !tokenVerification?.valid) {
+        if (!options.enterpriseAccess && !isPrivilegedProjectApprover(actor) && !tokenVerification?.valid) {
           return jsonResponse(
             {
               error: 'Project approval requires project-admin or a valid channel admin approval token.',
