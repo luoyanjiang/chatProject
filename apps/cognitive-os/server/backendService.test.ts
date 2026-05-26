@@ -3883,6 +3883,139 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.workflowOutboxItems).toEqual([]);
   });
 
+  it('enforces enterprise RBAC before deciding governance approvals', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-25T12:01:00.000Z',
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-approval-channel-admin',
+            principalId: 'channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+          {
+            id: 'rb-approval-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-governance-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+          {
+            id: 'rb-approval-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-governance-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-governance-rbac': {
+            ...snapshot,
+            workflowOutboxItems: [approvalItem],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const path = `/api/workspaces/ws-governance-rbac/governance-approvals/${encodeURIComponent(
+      approvalItem.id,
+    )}/decision`;
+    const body = {
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+    };
+
+    const denied = await service.handle(
+      jsonRequest(path, body, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-admin',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(path, body, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ outboxItem: { status: string } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits approval.decide on approval:${approvalItem.id}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.outboxItem.status).toBe('succeeded');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('persists action approval decisions through governance approval resource batches', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action: ActionItem = {
@@ -6524,6 +6657,126 @@ describe('cognitive os backend service', () => {
       status: 'Researching',
     });
     expect(resourceAuditEvents.map((event) => event.action)).toContain('idea.owner_assigned');
+  });
+
+  it('enforces enterprise RBAC before assigning an Idea owner', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-owner-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+          {
+            id: 'rb-owner-channel-admin',
+            principalId: 'sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+          {
+            id: 'rb-owner-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-idea-owner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-idea-owner-rbac': seededSnapshot,
+        },
+      }),
+      now: () => '2026-05-25T12:35:00.000Z',
+    });
+    const body = {
+      actor: '销售负责人',
+      ideaId: idea.id,
+      ownerMemberId: 'member-product',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/commands/idea-owner-assignment', body, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/commands/idea-owner-assignment', body, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-owner',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      allowed,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits idea.assign_owner on idea:idea-roi.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.snapshot.ideas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
   });
 
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {

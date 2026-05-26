@@ -5647,6 +5647,33 @@ export function createCognitiveOsBackendService(
           governanceApprovalDecisionMatch[1],
           decodeURIComponent(governanceApprovalDecisionMatch[2]),
         ];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.decide',
+          body,
+          idempotencyKey: `governance-approval:${outboxItemId}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: outboxItemId,
+            type: 'approval',
+          },
+          sourceRefs: [`workflow-outbox:${outboxItemId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadGovernanceApprovalDecisionSnapshot(resourceRepository, store, workspaceId);
 
         try {
@@ -6952,6 +6979,34 @@ export function createCognitiveOsBackendService(
 
         if (!idea) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.assign_owner',
+          body,
+          idempotencyKey: `idea-owner-assignment:${body.ideaId}:${body.ownerMemberId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const actor = body.actor ?? 'channel-admin';
