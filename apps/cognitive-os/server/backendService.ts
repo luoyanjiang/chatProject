@@ -5515,7 +5515,13 @@ export function createCognitiveOsBackendService(
         }
 
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: 'channel_member_invite',
@@ -5644,7 +5650,13 @@ export function createCognitiveOsBackendService(
         }
 
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: 'channel_ai_role_manage',
@@ -5863,7 +5875,13 @@ export function createCognitiveOsBackendService(
         }
 
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: member.kind === 'ai' ? 'channel_ai_role_manage' : 'channel_member_manage',
@@ -7717,7 +7735,13 @@ export function createCognitiveOsBackendService(
           }
         }
 
-        const actor = body.actor ?? 'channel-admin';
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'idea_owner_assignment',
           actor,

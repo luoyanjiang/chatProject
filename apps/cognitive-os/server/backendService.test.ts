@@ -3771,6 +3771,54 @@ describe('cognitive os backend service', () => {
     expect(allowedAiRolePayload.auditEvent.action).toBe('channel.ai_role_added');
   });
 
+  it('uses request identity for channel participant governance in enterprise mode', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-participant-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-participant-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-participant-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-participant-governance': createInitialCognitiveOsSnapshot('2026-05-25T15:30:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-participant-governance/channels/channel-sales/invitations',
+        {
+          actorId: 'member-sales-owner',
+          memberName: '增长分析师',
+          role: '增长分析',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。');
+  });
+
   it('creates daily cognitive diffs through the backend resource boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({
@@ -7850,6 +7898,63 @@ describe('cognitive os backend service', () => {
         }),
       }),
     ]));
+  });
+
+  it('uses request identity for Idea owner assignment governance in enterprise mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:50:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-owner-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-idea-owner-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-idea-owner-governance': {
+            ...snapshot,
+            ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:50:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-idea-owner-governance/commands/idea-owner-assignment',
+        {
+          actor: '销售负责人',
+          ideaId: idea.id,
+          ownerMemberId: 'member-product',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道级知识、Idea 推荐和 Owner 指派必须由本频道管理员确认。');
   });
 
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {
