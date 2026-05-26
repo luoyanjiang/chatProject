@@ -6332,6 +6332,85 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.job.status).toBe('succeeded');
   });
 
+  it('uses the request identity instead of body actor when authorizing connector job runs', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-connector-run-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-run-identity',
+          },
+          {
+            id: 'rb-connector-run-integration-admin',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-connector-run-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-run-identity',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-connector-run-identity': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:generic': job,
+            },
+            connectorRequests: {
+              'idea-roi:generic': request,
+            },
+          },
+        },
+      }),
+    });
+
+    const spoofed = await service.handle(
+      jsonRequest(
+        `/api/connector-jobs/${job.id}/run`,
+        {
+          actor: 'user-integration-admin',
+          workspaceId: 'ws-connector-run-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+        },
+      ),
+    );
+
+    expect(spoofed.status).toBe(403);
+    expect(endpoint.received).toHaveLength(0);
+  });
+
   it('validates Plane connector configuration through the backend boundary', async () => {
     const requests: Array<{ url?: string; method?: string }> = [];
     const fetchFn: typeof fetch = async (input, init) => {

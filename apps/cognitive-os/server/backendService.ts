@@ -9009,23 +9009,27 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Connector request for ${job.id} was not found.` }, 404);
         }
 
-        const authorization = await authorizeEnterpriseBackendAction({
+        const authorization = await authorizeConnectorEndpointRequest({
           action: 'connector.run',
-          actor,
+          body,
           idempotencyKey: connectorRequest.idempotencyKey,
           now: now(),
           options,
           repository: resourceRepository,
-          resource: {
-            id: connectorRequest.targetSystem,
-            type: 'connector',
-          },
+          request,
           sourceRefs: [`connector-job:${job.id}`, `connector-request:${connectorRequest.id}`],
-          workspaceId,
+          targetSystem: connectorRequest.targetSystem,
         });
 
-        if (authorization && !authorization.decision.allowed) {
-          return enterpriseForbiddenResponse(authorization);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now, job.receipt);
