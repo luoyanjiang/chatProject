@@ -47,6 +47,7 @@ export interface PostgresResourceRepositoryOptions {
 
 export interface PostgresOutboxClaimOptions {
   client: PostgresQueryClient;
+  leaseSeconds?: number;
   tenantId: string;
   workspaceId: string;
   workerId: string;
@@ -86,6 +87,7 @@ export interface PostgresResourceSeedResult {
 
 const defaultTenantId = 'default';
 const workflowOutboxRetryDelaySeconds = 300;
+const workflowOutboxLeaseSeconds = 300;
 
 const addSeconds = (isoString: string, seconds: number) =>
   new Date(Date.parse(isoString) + seconds * 1000).toISOString();
@@ -992,12 +994,14 @@ RETURNING row_data
 
 export async function claimPostgresWorkflowOutboxItems({
   client,
+  leaseSeconds = workflowOutboxLeaseSeconds,
   limit,
   now,
   tenantId,
   workerId,
   workspaceId,
 }: PostgresOutboxClaimOptions): Promise<WorkflowOutboxItem[]> {
+  const leaseExpiresAt = addSeconds(now, leaseSeconds);
   const result = await client.query<{ row_data: WorkflowOutboxItem }>(
     `
 WITH claimable AS (
@@ -1008,29 +1012,38 @@ WITH claimable AS (
     AND table_name = 'workflow_outbox_items'
     AND (
       row_data->>'status' = 'queued'
-      OR (
-        row_data->>'status' = 'failed'
-        AND COALESCE(row_data->>'nextAttemptAt', '') <= $3
-      )
-    )
+	      OR (
+	        row_data->>'status' = 'failed'
+	        AND COALESCE(row_data->>'nextAttemptAt', '') <= $3
+	      )
+	      OR (
+	        row_data->>'status' = 'running'
+	        AND COALESCE(row_data->>'leaseExpiresAt', '') <= $3
+	      )
+	    )
   ORDER BY updated_at ASC
   LIMIT $5
   FOR UPDATE SKIP LOCKED
 )
-UPDATE resource_rows
-SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
-  || jsonb_build_object('claimedBy', $4, 'claimedAt', $3),
-  updated_at = $3::timestamptz
+	UPDATE resource_rows
+	SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
+	  || jsonb_build_object('claimedBy', $4, 'claimedAt', $3, 'leaseExpiresAt', $6),
+	  updated_at = $3::timestamptz
 WHERE tenant_id = $1
   AND workspace_id = $2
   AND table_name = 'workflow_outbox_items'
   AND resource_id IN (SELECT resource_id FROM claimable)
-RETURNING row_data
-    `.trim(),
-    [tenantId, workspaceId, now, workerId, limit],
+	RETURNING row_data
+	    `.trim(),
+    [tenantId, workspaceId, now, workerId, limit, leaseExpiresAt],
   );
 
-  const items = result.rows.map((row) => rowData(row)!);
+  const items = result.rows.map((row) => ({
+    ...rowData(row)!,
+    claimedAt: now,
+    claimedBy: workerId,
+    leaseExpiresAt,
+  }));
 
   for (const item of items) {
     await mirrorTypedResourceUpsert({

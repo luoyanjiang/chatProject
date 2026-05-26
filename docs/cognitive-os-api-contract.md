@@ -90,7 +90,7 @@ Important normalized resources:
 | `agent_traces` | `AgentTrace` | read model | Generated projection for AI role, tools, approval policy and handoff. |
 
 `IdeaResearchDossier` includes an optional `researchPlaybook` snapshot containing the recommended playbook id, skill snapshots, output sections, evaluation criteria and source refs. This makes the research method auditable without requiring the backend to execute arbitrary external skill code.
-| `workflow_outbox_items` | `WorkflowOutboxItem` | outbox worker | All external side effects are queued, retried and dead-lettered here. |
+| `workflow_outbox_items` | `WorkflowOutboxItem` | outbox worker | All external side effects are queued, leased with `claimedBy/claimedAt/leaseExpiresAt`, retried and dead-lettered here. |
 
 Current implementation status:
 

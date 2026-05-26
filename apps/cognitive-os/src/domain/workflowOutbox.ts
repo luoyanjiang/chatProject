@@ -55,6 +55,9 @@ export interface WorkflowOutboxItem {
   maxAttempts: number;
   createdAt: string;
   updatedAt: string;
+  claimedAt?: string;
+  claimedBy?: string;
+  leaseExpiresAt?: string;
   nextAttemptAt?: string;
   completedAt?: string;
   deadLetteredAt?: string;

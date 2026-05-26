@@ -91,6 +91,7 @@ interface CognitiveOsSnapshot {
 - Workflow Outbox：保留外部副作用意图，例如知识库同步、项目系统交接、Agent 运行和人工审批归档；AI 工单启动后会生成 agent runtime 作业，执行学习确认同步后会生成知识库同步作业，高风险行动审批后会生成 human approval 作业，避免刷新后丢失自动化任务。
 - Worker 执行记录：每次批量执行 outbox 都会生成 `WorkflowOutboxWorkerRun`，保留 processed/succeeded/failed/blocked 计数、每个 item 的回执和 `auditTrail`，方便之后接真实任务队列、重试和审计。
 - Dead-letter：`WorkflowOutboxItem` 支持 `dead_letter` 状态、`deadLetteredAt`、`blockedReason` 和 `nextAttemptAt`。失败未达上限时进入 `failed` 并计算下次重试时间，达到 `maxAttempts` 后进入 dead-letter，避免无限重试污染外部系统。
+- Worker lease：Postgres outbox worker 认领 item 时写入 `claimedBy`、`claimedAt`、`leaseExpiresAt`。认领查询按 `tenant_id/workspace_id` 限定，并通过 `FOR UPDATE SKIP LOCKED` 保护并发；`running` 且 lease 过期的 item 可以重新进入 claim，避免 worker 崩溃导致任务永久悬挂。
 - 幂等检查：`checkWorkflowOutboxIdempotency()` 以 `idempotencyKey` 检查重复意图；worker 批次内部也会阻塞旧数据中残留的重复 key，保证同一外部副作用不会被重复执行。
 
 真实后端落地时建议改为“事件日志 + 读模型”：

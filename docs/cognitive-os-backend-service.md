@@ -89,8 +89,11 @@ TENANT_ID=tenant-acme \
 WORKSPACE_ID=default \
 OUTBOX_WORKER_ID=outbox-worker-1 \
 OUTBOX_WORKER_LIMIT=25 \
+OUTBOX_WORKER_LEASE_SECONDS=300 \
 npm run worker:outbox:postgres
 ```
+
+Postgres worker claim 会在 `workflow_outbox_items` 的 JSON 载荷中写入 `claimedBy`、`claimedAt` 和 `leaseExpiresAt`，并用 `FOR UPDATE SKIP LOCKED` 防止并发 worker 重复认领。同一租户/工作区内，`queued`、到期 `failed`、以及 `leaseExpiresAt <= now` 的过期 `running` item 都可以被认领；这避免 worker 崩溃后 running item 永久卡住。
 
 前端默认仍使用 localStorage mock。要让前端走本机后端，在启动 Vite 时设置：
 

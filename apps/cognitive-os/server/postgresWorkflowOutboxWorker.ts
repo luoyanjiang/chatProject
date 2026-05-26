@@ -95,6 +95,7 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
 }: PostgresWorkflowOutboxWorkerBatchOptions): Promise<WorkflowOutboxWorkerBatchResult> {
   const claimedItems = await claimPostgresWorkflowOutboxItems({
     client,
+    leaseSeconds,
     limit,
     now,
     tenantId,

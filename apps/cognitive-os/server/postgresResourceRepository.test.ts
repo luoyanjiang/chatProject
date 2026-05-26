@@ -469,13 +469,25 @@ describe('Postgres resource repository', () => {
 
     expect(claimed).toEqual([
       {
+        claimedAt: '2026-05-25T12:00:00.000Z',
+        claimedBy: 'worker-a',
         id: 'outbox-1',
+        leaseExpiresAt: '2026-05-25T12:05:00.000Z',
         status: 'running',
       },
     ]);
     expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
+    expect(client.calls[0].sql).toContain("row_data->>'status' = 'running'");
+    expect(client.calls[0].sql).toContain("row_data->>'leaseExpiresAt'");
     expect(client.calls[0].sql).toContain("jsonb_set(row_data, '{status}', '\"running\"'::jsonb");
-    expect(client.calls[0].params).toEqual(['tenant-acme', 'ws-1', '2026-05-25T12:00:00.000Z', 'worker-a', 10]);
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      '2026-05-25T12:00:00.000Z',
+      'worker-a',
+      10,
+      '2026-05-25T12:05:00.000Z',
+    ]);
     expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
   });
 
