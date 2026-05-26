@@ -1624,6 +1624,80 @@ describe('cognitive os backend service', () => {
     expect(detailPayload.channelId).toBe('channel-sales');
   });
 
+  it('enforces enterprise RBAC on channel scoped child read endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-child-read-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-child-read-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-child-read-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:00:00.000Z',
+    });
+
+    const deniedMessages = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedMessages = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedExternalSources = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/external-sources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedExternalSources = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/external-sources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedMessages);
+    const deniedSourcesPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedExternalSources);
+    const messages = await readJson<Array<{ channelId: string }>>(allowedMessages);
+    const sources = await readJson<Array<{ channelId: string }>>(allowedExternalSources);
+
+    expect(deniedMessages.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-sales.',
+    );
+    expect(allowedMessages.status).toBe(200);
+    expect(messages.every((message) => message.channelId === 'channel-sales')).toBe(true);
+    expect(deniedExternalSources.status).toBe(403);
+    expect(deniedSourcesPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-sales.',
+    );
+    expect(allowedExternalSources.status).toBe(200);
+    expect(sources.every((source) => source.channelId === 'channel-sales')).toBe(true);
+  });
+
   it('filters idea resource reads by source channel permissions', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

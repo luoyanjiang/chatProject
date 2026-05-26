@@ -5832,6 +5832,33 @@ export function createCognitiveOsBackendService(
       const channelChildResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/([^/]+)$/);
       if (channelChildResourceMatch && request.method === 'GET') {
         const [, workspaceId, channelId, resourceName] = channelChildResourceMatch;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body: undefined,
+          idempotencyKey: `channel-child-read:${channelId}:${resourceName}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-child:${resourceName}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
 
         if (resourceName === 'members') {
           return jsonResponse(
