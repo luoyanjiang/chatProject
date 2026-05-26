@@ -52,9 +52,12 @@ export interface ExternalScannerServiceCycleResult {
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 
+const buildExternalScannerServiceHeaders = (serviceAccountId?: string): HeadersInit =>
+  serviceAccountId ? { 'x-cognitive-os-service-account-id': serviceAccountId } : {};
+
 const buildExternalScannerResultHeaders = (serviceAccountId?: string): HeadersInit => ({
   'content-type': 'application/json',
-  ...(serviceAccountId ? { 'x-cognitive-os-service-account-id': serviceAccountId } : {}),
+  ...buildExternalScannerServiceHeaders(serviceAccountId),
 });
 
 export async function runExternalScannerServiceOnce({
@@ -129,11 +132,16 @@ export async function runExternalScannerServiceCycle({
   workspaceId,
 }: ExternalScannerServiceCycleOptions): Promise<ExternalScannerServiceCycleResult> {
   const baseUrl = trimTrailingSlash(backendBaseUrl);
+  const serviceHeaders = buildExternalScannerServiceHeaders(serviceAccountId);
   const sources = await readJson<ExternalInformationSource[]>(
-    await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_information_sources`),
+    await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_information_sources`, {
+      headers: serviceHeaders,
+    }),
   );
   const jobs = await readJson<ExternalScannerJob[]>(
-    await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_scanner_jobs`),
+    await fetchFn(`${baseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resources/external_scanner_jobs`, {
+      headers: serviceHeaders,
+    }),
   );
   const enabledSources = sources.filter((source) => source.enabled);
   const evaluatedAt = now?.() ?? new Date().toISOString();

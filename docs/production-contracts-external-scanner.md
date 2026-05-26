@@ -44,13 +44,13 @@ POST /api/external-scanner/webhooks/results
 
 scanner worker 拉取 enabled source 和 queued/dispatched job 后执行扫描，再回调 result packet。
 
-企业版部署时，scanner worker 应使用专用 service account 调用结果回调，并在 `POST /api/external-scanner/webhooks/results` 请求头中携带：
+企业版部署时，scanner worker 应使用专用 service account 调用上述三个接口，并携带：
 
 ```http
 x-cognitive-os-service-account-id: svc-external-scanner
 ```
 
-Cognitive OS 会校验该服务账号是否拥有当前 workspace 的 `scanner.result_ingest` 权限，并将 scan run 的 `receivedBy` 写为授权后的 service account identity。请求 body 里的 `actor` 仅作为兼容元数据，不能替代该身份头。当前 reference scanner client 支持 `serviceAccountId` 配置，会在结果回调时自动发送此 header。
+Cognitive OS 会校验该服务账号是否拥有当前 workspace 的最小动作集合：`scanner.source_manage` 用于读取信息源，`scanner.job_run` 用于读取任务，`scanner.result_ingest` 用于回写扫描结果，并将 scan run 的 `receivedBy` 写为授权后的 service account identity。请求 body 里的 `actor` 仅作为兼容元数据，不能替代该身份头。当前 reference scanner client 支持 `serviceAccountId` 配置，会在资源拉取和结果回调时自动发送此 header。
 
 ## 5. Scanner Result V2
 

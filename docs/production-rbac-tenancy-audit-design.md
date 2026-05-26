@@ -40,6 +40,8 @@ Cognitive OS 后端统一通过 `server/requestIdentity.ts` 把请求身份解�
 
 服务账号必须通过 `RoleBinding.principalType = service_account` 授权，并且 `allowedActions` 必须显式包含目标动作。服务账号不能和 `actor_type=user` 等身份混用；企业模式下会被拒绝。
 
+外部扫描 worker 的 `external_service` 绑定应只显式授予本 workspace 所需动作：`scanner.source_manage` 读取信息源，`scanner.job_run` 读取任务，`scanner.result_ingest` 回写结果。即使角色本身支持这些动作，服务账号仍必须在 `allowedActions` 中逐项声明。
+
 企业模式下，已解析身份的 `tenant_id` 和 `workspace_id` 不是展示字段，而是授权前置约束：
 
 - `tenant_id` 必须等于服务端配置的 `enterpriseAccess.tenantId`，不一致直接拒绝。
