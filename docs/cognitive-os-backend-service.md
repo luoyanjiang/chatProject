@@ -126,6 +126,8 @@ npm run dev
 
 ```text
 GET  /api/health
+GET  /api/readiness
+GET  /api/contracts/cognitive-os
 GET  /api/workspaces/:workspaceId/snapshot
 PUT  /api/workspaces/:workspaceId/snapshot
 PATCH /api/workspaces/:workspaceId/snapshot
@@ -165,6 +167,8 @@ POST /api/connectors/jira/validate
 POST /api/connectors/jira/projects
 POST /api/connector-jobs/:jobId/run
 ```
+
+`/api/health` 用于活性检查，返回后端资源模式和生产迁移清单；`/api/readiness` 用于部署就绪检查，返回 workspace store、resource repository、企业 RBAC、Generic/Jira/Plane connector 的配置状态。readiness 只做本地轻量检查，不访问外部平台，也不返回 token、api key、PAT 等密钥明文。
 
 频道消息写入支持 `{ actorId, content, kind?, replyToMessageId?, sharedPost? }`。引用回复只能指向同频道内已有消息；后端会把被引用作者和内容预览固化到新消息中，便于审计、知识抽取和复盘回放。`sharedPost` 用于分享帖子或链接，包含标题、URL 和可选来源标签，并以 `kind=shared_post` 追加到频道消息流。
 

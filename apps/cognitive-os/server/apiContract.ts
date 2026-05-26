@@ -85,6 +85,14 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
     productionContracts,
     endpointGroups: [
       {
+        group: 'operations',
+        endpoints: [
+          { method: 'GET', path: '/api/health', summary: 'Liveness check with backend repository mode and migration catalog.' },
+          { method: 'GET', path: '/api/readiness', summary: 'Readiness check for workspace store, resource repository, RBAC, and project-management connector configuration without secret values.' },
+          { method: 'GET', path: '/api/contracts/cognitive-os', summary: 'Expose this generated Cognitive OS API and production contract catalog.' },
+        ],
+      },
+      {
         group: 'resources',
         endpoints: [
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels', summary: 'List channels.' },

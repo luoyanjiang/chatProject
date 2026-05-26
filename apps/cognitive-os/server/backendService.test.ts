@@ -272,6 +272,72 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('serves deployment readiness checks without leaking connector secrets', async () => {
+    const store = new MemoryWorkspaceStore({
+      now: () => '2026-05-21T12:00:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-readiness-admin',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: { id: 'ws-1', type: 'workspace' },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-1',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: 'https://pm.example.test/handoff',
+        authToken: 'generic-secret-token',
+      },
+      jiraConnector: {
+        apiToken: 'jira-secret-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.test',
+        projectKey: 'ACME',
+      },
+      planeConnector: {
+        apiKey: 'plane-secret-key',
+        baseUrl: 'https://plane.example.test',
+        workspaceSlug: 'acme',
+      },
+      resourceRepository: new SnapshotResourceRepository(store),
+    });
+
+    const readiness = await service.handle(jsonRequest('/api/readiness'));
+    const body = await readJson<{
+      ok: boolean;
+      service: string;
+      checks: Array<{ name: string; status: string; detail?: Record<string, unknown> }>;
+    }>(readiness);
+    const serialized = JSON.stringify(body);
+
+    expect(readiness.status).toBe(200);
+    expect(body).toMatchObject({
+      ok: true,
+      service: 'cognitive-os-backend',
+      checks: expect.arrayContaining([
+        expect.objectContaining({ name: 'workspace_store', status: 'ready' }),
+        expect.objectContaining({ name: 'resource_repository', status: 'configured' }),
+        expect.objectContaining({ name: 'enterprise_rbac', status: 'configured' }),
+        expect.objectContaining({ name: 'generic_project_management_connector', status: 'configured' }),
+        expect.objectContaining({ name: 'jira_project_management_connector', status: 'configured' }),
+        expect.objectContaining({ name: 'plane_project_management_connector', status: 'configured' }),
+      ]),
+    });
+    expect(serialized).not.toContain('generic-secret-token');
+    expect(serialized).not.toContain('jira-secret-token');
+    expect(serialized).not.toContain('plane-secret-key');
+  });
+
   it('guards backend resource catalog as an audit endpoint in enterprise mode', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

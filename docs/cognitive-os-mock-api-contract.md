@@ -136,6 +136,7 @@ POST /api/human-approval-records
 GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy
 POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision
 GET /api/health
+GET /api/readiness
 GET /api/workspaces/:workspaceId/backend-resources
 POST /api/connectors/generic/projects
 POST /api/connector-jobs/:jobId/run

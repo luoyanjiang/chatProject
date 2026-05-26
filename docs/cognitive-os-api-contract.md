@@ -10,6 +10,7 @@ Published schema/example handoff artifacts are indexed at:
 
 Core endpoint groups:
 
+- `operations`: health, readiness, and generated contract catalog for deployment probes and handoff discovery.
 - `resources`: channels, messages, ideas, normalized resource table reads and mutable resource writes.
 - `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, learning sync, learning impact, knowledge-platform callbacks, and project-management status callbacks.
 - `external-scanner`: independent scanner webhook and source reads.

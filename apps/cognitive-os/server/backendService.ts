@@ -4718,6 +4718,131 @@ const governanceForbiddenApprovalResponse = async ({
 
 const isPrivilegedProjectApprover = (actor: string) => actor === 'project-admin' || actor === 'platform-admin';
 
+type BackendReadinessCheckStatus = 'ready' | 'configured' | 'not_configured';
+
+interface BackendReadinessCheck {
+  name: string;
+  status: BackendReadinessCheckStatus;
+  detail?: Record<string, unknown>;
+}
+
+const hasConfiguredValue = (value?: string) => !!value?.trim();
+
+const buildGenericConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['genericConnector'],
+): BackendReadinessCheck => ({
+  name: 'generic_project_management_connector',
+  status: hasConfiguredValue(config?.endpointUrl) ? 'configured' : 'not_configured',
+  detail: hasConfiguredValue(config?.endpointUrl)
+    ? {
+        endpointConfigured: true,
+      }
+    : {
+        missingFields: ['endpointUrl'],
+      },
+});
+
+const buildPlaneConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['planeConnector'],
+): BackendReadinessCheck => {
+  const missingFields = ([
+    ['baseUrl', config?.baseUrl],
+    ['workspaceSlug', config?.workspaceSlug],
+    ['apiKey', config?.apiKey],
+  ] as const)
+    .filter(([, value]) => !hasConfiguredValue(value))
+    .map(([field]) => field);
+
+  return {
+    name: 'plane_project_management_connector',
+    status: missingFields.length > 0 ? 'not_configured' : 'configured',
+    detail:
+      missingFields.length > 0
+        ? { missingFields }
+        : {
+            baseUrl: config?.baseUrl,
+            workspaceSlug: config?.workspaceSlug,
+          },
+  };
+};
+
+const buildJiraConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['jiraConnector'],
+): BackendReadinessCheck => {
+  const deploymentKind = config?.deploymentKind ?? 'cloud';
+  const authMode = config?.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
+  const missingFields: string[] = [];
+
+  if (!hasConfiguredValue(config?.baseUrl) && !hasConfiguredValue(config?.baseUrlRef)) missingFields.push('baseUrl');
+  if (!hasConfiguredValue(config?.projectKey) && !hasConfiguredValue(config?.projectKeyRef)) {
+    missingFields.push('projectKey');
+  }
+  if (!hasConfiguredValue(config?.deploymentKind)) missingFields.push('deploymentKind');
+  if (!hasConfiguredValue(config?.authMode)) missingFields.push('authMode');
+
+  if (authMode === 'api_token') {
+    if (!hasConfiguredValue(config?.email) && !hasConfiguredValue(config?.emailRef)) missingFields.push('email');
+    if (!hasConfiguredValue(config?.apiToken) && !hasConfiguredValue(config?.apiTokenRef)) {
+      missingFields.push('apiToken');
+    }
+  }
+  if (
+    authMode === 'pat' &&
+    !hasConfiguredValue(config?.personalAccessToken) &&
+    !hasConfiguredValue(config?.personalAccessTokenRef)
+  ) {
+    missingFields.push('personalAccessToken');
+  }
+  if (authMode === 'oauth_app' && !hasConfiguredValue(config?.bearerToken) && !hasConfiguredValue(config?.bearerTokenRef)) {
+    missingFields.push('bearerToken');
+  }
+
+  return {
+    name: 'jira_project_management_connector',
+    status: missingFields.length > 0 ? 'not_configured' : 'configured',
+    detail:
+      missingFields.length > 0
+        ? { authMode, deploymentKind, missingFields }
+        : {
+            authMode,
+            baseUrl: config?.baseUrl,
+            deploymentKind,
+            projectKey: config?.projectKey,
+          },
+  };
+};
+
+const buildBackendReadiness = (options: CognitiveOsBackendServiceOptions): { ok: boolean; service: string; checks: BackendReadinessCheck[] } => ({
+  ok: true,
+  service: 'cognitive-os-backend',
+  checks: [
+    {
+      name: 'workspace_store',
+      status: 'ready',
+    },
+    {
+      name: 'resource_repository',
+      status: options.resourceRepository ? 'configured' : 'not_configured',
+      detail: {
+        mode: options.resourceRepository ? 'resource_repository' : 'snapshot',
+      },
+    },
+    {
+      name: 'enterprise_rbac',
+      status: options.enterpriseAccess ? 'configured' : 'not_configured',
+      detail: options.enterpriseAccess
+        ? {
+            roleBindingCount: options.enterpriseAccess.roleBindings.length,
+            tenantId: options.enterpriseAccess.tenantId,
+          }
+        : undefined,
+    },
+    buildGenericConnectorReadiness(options.genericConnector),
+    buildJiraConnectorReadiness(options.jiraConnector),
+    buildPlaneConnectorReadiness(options.planeConnector),
+  ],
+});
+
 export function createCognitiveOsBackendService(
   options: CognitiveOsBackendServiceOptions = {},
 ): CognitiveOsBackendService {
@@ -4876,6 +5001,10 @@ export function createCognitiveOsBackendService(
             description,
           })),
         });
+      }
+
+      if (request.method === 'GET' && pathname === '/api/readiness') {
+        return jsonResponse(buildBackendReadiness(options));
       }
 
       if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
