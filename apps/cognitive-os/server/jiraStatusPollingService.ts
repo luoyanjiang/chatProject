@@ -26,12 +26,16 @@ export interface JiraStatusPollingServiceResult {
   workspaceId: string;
   projectPackageId: string;
   lastSyncAt: string;
+  nextSyncAt: string;
   callbackCount: number;
   succeededCount: number;
   failedCount: number;
   callbacks: ProjectManagementStatusCallback[];
   relays: ProjectManagementStatusCallbackRelayResult[];
 }
+
+const maxIsoTimestamp = (timestamps: string[], fallback: string) =>
+  timestamps.reduce((max, value) => (Date.parse(value) > Date.parse(max) ? value : max), fallback);
 
 export async function runJiraStatusPollingService({
   actor = 'jira-polling-worker',
@@ -72,13 +76,16 @@ export async function runJiraStatusPollingService({
     );
   }
 
+  const failedCount = relays.filter((relay) => relay.responseStatus < 200 || relay.responseStatus >= 300).length;
+
   return {
     workspaceId,
     projectPackageId,
     lastSyncAt,
+    nextSyncAt: failedCount === 0 ? maxIsoTimestamp(callbacks.map((callback) => callback.occurredAt), lastSyncAt) : lastSyncAt,
     callbackCount: callbacks.length,
     succeededCount: relays.filter((relay) => relay.responseStatus >= 200 && relay.responseStatus < 300).length,
-    failedCount: relays.filter((relay) => relay.responseStatus < 200 || relay.responseStatus >= 300).length,
+    failedCount,
     callbacks,
     relays,
   };

@@ -80,6 +80,7 @@ describe('jira status polling service', () => {
       callbackCount: 1,
       failedCount: 0,
       lastSyncAt: '2026-05-25T09:00:00.000Z',
+      nextSyncAt: '2026-05-25T10:20:00.000Z',
       projectPackageId: 'pip-idea-roi',
       succeededCount: 1,
       workspaceId: 'ws-project',

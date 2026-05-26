@@ -96,6 +96,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         workspaceId: result.workspaceId,
         projectPackageId: result.projectPackageId,
         lastSyncAt: result.lastSyncAt,
+        nextSyncAt: result.nextSyncAt,
         callbackCount: result.callbackCount,
         succeededCount: result.succeededCount,
         failedCount: result.failedCount,

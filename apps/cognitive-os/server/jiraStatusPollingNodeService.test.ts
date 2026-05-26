@@ -104,6 +104,7 @@ describe('jira status polling node service entrypoint', () => {
     expect(result).toMatchObject({
       callbackCount: 1,
       failedCount: 0,
+      nextSyncAt: '2026-05-25T10:20:00.000Z',
       succeededCount: 1,
     });
     expect(requests.some((url) => url.includes('/rest/api/3/search'))).toBe(true);
