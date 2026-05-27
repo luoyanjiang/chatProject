@@ -29,7 +29,8 @@ export interface PostgresProductionMigration {
     | '006_tenant_workspace_rls_policies'
     | '007_project_status_polling_runs'
     | '008_role_binding_status'
-    | '009_connector_job_claim_indexes';
+    | '009_connector_job_claim_indexes'
+    | '010_connector_worker_runs';
   description: string;
   sql: string;
 }
@@ -407,6 +408,47 @@ CREATE INDEX IF NOT EXISTS resource_rows_connector_job_claim_idx
     updated_at
   )
   WHERE table_name = 'connector_jobs';
+      `.trim(),
+    },
+    {
+      id: '010_connector_worker_runs',
+      description: 'Create typed connector worker run facts for durable connector worker observability.',
+      sql: `
+CREATE TABLE IF NOT EXISTS connector_worker_runs (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  run_id text NOT NULL,
+  worker_id text NOT NULL,
+  status text NOT NULL,
+  claimed_count integer NOT NULL DEFAULT 0,
+  processed_count integer NOT NULL DEFAULT 0,
+  succeeded_count integer NOT NULL DEFAULT 0,
+  failed_count integer NOT NULL DEFAULT 0,
+  blocked_count integer NOT NULL DEFAULT 0,
+  dead_letter_count integer NOT NULL DEFAULT 0,
+  heartbeat_at timestamptz,
+  lease_expires_at timestamptz,
+  run_data jsonb NOT NULL,
+  started_at timestamptz NOT NULL,
+  completed_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, run_id)
+);
+CREATE INDEX IF NOT EXISTS connector_worker_runs_workspace_heartbeat_idx
+  ON connector_worker_runs (tenant_id, workspace_id, heartbeat_at DESC);
+DROP POLICY IF EXISTS connector_worker_runs_tenant_workspace_isolation ON connector_worker_runs;
+CREATE POLICY connector_worker_runs_tenant_workspace_isolation
+  ON connector_worker_runs
+  USING (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  )
+  WITH CHECK (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  );
+COMMENT ON POLICY connector_worker_runs_tenant_workspace_isolation ON connector_worker_runs
+  IS 'Cognitive OS tenant/workspace RLS policy scaffold for durable connector worker run facts.';
       `.trim(),
     },
   ];
@@ -911,6 +953,68 @@ DO UPDATE SET
         id,
         runtimeString(record, 'workerId', runtimeString(record, 'triggeredBy')),
         runtimeString(record, 'status'),
+        runtimeString(record, 'heartbeatAt', runtimeString(record, 'completedAt', runtimeString(record, 'startedAt', now))),
+        runtimeOptionalString(record, 'leaseExpiresAt'),
+        row,
+        runtimeString(record, 'startedAt', now),
+        runtimeString(record, 'completedAt', now),
+        now,
+      ],
+    };
+  }
+
+  if (tableName === 'connector_worker_runs') {
+    return {
+      sql: `
+INSERT INTO connector_worker_runs (
+  tenant_id,
+  workspace_id,
+  run_id,
+  worker_id,
+  status,
+  claimed_count,
+  processed_count,
+  succeeded_count,
+  failed_count,
+  blocked_count,
+  dead_letter_count,
+  heartbeat_at,
+  lease_expires_at,
+  run_data,
+  started_at,
+  completed_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz, $13::timestamptz, $14::jsonb, $15::timestamptz, $16::timestamptz, $17::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, run_id)
+DO UPDATE SET
+  worker_id = EXCLUDED.worker_id,
+  status = EXCLUDED.status,
+  claimed_count = EXCLUDED.claimed_count,
+  processed_count = EXCLUDED.processed_count,
+  succeeded_count = EXCLUDED.succeeded_count,
+  failed_count = EXCLUDED.failed_count,
+  blocked_count = EXCLUDED.blocked_count,
+  dead_letter_count = EXCLUDED.dead_letter_count,
+  heartbeat_at = EXCLUDED.heartbeat_at,
+  lease_expires_at = EXCLUDED.lease_expires_at,
+  run_data = EXCLUDED.run_data,
+  started_at = EXCLUDED.started_at,
+  completed_at = EXCLUDED.completed_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'workerId'),
+        runtimeString(record, 'status'),
+        runtimeNumber(record, 'claimedCount'),
+        runtimeNumber(record, 'processedCount'),
+        runtimeNumber(record, 'succeededCount'),
+        runtimeNumber(record, 'failedCount'),
+        runtimeNumber(record, 'blockedCount'),
+        runtimeNumber(record, 'deadLetterCount'),
         runtimeString(record, 'heartbeatAt', runtimeString(record, 'completedAt', runtimeString(record, 'startedAt', now))),
         runtimeOptionalString(record, 'leaseExpiresAt'),
         row,

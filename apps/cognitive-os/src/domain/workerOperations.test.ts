@@ -18,7 +18,7 @@ import {
   createKnowledgeCallbackReviewOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
-import type { ActionItem, KnowledgeInteractionRecord, Signal } from './types';
+import type { ActionItem, ConnectorWorkerRun, KnowledgeInteractionRecord, Signal } from './types';
 import {
   buildWorkerOperationsOverview,
   mergeInnovationOperationsReadModel,
@@ -79,6 +79,30 @@ describe('worker operations overview', () => {
       lastErrorMessage: 'Jira 字段映射缺失 assignee',
       deadLetteredAt: '2026-05-21T12:05:00.000Z',
     };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-failed',
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-21T12:05:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-21T12:05:00.000Z',
+      jobResults: [
+        {
+          errorCode: 'FIELD_MAPPING_INVALID',
+          jobId: deadLetterConnectorJob.id,
+          requestId: deadLetterConnectorJob.requestId,
+          status: 'dead_letter',
+          targetSystem: deadLetterConnectorJob.targetSystem,
+        },
+      ],
+      leaseExpiresAt: '2026-05-21T12:10:00.000Z',
+      processedCount: 2,
+      startedAt: '2026-05-21T12:05:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
 
     const overview = buildWorkerOperationsOverview({
       backendWorkerCycles: [
@@ -104,6 +128,7 @@ describe('worker operations overview', () => {
         },
       ],
       connectorJobs: [connectorJob, deadLetterConnectorJob],
+      connectorWorkerRuns: [connectorWorkerRun],
       now: '2026-05-21T12:08:00.000Z',
       workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [
@@ -194,6 +219,16 @@ describe('worker operations overview', () => {
       queueDepth: 3,
       retryCount: 1,
       staleWorkerCount: 1,
+    });
+    expect(overview.connectorWorkerDeployment).toMatchObject({
+      activeLeaseCount: 1,
+      deadLetterCount: 1,
+      failedRunCount: 1,
+      latestHeartbeatAt: '2026-05-21T12:05:00.000Z',
+      latestWorkerId: 'connector-worker-pg',
+      queueDepth: 1,
+      retryCount: 0,
+      staleWorkerCount: 0,
     });
     expect(overview.agentRuntimeSummary).toMatchObject({
       total: 2,

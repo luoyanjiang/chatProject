@@ -315,6 +315,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelWorkspace,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanDigest,
   ExternalInformationScanRun,
   ExternalScannerJob,
@@ -746,6 +747,9 @@ function App() {
   const [workflowOutboxWorkerRuns, setWorkflowOutboxWorkerRuns] = useState<WorkflowOutboxWorkerRun[]>(
     initialSnapshot.workflowOutboxWorkerRuns,
   );
+  const [connectorWorkerRuns, setConnectorWorkerRuns] = useState<ConnectorWorkerRun[]>(
+    initialSnapshot.connectorWorkerRuns,
+  );
   const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
   const [auditExportStatus, setAuditExportStatus] = useState<string>();
@@ -813,6 +817,7 @@ function App() {
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
+      setConnectorWorkerRuns(snapshot.connectorWorkerRuns);
       setChannelMessageRows(snapshot.channelMessages);
       setAuditEvents(snapshot.auditEvents);
       setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
@@ -970,6 +975,7 @@ function App() {
       agentRuntimeRuns,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
+      connectorWorkerRuns,
       auditEvents,
     };
 
@@ -994,6 +1000,7 @@ function App() {
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    connectorWorkerRuns,
     backendWorkerCycles,
     backendResourceMutationReceipts,
     externalScannerJobRows,
@@ -1358,6 +1365,7 @@ function App() {
     backendResourceMutationReceipts,
     backendWorkerCycles,
     connectorJobs: connectorJobRecords.map((record) => record.job),
+    connectorWorkerRuns,
     knowledgeInteractions: knowledgeInteractionRecords,
     now: new Date().toISOString(),
     opportunities: opportunityRows,
@@ -4363,6 +4371,7 @@ function App() {
     agentRuntimeRuns,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
+    connectorWorkerRuns,
     auditEvents,
   });
 
@@ -4840,6 +4849,7 @@ function App() {
             workflowOutboxItems={workflowOutboxItems}
             workflowOutboxSummary={workflowOutboxSummary}
             workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
+            connectorWorkerRuns={connectorWorkerRuns}
             backendResourceCatalog={backendResourceCatalog}
             onDecideGovernanceApproval={handleGovernanceApprovalDecision}
             onFailJob={handleFailConnectorJob}
@@ -10372,6 +10382,7 @@ function ConnectorJobsView({
   records,
   statusFilter,
   summary,
+  connectorWorkerRuns,
   workflowOutboxItems,
   workflowOutboxSummary,
   workflowOutboxWorkerRuns,
@@ -10397,6 +10408,7 @@ function ConnectorJobsView({
   auditEvents: AuditEvent[];
   backendResourceCatalog: BackendResourceDescriptor[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   definitions: ProjectManagementConnectorDefinition[];
   externalScannerOperations: ExternalScannerOperationsOverview;
@@ -10574,6 +10586,18 @@ function ConnectorJobsView({
           <div>
             <span>活跃 Lease</span>
             <strong>{operationsOverview.workflowWorkerDeployment.activeLeaseCount}</strong>
+          </div>
+          <div>
+            <span>Connector Worker</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.latestWorkerId ?? '无'}</strong>
+          </div>
+          <div>
+            <span>Connector Lease</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.activeLeaseCount}</strong>
+          </div>
+          <div>
+            <span>Connector 异常批次</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.failedRunCount}</strong>
           </div>
         </div>
         <div className="connector-job-summary worker-summary validation-action-summary">
@@ -11453,6 +11477,52 @@ function ConnectorJobsView({
                           {event.eventType} · {event.message}
                         </span>
                         <Badge>{event.actor}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Network} title="Connector Worker 运行记录" detail={`${connectorWorkerRuns.length} 个批次`} />
+        {connectorWorkerRuns.length === 0 ? (
+          <p className="body-copy">暂无 connector worker 批次记录。运行 Postgres connector worker 后会在这里保留项目管理连接器的批次回执。</p>
+        ) : (
+          <div className="connector-job-list">
+            {connectorWorkerRuns.slice(0, 4).map((run) => (
+              <article className="connector-job-row" key={run.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{run.id}</h3>
+                      <p>{run.workerId} · {run.startedAt}</p>
+                    </div>
+                    <Badge tone={run.status === 'completed' ? 'positive' : run.status === 'idle' ? 'neutral' : 'warn'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>Claim {run.claimedCount}</span>
+                    <span>处理 {run.processedCount}</span>
+                    <span>成功 {run.succeededCount}</span>
+                    <span>失败 {run.failedCount}</span>
+                    <span>阻塞 {run.blockedCount}</span>
+                    <span>死信 {run.deadLetterCount}</span>
+                    <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
+                    <span>Lease {run.leaseExpiresAt ?? '无'}</span>
+                  </div>
+                  <div className="connector-job-list">
+                    {run.jobResults.slice(0, 5).map((item) => (
+                      <div className="artifact-row" key={`${run.id}-${item.jobId}`}>
+                        <span>
+                          {item.targetSystem} · {item.requestId}
+                          {item.errorCode ? ` · ${item.errorCode}` : ''}
+                        </span>
+                        <Badge tone={item.status === 'succeeded' ? 'positive' : item.status === 'queued' || item.status === 'running' ? 'accent' : 'warn'}>{item.status}</Badge>
                       </div>
                     ))}
                   </div>

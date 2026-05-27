@@ -1,5 +1,6 @@
 import type {
   AuditEvent,
+  ConnectorWorkerRun,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
@@ -64,9 +65,12 @@ export interface PostgresConnectorWorkerBatchResult {
   deadLetterCount: number;
   jobs: ProjectManagementConnectorJob[];
   auditEvents: AuditEvent[];
+  run: ConnectorWorkerRun;
 }
 
 const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+const addSeconds = (isoString: string, seconds: number) =>
+  new Date(Date.parse(isoString) + seconds * 1000).toISOString();
 
 const persistPostgresResourceRow = async <Row>({
   client,
@@ -413,15 +417,54 @@ export async function runPostgresConnectorWorkerBatch({
     auditEvents.push(auditEvent);
   }
 
+  const succeededCount = jobs.filter((job) => job.status === 'succeeded').length;
+  const failedCount = jobs.filter((job) => job.status === 'failed').length;
+  const blockedCount = jobs.filter((job) => job.status === 'blocked').length;
+  const deadLetterCount = jobs.filter((job) => job.status === 'dead_letter').length;
+  const run: ConnectorWorkerRun = {
+    id: `connector-worker-run-${compactId(now)}`,
+    blockedCount,
+    claimedCount: claimedJobs.length,
+    completedAt: now,
+    deadLetterCount,
+    failedCount,
+    heartbeatAt: now,
+    jobResults: jobs.map((job) => ({
+      errorCode: job.lastErrorCode,
+      errorMessage: job.lastErrorMessage,
+      jobId: job.id,
+      receiptId: job.receipt?.id,
+      requestId: job.requestId,
+      status: job.status,
+      targetSystem: job.targetSystem,
+    })),
+    leaseExpiresAt: addSeconds(now, leaseSeconds),
+    processedCount: jobs.length,
+    startedAt: now,
+    status: failedCount > 0 || blockedCount > 0 || deadLetterCount > 0 ? 'completed_with_errors' : 'completed',
+    succeededCount,
+    workerId,
+  };
+  const persistedRun = await persistPostgresResourceRow<ConnectorWorkerRun>({
+    client,
+    now,
+    resourceId: run.id,
+    row: run,
+    tableName: 'connector_worker_runs',
+    tenantId,
+    workspaceId,
+  });
+
   return {
     auditEvents,
-    blockedCount: jobs.filter((job) => job.status === 'blocked').length,
+    blockedCount,
     claimedCount: claimedJobs.length,
-    deadLetterCount: jobs.filter((job) => job.status === 'dead_letter').length,
-    failedCount: jobs.filter((job) => job.status === 'failed').length,
+    deadLetterCount,
+    failedCount,
     jobs,
     processedCount: jobs.length,
-    succeededCount: jobs.filter((job) => job.status === 'succeeded').length,
+    run: persistedRun,
+    succeededCount,
   };
 }
 
@@ -481,6 +524,7 @@ if (isMainModule()) {
             deadLetterCount: result.deadLetterCount,
             failedCount: result.failedCount,
             processedCount: result.processedCount,
+            runId: result.run.id,
             succeededCount: result.succeededCount,
           },
           null,

@@ -8,6 +8,7 @@ import type {
   AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
+  ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   Opportunity,
   ProductionWorkOrder,
@@ -129,6 +130,18 @@ export interface WorkflowWorkerDeploymentSummary {
   staleWorkerCount: number;
 }
 
+export interface ConnectorWorkerDeploymentSummary {
+  activeLeaseCount: number;
+  deadLetterCount: number;
+  failedRunCount: number;
+  health: WorkerOperationsHealth;
+  latestHeartbeatAt?: string;
+  latestWorkerId?: string;
+  queueDepth: number;
+  retryCount: number;
+  staleWorkerCount: number;
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -140,6 +153,7 @@ export interface WorkerOperationsOverview {
   latestBackendCycle?: BackendWorkerCycleRun;
   latestOutboxRun?: WorkflowOutboxWorkerRun;
   workflowWorkerDeployment: WorkflowWorkerDeploymentSummary;
+  connectorWorkerDeployment: ConnectorWorkerDeploymentSummary;
   connectorSummary: ProjectManagementConnectorJobSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
@@ -856,6 +870,14 @@ const latestWorkflowWorkerRun = (runs: WorkflowOutboxWorkerRun[]) =>
     return rightTime.localeCompare(leftTime);
   })[0];
 
+const latestConnectorWorkerRun = (runs: ConnectorWorkerRun[]) =>
+  [...runs].sort((left, right) => {
+    const leftTime = left.heartbeatAt ?? left.completedAt ?? left.startedAt;
+    const rightTime = right.heartbeatAt ?? right.completedAt ?? right.startedAt;
+
+    return rightTime.localeCompare(leftTime);
+  })[0];
+
 const buildWorkflowWorkerDeploymentSummary = ({
   deadLetterCount,
   health,
@@ -895,6 +917,49 @@ const buildWorkflowWorkerDeploymentSummary = ({
   };
 };
 
+const buildConnectorWorkerDeploymentSummary = ({
+  connectorJobs,
+  connectorWorkerRuns,
+  deadLetterCount,
+  health,
+  now,
+  retryCount,
+}: {
+  connectorJobs: ProjectManagementConnectorJob[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
+  deadLetterCount: number;
+  health: WorkerOperationsHealth;
+  now: string;
+  retryCount: number;
+}): ConnectorWorkerDeploymentSummary => {
+  const latestRun = latestConnectorWorkerRun(connectorWorkerRuns);
+  const latestHeartbeatAt = latestRun?.heartbeatAt ?? latestRun?.completedAt ?? latestRun?.startedAt;
+  const staleWorkerCount = connectorWorkerRuns.filter((run) => {
+    const heartbeatAt = run.heartbeatAt ?? run.completedAt ?? run.startedAt;
+
+    return Date.parse(heartbeatAt) <= Date.parse(now) - workerHeartbeatStaleAfterMs;
+  }).length;
+  const activeLeaseCount = connectorWorkerRuns.filter(
+    (run) => !!run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(now),
+  ).length;
+  const failedRunCount = connectorWorkerRuns.filter((run) =>
+    run.status === 'completed_with_errors' || run.failedCount > 0 || run.blockedCount > 0 || run.deadLetterCount > 0,
+  ).length;
+  const queueDepth = connectorJobs.filter((job) => !['succeeded', 'dead_letter'].includes(job.status)).length;
+
+  return {
+    activeLeaseCount,
+    deadLetterCount,
+    failedRunCount,
+    health: staleWorkerCount > 0 && health === 'healthy' ? 'attention' : health,
+    latestHeartbeatAt,
+    latestWorkerId: latestRun?.workerId,
+    queueDepth,
+    retryCount,
+    staleWorkerCount,
+  };
+};
+
 export function buildWorkerOperationsOverview({
   actions = [],
   auditEvents = [],
@@ -903,6 +968,7 @@ export function buildWorkerOperationsOverview({
   backendResourceMutationReceipts = [],
   backendWorkerCycles,
   connectorJobs,
+  connectorWorkerRuns = [],
   knowledgeInteractions = [],
   now,
   opportunities = [],
@@ -918,6 +984,7 @@ export function buildWorkerOperationsOverview({
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
   knowledgeInteractions?: KnowledgeInteractionRecord[];
   now: string;
   opportunities?: Opportunity[];
@@ -991,6 +1058,14 @@ export function buildWorkerOperationsOverview({
       retryCount: dueOutboxRetryCount,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
+    }),
+    connectorWorkerDeployment: buildConnectorWorkerDeploymentSummary({
+      connectorJobs,
+      connectorWorkerRuns,
+      deadLetterCount: connectorSummary.deadLetter,
+      health,
+      now,
+      retryCount: dueConnectorRetryCount,
     }),
     connectorSummary,
     agentRuntimeSummary,

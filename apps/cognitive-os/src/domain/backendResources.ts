@@ -14,6 +14,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
@@ -101,6 +102,7 @@ export interface BackendResourceProjection {
   workOrderLearningEntries: WorkOrderLearningEntry[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
@@ -157,6 +159,7 @@ export function projectBackendResources(
     workOrderLearningEntries: derivatives.workOrderLearningEntries ?? Object.values(snapshot.learningEntryOverrides),
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+    connectorWorkerRuns: snapshot.connectorWorkerRuns,
     backendWorkerCycles: snapshot.backendWorkerCycles,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
@@ -487,6 +490,19 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'Worker run 是批次审计记录，由 backend worker cycle 扫描 workspace 后保存触发者、逐项回执、阻塞原因和统计。',
     },
     {
+      key: 'connector_worker_runs',
+      aggregateRoot: 'ConnectorWorkerRun',
+      collectionName: 'connector_worker_runs',
+      count: resources.connectorWorkerRuns.length,
+      endpoints: {
+        list: '/api/connector-workers/runs',
+        detail: '/api/connector-workers/runs/:runId',
+        create: '/api/connector-workers/run-batch',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: 'Connector worker run 是项目管理连接器的批次审计记录，保存 claim、lease、receipt、失败分类和死信统计。',
+    },
+    {
       key: 'backend_worker_cycles',
       aggregateRoot: 'BackendWorkerCycleRun',
       collectionName: 'backend_worker_cycles',
@@ -685,7 +701,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'workflow-outbox',
-      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'backend_worker_cycles'],
+      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'connector_worker_runs', 'backend_worker_cycles'],
       endpoints: [
         'GET /api/workflow-outbox',
         'POST /api/workflow-outbox/:itemId/retry',
@@ -694,8 +710,9 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workspaces/:workspaceId/operations/innovation',
         'POST /api/workflow-outbox/run-batch',
         'GET /api/workflow-outbox/worker-runs',
+        'GET /api/connector-workers/runs',
       ],
-      notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，并保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
+      notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，独立 outbox/connector worker 保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
     },
     {
       capability: 'agent-runtime',

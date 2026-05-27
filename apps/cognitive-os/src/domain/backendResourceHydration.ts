@@ -18,6 +18,7 @@ import type {
   Channel,
   ChannelMember,
   ChannelMessage,
+  ConnectorWorkerRun,
   AgentRuntimeRun,
   CognitiveDiff,
   ExternalInformationScanRun,
@@ -54,6 +55,7 @@ export interface BackendResourceHydrationInput {
   productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
   agentModelProviders?: AgentModelProviderCatalogItem[];
   agentModelRoutes?: AgentModelRoute[];
   serviceCredentials?: AgentModelServiceCredential[];
@@ -256,6 +258,10 @@ export function hydrateSnapshotWithBackendResources(
     workflowOutboxItems: resources.workerOperations?.workflowOutboxItems ?? snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns:
       resources.workerOperations?.workflowOutboxWorkerRuns ?? snapshot.workflowOutboxWorkerRuns,
+    connectorWorkerRuns:
+      resources.connectorWorkerRuns ??
+      resources.workerOperations?.connectorWorkerRuns ??
+      snapshot.connectorWorkerRuns,
     backendResourceMutationReceipts:
       resources.backendResourceMutationReceipts ??
       resources.workerOperations?.backendResourceMutationReceipts ??

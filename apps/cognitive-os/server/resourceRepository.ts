@@ -23,6 +23,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -72,6 +73,7 @@ export const resourceTableNames = [
   'work_order_learning_entries',
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
+  'connector_worker_runs',
   'backend_worker_cycles',
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
@@ -111,6 +113,7 @@ export type ResourceRowByTable = {
   work_order_learning_entries: WorkOrderLearningEntry;
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
+  connector_worker_runs: ConnectorWorkerRun;
   backend_worker_cycles: BackendWorkerCycleRun;
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
@@ -343,6 +346,7 @@ export function buildResourceDatabaseFromSnapshot({
       connector_configs: toTable('connector_configs', Object.values(snapshot.connectorConfigs), 'targetSystem'),
       connector_jobs: toTable('connector_jobs', Object.values(snapshot.connectorJobs)),
       connector_requests: toTable('connector_requests', Object.values(snapshot.connectorRequests)),
+      connector_worker_runs: toTable('connector_worker_runs', resources.connectorWorkerRuns),
       external_information_scan_runs: toTable(
         'external_information_scan_runs',
         resources.externalInformationScanRuns,
@@ -563,6 +567,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: WorkflowOutboxWorkerRun[]) => ({
       ...snapshot,
       workflowOutboxWorkerRuns: rows,
+    }),
+  },
+  connector_worker_runs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.connectorWorkerRuns,
+    set: (snapshot: CognitiveOsSnapshot, rows: ConnectorWorkerRun[]) => ({
+      ...snapshot,
+      connectorWorkerRuns: rows,
     }),
   },
 } as const;

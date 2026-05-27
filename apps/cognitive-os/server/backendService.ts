@@ -3646,6 +3646,7 @@ const enterpriseResourceWriteTarget = (
   if (
     tableName === 'workflow_outbox_items' ||
     tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'connector_worker_runs' ||
     tableName === 'backend_worker_cycles' ||
     tableName === 'agent_runtime_runs'
   ) {
@@ -3947,6 +3948,7 @@ const enterpriseResourceReadTarget = (
     tableName === 'actions' ||
     tableName === 'workflow_outbox_items' ||
     tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'connector_worker_runs' ||
     tableName === 'backend_worker_cycles' ||
     tableName === 'backend_resource_mutation_receipts' ||
     tableName === 'agent_runtime_runs' ||
@@ -7080,6 +7082,7 @@ export function createCognitiveOsBackendService(
           backendWorkerCycles,
           channelMembers,
           connectorJobs,
+          connectorWorkerRuns,
           knowledgeInteractions,
           opportunities,
           productionWorkOrders,
@@ -7094,6 +7097,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'backend_worker_cycles'),
           resourceRepository.list(workspaceId, 'channel_members'),
           resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
           resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
           resourceRepository.list(workspaceId, 'opportunities'),
           resourceRepository.list(workspaceId, 'production_work_orders'),
@@ -7109,6 +7113,7 @@ export function createCognitiveOsBackendService(
           backendResourceMutationReceipts,
           backendWorkerCycles,
           connectorJobs,
+          connectorWorkerRuns,
           knowledgeInteractions,
           now: now(),
           opportunities,
@@ -7125,6 +7130,7 @@ export function createCognitiveOsBackendService(
           backendResourceMutationReceipts,
           backendWorkerCycles,
           connectorJobs,
+          connectorWorkerRuns,
           overview,
           productionWorkOrders,
           workflowOutboxItems,
@@ -7156,6 +7162,7 @@ export function createCognitiveOsBackendService(
           backendWorkerCycles,
           channelMembers,
           connectorJobs,
+          connectorWorkerRuns,
           knowledgeInteractions,
           opportunities,
           productionWorkOrders,
@@ -7170,6 +7177,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'backend_worker_cycles'),
           resourceRepository.list(workspaceId, 'channel_members'),
           resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
           resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
           resourceRepository.list(workspaceId, 'opportunities'),
           resourceRepository.list(workspaceId, 'production_work_orders'),
@@ -7185,6 +7193,7 @@ export function createCognitiveOsBackendService(
           backendResourceMutationReceipts,
           backendWorkerCycles,
           connectorJobs,
+          connectorWorkerRuns,
           knowledgeInteractions,
           now: now(),
           opportunities,
@@ -7198,6 +7207,7 @@ export function createCognitiveOsBackendService(
           buildWorkerOperationsPrometheusMetrics({
             auditEvents,
             connectorJobs,
+            connectorWorkerRuns,
             overview,
             tenantId: options.enterpriseAccess?.tenantId,
             workspaceId,
@@ -9566,6 +9576,24 @@ export function createCognitiveOsBackendService(
         }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'));
+      }
+
+      if (pathname === '/api/connector-workers/runs' && request.method === 'GET') {
+        const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `connector-worker-runs:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'connector_worker_runs'));
       }
 
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {

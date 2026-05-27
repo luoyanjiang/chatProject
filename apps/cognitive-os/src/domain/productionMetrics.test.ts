@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildWorkerOperationsOverview } from './workerOperations';
 import { buildWorkerOperationsPrometheusMetrics } from './productionMetrics';
-import type { AuditEvent, ProjectManagementConnectorJob } from './types';
+import type { AuditEvent, ConnectorWorkerRun, ProjectManagementConnectorJob } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 
 const baseOutbox: WorkflowOutboxItem = {
@@ -89,6 +89,22 @@ describe('production metrics', () => {
       lastErrorMessage: 'Jira 字段映射缺失 assignee',
       nextRunAt: undefined,
     };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-jira',
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-25T12:04:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-25T12:04:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-25T12:09:00.000Z',
+      processedCount: 2,
+      startedAt: '2026-05-25T12:04:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
     const deniedAudit: AuditEvent = {
       id: 'audit-permission-denied',
       action: 'enterprise.permission_denied',
@@ -115,6 +131,7 @@ describe('production metrics', () => {
       auditEvents: [deniedAudit, jiraPollingAudit],
       backendWorkerCycles: [],
       connectorJobs: [failedJiraJob, deadLetterJiraJob],
+      connectorWorkerRuns: [connectorWorkerRun],
       now: '2026-05-25T12:06:00.000Z',
       workflowOutboxItems: [baseOutbox, dueRetryOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [staleWorkerRun],
@@ -123,6 +140,7 @@ describe('production metrics', () => {
     const metrics = buildWorkerOperationsPrometheusMetrics({
       auditEvents: [deniedAudit, jiraPollingAudit],
       connectorJobs: [failedJiraJob, deadLetterJiraJob],
+      connectorWorkerRuns: [connectorWorkerRun],
       overview,
       tenantId: 'tenant-acme',
       workspaceId: 'ws-prod',
@@ -135,6 +153,8 @@ describe('production metrics', () => {
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="failed"} 1');
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_connector_job_dead_letters{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_worker_active_leases{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');

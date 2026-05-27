@@ -1916,3 +1916,32 @@ export interface BackendWorkerCycleRun {
   connectorFailedCount: number;
   workspaceResults: BackendWorkerWorkspaceResult[];
 }
+
+export type ConnectorWorkerRunStatus = 'idle' | 'completed' | 'completed_with_errors';
+
+export interface ConnectorWorkerRunJobResult {
+  jobId: string;
+  requestId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  status: ProjectManagementConnectorJobStatus;
+  receiptId?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface ConnectorWorkerRun {
+  id: string;
+  workerId: string;
+  status: ConnectorWorkerRunStatus;
+  startedAt: string;
+  completedAt: string;
+  heartbeatAt?: string;
+  leaseExpiresAt?: string;
+  claimedCount: number;
+  processedCount: number;
+  succeededCount: number;
+  failedCount: number;
+  blockedCount: number;
+  deadLetterCount: number;
+  jobResults: ConnectorWorkerRunJobResult[];
+}

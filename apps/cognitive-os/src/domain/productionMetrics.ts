@@ -1,9 +1,10 @@
-import type { AuditEvent, ProjectManagementConnectorJob } from './types';
+import type { AuditEvent, ConnectorWorkerRun, ProjectManagementConnectorJob } from './types';
 import type { WorkerOperationsOverview } from './workerOperations';
 
 export interface WorkerOperationsPrometheusMetricsInput {
   auditEvents?: AuditEvent[];
   connectorJobs?: ProjectManagementConnectorJob[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
   overview: WorkerOperationsOverview;
   tenantId?: string;
   workspaceId: string;
@@ -99,6 +100,15 @@ export function buildWorkerOperationsPrometheusMetrics({
     '# HELP cognitive_os_connector_job_dead_letters Project management connector jobs in dead-letter state.',
     '# TYPE cognitive_os_connector_job_dead_letters gauge',
     metricLine('cognitive_os_connector_job_dead_letters', baseLabels, overview.connectorSummary.deadLetter),
+    '# HELP cognitive_os_connector_worker_active_leases Active connector worker leases.',
+    '# TYPE cognitive_os_connector_worker_active_leases gauge',
+    metricLine('cognitive_os_connector_worker_active_leases', baseLabels, overview.connectorWorkerDeployment.activeLeaseCount),
+    '# HELP cognitive_os_connector_worker_failed_runs Connector worker runs completed with failures, blocked jobs, or dead letters.',
+    '# TYPE cognitive_os_connector_worker_failed_runs gauge',
+    metricLine('cognitive_os_connector_worker_failed_runs', baseLabels, overview.connectorWorkerDeployment.failedRunCount),
+    '# HELP cognitive_os_connector_worker_stale_count Connector worker runs with stale heartbeat.',
+    '# TYPE cognitive_os_connector_worker_stale_count gauge',
+    metricLine('cognitive_os_connector_worker_stale_count', baseLabels, overview.connectorWorkerDeployment.staleWorkerCount),
     '# HELP cognitive_os_project_status_polling_runs Jira project status polling run count observed by worker operations.',
     '# TYPE cognitive_os_project_status_polling_runs gauge',
     metricLine('cognitive_os_project_status_polling_runs', baseLabels, overview.projectStatusSummary.pollingRuns),

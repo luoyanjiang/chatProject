@@ -190,6 +190,20 @@ describe('Postgres connector worker', () => {
 
     expect(result).toMatchObject({
       claimedCount: 2,
+      run: {
+        blockedCount: 0,
+        claimedCount: 2,
+        completedAt: now,
+        deadLetterCount: 0,
+        failedCount: 1,
+        heartbeatAt: now,
+        id: 'connector-worker-run-2026-05-25T13-05-00-000Z',
+        leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+        processedCount: 2,
+        status: 'completed_with_errors',
+        succeededCount: 1,
+        workerId: 'connector-worker-pg',
+      },
       processedCount: 2,
       succeededCount: 1,
       failedCount: 1,
@@ -228,6 +242,31 @@ describe('Postgres connector worker', () => {
     expect(
       client.calls.filter((call) => call.sql.includes('INSERT INTO audit_events')).map((call) => call.params[3]),
     ).toEqual(['connector.job_succeeded', 'connector.job_failed']);
+    const runResourceCall = client.calls.find(
+      (call) =>
+        call.params[2] === 'connector_worker_runs' &&
+        call.params[3] === 'connector-worker-run-2026-05-25T13-05-00-000Z',
+    );
+    expect(runResourceCall?.params.slice(0, 4)).toEqual([
+      'tenant-acme',
+      'ws-prod',
+      'connector_worker_runs',
+      'connector-worker-run-2026-05-25T13-05-00-000Z',
+    ]);
+    expect(runResourceCall?.params[4]).toMatchObject({
+      claimedCount: 2,
+      failedCount: 1,
+      heartbeatAt: now,
+      leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+      workerId: 'connector-worker-pg',
+    });
+    expect(
+      client.calls.some(
+        (call) =>
+          call.sql.includes('INSERT INTO connector_worker_runs') &&
+          call.params[2] === 'connector-worker-run-2026-05-25T13-05-00-000Z',
+      ),
+    ).toBe(true);
   });
 
   it('dead-letters claimed connector jobs whose request resource is missing', async () => {
@@ -249,6 +288,10 @@ describe('Postgres connector worker', () => {
       claimedCount: 1,
       deadLetterCount: 1,
       processedCount: 1,
+      run: {
+        deadLetterCount: 1,
+        status: 'completed_with_errors',
+      },
     });
     expect(result.jobs[0]).toMatchObject({
       id: orphanJob.id,

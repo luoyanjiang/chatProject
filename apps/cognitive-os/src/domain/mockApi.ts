@@ -43,6 +43,7 @@ import type {
   ChannelMessage,
   ChannelSmartLinkKey,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
@@ -130,6 +131,7 @@ export interface CognitiveOsSnapshot {
   agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   auditEvents: AuditEvent[];
 }
 
@@ -378,6 +380,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
+    connectorWorkerRuns: [],
     auditEvents: [],
   };
 }
@@ -462,6 +465,7 @@ export function normalizeCognitiveOsSnapshot(
       input.workflowOutboxWorkerRuns,
       base.workflowOutboxWorkerRuns,
     ),
+    connectorWorkerRuns: arrayOr<ConnectorWorkerRun>(input.connectorWorkerRuns, base.connectorWorkerRuns),
     auditEvents: arrayOr<AuditEvent>(input.auditEvents, base.auditEvents),
   };
 }

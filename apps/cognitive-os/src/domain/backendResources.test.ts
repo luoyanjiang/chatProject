@@ -15,7 +15,7 @@ import {
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from './selectors';
-import type { AgentRuntimeRun } from './types';
+import type { AgentRuntimeRun, ConnectorWorkerRun } from './types';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
 
 describe('backend resource boundary', () => {
@@ -69,11 +69,28 @@ describe('backend resource boundary', () => {
       status: 'succeeded',
       taskKind: 'daily_summary',
     };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-2026-05-21T08-06-00-000Z',
+      blockedCount: 0,
+      claimedCount: 1,
+      completedAt: '2026-05-21T08:06:00.000Z',
+      deadLetterCount: 0,
+      failedCount: 0,
+      heartbeatAt: '2026-05-21T08:06:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-21T08:11:00.000Z',
+      processedCount: 1,
+      startedAt: '2026-05-21T08:06:00.000Z',
+      status: 'completed',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
 
     return {
       snapshot: {
         ...snapshot,
         agentRuntimeRuns: [agentRuntimeRun],
+        connectorWorkerRuns: [connectorWorkerRun],
         backendWorkerCycles: [
           {
             id: 'backend-worker-cycle-2026-05-21T08-05-00-000Z',
@@ -163,6 +180,10 @@ describe('backend resource boundary', () => {
     expect(resources.workflowOutboxWorkerRuns[0]).toMatchObject({
       processedCount: 1,
       succeededCount: 1,
+    });
+    expect(resources.connectorWorkerRuns[0]).toMatchObject({
+      processedCount: 1,
+      workerId: 'connector-worker-pg',
     });
     expect(resources.backendWorkerCycles[0]).toMatchObject({
       triggeredBy: 'ops-scheduler',
@@ -317,6 +338,12 @@ describe('backend resource boundary', () => {
     expect(byKey.get('workflow_outbox_worker_runs')).toMatchObject({
       aggregateRoot: 'WorkflowOutboxWorkerRun',
       collectionName: 'workflow_outbox_worker_runs',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
+    expect(byKey.get('connector_worker_runs')).toMatchObject({
+      aggregateRoot: 'ConnectorWorkerRun',
+      collectionName: 'connector_worker_runs',
       count: 1,
       writeModel: 'append_only_audit',
     });
