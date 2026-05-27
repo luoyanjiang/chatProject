@@ -59,8 +59,13 @@ For real production, let the Compose `db-release` service or an equivalent deplo
 - `GET /api/readiness`: local configuration readiness without secret leakage.
 - `GET /api/workspaces/:workspaceId/worker-health`: workspace worker health summary.
 - `GET /api/workspaces/:workspaceId/metrics`: Prometheus text metrics.
+- `POST /api/workflow-outbox/:itemId/retry`: operator replay for failed, blocked or dead-letter workflow outbox items.
 
 The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
+
+## Dead-Letter Replay
+
+Use `POST /api/workflow-outbox/:itemId/retry` only after the root cause is fixed. The request requires `operations.manage` on `operations:workflow-outbox:{workspaceId}`. The replay resets the item to `queued`, clears lease/dead-letter/blocking fields, sets `replayedBy`, `replayedAt`, `replayReason`, increments `replayCount`, and writes a `workflow_outbox.item_replayed` audit event.
 
 ## Graceful Shutdown
 

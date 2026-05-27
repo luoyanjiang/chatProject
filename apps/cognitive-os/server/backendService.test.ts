@@ -5670,6 +5670,109 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.workflowOutboxWorkerRuns).toEqual([]);
   });
 
+  it('replays a dead-letter workflow outbox item through the operations endpoint and records audit', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const deadLetterItem: WorkflowOutboxItem = {
+      id: 'outbox-dead-letter-replay',
+      kind: 'project_handoff',
+      sourceId: 'pkg-replay',
+      sourceType: 'ProjectInitiationPackage',
+      targetSystem: 'project-management-system',
+      status: 'dead_letter',
+      summary: '推送 Jira 立项包失败',
+      payload: {
+        projectPackageId: 'pkg-replay',
+      },
+      idempotencyKey: 'project_handoff:pkg-replay',
+      attempts: 3,
+      maxAttempts: 3,
+      createdAt: '2026-05-21T12:00:00.000Z',
+      updatedAt: '2026-05-21T12:04:00.000Z',
+      deadLetteredAt: '2026-05-21T12:04:00.000Z',
+      lastErrorMessage: 'Jira 403',
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 403',
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-outbox-replay', snapshot);
+    await resourceRepository.upsert('ws-outbox-replay', 'workflow_outbox_items', deadLetterItem);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-outbox-replay-admin',
+            principalId: 'ops-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-outbox-replay',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-outbox-replay',
+          },
+        ],
+      },
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-outbox-replay': snapshot,
+        },
+      }),
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workflow-outbox/outbox-dead-letter-replay/retry', {
+        reason: 'Jira 权限已修复',
+        workspaceId: 'ws-outbox-replay',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'ops-admin',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      item: WorkflowOutboxItem;
+    }>(response);
+    const outboxRows = await resourceRepository.list('ws-outbox-replay', 'workflow_outbox_items');
+    const auditRows = await resourceRepository.list('ws-outbox-replay', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.item).toMatchObject({
+      attempts: 0,
+      id: 'outbox-dead-letter-replay',
+      previousStatus: 'dead_letter',
+      replayCount: 1,
+      replayedAt: '2026-05-21T12:10:00.000Z',
+      replayedBy: 'ops-admin',
+      replayReason: 'Jira 权限已修复',
+      status: 'queued',
+    });
+    expect(payload.item.deadLetteredAt).toBeUndefined();
+    expect(payload.item.blockedReason).toBeUndefined();
+    expect(payload.auditEvent).toMatchObject({
+      action: 'workflow_outbox.item_replayed',
+      actor: 'ops-admin',
+      targetId: 'outbox-dead-letter-replay',
+      targetType: 'operations',
+    });
+    expect(outboxRows.find((item) => item.id === 'outbox-dead-letter-replay')).toMatchObject({
+      status: 'queued',
+      replayedBy: 'ops-admin',
+    });
+    expect(auditRows.find((event) => event.id === payload.auditEvent.id)).toMatchObject({
+      action: 'workflow_outbox.item_replayed',
+      actor: 'ops-admin',
+    });
+  });
+
   it('runs the backend worker cycle across selected workspaces', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];

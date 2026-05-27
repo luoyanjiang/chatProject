@@ -189,6 +189,45 @@ describe('workflow outbox', () => {
     });
   });
 
+  it('replays dead-letter items through retry transition with operator context', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T00:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const queued = createProjectHandoffOutboxItem(projectPackage, 'jira', '2026-05-21T08:00:00.000Z');
+    const deadLetter = transitionWorkflowOutboxItem(
+      {
+        ...queued,
+        attempts: 2,
+        maxAttempts: 3,
+      },
+      'fail',
+      '2026-05-21T08:02:00.000Z',
+      'Jira 权限不足',
+    );
+
+    const replayed = transitionWorkflowOutboxItem(
+      deadLetter,
+      'retry',
+      '2026-05-21T08:10:00.000Z',
+      'Jira 权限已修复',
+    );
+
+    expect(replayed).toMatchObject({
+      attempts: 0,
+      previousStatus: 'dead_letter',
+      replayCount: 1,
+      replayReason: 'Jira 权限已修复',
+      replayedAt: '2026-05-21T08:10:00.000Z',
+      status: 'queued',
+    });
+    expect(replayed.deadLetteredAt).toBeUndefined();
+    expect(replayed.blockedReason).toBeUndefined();
+    expect(replayed.lastErrorMessage).toBeUndefined();
+  });
+
   it('creates a human approval outbox item for high-risk action decisions', () => {
     const action: ActionItem = {
       id: 'action-project-handoff',

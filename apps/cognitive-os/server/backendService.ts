@@ -1162,6 +1162,48 @@ const hasResourceChanged = (before: unknown, after: unknown) => JSON.stringify(b
 
 const compactResourceBatchId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
+const workflowOutboxReplayableStatuses = new Set<WorkflowOutboxItem['status']>([
+  'failed',
+  'blocked',
+  'dead_letter',
+]);
+
+const replayWorkflowOutboxItemForOperations = ({
+  actor,
+  item,
+  now,
+  reason,
+}: {
+  actor: string;
+  item: WorkflowOutboxItem;
+  now: string;
+  reason: string;
+}): WorkflowOutboxItem | undefined => {
+  if (!workflowOutboxReplayableStatuses.has(item.status)) {
+    return undefined;
+  }
+
+  return {
+    ...item,
+    attempts: 0,
+    blockedReason: undefined,
+    claimedAt: undefined,
+    claimedBy: undefined,
+    completedAt: undefined,
+    deadLetteredAt: undefined,
+    lastErrorMessage: undefined,
+    leaseExpiresAt: undefined,
+    nextAttemptAt: now,
+    previousStatus: item.status,
+    replayCount: (item.replayCount ?? 0) + 1,
+    replayReason: reason,
+    replayedAt: now,
+    replayedBy: actor,
+    status: 'queued',
+    updatedAt: now,
+  };
+};
+
 const mergeRowsByExistingRecordId = <Row extends { id: string }>(
   current: Record<string, Row>,
   rows: Row[],
@@ -9650,6 +9692,94 @@ export function createCognitiveOsBackendService(
         }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'));
+      }
+
+      const workflowOutboxRetryMatch = pathname.match(/^\/api\/workflow-outbox\/([^/]+)\/retry$/);
+      if (workflowOutboxRetryMatch && request.method === 'POST') {
+        const itemId = decodeURIComponent(workflowOutboxRetryMatch[1]);
+        const body = (await readJsonBody<{ reason?: string; triggeredBy?: string; workspaceId?: string }>(request)) ?? {};
+        const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `workflow-outbox-retry:${workspaceId}:${itemId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `workflow-outbox:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, `workflow-outbox:${itemId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const item = await resourceRepository.get(workspaceId, 'workflow_outbox_items', itemId);
+        if (!item) {
+          return jsonResponse({ error: `Workflow outbox item ${itemId} was not found.` }, 404);
+        }
+
+        const commandNow = now();
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'operations-admin',
+          options,
+          request,
+        });
+        const reason = body.reason?.trim() || 'manual replay requested by operations';
+        const replayedItem = replayWorkflowOutboxItemForOperations({
+          actor,
+          item,
+          now: commandNow,
+          reason,
+        });
+
+        if (!replayedItem) {
+          return jsonResponse(
+            {
+              error: `Workflow outbox item ${itemId} is not replayable from status ${item.status}.`,
+              item,
+            },
+            409,
+          );
+        }
+
+        const auditEvent: AuditEvent = {
+          action: 'workflow_outbox.item_replayed',
+          actor,
+          createdAt: commandNow,
+          id: `audit-workflow-outbox-replay-${compactResourceBatchId(itemId)}-${compactResourceBatchId(commandNow)}`,
+          metadata: {
+            previousStatus: item.status,
+            reason,
+            replayCount: replayedItem.replayCount,
+            workspaceId,
+          },
+          summary: `Replayed workflow outbox item ${itemId} after ${item.status}.`,
+          targetId: itemId,
+          targetType: 'operations',
+        };
+
+        await resourceRepository.upsert(workspaceId, 'workflow_outbox_items', replayedItem);
+        await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+        return jsonResponse({
+          auditEvent,
+          item: replayedItem,
+        });
       }
 
       if (pathname === '/api/connector-workers/runs' && request.method === 'GET') {

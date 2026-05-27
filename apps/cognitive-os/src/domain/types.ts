@@ -1084,6 +1084,7 @@ export interface AuditEvent {
     | 'learning.impact_applied'
     | 'learning.action_promoted'
     | 'review_knowledge_intake.sync_requested'
+    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
     | 'project_management.status_callback_received'

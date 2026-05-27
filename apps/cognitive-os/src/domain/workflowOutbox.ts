@@ -63,6 +63,11 @@ export interface WorkflowOutboxItem {
   deadLetteredAt?: string;
   lastErrorMessage?: string;
   blockedReason?: WorkflowOutboxBlockedReason;
+  previousStatus?: WorkflowOutboxStatus;
+  replayCount?: number;
+  replayedAt?: string;
+  replayedBy?: string;
+  replayReason?: string;
 }
 
 export interface WorkflowOutboxSummary {
@@ -579,6 +584,24 @@ export function transitionWorkflowOutboxItem(
       nextAttemptAt: undefined,
       lastErrorMessage: errorMessage,
       blockedReason: buildBlockedReason(errorMessage, reasonCode),
+    };
+  }
+
+  if (transition === 'retry' && item.status === 'dead_letter') {
+    return {
+      ...item,
+      status: 'queued',
+      attempts: 0,
+      updatedAt: now,
+      nextAttemptAt: now,
+      completedAt: undefined,
+      deadLetteredAt: undefined,
+      lastErrorMessage: undefined,
+      blockedReason: undefined,
+      previousStatus: item.status,
+      replayCount: (item.replayCount ?? 0) + 1,
+      replayReason: errorMessage ?? 'manual dead-letter replay',
+      replayedAt: now,
     };
   }
 

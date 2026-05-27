@@ -11391,6 +11391,7 @@ function ConnectorJobsView({
                     <span>幂等键 {item.idempotencyKey}</span>
                     <span>下次重试 {item.nextAttemptAt ?? '无'}</span>
                     <span>死信时间 {item.deadLetteredAt ?? '无'}</span>
+                    {item.replayedAt && <span>重放 {item.replayedAt}</span>}
                     <span>阻塞原因 {item.blockedReason?.message ?? item.lastErrorMessage ?? '无'}</span>
                     {researchTaskId && <span>调研任务 {researchTaskId}</span>}
                     {playbookId && <span>Playbook {playbookId}</span>}
@@ -11424,11 +11425,17 @@ function ConnectorJobsView({
                   </button>
                   <button
                     className="secondary-action"
-                    disabled={item.status !== 'failed' && item.status !== 'blocked'}
-                    onClick={() => onOutboxTransition(item.id, 'retry')}
+                    disabled={item.status !== 'failed' && item.status !== 'blocked' && item.status !== 'dead_letter'}
+                    onClick={() =>
+                      onOutboxTransition(
+                        item.id,
+                        'retry',
+                        item.status === 'dead_letter' ? '人工重放死信任务' : undefined,
+                      )
+                    }
                     type="button"
                   >
-                    重试
+                    {item.status === 'dead_letter' ? '重放' : '重试'}
                   </button>
                 </div>
               </article>
