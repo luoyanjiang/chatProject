@@ -3973,6 +3973,20 @@ meter {
   line-height: 1.45;
 }
 
+.scanner-governance-row > div:first-child,
+.rbac-binding-row > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scanner-governance-row small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .work-order-actions {
   justify-content: flex-start;
 }

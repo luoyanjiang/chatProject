@@ -17,6 +17,7 @@ export interface ExternalScannerOperationsOverview {
   pendingJobCount: number;
   failedJobCount: number;
   failedRunCount: number;
+  governanceSources: ExternalInformationSource[];
   staleSources: ExternalInformationSource[];
   latestRunAt?: string;
   recommendedActions: string[];
@@ -95,8 +96,18 @@ export function buildExternalScannerOperationsOverview({
   const failedRunCount = runs.filter((run) => run.status === 'failed').length;
   const failedJobCount = jobs.filter((job) => job.status === 'failed').length;
   const pendingJobCount = jobs.filter((job) => job.status === 'queued' || job.status === 'dispatched').length;
-  const blockedSourceCount = enabledSources.filter(sourceIsBlocked).length;
-  const legalReviewSourceCount = enabledSources.filter(sourceRequiresLegalReview).length;
+  const blockedSources = sources.filter(sourceIsBlocked);
+  const legalReviewSources = sources.filter(sourceRequiresLegalReview);
+  const governanceSources = sources
+    .filter(
+      (source) =>
+        Boolean(source.sourcePolicyGate) ||
+        source.robotsStatus === 'disallowed' ||
+        source.robotsStatus === 'unknown',
+    )
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const blockedSourceCount = blockedSources.length;
+  const legalReviewSourceCount = legalReviewSources.length;
   const latestRunAt = runs
     .map(runTimestamp)
     .filter((value): value is string => typeof value === 'string')
@@ -148,6 +159,7 @@ export function buildExternalScannerOperationsOverview({
     pendingJobCount,
     failedJobCount,
     failedRunCount,
+    governanceSources,
     staleSources,
     latestRunAt,
     recommendedActions,

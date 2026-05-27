@@ -57,6 +57,7 @@ import {
 } from './domain/backendResourceHydration';
 import {
   buildEnterpriseRolePermissionMatrix,
+  type EnterprisePermissionAction,
   type EnterpriseRoleBinding,
 } from './domain/enterpriseAccess';
 import {
@@ -691,6 +692,7 @@ function App() {
   );
   const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
+  const [auditExportStatus, setAuditExportStatus] = useState<string>();
   const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
   const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
@@ -3705,6 +3707,94 @@ function App() {
     }
   };
 
+  const handleAuditExport = () => {
+    if (cognitiveOsApiMode.mode === 'backend') {
+      const endpoint = `${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
+        cognitiveOsApiMode.workspaceId,
+      )}/audit/export`;
+
+      void fetch(endpoint)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Audit export failed: ${response.status}`);
+          }
+
+          return response.json() as Promise<{ events?: AuditEvent[] }>;
+        })
+        .then((payload) => {
+          setAuditExportStatus(`最近导出 ${payload.events?.length ?? 0} 条审计事件 · backend audit/export`);
+        })
+        .catch((error: unknown) => {
+          setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
+        });
+      return;
+    }
+
+    setAuditExportStatus(`最近导出 ${auditEvents.length} 条审计事件 · localStorage mock`);
+  };
+
+  const handleAddExternalScannerRoleBinding = () => {
+    const allowedActions: EnterprisePermissionAction[] = [
+      'scanner.source_manage',
+      'scanner.job_run',
+      'scanner.result_ingest',
+    ];
+    const binding: EnterpriseRoleBinding = {
+      allowedActions,
+      id: `rb-external-scanner-${cognitiveOsApiMode.workspaceId}`,
+      principalId: 'svc-external-scanner',
+      principalType: 'service_account',
+      role: 'external_service',
+      scope: {
+        id: cognitiveOsApiMode.workspaceId,
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: cognitiveOsApiMode.workspaceId,
+    };
+
+    setRoleBindings((current) => [binding, ...current.filter((item) => item.id !== binding.id)]);
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.upsertResource('role_bindings', binding, binding.id).catch(() => undefined);
+    }
+  };
+
+  const handleResolveExternalSourcePolicy = (
+    sourceId: string,
+    decision: 'approve' | 'keep_blocked',
+  ) => {
+    const source = externalInformationSourceRows.find((item) => item.id === sourceId);
+    if (!source) {
+      return;
+    }
+
+    const patch: Partial<ExternalInformationSource> =
+      decision === 'approve'
+        ? {
+            enabled: true,
+            legalBasis: source.legalBasis ?? 'public_low_risk',
+            robotsStatus: source.robotsStatus === 'disallowed' ? 'allowed' : (source.robotsStatus ?? 'allowed'),
+            sourcePolicyGate: 'approved',
+            sourcePolicyReason: '合规管理员确认授权、robots 与内容许可后批准扫描。',
+          }
+        : {
+            enabled: false,
+            sourcePolicyGate: 'blocked',
+            sourcePolicyReason: source.sourcePolicyReason ?? '合规管理员保持阻断，等待授权或法务复核。',
+          };
+
+    setExternalInformationSourceRows((current) =>
+      current.map((item) => (item.id === sourceId ? { ...item, ...patch } : item)),
+    );
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .patchResource<ExternalInformationSource>('external_information_sources', sourceId, patch)
+        .catch(() => undefined);
+    }
+  };
+
   const handleAgentModelRouteDryRun = (routeId: string) => {
     const route = agentModelRoutes.find((item) => item.id === routeId || item.agentWorkload === routeId);
     if (!route) {
@@ -4640,6 +4730,7 @@ function App() {
             onRunBackendWorkerCycle={handleRunBackendWorkerCycle}
             onRunJob={handleRunConnectorJob}
             onRunOutboxWorkerBatch={handleRunOutboxWorkerBatch}
+            onResolveExternalSourcePolicy={handleResolveExternalSourcePolicy}
             onSetMode={handleSetConnectorMode}
             onStatusFilterChange={setConnectorJobStatusFilter}
             onToggleEnabled={handleToggleConnectorEnabled}
@@ -4648,6 +4739,8 @@ function App() {
         {activeView === 'settings' && (
           <SettingsView
             apiMode={cognitiveOsApiMode}
+            auditEvents={auditEvents}
+            auditExportStatus={auditExportStatus}
             backendApiContract={backendApiContract}
             backendHealth={backendHealth}
             backendReadiness={backendReadiness}
@@ -4659,10 +4752,13 @@ function App() {
             channels={channelRows}
             jiraValidationResult={jiraValidationResult}
             planeValidationResult={planeValidationResult}
+            roleBindings={roleBindings}
             serviceCredentials={serviceCredentials}
             userChannelPreferences={userChannelPreferences}
+            onAddExternalScannerRoleBinding={handleAddExternalScannerRoleBinding}
             onAgentModelRouteChange={handleAgentModelRouteChange}
             onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
+            onAuditExport={handleAuditExport}
             onOpenOperations={() => openWorkspaceView('jobs')}
             onValidateJiraConnector={handleValidateJiraConnector}
             onValidatePlaneConnector={handleValidatePlaneConnector}
@@ -9233,6 +9329,8 @@ const backendReadinessCheckLabels: Record<string, string> = {
 
 function SettingsView({
   apiMode,
+  auditEvents,
+  auditExportStatus,
   backendApiContract,
   backendHealth,
   backendReadiness,
@@ -9244,15 +9342,20 @@ function SettingsView({
   connectorDefinitions,
   jiraValidationResult,
   planeValidationResult,
+  roleBindings,
   serviceCredentials,
   userChannelPreferences,
+  onAddExternalScannerRoleBinding,
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
+  onAuditExport,
   onOpenOperations,
   onValidateJiraConnector,
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
+  auditEvents: AuditEvent[];
+  auditExportStatus?: string;
   backendApiContract?: CognitiveOsApiContract;
   backendHealth?: CognitiveOsBackendHealth;
   backendReadiness?: CognitiveOsBackendReadiness;
@@ -9264,10 +9367,13 @@ function SettingsView({
   connectorDefinitions: ProjectManagementConnectorDefinition[];
   jiraValidationResult?: JiraConnectorValidationResult;
   planeValidationResult?: PlaneConnectorValidationResult;
+  roleBindings: EnterpriseRoleBinding[];
   serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onAddExternalScannerRoleBinding: () => void;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
+  onAuditExport: () => void;
   onOpenOperations: () => void;
   onValidateJiraConnector: () => void;
   onValidatePlaneConnector: () => void;
@@ -9410,6 +9516,63 @@ function SettingsView({
             <span key={group.group}>
               {group.group} · {group.endpoints.length}
             </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader
+          icon={FileText}
+          title="审计导出"
+          detail={apiMode.mode === 'backend' ? 'backend audit/export' : 'localStorage mock'}
+        />
+        <StructuredList
+          items={[
+            ['当前来源', apiMode.mode === 'backend' ? '后端审计表' : '本地快照'],
+            ['事件数量', `${auditEvents.length} 条`],
+            ['导出格式', 'cognitive-os.audit-export.v1 / JSON'],
+          ]}
+        />
+        <div className="package-actions">
+          <button className="secondary-action" onClick={onAuditExport} type="button">
+            导出审计 JSON
+          </button>
+          {auditExportStatus && <Badge tone="positive">{auditExportStatus}</Badge>}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={ShieldCheck} title="RBAC 角色绑定" detail={`${roleBindings.length} 条绑定`} />
+        <div className="package-actions">
+          <button className="secondary-action" onClick={onAddExternalScannerRoleBinding} type="button">
+            新增服务账号绑定
+          </button>
+        </div>
+        <div className="rbac-binding-list">
+          {roleBindings.length === 0 && (
+            <article className="artifact-row">
+              <span>暂无角色绑定。生产环境应先配置 tenant_owner / workspace_admin。</span>
+              <Badge tone="warn">empty</Badge>
+            </article>
+          )}
+          {roleBindings.map((binding) => (
+            <article className="artifact-row rbac-binding-row" key={binding.id}>
+              <div>
+                <strong>{binding.principalId}</strong>
+                <span>
+                  {binding.principalType} · {binding.scope.type}:{binding.scope.id}
+                </span>
+              </div>
+              <Badge tone={binding.role === 'external_service' ? 'positive' : 'neutral'}>{binding.role}</Badge>
+              <div className="permission-chip-row" aria-label={`${binding.principalId} 绑定权限`}>
+                {(binding.allowedActions ?? []).map((action) => (
+                  <span className="allowed" key={action}>
+                    {action}
+                  </span>
+                ))}
+                {binding.allowedActions?.length ? null : <span>继承角色默认权限</span>}
+              </div>
+            </article>
           ))}
         </div>
       </div>
@@ -9856,6 +10019,7 @@ function ConnectorJobsView({
   onRunBackendWorkerCycle,
   onRunJob,
   onRunOutboxWorkerBatch,
+  onResolveExternalSourcePolicy,
   onSetMode,
   onStatusFilterChange,
   onToggleEnabled,
@@ -9892,6 +10056,7 @@ function ConnectorJobsView({
   onRunBackendWorkerCycle: () => void;
   onRunJob: (jobKey: string) => void;
   onRunOutboxWorkerBatch: () => void;
+  onResolveExternalSourcePolicy: (sourceId: string, decision: 'approve' | 'keep_blocked') => void;
   onSetMode: (targetSystem: ProjectManagementTargetSystem, mode: ProjectManagementConnectorConfig['mode']) => void;
   onStatusFilterChange: (status: ProjectManagementConnectorJobStatus | 'all') => void;
   onToggleEnabled: (targetSystem: ProjectManagementTargetSystem) => void;
@@ -10149,6 +10314,51 @@ function ConnectorJobsView({
             </article>
           ))}
         </div>
+        {externalScannerOperations.governanceSources.length > 0 && (
+          <div className="scanner-governance-queue">
+            <div className="subsection-heading">
+              <h3>合规治理队列</h3>
+              <span>批准后才允许进入独立扫描服务执行，阻断源保留审计线索。</span>
+            </div>
+            <div className="failure-signal-list">
+              {externalScannerOperations.governanceSources.map((source) => {
+                const sourcePolicyGate = source.sourcePolicyGate ?? 'approved';
+                const isBlocked = sourcePolicyGate === 'blocked' || source.robotsStatus === 'disallowed';
+                const isApproved = sourcePolicyGate === 'approved' && source.enabled;
+
+                return (
+                  <article className="artifact-row scanner-governance-row" key={source.id}>
+                    <div>
+                      <strong>{source.name}</strong>
+                      <span>{source.name} · {sourcePolicyGate} · {source.enabled ? 'enabled' : 'disabled'}</span>
+                      <small>{source.sourcePolicyReason ?? source.robotsStatus ?? '等待合规确认'}</small>
+                    </div>
+                    <div className="package-actions">
+                      <button
+                        aria-label={`批准 ${source.name} 扫描`}
+                        className="secondary-action"
+                        disabled={isApproved}
+                        onClick={() => onResolveExternalSourcePolicy(source.id, 'approve')}
+                        type="button"
+                      >
+                        批准扫描
+                      </button>
+                      <button
+                        aria-label={`保持 ${source.name} 阻断`}
+                        className="ghost-action"
+                        disabled={isBlocked && !source.enabled}
+                        onClick={() => onResolveExternalSourcePolicy(source.id, 'keep_blocked')}
+                        type="button"
+                      >
+                        保持阻断
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {externalScannerOperations.staleSources.length > 0 && (
           <div className="connector-config-meta">
             {externalScannerOperations.staleSources.slice(0, 4).map((source) => (

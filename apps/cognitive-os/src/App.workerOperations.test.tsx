@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -303,8 +304,14 @@ describe('App worker operations panel', () => {
     expect(await screen.findByText('External Scanner Service')).toBeTruthy();
     expect(screen.getByText('合规阻断')).toBeTruthy();
     expect(screen.getByText('需法务复核')).toBeTruthy();
+    expect(screen.getByText('合规治理队列')).toBeTruthy();
     expect(screen.getByText('处理 1 个 blocked 信息源，确认授权、robots 和内容许可后再启用扫描。')).toBeTruthy();
     expect(screen.getByText('推进 1 个需要法务复核的信息源，复核前只允许 metadata-only 处理。')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '批准 需要法务复核的信息源 扫描' }));
+    await userEvent.click(screen.getByRole('button', { name: '保持 禁止抓取的信息源 阻断' }));
+    expect(screen.getByText('需要法务复核的信息源 · approved · enabled')).toBeTruthy();
+    expect(screen.getByText('禁止抓取的信息源 · blocked · disabled')).toBeTruthy();
   });
 
   it('shows Agent Runtime research artifact summaries in operations', async () => {
