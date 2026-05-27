@@ -31,4 +31,24 @@ describe('worker operations deployment artifacts', () => {
     expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
     expect(runbook).toContain('dead-letter');
   });
+
+  it('ships a production topology with API, workers, Postgres and Prometheus scrape wiring', () => {
+    const compose = readText('../ops/docker-compose.production.yml');
+    const prometheus = readText('../ops/prometheus.yml');
+    const envExample = readText('../.env.production.example');
+
+    expect(compose).toContain('api:');
+    expect(compose).toContain('outbox-worker:');
+    expect(compose).toContain('connector-worker:');
+    expect(compose).toContain('postgres:');
+    expect(compose).toContain('prometheus:');
+    expect(compose).toContain('npm run worker:outbox:postgres:loop');
+    expect(compose).toContain('npm run worker:connector:postgres:loop');
+    expect(compose).toContain('/api/health');
+    expect(prometheus).toContain('/api/workspaces/default/metrics');
+    expect(prometheus).toContain('prometheus-alerts.yml');
+    expect(envExample).toContain('DATABASE_URL=');
+    expect(envExample).toContain('WORKER_LOOP_MAX_FAILURES=');
+    expect(envExample).toContain('JIRA_BASE_URL=');
+  });
 });

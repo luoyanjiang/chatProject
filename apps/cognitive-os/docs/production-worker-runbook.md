@@ -14,6 +14,7 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 
 ## Required Environment
 
+- Copy `.env.production.example` to `.env.production` and replace secret placeholders before running the Compose topology.
 - `DATABASE_URL`: Postgres connection string.
 - `TENANT_ID`: tenant scope, defaults to `default`.
 - `WORKSPACE_ID`: workspace scope, defaults to `default`.
@@ -24,6 +25,30 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 - `WORKER_LOOP_MAX_FAILURES`: consecutive failure stop threshold, defaults to `3`.
 - `WORKER_LOOP_MAX_CYCLES`: optional finite cycle limit for smoke jobs.
 - `WORKER_LOOP_STOP_AFTER_IDLE_CYCLES`: optional idle limit for drain jobs.
+
+## Compose Topology
+
+The reference production topology is in `ops/docker-compose.production.yml`.
+
+It runs:
+
+- `api`: Cognitive OS backend API.
+- `outbox-worker`: `npm run worker:outbox:postgres:loop`.
+- `connector-worker`: `npm run worker:connector:postgres:loop`.
+- `postgres`: durable resource rows and typed worker fact tables.
+- `redis`: queue/cache placeholder for the durable queue layer.
+- `prometheus`: scrapes `/api/workspaces/default/metrics` and loads `ops/prometheus-alerts.yml`.
+
+Typical bootstrap:
+
+```bash
+cp .env.production.example .env.production
+npm run db:migrate
+npm run db:seed:demo
+docker compose -f ops/docker-compose.production.yml up -d
+```
+
+For real production, run migrations as a release job before starting workers, and replace the demo seed with tenant/workspace provisioning.
 
 ## Probes
 
