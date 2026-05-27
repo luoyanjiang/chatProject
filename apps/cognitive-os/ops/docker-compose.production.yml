@@ -11,6 +11,8 @@ services:
     ports:
       - "${COGNITIVE_OS_API_PORT:-4180}:4180"
     depends_on:
+      db-release:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -32,6 +34,8 @@ services:
       OUTBOX_WORKER_ID: ${OUTBOX_WORKER_ID:-outbox-worker-compose}
       WORKER_LOOP_MAX_FAILURES: ${WORKER_LOOP_MAX_FAILURES:-3}
     depends_on:
+      db-release:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
 
@@ -45,6 +49,21 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://cognitive_os:cognitive_os@postgres:5432/cognitive_os}
       CONNECTOR_WORKER_ID: ${CONNECTOR_WORKER_ID:-connector-worker-compose}
       WORKER_LOOP_MAX_FAILURES: ${WORKER_LOOP_MAX_FAILURES:-3}
+    depends_on:
+      db-release:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  db-release:
+    image: ${COGNITIVE_OS_IMAGE:-cognitive-os:latest}
+    command: npm run db:release
+    env_file:
+      - ../.env.production
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-postgres://cognitive_os:cognitive_os@postgres:5432/cognitive_os}
+      DB_RELEASE_LOCK_KEY: ${DB_RELEASE_LOCK_KEY:-cognitive_os_postgres_release}
     depends_on:
       postgres:
         condition: service_healthy

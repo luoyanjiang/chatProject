@@ -7,6 +7,7 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 ## Processes
 
 - API service: `npm run backend`
+- Database release job: `npm run db:release`
 - Workflow outbox loop: `npm run worker:outbox:postgres:loop`
 - Connector loop: `npm run worker:connector:postgres:loop`
 - One-shot workflow outbox batch: `npm run worker:outbox:postgres`
@@ -16,6 +17,7 @@ This runbook covers the Postgres-backed worker processes that operate the durabl
 
 - Copy `.env.production.example` to `.env.production` and replace secret placeholders before running the Compose topology.
 - `DATABASE_URL`: Postgres connection string.
+- `DB_RELEASE_LOCK_KEY`: Postgres advisory lock key for the one-shot release job.
 - `TENANT_ID`: tenant scope, defaults to `default`.
 - `WORKSPACE_ID`: workspace scope, defaults to `default`.
 - `OUTBOX_WORKER_ID`: stable workflow worker id.
@@ -32,6 +34,7 @@ The reference production topology is in `ops/docker-compose.production.yml`.
 
 It runs:
 
+- `db-release`: one-shot `npm run db:release`, protected by a Postgres advisory lock and completed before services start.
 - `api`: Cognitive OS backend API.
 - `outbox-worker`: `npm run worker:outbox:postgres:loop`.
 - `connector-worker`: `npm run worker:connector:postgres:loop`.
@@ -43,12 +46,12 @@ Typical bootstrap:
 
 ```bash
 cp .env.production.example .env.production
-npm run db:migrate
+npm run db:release
 npm run db:seed:demo
 docker compose -f ops/docker-compose.production.yml up -d
 ```
 
-For real production, run migrations as a release job before starting workers, and replace the demo seed with tenant/workspace provisioning.
+For real production, let the Compose `db-release` service or an equivalent deployment release phase run `npm run db:release` before starting API and workers. Replace the demo seed with tenant/workspace provisioning.
 
 ## Probes
 
