@@ -430,6 +430,8 @@ describe('backend resource boundary', () => {
             'POST /api/backend-worker/run-cycle',
             'GET /api/backend-worker/cycles',
             'GET /api/workspaces/:workspaceId/operations/innovation',
+            'GET /api/workspaces/:workspaceId/worker-health',
+            'GET /api/workspaces/:workspaceId/metrics',
             'POST /api/workflow-outbox/run-batch',
             'GET /api/workflow-outbox/worker-runs',
           ]),

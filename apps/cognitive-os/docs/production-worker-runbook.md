@@ -1,0 +1,56 @@
+# Cognitive OS Production Worker Runbook
+
+## Scope
+
+This runbook covers the Postgres-backed worker processes that operate the durable workflow outbox and project-management connector queues.
+
+## Processes
+
+- API service: `npm run backend`
+- Workflow outbox loop: `npm run worker:outbox:postgres:loop`
+- Connector loop: `npm run worker:connector:postgres:loop`
+- One-shot workflow outbox batch: `npm run worker:outbox:postgres`
+- One-shot connector batch: `npm run worker:connector:postgres`
+
+## Required Environment
+
+- `DATABASE_URL`: Postgres connection string.
+- `TENANT_ID`: tenant scope, defaults to `default`.
+- `WORKSPACE_ID`: workspace scope, defaults to `default`.
+- `OUTBOX_WORKER_ID`: stable workflow worker id.
+- `CONNECTOR_WORKER_ID`: stable connector worker id.
+- `WORKER_LOOP_POLL_INTERVAL_MS`: active poll interval, defaults to `1000`.
+- `WORKER_LOOP_IDLE_BACKOFF_MS`: backoff after idle cycles, defaults to `5000`.
+- `WORKER_LOOP_MAX_FAILURES`: consecutive failure stop threshold, defaults to `3`.
+- `WORKER_LOOP_MAX_CYCLES`: optional finite cycle limit for smoke jobs.
+- `WORKER_LOOP_STOP_AFTER_IDLE_CYCLES`: optional idle limit for drain jobs.
+
+## Probes
+
+- `GET /api/health`: process liveness, migration catalog and repository mode.
+- `GET /api/readiness`: local configuration readiness without secret leakage.
+- `GET /api/workspaces/:workspaceId/worker-health`: workspace worker health summary.
+- `GET /api/workspaces/:workspaceId/metrics`: Prometheus text metrics.
+
+The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
+
+## Alerts
+
+Load `ops/prometheus-alerts.yml` into Prometheus or Alertmanager-compatible tooling. The first production alert set covers:
+
+- Critical worker health.
+- Workflow outbox dead-letter items.
+- Stale workflow worker heartbeat.
+- Connector worker failed runs.
+- Project status polling failures.
+- Authorization denial spikes.
+
+## Triage
+
+1. Open `/api/workspaces/:workspaceId/worker-health` and confirm whether the failing component is workflow outbox, connector worker, project status polling or approvals.
+2. For workflow outbox dead-letter items, inspect `workflow_outbox_items` and `workflow_outbox_worker_runs`; confirm idempotency key, attempts, `lastErrorMessage` and `blockedReason`.
+3. For connector failures, inspect `connector_jobs`, `connector_worker_runs` and persisted receipts. Jira failures usually require checking auth, project key, issue type map or field map.
+4. For stale worker heartbeat, restart the loop process and confirm the latest run updates `heartbeatAt` and `leaseExpiresAt`.
+5. For repeated authorization denials, export audit logs and review service account role bindings.
+
+Do not manually delete dead-letter records. Resolve the root cause, record the operator action in audit notes, then replay or enqueue a corrected intent.

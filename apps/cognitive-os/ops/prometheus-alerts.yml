@@ -1,0 +1,62 @@
+groups:
+  - name: cognitive-os-worker-operations
+    rules:
+      - alert: CognitiveOSWorkerUnhealthy
+        expr: cognitive_os_worker_health{health="critical"} == 1
+        for: 5m
+        labels:
+          severity: critical
+          service: cognitive-os
+        annotations:
+          summary: "Cognitive OS worker operations are critical"
+          description: "Workspace {{ $labels.workspace_id }} has critical worker health. Check /api/workspaces/{{ $labels.workspace_id }}/worker-health and the operations panel."
+
+      - alert: CognitiveOSWorkflowOutboxDeadLetters
+        expr: cognitive_os_workflow_outbox_dead_letters > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: cognitive-os
+        annotations:
+          summary: "Workflow outbox has dead-letter items"
+          description: "Workspace {{ $labels.workspace_id }} has workflow outbox dead-letter items requiring manual triage."
+
+      - alert: CognitiveOSWorkflowWorkerStale
+        expr: cognitive_os_worker_stale_count > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: cognitive-os
+        annotations:
+          summary: "Workflow outbox worker heartbeat is stale"
+          description: "Workspace {{ $labels.workspace_id }} has stale workflow worker runs. Check worker process liveness and lease expiry."
+
+      - alert: CognitiveOSConnectorWorkerFailedRuns
+        expr: cognitive_os_connector_worker_failed_runs > 0
+        for: 5m
+        labels:
+          severity: critical
+          service: cognitive-os
+        annotations:
+          summary: "Connector worker completed with failures"
+          description: "Workspace {{ $labels.workspace_id }} has failed connector worker runs. Inspect connector jobs, receipts, field mappings and external auth."
+
+      - alert: CognitiveOSProjectStatusPollingFailures
+        expr: cognitive_os_project_status_polling_failures > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: cognitive-os
+        annotations:
+          summary: "Project status polling has failures"
+          description: "Workspace {{ $labels.workspace_id }} has project status polling failures. Jira callback/polling reconciliation may be delayed."
+
+      - alert: CognitiveOSAuthorizationDeniedSpike
+        expr: increase(cognitive_os_authorization_denied_total[15m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: cognitive-os
+        annotations:
+          summary: "Authorization denials are spiking"
+          description: "Workspace {{ $labels.workspace_id }} has repeated authorization denials. Review service account scopes, RBAC bindings and audit export."

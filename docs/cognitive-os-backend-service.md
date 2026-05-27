@@ -162,6 +162,7 @@ GET  /api/workspaces/:workspaceId/resources/external_scanner_jobs
 GET  /api/workspaces/:workspaceId/resources/agent_model_providers
 GET  /api/workspaces/:workspaceId/resources/agent_model_routes
 GET  /api/workspaces/:workspaceId/resources/service_credentials
+GET  /api/workspaces/:workspaceId/worker-health
 GET  /api/workspaces/:workspaceId/metrics
 GET  /api/workspaces/:workspaceId/audit/export
 POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run
@@ -477,6 +478,8 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
 
+`GET /api/workspaces/:workspaceId/worker-health` 返回面向部署探针和告警系统的轻量健康摘要：`ok/status`、workflow outbox、connector worker、project status polling、approvals 四个 component 状态、队列/死信/重试计数和前 5 个 failure signals。企业模式下需要 `audit.read` on `audit:worker-health:{workspaceId}`。该接口授权成功后始终返回 JSON，由 body 中的 `ok/status` 表达 worker 健康，避免把 API 服务可用性和业务队列健康混在同一个 HTTP 状态码里。
+
 `GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId` 和 `events`。
 
 `GET /api/workspaces/:workspaceId/metrics` 返回 `text/plain; version=0.0.4` 的 Prometheus 指标，口径与 worker operations overview 相同。当前指标包括：
@@ -487,8 +490,14 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 - `cognitive_os_workflow_outbox_dead_letters`
 - `cognitive_os_worker_stale_count`
 - `cognitive_os_worker_active_leases`
+- `cognitive_os_workflow_worker_failed_runs`
+- `cognitive_os_workflow_worker_retry_scheduled`
+- `cognitive_os_workflow_worker_latest_queue_depth`
 - `cognitive_os_approval_queue_depth`
 - `cognitive_os_connector_jobs{target_system=...,status=...}`
+- `cognitive_os_connector_worker_active_leases`
+- `cognitive_os_connector_worker_failed_runs`
+- `cognitive_os_connector_worker_stale_count`
 - `cognitive_os_project_status_polling_runs`
 - `cognitive_os_project_status_polling_failures`
 - `cognitive_os_project_status_latest_polling_run_timestamp_seconds`

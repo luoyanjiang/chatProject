@@ -20,6 +20,7 @@ import {
 } from './workflowOutbox';
 import type { ActionItem, ConnectorWorkerRun, KnowledgeInteractionRecord, Signal } from './types';
 import {
+  buildWorkerHealthProbe,
   buildWorkerOperationsOverview,
   mergeInnovationOperationsReadModel,
   resolveEffectiveWorkerOperationsOverview,
@@ -232,6 +233,35 @@ describe('worker operations overview', () => {
       retryCount: 0,
       staleWorkerCount: 0,
     });
+    const healthProbe = buildWorkerHealthProbe(overview, {
+      checkedAt: '2026-05-21T12:08:00.000Z',
+      workspaceId: 'default',
+    });
+    expect(healthProbe).toMatchObject({
+      checkedAt: '2026-05-21T12:08:00.000Z',
+      ok: false,
+      status: 'unhealthy',
+      workspaceId: 'default',
+      components: {
+        connectorWorker: {
+          status: 'unhealthy',
+          deadLetterCount: 1,
+          failedRunCount: 1,
+        },
+        workflowOutbox: {
+          status: 'unhealthy',
+          deadLetterCount: 1,
+          staleWorkerCount: 1,
+        },
+      },
+      summary: {
+        deadLetterCount: 2,
+        dueRetryCount: 1,
+        manualInterventionCount: 2,
+        pendingAutomationCount: 1,
+      },
+    });
+    expect(healthProbe.failureSignals.map((signal) => signal.label)).toContain('generic · dead_letter');
     expect(overview.agentRuntimeSummary).toMatchObject({
       total: 2,
       succeeded: 1,

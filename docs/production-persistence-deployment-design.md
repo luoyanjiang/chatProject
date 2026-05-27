@@ -97,6 +97,8 @@ observability-stack
 Prometheus scrape endpoint:
 
 - `GET /api/workspaces/:workspaceId/metrics`
+- `GET /api/workspaces/:workspaceId/worker-health`
 - 格式：`text/plain; version=0.0.4`
 - 标签：`tenant_id`、`workspace_id`，connector 指标额外带 `target_system/status`，worker health 指标额外带 `health`。
-- 推荐告警直接使用 `cognitive_os_workflow_outbox_dead_letters`、`cognitive_os_worker_stale_count`、`cognitive_os_connector_jobs{status="failed"}`、`cognitive_os_authorization_denied_total` 的增长或非零状态。
+- 推荐告警直接使用 `ops/prometheus-alerts.yml`；核心规则覆盖 `cognitive_os_worker_health{health="critical"}`、`cognitive_os_workflow_outbox_dead_letters`、`cognitive_os_worker_stale_count`、`cognitive_os_connector_worker_failed_runs`、`cognitive_os_project_status_polling_failures` 和 `cognitive_os_authorization_denied_total` 的增长或非零状态。
+- Worker loop 运维入口见 `apps/cognitive-os/docs/production-worker-runbook.md`，其中包含 `npm run worker:outbox:postgres:loop`、`npm run worker:connector:postgres:loop`、`WORKER_LOOP_MAX_FAILURES`、idle backoff 和 dead-letter 处理步骤。

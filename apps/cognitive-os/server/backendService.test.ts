@@ -688,6 +688,130 @@ describe('cognitive os backend service', () => {
     expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 2');
   });
 
+  it('serves worker health probe summaries with enterprise audit.read enforcement', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-worker-health', {
+      ...snapshot,
+      workflowOutboxItems: [
+        {
+          id: 'outbox-project-handoff-health',
+          attempts: 2,
+          createdAt: '2026-05-25T12:00:00.000Z',
+          deadLetteredAt: '2026-05-25T12:03:00.000Z',
+          idempotencyKey: 'project-handoff:pip-idea-roi:jira',
+          kind: 'project_handoff',
+          maxAttempts: 3,
+          payload: {},
+          sourceId: 'pip-idea-roi',
+          sourceType: 'ProjectInitiationPackage',
+          status: 'dead_letter',
+          summary: '推送 Jira 立项包',
+          targetSystem: 'project-management-system',
+          updatedAt: '2026-05-25T12:03:00.000Z',
+        },
+      ],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-health',
+          auditTrail: [],
+          blockedCount: 0,
+          claimedCount: 1,
+          completedAt: '2026-05-25T11:40:00.000Z',
+          deadLetterCount: 1,
+          failedCount: 1,
+          heartbeatAt: '2026-05-25T11:40:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-25T11:45:00.000Z',
+          processedCount: 1,
+          queueDepthAtEnd: 1,
+          queueDepthAtStart: 1,
+          retryScheduledCount: 0,
+          startedAt: '2026-05-25T11:40:00.000Z',
+          status: 'completed_with_errors',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-worker-health-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-worker-health',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-worker-health',
+          },
+        ],
+      },
+      resourceRepository,
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-health/worker-health', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-health/worker-health', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const health = await readJson<{
+      ok: boolean;
+      status: string;
+      workspaceId: string;
+      components: {
+        workflowOutbox: {
+          status: string;
+          deadLetterCount: number;
+          failedRunCount: number;
+        };
+      };
+      summary: {
+        deadLetterCount: number;
+      };
+    }>(response);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:worker-health:ws-worker-health.',
+    );
+    expect(response.status).toBe(200);
+    expect(health).toMatchObject({
+      ok: false,
+      status: 'unhealthy',
+      workspaceId: 'ws-worker-health',
+      components: {
+        workflowOutbox: {
+          deadLetterCount: 1,
+          failedRunCount: 1,
+          status: 'unhealthy',
+        },
+      },
+      summary: {
+        deadLetterCount: 1,
+      },
+    });
+  });
+
   it('requires audit.read for worker and innovation operations endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

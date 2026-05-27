@@ -172,6 +172,54 @@ export interface WorkerOperationsOverview {
   projectStatusProjects: ProjectStatusOperationsEntry[];
 }
 
+export type WorkerHealthProbeStatus = 'healthy' | 'degraded' | 'unhealthy';
+
+export interface WorkerHealthProbeComponent {
+  status: WorkerHealthProbeStatus;
+  activeLeaseCount?: number;
+  callbackOverdue?: number;
+  deadLetterCount?: number;
+  failedRunCount?: number;
+  latestHeartbeatAt?: string;
+  pollingFailures?: number;
+  queueDepth?: number;
+  retryCount?: number;
+  staleWorkerCount?: number;
+  waitingForCallback?: number;
+}
+
+export interface WorkerHealthProbe {
+  checkedAt: string;
+  ok: boolean;
+  status: WorkerHealthProbeStatus;
+  workspaceId: string;
+  components: {
+    approvals: WorkerHealthProbeComponent & { queueDepth: number };
+    connectorWorker: WorkerHealthProbeComponent & {
+      deadLetterCount: number;
+      failedRunCount: number;
+      queueDepth: number;
+    };
+    projectStatus: WorkerHealthProbeComponent & {
+      callbackOverdue: number;
+      pollingFailures: number;
+      waitingForCallback: number;
+    };
+    workflowOutbox: WorkerHealthProbeComponent & {
+      deadLetterCount: number;
+      failedRunCount: number;
+      queueDepth: number;
+    };
+  };
+  failureSignals: Array<Pick<WorkerOperationsFailureSignal, 'id' | 'label' | 'ownerRole' | 'reason' | 'severity'>>;
+  summary: {
+    deadLetterCount: number;
+    dueRetryCount: number;
+    manualInterventionCount: number;
+    pendingAutomationCount: number;
+  };
+}
+
 export interface InnovationOperationsSummary {
   signals: {
     total: number;
@@ -247,6 +295,29 @@ export interface WorkerOperationsApprovalHistoryEntry extends WorkerOperationsAp
 
 const isPastOrNow = (isoString: string | undefined, now: string) =>
   !!isoString && Date.parse(isoString) <= Date.parse(now);
+
+const degradeStatus = (...statuses: WorkerHealthProbeStatus[]): WorkerHealthProbeStatus => {
+  if (statuses.includes('unhealthy')) {
+    return 'unhealthy';
+  }
+
+  if (statuses.includes('degraded')) {
+    return 'degraded';
+  }
+
+  return 'healthy';
+};
+
+const statusFromOperationsHealth = (health: WorkerOperationsHealth): WorkerHealthProbeStatus =>
+  health === 'critical' ? 'unhealthy' : health === 'attention' ? 'degraded' : 'healthy';
+
+const statusFromOperationalCounts = ({
+  criticalCount = 0,
+  degradedCount = 0,
+}: {
+  criticalCount?: number;
+  degradedCount?: number;
+}): WorkerHealthProbeStatus => (criticalCount > 0 ? 'unhealthy' : degradedCount > 0 ? 'degraded' : 'healthy');
 
 const minIso = (values: Array<string | undefined>) =>
   values.filter((value): value is string => typeof value === 'string').sort()[0];
@@ -1109,6 +1180,100 @@ export function buildWorkerOperationsOverview({
     }),
     projectStatusSummary,
     projectStatusProjects,
+  };
+}
+
+export function buildWorkerHealthProbe(
+  overview: WorkerOperationsOverview,
+  {
+    checkedAt,
+    workspaceId,
+  }: {
+    checkedAt: string;
+    workspaceId: string;
+  },
+): WorkerHealthProbe {
+  const workflowOutboxStatus = statusFromOperationalCounts({
+    criticalCount:
+      overview.workflowWorkerDeployment.deadLetterCount + overview.workflowWorkerDeployment.failedRunCount,
+    degradedCount:
+      overview.workflowWorkerDeployment.retryCount +
+      overview.workflowWorkerDeployment.staleWorkerCount +
+      overview.workflowWorkerDeployment.activeLeaseCount,
+  });
+  const connectorWorkerStatus = statusFromOperationalCounts({
+    criticalCount:
+      overview.connectorWorkerDeployment.deadLetterCount + overview.connectorWorkerDeployment.failedRunCount,
+    degradedCount:
+      overview.connectorWorkerDeployment.retryCount +
+      overview.connectorWorkerDeployment.staleWorkerCount +
+      overview.connectorWorkerDeployment.activeLeaseCount,
+  });
+  const projectStatusStatus = statusFromOperationalCounts({
+    criticalCount: overview.projectStatusSummary.blockedOrFailed + overview.projectStatusSummary.pollingFailures,
+    degradedCount: overview.projectStatusSummary.waitingForCallback + overview.projectStatusSummary.callbackOverdue,
+  });
+  const approvalsStatus = statusFromOperationalCounts({
+    degradedCount: overview.approvalQueue.length,
+  });
+  const status = degradeStatus(
+    statusFromOperationsHealth(overview.health),
+    workflowOutboxStatus,
+    connectorWorkerStatus,
+    projectStatusStatus,
+    approvalsStatus,
+  );
+
+  return {
+    checkedAt,
+    components: {
+      approvals: {
+        queueDepth: overview.approvalQueue.length,
+        status: approvalsStatus,
+      },
+      connectorWorker: {
+        activeLeaseCount: overview.connectorWorkerDeployment.activeLeaseCount,
+        deadLetterCount: overview.connectorWorkerDeployment.deadLetterCount,
+        failedRunCount: overview.connectorWorkerDeployment.failedRunCount,
+        latestHeartbeatAt: overview.connectorWorkerDeployment.latestHeartbeatAt,
+        queueDepth: overview.connectorWorkerDeployment.queueDepth,
+        retryCount: overview.connectorWorkerDeployment.retryCount,
+        staleWorkerCount: overview.connectorWorkerDeployment.staleWorkerCount,
+        status: connectorWorkerStatus,
+      },
+      projectStatus: {
+        callbackOverdue: overview.projectStatusSummary.callbackOverdue,
+        pollingFailures: overview.projectStatusSummary.pollingFailures,
+        status: projectStatusStatus,
+        waitingForCallback: overview.projectStatusSummary.waitingForCallback,
+      },
+      workflowOutbox: {
+        activeLeaseCount: overview.workflowWorkerDeployment.activeLeaseCount,
+        deadLetterCount: overview.workflowWorkerDeployment.deadLetterCount,
+        failedRunCount: overview.workflowWorkerDeployment.failedRunCount,
+        latestHeartbeatAt: overview.workflowWorkerDeployment.latestHeartbeatAt,
+        queueDepth: overview.workflowWorkerDeployment.queueDepth,
+        retryCount: overview.workflowWorkerDeployment.retryCount,
+        staleWorkerCount: overview.workflowWorkerDeployment.staleWorkerCount,
+        status: workflowOutboxStatus,
+      },
+    },
+    failureSignals: overview.failureSignals.slice(0, 5).map((signal) => ({
+      id: signal.id,
+      label: signal.label,
+      ownerRole: signal.ownerRole,
+      reason: signal.reason,
+      severity: signal.severity,
+    })),
+    ok: status !== 'unhealthy',
+    status,
+    summary: {
+      deadLetterCount: overview.deadLetterCount,
+      dueRetryCount: overview.dueRetryCount,
+      manualInterventionCount: overview.manualInterventionCount,
+      pendingAutomationCount: overview.pendingAutomationCount,
+    },
+    workspaceId,
   };
 }
 

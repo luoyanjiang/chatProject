@@ -110,6 +110,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/resource-mutations/run-batch', summary: 'Run an auditable normalized resource mutation batch.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation resources plus the computed operations overview.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/operations/innovation', summary: 'Load innovation operations summary and drilldown signals.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-health', summary: 'Expose a compact worker health probe with component status and failure signals.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/metrics', summary: 'Expose Prometheus text metrics for worker, outbox, connector and authorization health.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/audit/export', summary: 'Export audit events through the audit.export permission boundary.' },
         ],

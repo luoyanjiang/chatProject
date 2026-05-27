@@ -85,7 +85,7 @@ import {
   buildWorkOrderLearningEntries,
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
-import { buildWorkerOperationsOverview } from '../src/domain/workerOperations';
+import { buildWorkerHealthProbe, buildWorkerOperationsOverview } from '../src/domain/workerOperations';
 import { buildWorkerOperationsPrometheusMetrics } from '../src/domain/productionMetrics';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
@@ -7136,6 +7136,80 @@ export function createCognitiveOsBackendService(
           workflowOutboxItems,
           workflowOutboxWorkerRuns,
         });
+      }
+
+      const workerHealthMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-health$/);
+      if (workerHealthMatch && request.method === 'GET') {
+        const workspaceId = workerHealthMatch[1];
+        const requestNow = now();
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `worker-health:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const [
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          actions,
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          now: requestNow,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
+
+        return jsonResponse(
+          buildWorkerHealthProbe(overview, {
+            checkedAt: requestNow,
+            workspaceId,
+          }),
+        );
       }
 
       const workspaceMetricsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/metrics$/);
