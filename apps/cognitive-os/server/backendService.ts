@@ -193,7 +193,20 @@ const defaultWorkspaceId = 'default';
 
 const corsHeaders = {
   'access-control-allow-headers':
-    'content-type, authorization, idempotency-key, x-cognitive-os-signature, x-cognitive-os-timestamp',
+    [
+      'content-type',
+      'authorization',
+      'idempotency-key',
+      'x-cognitive-os-actor',
+      'x-cognitive-os-actor-type',
+      'x-cognitive-os-service-account',
+      'x-cognitive-os-service-account-id',
+      'x-cognitive-os-signature',
+      'x-cognitive-os-tenant-id',
+      'x-cognitive-os-timestamp',
+      'x-cognitive-os-verified-jwt-claims',
+      'x-cognitive-os-workspace-id',
+    ].join(', '),
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-origin': '*',
 };
@@ -5055,6 +5068,53 @@ export function createCognitiveOsBackendService(
 
       if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
         return jsonResponse(buildCognitiveOsApiContract(now()));
+      }
+
+      const auditExportMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/audit\/export$/);
+      if (auditExportMatch && request.method === 'GET') {
+        const workspaceId = auditExportMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'audit.export',
+          body: undefined,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `audit-export:${workspaceId}:${requestNow}`,
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `audit-export:${workspaceId}`,
+            type: 'audit',
+          },
+          sourceRefs: [`audit-export:${workspaceId}`],
+          workspaceId,
+        });
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        const identity = readEnterpriseRequestIdentity(request, undefined, {
+          enterpriseRequired: false,
+        });
+        const events = await resourceRepository.list(workspaceId, 'audit_events');
+
+        return jsonResponse({
+          schemaVersion: 'cognitive-os.audit-export.v1',
+          exportedAt: requestNow,
+          exportedBy: authorization?.decision.actorId ?? identity.actor ?? 'anonymous',
+          format: 'json',
+          tenantId: options.enterpriseAccess?.tenantId,
+          workspaceId,
+          authorizationDecision: authorization?.decision,
+          events,
+        });
       }
 
       const knowledgeIntegrationQueryMatch = pathname.match(

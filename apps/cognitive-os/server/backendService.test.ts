@@ -29,6 +29,7 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/
 import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
+  AuditEvent,
   ChannelMember,
   ChannelMessage,
   CognitiveDiff,
@@ -220,6 +221,9 @@ describe('cognitive os backend service', () => {
     expect(options.status).toBe(204);
     expect(options.headers.get('access-control-allow-origin')).toBe('*');
     expect(options.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-actor');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-service-account-id');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-verified-jwt-claims');
     expect(health.headers.get('access-control-allow-origin')).toBe('*');
   });
 
@@ -1895,6 +1899,85 @@ describe('cognitive os backend service', () => {
       status: 'not_configured',
       missingFields: expect.arrayContaining(['baseUrl', 'projectKey']),
     });
+  });
+
+  it('requires audit.export for audit export and records the permission decision', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:10:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-audit-export',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-audit-export': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T20:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { action: string; reason: string } }>(denied);
+    const allowedPayload = await readJson<{
+      events: AuditEvent[];
+      exportedAt: string;
+      exportedBy: string;
+      format: string;
+      schemaVersion: string;
+    }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      action: 'audit.export',
+      reason: 'No role binding permits audit.export on audit:audit-export:ws-audit-export.',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      exportedAt: '2026-05-25T20:10:00.000Z',
+      exportedBy: 'user-auditor',
+      format: 'json',
+      schemaVersion: 'cognitive-os.audit-export.v1',
+    });
+    expect(allowedPayload.events.map((event) => event.action)).toContain('enterprise.permission_allowed');
+    expect(allowedPayload.events.map((event) => event.action)).toContain('enterprise.permission_denied');
   });
 
   it('enforces enterprise read permissions for generic resource endpoints', async () => {
@@ -10512,6 +10595,7 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/resources/agent_traces',
         'GET /api/workspaces/:workspaceId/operations/innovation',
         'GET /api/workspaces/:workspaceId/metrics',
+        'GET /api/workspaces/:workspaceId/audit/export',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
         'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),

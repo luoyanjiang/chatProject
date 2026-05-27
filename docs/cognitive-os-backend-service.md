@@ -163,6 +163,7 @@ GET  /api/workspaces/:workspaceId/resources/agent_model_providers
 GET  /api/workspaces/:workspaceId/resources/agent_model_routes
 GET  /api/workspaces/:workspaceId/resources/service_credentials
 GET  /api/workspaces/:workspaceId/metrics
+GET  /api/workspaces/:workspaceId/audit/export
 POST /api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run
 POST /api/external-scanner/webhooks/results
 GET  /api/workflow-outbox?workspaceId=:workspaceId
@@ -475,6 +476,8 @@ JIRA_SOURCE_ID_FIELD=customfield_12000
 worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"`，把 Jira issue 状态映射为标准 `ProjectManagementStatusCallback`，再调用 Cognitive OS 的 project-management status callback 命令。CLI 输出包含 `nextSyncAt`，所有回写成功时推进到本轮最大 `occurredAt`；若存在回写失败则保持 `lastSyncAt`，方便调度器保守重试。企业模式下，`COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送，服务账号需要 `connector.sync_callback`。每轮 polling 结束还会调用 `POST /api/workspaces/:workspaceId/connectors/jira/status-polling-runs`，带上每轮唯一的 `idempotency-key`，写入 `project_management.status_polling_run` 审计事件，记录 callback 数、成功/失败数和游标推进结果。
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
+
+`GET /api/workspaces/:workspaceId/audit/export` 使用独立的 `audit.export` 权限边界导出审计事件，和普通 `audit.read` 区分。企业模式下会先写入本次允许或拒绝的 `enterprise.permission_*` 审计事件，再返回 `cognitive-os.audit-export.v1` JSON 包，包含 `exportedBy`、`exportedAt`、`tenantId/workspaceId` 和 `events`。
 
 `GET /api/workspaces/:workspaceId/metrics` 返回 `text/plain; version=0.0.4` 的 Prometheus 指标，口径与 worker operations overview 相同。当前指标包括：
 
