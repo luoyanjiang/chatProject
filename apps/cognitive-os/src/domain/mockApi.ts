@@ -43,6 +43,7 @@ import type {
   ChannelMessage,
   ChannelSmartLinkKey,
   CognitiveDiff,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
@@ -122,6 +123,7 @@ export interface CognitiveOsSnapshot {
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  connectorRemediationRecords: ConnectorRemediationRecord[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   serviceCredentials: AgentModelServiceCredential[];
@@ -371,6 +373,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorConfigs: defaultConnectorConfigs,
     connectorJobs: {},
     connectorRequests: {},
+    connectorRemediationRecords: [],
     agentModelProviders: buildAgentModelProviderCatalog(),
     agentModelRoutes: buildDefaultAgentModelRoutes(),
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
@@ -450,6 +453,10 @@ export function normalizeCognitiveOsSnapshot(
     },
     connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
     connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
+    connectorRemediationRecords: arrayOr<ConnectorRemediationRecord>(
+      input.connectorRemediationRecords,
+      base.connectorRemediationRecords,
+    ),
     agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),

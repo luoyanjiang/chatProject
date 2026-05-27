@@ -14,6 +14,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   CognitiveDiff,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
@@ -103,6 +104,7 @@ export interface BackendResourceProjection {
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   connectorWorkerRuns: ConnectorWorkerRun[];
+  connectorRemediationRecords: ConnectorRemediationRecord[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
@@ -160,6 +162,7 @@ export function projectBackendResources(
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
     connectorWorkerRuns: snapshot.connectorWorkerRuns,
+    connectorRemediationRecords: snapshot.connectorRemediationRecords,
     backendWorkerCycles: snapshot.backendWorkerCycles,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
@@ -607,6 +610,20 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'RBAC 角色绑定保存 principal、role、scope 和显式 allowedActions，写入必须经 rbac.manage 授权并审计。',
     },
     {
+      key: 'connector_remediation_records',
+      aggregateRoot: 'ConnectorRemediationRecord',
+      collectionName: 'connector_remediation_records',
+      parentKey: 'connector_jobs',
+      count: resources.connectorRemediationRecords.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/connector_remediation_records',
+        detail: '/api/workspaces/:workspaceId/resources/connector_remediation_records/:recordId',
+        create: '/api/workspaces/:workspaceId/connector-jobs/:jobId/remediation',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '连接器处置记录保存故障分类、处置动作、重放结果和审计事件，用于把 dead-letter 从告警升级为可运营闭环。',
+    },
+    {
       key: 'audit_events',
       aggregateRoot: 'AuditEvent',
       collectionName: 'audit_events',
@@ -701,7 +718,13 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'workflow-outbox',
-      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'connector_worker_runs', 'backend_worker_cycles'],
+      resources: [
+        'workflow_outbox_items',
+        'workflow_outbox_worker_runs',
+        'connector_worker_runs',
+        'connector_remediation_records',
+        'backend_worker_cycles',
+      ],
       endpoints: [
         'GET /api/workflow-outbox',
         'POST /api/workflow-outbox/:itemId/retry',

@@ -346,6 +346,7 @@ describe('backend resource hydration', () => {
       'external_information_scan_runs',
       'connector_configs',
       'connector_requests',
+      'connector_remediation_records',
       'agent_model_providers',
       'agent_model_routes',
       'service_credentials',

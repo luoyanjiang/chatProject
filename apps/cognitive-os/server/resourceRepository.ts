@@ -23,6 +23,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   CognitiveDiff,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -74,6 +75,7 @@ export const resourceTableNames = [
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
   'connector_worker_runs',
+  'connector_remediation_records',
   'backend_worker_cycles',
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
@@ -114,6 +116,7 @@ export type ResourceRowByTable = {
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
   connector_worker_runs: ConnectorWorkerRun;
+  connector_remediation_records: ConnectorRemediationRecord;
   backend_worker_cycles: BackendWorkerCycleRun;
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
@@ -347,6 +350,10 @@ export function buildResourceDatabaseFromSnapshot({
       connector_jobs: toTable('connector_jobs', Object.values(snapshot.connectorJobs)),
       connector_requests: toTable('connector_requests', Object.values(snapshot.connectorRequests)),
       connector_worker_runs: toTable('connector_worker_runs', resources.connectorWorkerRuns),
+      connector_remediation_records: toTable(
+        'connector_remediation_records',
+        resources.connectorRemediationRecords,
+      ),
       external_information_scan_runs: toTable(
         'external_information_scan_runs',
         resources.externalInformationScanRuns,
@@ -486,6 +493,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: ProjectManagementConnectorRequest[]) => ({
       ...snapshot,
       connectorRequests: preserveRecordKeyById(snapshot.connectorRequests, rows, connectorRequestKey),
+    }),
+  },
+  connector_remediation_records: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.connectorRemediationRecords,
+    set: (snapshot: CognitiveOsSnapshot, rows: ConnectorRemediationRecord[]) => ({
+      ...snapshot,
+      connectorRemediationRecords: rows,
     }),
   },
   external_information_scan_runs: {

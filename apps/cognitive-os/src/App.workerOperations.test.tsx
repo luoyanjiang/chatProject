@@ -310,6 +310,54 @@ describe('App worker operations panel', () => {
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 
+  it('records connector remediation and replays the failed job from operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const connectorJob: ProjectManagementConnectorJob = {
+      adapterPayloadId: 'handoff-payload-jira-remediation',
+      attempt: 3,
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 字段映射缺失 assignee',
+      },
+      deadLetteredAt: '2026-05-24T08:10:00.000Z',
+      id: 'connector-job-jira-remediation',
+      idempotencyKey: 'jira:handoff-payload-jira-remediation',
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      maxAttempts: 3,
+      queuedAt: '2026-05-24T08:00:00.000Z',
+      requestId: 'connector-request-jira-remediation',
+      retryable: false,
+      status: 'dead_letter',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-24T08:10:00.000Z',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorJobs: {
+          'idea-roi:jira': connectorJob,
+        },
+        connectorRequests: {},
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('失败、重试与 Dead-letter')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '处置并重放 connector-job-jira-remediation' }));
+
+    expect(screen.getByText('最近处置记录')).toBeTruthy();
+    expect(screen.getByText('connector-job-jira-remediation · replayed')).toBeTruthy();
+    expect(screen.getByText('connector.remediation_replayed')).toBeTruthy();
+  });
+
   it('shows connector worker operational queue counts in operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const connectorWorkerRun: ConnectorWorkerRun = {
