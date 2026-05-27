@@ -34,6 +34,7 @@ import type {
   ExternalScannerJob,
   ExternalScannerResultPacket,
   KnowledgeInteractionRecord,
+  ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
@@ -1199,6 +1200,49 @@ const replayWorkflowOutboxItemForOperations = ({
     replayReason: reason,
     replayedAt: now,
     replayedBy: actor,
+    status: 'queued',
+    updatedAt: now,
+  };
+};
+
+const connectorJobReplayableStatuses = new Set<ProjectManagementConnectorJob['status']>([
+  'failed',
+  'blocked',
+  'dead_letter',
+]);
+
+const replayConnectorJobForOperations = ({
+  actor,
+  job,
+  now,
+  reason,
+}: {
+  actor: string;
+  job: ProjectManagementConnectorJob;
+  now: string;
+  reason: string;
+}): ProjectManagementConnectorJob | undefined => {
+  if (!connectorJobReplayableStatuses.has(job.status)) {
+    return undefined;
+  }
+
+  return {
+    ...job,
+    attempt: 1,
+    blockedReason: undefined,
+    claimedAt: undefined,
+    claimedBy: undefined,
+    deadLetteredAt: undefined,
+    lastErrorCode: undefined,
+    lastErrorMessage: undefined,
+    leaseExpiresAt: undefined,
+    nextRunAt: now,
+    previousStatus: job.status,
+    replayCount: (job.replayCount ?? 0) + 1,
+    replayReason: reason,
+    replayedAt: now,
+    replayedBy: actor,
+    retryable: false,
     status: 'queued',
     updatedAt: now,
   };
@@ -10378,6 +10422,95 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Connector job run failed.' }, 400);
         }
+      }
+
+      const connectorRetryMatch = pathname.match(/^\/api\/connector-jobs\/([^/]+)\/retry$/);
+      if (connectorRetryMatch && request.method === 'POST') {
+        const jobId = decodeURIComponent(connectorRetryMatch[1]);
+        const body = (await readJsonBody<{ reason?: string; triggeredBy?: string; workspaceId?: string }>(request)) ?? {};
+        const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `connector-job-retry:${workspaceId}:${jobId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `connector-jobs:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, `connector-job:${jobId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const job = await resourceRepository.get(workspaceId, 'connector_jobs', jobId);
+        if (!job) {
+          return jsonResponse({ error: `Connector job ${jobId} was not found.` }, 404);
+        }
+
+        const commandNow = now();
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'operations-admin',
+          options,
+          request,
+        });
+        const reason = body.reason?.trim() || 'manual connector replay requested by operations';
+        const replayedJob = replayConnectorJobForOperations({
+          actor,
+          job,
+          now: commandNow,
+          reason,
+        });
+
+        if (!replayedJob) {
+          return jsonResponse(
+            {
+              error: `Connector job ${jobId} is not replayable from status ${job.status}.`,
+              job,
+            },
+            409,
+          );
+        }
+
+        const auditEvent: AuditEvent = {
+          action: 'connector.job_replayed',
+          actor,
+          createdAt: commandNow,
+          id: `audit-connector-job-replay-${compactResourceBatchId(jobId)}-${compactResourceBatchId(commandNow)}`,
+          metadata: {
+            previousStatus: job.status,
+            reason,
+            replayCount: replayedJob.replayCount,
+            targetSystem: job.targetSystem,
+            workspaceId,
+          },
+          summary: `Replayed connector job ${jobId} after ${job.status}.`,
+          targetId: jobId,
+          targetType: 'ProjectManagementConnectorJob',
+        };
+
+        await resourceRepository.upsert(workspaceId, 'connector_jobs', replayedJob);
+        await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+        return jsonResponse({
+          auditEvent,
+          job: replayedJob,
+        });
       }
 
       if (request.method === 'OPTIONS') {

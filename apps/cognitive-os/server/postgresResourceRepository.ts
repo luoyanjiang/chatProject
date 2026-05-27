@@ -121,6 +121,16 @@ export interface PostgresConnectorJobFailureOptions {
   now: string;
 }
 
+export interface PostgresConnectorJobReplayOptions {
+  actor: string;
+  client: PostgresQueryClient;
+  jobId: string;
+  now: string;
+  reason: string;
+  tenantId: string;
+  workspaceId: string;
+}
+
 export interface PostgresResourceSeedOptions {
   client: PostgresQueryClient;
   database: CognitiveOsResourceDatabase;
@@ -1698,6 +1708,59 @@ WHERE tenant_id = $1
 RETURNING resource_rows.row_data
     `.trim(),
     [tenantId, workspaceId, 'connector_jobs', jobId, errorCode, errorMessage, now, nextRunAt],
+  );
+
+  const job = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (job) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: job,
+      tableName: 'connector_jobs',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return job;
+}
+
+export async function replayPostgresConnectorJob({
+  actor,
+  client,
+  jobId,
+  now,
+  reason,
+  tenantId,
+  workspaceId,
+}: PostgresConnectorJobReplayOptions): Promise<ProjectManagementConnectorJob | undefined> {
+  const result = await client.query<{ row_data: ProjectManagementConnectorJob }>(
+    `
+UPDATE resource_rows
+SET row_data = (((((((((
+  row_data || jsonb_build_object(
+    'status', 'queued',
+    'attempt', 1,
+    'updatedAt', $6,
+    'nextRunAt', $6,
+    'retryable', false,
+    'previousStatus', row_data->>'status',
+    'replayedAt', $6,
+    'replayedBy', $5,
+    'replayReason', $7,
+    'replayCount', COALESCE((row_data->>'replayCount')::int, 0) + 1
+  )
+) - 'deadLetteredAt') - 'blockedReason') - 'leaseExpiresAt') - 'claimedAt') - 'claimedBy') - 'lastErrorCode') - 'lastErrorMessage') - 'completedAt') - 'submittedAt',
+  updated_at = $6::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = $4
+  AND row_data->>'status' IN ('failed', 'blocked', 'dead_letter')
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, 'connector_jobs', jobId, actor, now, reason],
   );
 
   const job = result.rows[0] ? rowData(result.rows[0]) : undefined;

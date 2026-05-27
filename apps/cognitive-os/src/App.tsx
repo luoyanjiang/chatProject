@@ -4073,7 +4073,9 @@ function App() {
       return;
     }
 
-    const result = retryProjectManagementConnectorJob(job, 'connector-worker');
+    const result = retryProjectManagementConnectorJob(job, 'connector-worker', {
+      reason: job.status === 'dead_letter' || job.status === 'blocked' ? '人工重放连接器作业' : undefined,
+    });
     setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
     addAuditEvent(result.auditEvent);
   };
@@ -11665,6 +11667,7 @@ function ConnectorJobsView({
               const canRun = job.status === 'queued' && readiness.canRunLive;
               const canSimulate = job.status === 'queued' && readiness.canRunMock;
               const canRetry = job.status === 'failed' && job.retryable;
+              const canReplay = job.status === 'blocked' || job.status === 'dead_letter';
               const projectName = request?.body.project.name ?? job.adapterPayloadId;
               const targetName = request?.body.displayName ?? job.targetSystem;
 
@@ -11684,6 +11687,7 @@ function ConnectorJobsView({
                       <span>更新 {job.updatedAt}</span>
                       <span>配置 {readiness.status}</span>
                       <span>下次运行 {job.nextRunAt ?? '无'}</span>
+                      {job.replayedAt && <span>重放 {job.replayedAt}</span>}
                       <span>外部项目 {job.receipt?.externalProjectId ?? '待生成'}</span>
                       <span>错误 {job.lastErrorMessage ?? '无'}</span>
                     </div>
@@ -11695,8 +11699,8 @@ function ConnectorJobsView({
                     <button className="ghost-action" disabled={!canSimulate} onClick={() => onFailJob(record.key)} type="button">
                       模拟失败
                     </button>
-                    <button className="secondary-action" disabled={!canRetry} onClick={() => onRetryJob(record.key)} type="button">
-                      重试
+                    <button className="secondary-action" disabled={!canRetry && !canReplay} onClick={() => onRetryJob(record.key)} type="button">
+                      {canReplay ? '重放' : '重试'}
                     </button>
                   </div>
                 </article>

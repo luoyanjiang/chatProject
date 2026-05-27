@@ -8,6 +8,7 @@ import {
   markPostgresConnectorJobFailure,
   markPostgresWorkflowOutboxDeadLetter,
   markPostgresWorkflowOutboxFailure,
+  replayPostgresConnectorJob,
   replayPostgresWorkflowOutboxItem,
   runPostgresProductionMigrations,
   seedPostgresResourceRows,
@@ -995,6 +996,74 @@ describe('Postgres resource repository', () => {
       'FIELD_MAPPING_INVALID',
       'Jira 字段映射缺失 assignee',
       '2026-05-25T12:40:00.000Z',
+    ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_jobs');
+  });
+
+  it('replays failed or dead-letter connector jobs as queued with operator context', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'connector-job-replay',
+            requestId: 'connector-request-jira',
+            adapterPayloadId: 'handoff-payload-jira',
+            targetSystem: 'jira',
+            status: 'queued',
+            attempt: 1,
+            maxAttempts: 3,
+            idempotencyKey: 'jira:handoff-payload-jira',
+            queuedAt: '2026-05-25T12:00:00.000Z',
+            updatedAt: '2026-05-25T12:45:00.000Z',
+            nextRunAt: '2026-05-25T12:45:00.000Z',
+            retryable: false,
+            previousStatus: 'dead_letter',
+            replayCount: 1,
+            replayedAt: '2026-05-25T12:45:00.000Z',
+            replayedBy: 'ops-admin',
+            replayReason: 'Jira field mapping fixed',
+          },
+        },
+      ],
+      [],
+    );
+
+    const replayed = await replayPostgresConnectorJob({
+      actor: 'ops-admin',
+      client,
+      jobId: 'connector-job-replay',
+      now: '2026-05-25T12:45:00.000Z',
+      reason: 'Jira field mapping fixed',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+
+    expect(replayed).toMatchObject({
+      attempt: 1,
+      id: 'connector-job-replay',
+      nextRunAt: '2026-05-25T12:45:00.000Z',
+      previousStatus: 'dead_letter',
+      replayCount: 1,
+      replayedBy: 'ops-admin',
+      replayReason: 'Jira field mapping fixed',
+      retryable: false,
+      status: 'queued',
+    });
+    expect(client.calls[0].sql).toContain("row_data->>'status' IN ('failed', 'blocked', 'dead_letter')");
+    expect(client.calls[0].sql).toContain("'replayCount', COALESCE((row_data->>'replayCount')::int, 0) + 1");
+    expect(client.calls[0].sql).toContain("- 'deadLetteredAt'");
+    expect(client.calls[0].sql).toContain("- 'blockedReason'");
+    expect(client.calls[0].sql).toContain("- 'leaseExpiresAt'");
+    expect(client.calls[0].sql).toContain("- 'lastErrorCode'");
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector_jobs',
+      'connector-job-replay',
+      'ops-admin',
+      '2026-05-25T12:45:00.000Z',
+      'Jira field mapping fixed',
     ]);
     expect(client.calls[1].sql).toContain('INSERT INTO connector_jobs');
   });

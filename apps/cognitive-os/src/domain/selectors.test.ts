@@ -2706,6 +2706,49 @@ describe('project handoff payload', () => {
     expect(retried.auditEvent.action).toBe('connector.job_retried');
   });
 
+  it('replays dead-letter connector jobs after operator remediation', () => {
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'jira');
+    const request = buildProjectManagementConnectorRequest(adapterPayload);
+    const job = {
+      ...buildProjectManagementConnectorJob(request),
+      attempt: 3,
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 字段映射缺失',
+      },
+      deadLetteredAt: '1970-01-01T00:05:00.000Z',
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失',
+      retryable: false,
+      status: 'dead_letter' as const,
+    };
+
+    const replayed = retryProjectManagementConnectorJob(job, 'ops-admin', {
+      reason: 'Jira 字段映射已修复',
+      now: '2026-05-21T12:15:00.000Z',
+    });
+
+    expect(replayed.item).toMatchObject({
+      attempt: 1,
+      previousStatus: 'dead_letter',
+      replayCount: 1,
+      replayReason: 'Jira 字段映射已修复',
+      replayedAt: '2026-05-21T12:15:00.000Z',
+      replayedBy: 'ops-admin',
+      retryable: false,
+      status: 'queued',
+    });
+    expect(replayed.item.deadLetteredAt).toBeUndefined();
+    expect(replayed.item.blockedReason).toBeUndefined();
+    expect(replayed.auditEvent.action).toBe('connector.job_replayed');
+  });
+
   it('summarizes connector jobs for a queue operations dashboard', () => {
     const approvedPackage = {
       ...buildProjectInitiationPackage(idea),

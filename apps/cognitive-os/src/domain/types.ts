@@ -1028,6 +1028,7 @@ export interface AuditEvent {
     | 'connector.job_succeeded'
     | 'connector.job_failed'
     | 'connector.job_retried'
+    | 'connector.job_replayed'
     | 'backend_resource.mutation_failed'
     | 'agent_runtime.daily_summary'
     | 'agent_runtime.discussion_intervention'
@@ -1883,6 +1884,11 @@ export interface ProjectManagementConnectorJob {
     code: string;
     message: string;
   };
+  previousStatus?: ProjectManagementConnectorJobStatus;
+  replayCount?: number;
+  replayedAt?: string;
+  replayedBy?: string;
+  replayReason?: string;
 }
 
 export interface ProjectManagementConnectorJobSummary {

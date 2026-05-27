@@ -8,7 +8,7 @@ import type { BackendResourceMutationBatchReceipt } from './domain/backendResour
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import { buildIdeaResearchDossier } from './domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
-import type { ActionItem, AuditEvent } from './domain/types';
+import type { ActionItem, AuditEvent, ProjectManagementConnectorJob, ProjectManagementConnectorRequest } from './domain/types';
 import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
 
@@ -225,6 +225,80 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('过期 Worker')).toBeTruthy();
     expect(screen.getByText('队列 4 → 3')).toBeTruthy();
     expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
+  });
+
+  it('shows connector dead-letter jobs as replayable in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const connectorJob: ProjectManagementConnectorJob = {
+      adapterPayloadId: 'handoff-payload-jira-replay',
+      attempt: 3,
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 字段映射缺失 assignee',
+      },
+      deadLetteredAt: '2026-05-24T08:10:00.000Z',
+      id: 'connector-job-jira-dead-letter',
+      idempotencyKey: 'jira:handoff-payload-jira-replay',
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      maxAttempts: 3,
+      queuedAt: '2026-05-24T08:00:00.000Z',
+      requestId: 'connector-request-jira-replay',
+      retryable: false,
+      status: 'dead_letter',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-24T08:10:00.000Z',
+    };
+    const connectorRequest: ProjectManagementConnectorRequest = {
+      adapterPayloadId: connectorJob.adapterPayloadId,
+      attempt: 3,
+      body: {
+        displayName: 'Jira',
+        documents: [],
+        id: connectorJob.adapterPayloadId,
+        items: [],
+        project: {
+          description: '测试项目交接',
+          fields: {},
+          key: 'pip-replay',
+          name: 'Jira 重放项目',
+        },
+        sourceHandoffId: 'handoff-replay',
+        stageGates: [],
+        status: 'ready',
+        targetSystem: 'jira',
+      },
+      endpoint: '/api/connectors/jira/projects',
+      id: connectorJob.requestId,
+      idempotencyKey: connectorJob.idempotencyKey,
+      method: 'POST',
+      sourceHandoffId: 'handoff-replay',
+      targetSystem: 'jira',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorJobs: {
+          'idea-roi:jira': connectorJob,
+        },
+        connectorRequests: {
+          'idea-roi:jira': connectorRequest,
+        },
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Connector Jobs')).toBeTruthy();
+    expect(screen.getByText('Jira 重放项目')).toBeTruthy();
+    expect(screen.getByText('错误 Jira 字段映射缺失 assignee')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 
