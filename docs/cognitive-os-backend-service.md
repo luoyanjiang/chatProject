@@ -482,6 +482,9 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 - `cognitive_os_worker_active_leases`
 - `cognitive_os_approval_queue_depth`
 - `cognitive_os_connector_jobs{target_system=...,status=...}`
+- `cognitive_os_project_status_polling_runs`
+- `cognitive_os_project_status_polling_failures`
+- `cognitive_os_project_status_latest_polling_run_timestamp_seconds`
 - `cognitive_os_failure_signals`
 - `cognitive_os_authorization_denied_total`
 

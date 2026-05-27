@@ -88,8 +88,21 @@ describe('production metrics', () => {
       summary: 'scanner service denied',
       createdAt: '2026-05-25T12:02:00.000Z',
     };
+    const jiraPollingAudit: AuditEvent = {
+      id: 'audit-jira-status-polling-pip-idea-roi',
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      targetType: 'connector',
+      summary: 'Jira polling checked project status updates.',
+      createdAt: '2026-05-25T12:03:00.000Z',
+      metadata: {
+        failedCount: 1,
+        projectPackageId: 'pip-idea-roi',
+      },
+    };
     const overview = buildWorkerOperationsOverview({
-      auditEvents: [deniedAudit],
+      auditEvents: [deniedAudit, jiraPollingAudit],
       backendWorkerCycles: [],
       connectorJobs: [failedJiraJob],
       now: '2026-05-25T12:06:00.000Z',
@@ -98,7 +111,7 @@ describe('production metrics', () => {
     });
 
     const metrics = buildWorkerOperationsPrometheusMetrics({
-      auditEvents: [deniedAudit],
+      auditEvents: [deniedAudit, jiraPollingAudit],
       connectorJobs: [failedJiraJob],
       overview,
       tenantId: 'tenant-acme',
@@ -111,6 +124,11 @@ describe('production metrics', () => {
     expect(metrics).toContain('cognitive_os_workflow_outbox_retry_due{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="failed"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain(
+      `cognitive_os_project_status_latest_polling_run_timestamp_seconds{tenant_id="tenant-acme",workspace_id="ws-prod"} ${Math.trunc(Date.parse('2026-05-25T12:03:00.000Z') / 1000)}`,
+    );
     expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
   });
 });

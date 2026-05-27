@@ -558,6 +558,19 @@ describe('cognitive os backend service', () => {
           summary: 'scanner service denied',
           createdAt: '2026-05-25T12:02:00.000Z',
         },
+        {
+          id: 'audit-jira-status-polling-pip-idea-roi',
+          action: 'project_management.status_polling_run',
+          actor: 'svc-jira-poller',
+          targetId: 'jira-status-polling:pip-idea-roi',
+          targetType: 'connector',
+          summary: 'Jira polling checked project status updates.',
+          createdAt: '2026-05-25T12:03:00.000Z',
+          metadata: {
+            failedCount: 1,
+            projectPackageId: 'pip-idea-roi',
+          },
+        },
       ],
       workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [
@@ -629,6 +642,8 @@ describe('cognitive os backend service', () => {
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1');
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
     expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 2');
   });
 

@@ -21,6 +21,9 @@ const labels = (values: Record<string, string>) =>
 const metricLine = (name: string, labelValues: Record<string, string>, value: number) =>
   `${name}${labels(labelValues)} ${Number.isFinite(value) ? value : 0}`;
 
+const isoTimestampSeconds = (value: string | undefined) =>
+  value ? Math.trunc(Date.parse(value) / 1000) : 0;
+
 const countConnectorJobs = (connectorJobs: ProjectManagementConnectorJob[]) => {
   const counts = new Map<string, { status: ProjectManagementConnectorJob['status']; targetSystem: string; value: number }>();
 
@@ -92,6 +95,19 @@ export function buildWorkerOperationsPrometheusMetrics({
         },
         entry.value,
       ),
+    ),
+    '# HELP cognitive_os_project_status_polling_runs Jira project status polling run count observed by worker operations.',
+    '# TYPE cognitive_os_project_status_polling_runs gauge',
+    metricLine('cognitive_os_project_status_polling_runs', baseLabels, overview.projectStatusSummary.pollingRuns),
+    '# HELP cognitive_os_project_status_polling_failures Jira project status polling runs with failed callback relays.',
+    '# TYPE cognitive_os_project_status_polling_failures gauge',
+    metricLine('cognitive_os_project_status_polling_failures', baseLabels, overview.projectStatusSummary.pollingFailures),
+    '# HELP cognitive_os_project_status_latest_polling_run_timestamp_seconds Unix timestamp of the latest Jira project status polling run.',
+    '# TYPE cognitive_os_project_status_latest_polling_run_timestamp_seconds gauge',
+    metricLine(
+      'cognitive_os_project_status_latest_polling_run_timestamp_seconds',
+      baseLabels,
+      isoTimestampSeconds(overview.projectStatusSummary.latestPollingRunAt),
     ),
     '# HELP cognitive_os_failure_signals Worker operations failure signal count.',
     '# TYPE cognitive_os_failure_signals gauge',
