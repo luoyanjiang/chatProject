@@ -35,6 +35,7 @@ import type {
   CognitiveDiff,
   KnowledgeInteractionRecord,
   Opportunity,
+  ProjectManagementConnectorJob,
   ProjectInitiationPackage,
   Signal,
 } from '../src/domain/types';
@@ -5769,6 +5770,126 @@ describe('cognitive os backend service', () => {
     });
     expect(auditRows.find((event) => event.id === payload.auditEvent.id)).toMatchObject({
       action: 'workflow_outbox.item_replayed',
+      actor: 'ops-admin',
+    });
+  });
+
+  it('replays a dead-letter connector job through the operations endpoint and records audit', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const deadLetterJob: ProjectManagementConnectorJob = {
+      id: 'connector-job-jira-dead-letter',
+      requestId: 'connector-request-jira-replay',
+      adapterPayloadId: 'handoff-payload-jira-replay',
+      targetSystem: 'jira',
+      status: 'dead_letter',
+      attempt: 3,
+      maxAttempts: 3,
+      idempotencyKey: 'jira:handoff-payload-jira-replay',
+      queuedAt: '2026-05-21T12:00:00.000Z',
+      updatedAt: '2026-05-21T12:05:00.000Z',
+      deadLetteredAt: '2026-05-21T12:05:00.000Z',
+      retryable: false,
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 字段映射缺失 assignee',
+      },
+      receipt: {
+        id: 'receipt-jira-dead-letter',
+        adapterPayloadId: 'handoff-payload-jira-replay',
+        attempt: 3,
+        errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+        errorMessage: 'Jira 字段映射缺失 assignee',
+        externalDocumentIds: [],
+        externalItemIds: [],
+        idempotencyKey: 'jira:handoff-payload-jira-replay',
+        requestId: 'connector-request-jira-replay',
+        status: 'failed',
+        submittedAt: '2026-05-21T12:05:00.000Z',
+        targetSystem: 'jira',
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-connector-replay', snapshot);
+    await resourceRepository.upsert('ws-connector-replay', 'connector_jobs', deadLetterJob);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-connector-replay-admin',
+            principalId: 'ops-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-connector-replay',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-replay',
+          },
+        ],
+      },
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-connector-replay': snapshot,
+        },
+      }),
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/connector-jobs/connector-job-jira-dead-letter/retry', {
+        reason: 'Jira 字段映射已修复',
+        workspaceId: 'ws-connector-replay',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'ops-admin',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: AuditEvent;
+      job: ProjectManagementConnectorJob;
+    }>(response);
+    const connectorJobs = await resourceRepository.list('ws-connector-replay', 'connector_jobs');
+    const auditRows = await resourceRepository.list('ws-connector-replay', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.job).toMatchObject({
+      attempt: 1,
+      id: 'connector-job-jira-dead-letter',
+      previousStatus: 'dead_letter',
+      replayCount: 1,
+      replayedAt: '2026-05-21T12:15:00.000Z',
+      replayedBy: 'ops-admin',
+      replayReason: 'Jira 字段映射已修复',
+      retryable: false,
+      status: 'queued',
+    });
+    expect(payload.job.deadLetteredAt).toBeUndefined();
+    expect(payload.job.blockedReason).toBeUndefined();
+    expect(payload.job.lastErrorCode).toBeUndefined();
+    expect(payload.job.receipt).toMatchObject({
+      id: 'receipt-jira-dead-letter',
+      status: 'failed',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'connector.job_replayed',
+      actor: 'ops-admin',
+      targetId: 'connector-job-jira-dead-letter',
+      targetType: 'ProjectManagementConnectorJob',
+    });
+    expect(connectorJobs.find((job) => job.id === 'connector-job-jira-dead-letter')).toMatchObject({
+      status: 'queued',
+      replayedBy: 'ops-admin',
+    });
+    expect(auditRows.find((event) => event.id === payload.auditEvent.id)).toMatchObject({
+      action: 'connector.job_replayed',
       actor: 'ops-admin',
     });
   });

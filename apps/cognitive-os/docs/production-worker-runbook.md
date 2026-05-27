@@ -60,12 +60,15 @@ For real production, let the Compose `db-release` service or an equivalent deplo
 - `GET /api/workspaces/:workspaceId/worker-health`: workspace worker health summary.
 - `GET /api/workspaces/:workspaceId/metrics`: Prometheus text metrics.
 - `POST /api/workflow-outbox/:itemId/retry`: operator replay for failed, blocked or dead-letter workflow outbox items.
+- `POST /api/connector-jobs/:jobId/retry`: operator replay for failed, blocked or dead-letter project-management connector jobs.
 
 The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
 
 ## Dead-Letter Replay
 
 Use `POST /api/workflow-outbox/:itemId/retry` only after the root cause is fixed. The request requires `operations.manage` on `operations:workflow-outbox:{workspaceId}`. The replay resets the item to `queued`, clears lease/dead-letter/blocking fields, sets `replayedBy`, `replayedAt`, `replayReason`, increments `replayCount`, and writes a `workflow_outbox.item_replayed` audit event.
+
+Use `POST /api/connector-jobs/:jobId/retry` after connector configuration, Jira permissions, field mapping, or external dependency issues are repaired. The request requires `operations.manage` on `operations:connector-jobs:{workspaceId}`. The replay resets the connector job to `queued`, clears lease/dead-letter/blocking/error fields, preserves any prior receipt for idempotent resume, records `replayedBy`, `replayedAt`, `replayReason`, increments `replayCount`, and writes a `connector.job_replayed` audit event.
 
 ## Graceful Shutdown
 

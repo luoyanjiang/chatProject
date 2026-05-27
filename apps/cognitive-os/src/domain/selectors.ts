@@ -3285,7 +3285,43 @@ export function runProjectManagementConnectorJob(
 export function retryProjectManagementConnectorJob(
   job: ProjectManagementConnectorJob,
   actor: string,
+  options: { now?: string; reason?: string } = {},
 ): TransitionResult<ProjectManagementConnectorJob> {
+  if (job.status === 'dead_letter' || job.status === 'blocked') {
+    const now = options.now ?? new Date(0).toISOString();
+    const item: ProjectManagementConnectorJob = {
+      ...job,
+      attempt: 1,
+      blockedReason: undefined,
+      claimedAt: undefined,
+      claimedBy: undefined,
+      deadLetteredAt: undefined,
+      lastErrorCode: undefined,
+      lastErrorMessage: undefined,
+      leaseExpiresAt: undefined,
+      nextRunAt: now,
+      previousStatus: job.status,
+      replayCount: (job.replayCount ?? 0) + 1,
+      replayReason: options.reason ?? 'manual connector replay',
+      replayedAt: now,
+      replayedBy: actor,
+      retryable: false,
+      status: 'queued',
+      updatedAt: now,
+    };
+
+    return {
+      item,
+      auditEvent: makeAuditEvent(
+        'connector.job_replayed',
+        actor,
+        job.id,
+        'ProjectManagementConnectorJob',
+        `${actor}重放连接器作业：${options.reason ?? job.blockedReason?.message ?? job.lastErrorMessage ?? '人工重放'}`,
+      ),
+    };
+  }
+
   const canRetry = job.retryable && job.attempt < job.maxAttempts;
   const item: ProjectManagementConnectorJob = {
     ...job,
