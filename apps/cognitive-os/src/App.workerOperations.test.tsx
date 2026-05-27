@@ -305,6 +305,8 @@ describe('App worker operations panel', () => {
     expect(await screen.findByText('Connector Jobs')).toBeTruthy();
     expect(screen.getByText('Jira 重放项目')).toBeTruthy();
     expect(screen.getByText('错误 Jira 字段映射缺失 assignee')).toBeTruthy();
+    expect(screen.getByText('修字段映射')).toBeTruthy();
+    expect(screen.getByText('配置错误')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 

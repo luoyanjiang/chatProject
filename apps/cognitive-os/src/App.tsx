@@ -11145,11 +11145,15 @@ function ConnectorJobsView({
                     <Badge tone={signal.retryable ? 'positive' : 'neutral'}>
                       {signal.retryable ? '可重试' : '需人工'}
                     </Badge>
+                    {signal.errorClassLabel && <Badge tone="accent">{signal.errorClassLabel}</Badge>}
+                    {signal.remediationLabel && <Badge tone="positive">{signal.remediationLabel}</Badge>}
                   </div>
                   <h3>{signal.label}</h3>
                   <p>{signal.reason}</p>
+                  {signal.remediationDetail && <p>{signal.remediationDetail}</p>}
                   <span>
                     Owner {signal.ownerRole} · 对象 {signal.affectedObjectLabel}
+                    {signal.errorCode ? ` · 错误码 ${signal.errorCode}` : ''}
                     {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
                   </span>
                 </div>
