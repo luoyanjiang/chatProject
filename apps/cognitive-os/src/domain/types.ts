@@ -1083,6 +1083,7 @@ export interface AuditEvent {
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
     | 'project_management.status_callback_received'
+    | 'project_management.status_polling_run'
     | 'enterprise.permission_allowed'
     | 'enterprise.permission_denied';
   actor: string;

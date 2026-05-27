@@ -7,7 +7,7 @@ import type { BackendResourceMutationBatchReceipt } from './domain/backendResour
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import { buildIdeaResearchDossier } from './domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
-import type { ActionItem } from './domain/types';
+import type { ActionItem, AuditEvent } from './domain/types';
 import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
 
@@ -224,6 +224,45 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('过期 Worker')).toBeTruthy();
     expect(screen.getByText('队列 4 → 3')).toBeTruthy();
     expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
+  });
+
+  it('shows Jira polling run health in project status operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const pollingRun: AuditEvent = {
+      id: 'audit-jira-status-polling-pip-idea-roi',
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      targetType: 'connector',
+      summary: 'Jira polling checked project status updates.',
+      createdAt: '2026-05-24T09:06:00.000Z',
+      metadata: {
+        failedCount: 1,
+        nextSyncAt: '2026-05-24T09:05:00.000Z',
+        projectPackageId: 'pip-idea-roi',
+      },
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        auditEvents: [pollingRun, ...snapshot.auditEvents],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('项目状态回写')).toBeTruthy();
+    expect(screen.getByText('轮询运行')).toBeTruthy();
+    expect(screen.getByText('轮询失败')).toBeTruthy();
+    expect(screen.getByText('最近轮询')).toBeTruthy();
+    expect(screen.getAllByText('1').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('2026-05-24T09:06:00.000Z')).toBeTruthy();
   });
 
   it('shows Agent Runtime research artifact summaries in operations', async () => {

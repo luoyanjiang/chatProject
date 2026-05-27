@@ -5938,6 +5938,87 @@ describe('cognitive os backend service', () => {
     expect(accepted.status).toBe(200);
   });
 
+  it('records Jira status polling runs as connector sync audit events', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T10:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T10:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-jira-polling-run', snapshot);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.sync_callback'],
+            id: 'rb-jira-polling-service',
+            principalId: 'svc-jira-poller',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-jira-polling-run',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-polling-run',
+          },
+        ],
+      },
+      projectManagementCallbackSharedSecret: 'pm-secret',
+      resourceRepository,
+      now: () => '2026-05-25T10:30:00.000Z',
+    });
+    const body = JSON.stringify({
+      actor: 'spoofed-user',
+      callbackCount: 1,
+      externalProjectId: 'COPS-1',
+      failedCount: 0,
+      lastSyncAt: '2026-05-25T09:00:00.000Z',
+      nextSyncAt: '2026-05-25T10:20:00.000Z',
+      projectPackageId: 'pip-idea-roi',
+      succeededCount: 1,
+    });
+    const timestamp = '2026-05-25T10:30:00.000Z';
+
+    const response = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-polling-run/connectors/jira/status-polling-runs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-cognitive-os-service-account-id': 'svc-jira-poller',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'pm-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string; metadata: Record<string, unknown>; targetId: string };
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-jira-polling-run', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      metadata: {
+        callbackCount: 1,
+        failedCount: 0,
+        lastSyncAt: '2026-05-25T09:00:00.000Z',
+        nextSyncAt: '2026-05-25T10:20:00.000Z',
+        projectPackageId: 'pip-idea-roi',
+        succeededCount: 1,
+      },
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['enterprise.permission_allowed', 'project_management.status_polling_run']),
+    );
+  });
+
   it('enforces enterprise service-account RBAC for project management status callbacks', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];

@@ -76,6 +76,7 @@ describe('api contract generation', () => {
       expect.arrayContaining([
         '/api/connectors/jira/validate',
         '/api/connectors/jira/projects',
+        '/api/workspaces/:workspaceId/connectors/jira/status-polling-runs',
       ]),
     );
   });

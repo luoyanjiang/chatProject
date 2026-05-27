@@ -171,6 +171,7 @@ POST /api/backend-worker/run-cycle
 POST /api/connectors/generic/projects
 POST /api/connectors/jira/validate
 POST /api/connectors/jira/projects
+POST /api/workspaces/:workspaceId/connectors/jira/status-polling-runs
 POST /api/connector-jobs/:jobId/run
 ```
 
@@ -467,7 +468,7 @@ JIRA_API_TOKEN=optional-jira-api-token
 JIRA_SOURCE_ID_FIELD=customfield_12000
 ```
 
-worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"`，把 Jira issue 状态映射为标准 `ProjectManagementStatusCallback`，再调用 Cognitive OS 的 project-management status callback 命令。CLI 输出包含 `nextSyncAt`，所有回写成功时推进到本轮最大 `occurredAt`；若存在回写失败则保持 `lastSyncAt`，方便调度器保守重试。企业模式下，`COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送，服务账号需要 `connector.sync_callback`。
+worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncAt>"`，把 Jira issue 状态映射为标准 `ProjectManagementStatusCallback`，再调用 Cognitive OS 的 project-management status callback 命令。CLI 输出包含 `nextSyncAt`，所有回写成功时推进到本轮最大 `occurredAt`；若存在回写失败则保持 `lastSyncAt`，方便调度器保守重试。企业模式下，`COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 会作为 `x-cognitive-os-service-account-id` 发送，服务账号需要 `connector.sync_callback`。每轮 polling 结束还会调用 `POST /api/workspaces/:workspaceId/connectors/jira/status-polling-runs`，带上每轮唯一的 `idempotency-key`，写入 `project_management.status_polling_run` 审计事件，记录 callback 数、成功/失败数和游标推进结果。
 
 `GET /api/workspaces/:workspaceId/worker-operations` 同时返回原始运营资源行和后端计算好的 `overview`，方便前端、运维控制台或告警系统共用同一套口径。前端在 backend 模式下会优先展示后端 `overview`，本地模式才回退到页面内实时投影。
 
@@ -486,7 +487,7 @@ worker 会执行 `project = <projectKey> AND labels in ("cognitive-os") AND upda
 
 资源写入运营口径会把每个 mutation receipt 提升为 `resourceMutationAuditTrail`，除状态、失败步骤、幂等 replay 次数外，还包含 `affectedResources`，例如 `actions:action-experiment-...` 与 `audit_events:audit-...`。验证实验加入行动队列后，`overview.validationExperimentSummary` 会按 Suggested、NeedsHuman、Running/Approved、Blocked、Completed 汇总；Playbook 调研任务进入行动队列后，`overview.researchPlaybookTaskSummary` 用同一套状态桶汇总，让运营人员能区分待调研、运行中、阻塞和已完成的 AI 调研行动。Agent Runtime 行会显示结构化产物数量和 `outputSummary`，便于从运营页快速判断执行是否产出了可复核结论。
 
-后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、`waitingForCallback`、`callbackOverdue`、工单完成度和文档同步率；同时保留项目级明细，显示外部项目、目标系统、工单/文档进度、复盘就绪状态、阻塞原因和下一步动作。阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。已同步到外部项目管理系统但超过 24 小时没有收到状态 callback 的项目，会被标记为 `waiting_for_callback`，下一步动作为催办状态回写，并把 Worker 运营健康度提升到 `attention`。
+后台运营视图会把项目状态回写聚合为 `syncedProjects`、`readyForReview`、`blockedOrFailed`、`waitingForCallback`、`callbackOverdue`、`pollingRuns`、`pollingFailures`、`latestPollingRunAt`、工单完成度和文档同步率；同时保留项目级明细，显示外部项目、目标系统、工单/文档进度、复盘就绪状态、阻塞原因和下一步动作。阻塞或失败的回写会进入统一 failure signals，由项目交接管理员处理。已同步到外部项目管理系统但超过 24 小时没有收到状态 callback 的项目，会被标记为 `waiting_for_callback`，下一步动作为催办状态回写，并把 Worker 运营健康度提升到 `attention`。
 
 `POST /api/workflow-outbox/run-batch` body：
 

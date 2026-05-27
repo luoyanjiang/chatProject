@@ -116,6 +116,14 @@ project = <projectKey> AND labels in ("cognitive-os") AND updated >= "<lastSyncA
 
 独立 worker 入口：`npm run jira-status-poll`，对应 `server/jiraStatusPollingNodeService.ts`。该 worker 从环境变量读取 Jira 连接配置、`projectPackageId`、`externalProjectId` 和 `lastSyncAt`，调用 polling 函数后把每个结果通过标准 project-management status callback 命令回写 Cognitive OS。输出里的 `nextSyncAt` 是调度器下一轮推荐游标：全部回写成功才推进，否则保持 `lastSyncAt`。企业模式下使用 `COGNITIVE_OS_JIRA_POLLING_SERVICE_ACCOUNT_ID` 发送 `x-cognitive-os-service-account-id`，该服务账号至少需要 `connector.sync_callback`。
 
+每轮 polling 结束后，worker 还会调用：
+
+```http
+POST /api/workspaces/:workspaceId/connectors/jira/status-polling-runs
+```
+
+body 为 `{ actor?, projectPackageId, externalProjectId?, lastSyncAt, nextSyncAt, callbackCount, succeededCount, failedCount }`，并建议每轮发送 `idempotency-key`，格式可使用 `jira-status-polling:{workspaceId}:{projectPackageId}:{lastSyncAt}:{nextSyncAt}:{runTimestamp}`。后端把它作为 `project_management.status_polling_run` 审计事件写入 `audit_events`，用于运营面板确认 polling worker 是否按计划运行、游标是否推进、是否存在 relay 失败。该端点和状态 callback 一样使用 `PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET` 签名，并在企业模式下要求 `connector.sync_callback`。
+
 Webhook relay 实现入口：`mapJiraIssueWebhookToProjectManagementStatusCallback()`。它读取 Jira issue payload 中的 `issue.key`、`issue.fields.status.statusCategory.name`、`issue.fields.updated` 和可选的 `fieldMap.sourceId` 字段，输出同一个 `ProjectManagementStatusCallback`；当没有 `sourceId` custom field 时，回退使用 Jira issue key 作为 `externalKey`，只适合作为人工排查兜底。
 
 字段要求：

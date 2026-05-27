@@ -92,10 +92,13 @@ export interface ProjectStatusOperationsSummary {
   blockedOrFailed: number;
   waitingForCallback: number;
   callbackOverdue: number;
+  pollingRuns: number;
+  pollingFailures: number;
   totalWorkOrders: number;
   completedWorkOrders: number;
   documentSyncRate: number;
   latestCallbackAt?: string;
+  latestPollingRunAt?: string;
 }
 
 export interface ProjectStatusOperationsEntry {
@@ -243,6 +246,9 @@ const opportunityLabelById = (opportunities: Opportunity[]) =>
 
 const projectStatusCallbackEvents = (auditEvents: AuditEvent[]) =>
   auditEvents.filter((event) => event.action === 'project_management.status_callback_received');
+
+const projectStatusPollingRunEvents = (auditEvents: AuditEvent[]) =>
+  auditEvents.filter((event) => event.action === 'project_management.status_polling_run');
 
 const hasProjectStatusReceipt = (job: ProjectManagementConnectorJob) =>
   job.receipt?.errorCode?.startsWith('PROJECT_STATUS_') ?? false;
@@ -405,6 +411,7 @@ const summarizeProjectStatusOperations = ({
   productionWorkOrders: ProductionWorkOrder[];
 }): ProjectStatusOperationsSummary => {
   const callbackEvents = projectStatusCallbackEvents(auditEvents);
+  const pollingRunEvents = projectStatusPollingRunEvents(auditEvents);
   const projectStatusJobIds = new Set(callbackEvents.map((event) => event.targetId));
   const projectStatusJobs = connectorJobs.filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds));
   const syncedJobs = projectStatusJobs.filter(
@@ -433,10 +440,17 @@ const summarizeProjectStatusOperations = ({
     ).length,
     waitingForCallback,
     callbackOverdue,
+    pollingRuns: pollingRunEvents.length,
+    pollingFailures: pollingRunEvents.filter((event) => {
+      const failedCount = event.metadata?.failedCount;
+
+      return typeof failedCount === 'number' && failedCount > 0;
+    }).length,
     totalWorkOrders: productionWorkOrders.length,
     completedWorkOrders,
     documentSyncRate,
     latestCallbackAt: callbackEvents.map((event) => event.createdAt).sort().at(-1),
+    latestPollingRunAt: pollingRunEvents.map((event) => event.createdAt).sort().at(-1),
   };
 };
 

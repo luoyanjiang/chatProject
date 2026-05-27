@@ -43,6 +43,14 @@ describe('jira status polling service', () => {
       if (url.includes('/api/workspaces/ws-project/commands/project-management-status-callback')) {
         return jsonResponse({ ok: true });
       }
+      if (url.includes('/api/workspaces/ws-project/connectors/jira/status-polling-runs')) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-jira-status-polling-pip-idea-roi',
+            action: 'project_management.status_polling_run',
+          },
+        });
+      }
 
       return jsonResponse({ error: 'unexpected url' }, 404);
     };
@@ -103,6 +111,27 @@ describe('jira status polling service', () => {
         ],
         status: 'measuring',
       },
+    });
+    const pollingRunRequest = requests.find((request) =>
+      request.url.includes('/api/workspaces/ws-project/connectors/jira/status-polling-runs'),
+    );
+    expect(pollingRunRequest!.headers.get('x-cognitive-os-service-account-id')).toBe('svc-jira-poller');
+    expect(pollingRunRequest!.headers.get('x-cognitive-os-signature')).toMatch(/^v1=[a-f0-9]{64}$/);
+    expect(pollingRunRequest!.headers.get('idempotency-key')).toBe(
+      'jira-status-polling:ws-project:pip-idea-roi:2026-05-25T09:00:00.000Z:2026-05-25T10:20:00.000Z:2026-05-25T10:30:00.000Z',
+    );
+    expect(pollingRunRequest!.body).toMatchObject({
+      actor: 'jira-polling-worker',
+      callbackCount: 1,
+      failedCount: 0,
+      lastSyncAt: '2026-05-25T09:00:00.000Z',
+      nextSyncAt: '2026-05-25T10:20:00.000Z',
+      projectPackageId: 'pip-idea-roi',
+      succeededCount: 1,
+    });
+    expect(result.pollingRunRelay).toMatchObject({
+      responseStatus: 200,
+      runUrl: 'http://127.0.0.1:4180/api/workspaces/ws-project/connectors/jira/status-polling-runs',
     });
   });
 });

@@ -10196,9 +10196,21 @@ function ConnectorJobsView({
             <span>最近回写</span>
             <strong>{operationsOverview.projectStatusSummary.latestCallbackAt ?? '暂无'}</strong>
           </div>
+          <div>
+            <span>轮询运行</span>
+            <strong>{operationsOverview.projectStatusSummary.pollingRuns}</strong>
+          </div>
+          <div>
+            <span>轮询失败</span>
+            <strong>{operationsOverview.projectStatusSummary.pollingFailures}</strong>
+          </div>
+          <div>
+            <span>最近轮询</span>
+            <strong>{operationsOverview.projectStatusSummary.latestPollingRunAt ?? '暂无'}</strong>
+          </div>
         </div>
         <div className="connector-job-meta">
-          <span>来源 Plane / Jira / 飞书 callback</span>
+          <span>来源 Plane / Jira / 飞书 callback / Jira polling</span>
           <span>就绪口径 外部项目 + 工单 + 文档</span>
           <span>处理角色 项目交接管理员</span>
         </div>

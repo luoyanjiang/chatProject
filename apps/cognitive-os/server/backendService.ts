@@ -7656,6 +7656,130 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const jiraStatusPollingRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/connectors\/jira\/status-polling-runs$/,
+      );
+      if (jiraStatusPollingRunMatch && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (projectManagementCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: projectManagementCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<Record<string, unknown>>(rawBody);
+        const projectPackageId = isRecord(body) && typeof body.projectPackageId === 'string'
+          ? body.projectPackageId
+          : undefined;
+        const lastSyncAt = isRecord(body) && typeof body.lastSyncAt === 'string' ? body.lastSyncAt : undefined;
+        const nextSyncAt = isRecord(body) && typeof body.nextSyncAt === 'string' ? body.nextSyncAt : undefined;
+        const callbackCount = isRecord(body) && typeof body.callbackCount === 'number' ? body.callbackCount : undefined;
+        const succeededCount = isRecord(body) && typeof body.succeededCount === 'number' ? body.succeededCount : undefined;
+        const failedCount = isRecord(body) && typeof body.failedCount === 'number' ? body.failedCount : undefined;
+
+        if (
+          !projectPackageId ||
+          !lastSyncAt ||
+          !nextSyncAt ||
+          callbackCount === undefined ||
+          succeededCount === undefined ||
+          failedCount === undefined
+        ) {
+          return jsonResponse(
+            {
+              error:
+                'Jira status polling run requires projectPackageId, lastSyncAt, nextSyncAt, callbackCount, succeededCount, and failedCount.',
+            },
+            400,
+          );
+        }
+
+        const workspaceId = jiraStatusPollingRunMatch[1];
+        const externalProjectId = isRecord(body) && typeof body.externalProjectId === 'string'
+          ? body.externalProjectId
+          : undefined;
+        const receivedAt = request.headers.get(knowledgeCallbackTimestampHeader) ?? now();
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `jira-status-polling:${workspaceId}:${projectPackageId}:${lastSyncAt}:${nextSyncAt}:${receivedAt}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'connector.sync_callback',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: 'jira-status-polling',
+            type: 'connector',
+          },
+          sourceRefs: [
+            `project-package:${projectPackageId}`,
+            ...(externalProjectId ? [`external-project:${externalProjectId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'jira-polling-worker',
+          options,
+          request,
+        });
+        const auditEvent: AuditEvent = {
+          action: 'project_management.status_polling_run',
+          actor,
+          createdAt: now(),
+          id: `audit-${compactResourceBatchId(idempotencyKey)}`,
+          metadata: {
+            callbackCount,
+            ...(externalProjectId ? { externalProjectId } : {}),
+            failedCount,
+            idempotencyKey,
+            lastSyncAt,
+            nextSyncAt,
+            projectPackageId,
+            succeededCount,
+          },
+          summary: `Jira status polling checked ${callbackCount} issue updates for ${projectPackageId}.`,
+          targetId: `jira-status-polling:${projectPackageId}`,
+          targetType: 'connector',
+        };
+
+        await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+        return jsonResponse({
+          auditEvent,
+        });
+      }
+
       const projectManagementStatusCallbackMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/commands\/project-management-status-callback$/,
       );
