@@ -54,6 +54,27 @@ describe('jira status polling node service entrypoint', () => {
     });
   });
 
+  it('reads Jira Cloud OAuth cloudId config from environment', () => {
+    expect(
+      readJiraStatusPollingNodeServiceConfig({
+        COGNITIVE_OS_JIRA_LAST_SYNC_AT: '2026-05-25T09:00:00.000Z',
+        COGNITIVE_OS_PM_PROJECT_PACKAGE_ID: 'pip-idea-roi',
+        COGNITIVE_OS_WORKSPACE_ID: 'ws-project',
+        JIRA_AUTH_MODE: 'oauth_app',
+        JIRA_BEARER_TOKEN: 'oauth-token',
+        JIRA_CLOUD_ID: 'cloud-123',
+        JIRA_DEPLOYMENT_KIND: 'cloud',
+        JIRA_PROJECT_KEY: 'COPS',
+      }).config,
+    ).toMatchObject({
+      authMode: 'oauth_app',
+      bearerToken: 'oauth-token',
+      cloudId: 'cloud-123',
+      deploymentKind: 'cloud',
+      projectKey: 'COPS',
+    });
+  });
+
   it('runs Jira polling from environment config', async () => {
     const requests: string[] = [];
     const fetchFn: typeof fetch = async (input) => {

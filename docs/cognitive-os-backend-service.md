@@ -54,9 +54,11 @@ ENTERPRISE_ROLE_BINDINGS_JSON='[{"id":"rb-admin","tenantId":"tenant-acme","works
 LLM_OPENAI_API_KEY=optional-openai-key
 LLM_QWEN_DASHSCOPE_API_KEY=optional-qwen-key
 JIRA_BASE_URL=https://acme.atlassian.net
+JIRA_CLOUD_ID=optional-cloud-id-for-oauth-app
 JIRA_PROJECT_KEY=COPS
 JIRA_EMAIL=ops@example.com
 JIRA_API_TOKEN=optional-jira-api-token
+JIRA_BEARER_TOKEN=optional-jira-oauth-bearer-token
 ```
 
 `BACKEND_WORKER_INTERVAL_MS` 大于 0 时，Node 服务会自动定期运行 backend worker cycle；不设置时仍可用 API 手动触发。
@@ -462,9 +464,11 @@ PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET=optional-shared-secret
 JIRA_DEPLOYMENT_KIND=cloud
 JIRA_AUTH_MODE=api_token
 JIRA_BASE_URL=https://acme.atlassian.net
+JIRA_CLOUD_ID=optional-cloud-id-for-oauth-app
 JIRA_PROJECT_KEY=COPS
 JIRA_EMAIL=ops@example.com
 JIRA_API_TOKEN=optional-jira-api-token
+JIRA_BEARER_TOKEN=optional-jira-oauth-bearer-token
 JIRA_SOURCE_ID_FIELD=customfield_12000
 ```
 

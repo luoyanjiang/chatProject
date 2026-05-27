@@ -63,6 +63,7 @@ Cognitive OS 后端会通过 `server/secretResolver.ts` 在运行时解析这些
 ## 3. API 路径
 
 - Cloud：`/rest/api/3`
+- Cloud OAuth app：`https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3`，此模式可只配置 `cloudId + bearerToken`，不要求站点 `baseUrl`。
 - Data Center：`/rest/api/2`
 
 执行前调用 createmeta 校验 project、issue type 和必填字段。Cloud 默认使用 Atlassian Document Format，Data Center 默认使用 plain/wiki text。

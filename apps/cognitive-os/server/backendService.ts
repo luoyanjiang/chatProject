@@ -4787,8 +4787,14 @@ const buildJiraConnectorReadiness = (
   const deploymentKind = config?.deploymentKind ?? 'cloud';
   const authMode = config?.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
   const missingFields: string[] = [];
+  const cloudOauthGatewayConfigured =
+    deploymentKind === 'cloud' &&
+    authMode === 'oauth_app' &&
+    (hasConfiguredValue(config?.cloudId) || hasConfiguredValue(config?.cloudIdRef));
 
-  if (!hasConfiguredValue(config?.baseUrl) && !hasConfiguredValue(config?.baseUrlRef)) missingFields.push('baseUrl');
+  if (!hasConfiguredValue(config?.baseUrl) && !hasConfiguredValue(config?.baseUrlRef) && !cloudOauthGatewayConfigured) {
+    missingFields.push('baseUrl');
+  }
   if (!hasConfiguredValue(config?.projectKey) && !hasConfiguredValue(config?.projectKeyRef)) {
     missingFields.push('projectKey');
   }
@@ -4811,6 +4817,14 @@ const buildJiraConnectorReadiness = (
   if (authMode === 'oauth_app' && !hasConfiguredValue(config?.bearerToken) && !hasConfiguredValue(config?.bearerTokenRef)) {
     missingFields.push('bearerToken');
   }
+  if (
+    deploymentKind === 'cloud' &&
+    authMode === 'oauth_app' &&
+    !hasConfiguredValue(config?.cloudId) &&
+    !hasConfiguredValue(config?.cloudIdRef)
+  ) {
+    missingFields.push('cloudId');
+  }
 
   return {
     name: 'jira_project_management_connector',
@@ -4821,6 +4835,7 @@ const buildJiraConnectorReadiness = (
         : {
             authMode,
             baseUrl: config?.baseUrl,
+            cloudIdConfigured: cloudOauthGatewayConfigured,
             deploymentKind,
             projectKey: config?.projectKey,
           },

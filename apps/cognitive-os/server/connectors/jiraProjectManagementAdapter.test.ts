@@ -129,6 +129,40 @@ describe('Jira project management adapter', () => {
     expect((requests[0].headers as Record<string, string>).authorization).toBe('Bearer pat-token');
   });
 
+  it('validates Jira Cloud OAuth app configuration through the Atlassian cloudId gateway', async () => {
+    const requests: Array<{ url: string; headers?: HeadersInit }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        headers: init?.headers,
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const validation = await validateJiraProjectManagementAdapterConfig({
+      authMode: 'oauth_app',
+      bearerToken: 'oauth-token',
+      cloudId: 'cloud-123',
+      deploymentKind: 'cloud',
+      fetchFn,
+      now: () => '2026-05-25T09:06:00.000Z',
+      projectKey: 'COPS',
+    });
+
+    expect(validation).toMatchObject({
+      checkedAt: '2026-05-25T09:06:00.000Z',
+      deploymentKind: 'cloud',
+      status: 'ready',
+      validationUrl:
+        'https://api.atlassian.com/ex/jira/cloud-123/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect((requests[0].headers as Record<string, string>).authorization).toBe('Bearer oauth-token');
+  });
+
   it('fails validation when Jira createmeta does not expose configured custom fields', async () => {
     const validation = await validateJiraProjectManagementAdapterConfig({
       apiToken: 'jira-token',

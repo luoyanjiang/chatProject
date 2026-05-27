@@ -346,6 +346,38 @@ describe('cognitive os backend service', () => {
     expect(serialized).not.toContain('plane-secret-key');
   });
 
+  it('treats Jira Cloud OAuth cloudId configuration as readiness-ready without baseUrl', async () => {
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        authMode: 'oauth_app',
+        bearerToken: 'oauth-secret-token',
+        cloudId: 'cloud-123',
+        deploymentKind: 'cloud',
+        projectKey: 'COPS',
+      },
+    });
+
+    const readiness = await service.handle(jsonRequest('/api/readiness'));
+    const body = await readJson<{
+      checks: Array<{ name: string; status: string; detail?: Record<string, unknown> }>;
+    }>(readiness);
+
+    expect(body.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          detail: expect.objectContaining({
+            authMode: 'oauth_app',
+            cloudIdConfigured: true,
+            deploymentKind: 'cloud',
+          }),
+          name: 'jira_project_management_connector',
+          status: 'configured',
+        }),
+      ]),
+    );
+    expect(JSON.stringify(body)).not.toContain('oauth-secret-token');
+  });
+
   it('guards backend resource catalog as an audit endpoint in enterprise mode', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

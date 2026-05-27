@@ -24,6 +24,7 @@ export interface CognitiveOsNodeServerOptions {
   jiraAuthMode?: 'api_token' | 'oauth_app' | 'pat';
   jiraBaseUrl?: string;
   jiraBearerToken?: string;
+  jiraCloudId?: string;
   jiraDeploymentKind?: 'cloud' | 'data_center';
   jiraEmail?: string;
   jiraPersonalAccessToken?: string;
@@ -131,6 +132,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     authMode: options.jiraAuthMode ?? (process.env.JIRA_AUTH_MODE as 'api_token' | 'oauth_app' | 'pat' | undefined),
     baseUrl: options.jiraBaseUrl ?? process.env.JIRA_BASE_URL,
     bearerToken: options.jiraBearerToken ?? process.env.JIRA_BEARER_TOKEN,
+    cloudId: options.jiraCloudId ?? process.env.JIRA_CLOUD_ID,
     deploymentKind:
       options.jiraDeploymentKind ?? (process.env.JIRA_DEPLOYMENT_KIND as 'cloud' | 'data_center' | undefined),
     email: options.jiraEmail ?? process.env.JIRA_EMAIL,

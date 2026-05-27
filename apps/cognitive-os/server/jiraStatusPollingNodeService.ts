@@ -35,6 +35,7 @@ const readJiraConfig = (env: Record<string, string | undefined>): JiraProjectMan
     ...(readDeploymentKind(env.JIRA_DEPLOYMENT_KIND) ? { deploymentKind: readDeploymentKind(env.JIRA_DEPLOYMENT_KIND) } : {}),
     ...(readAuthMode(env.JIRA_AUTH_MODE) ? { authMode: readAuthMode(env.JIRA_AUTH_MODE) } : {}),
     ...(env.JIRA_BASE_URL ? { baseUrl: env.JIRA_BASE_URL } : {}),
+    ...(env.JIRA_CLOUD_ID ? { cloudId: env.JIRA_CLOUD_ID } : {}),
     ...(env.JIRA_PROJECT_KEY ? { projectKey: env.JIRA_PROJECT_KEY } : {}),
     ...(env.JIRA_EMAIL ? { email: env.JIRA_EMAIL } : {}),
     ...(env.JIRA_API_TOKEN ? { apiToken: env.JIRA_API_TOKEN } : {}),

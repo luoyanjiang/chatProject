@@ -116,8 +116,15 @@ const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-'
 const apiVersionForDeployment = (deploymentKind: JiraDeploymentKind) =>
   deploymentKind === 'cloud' ? '3' : '2';
 
-const jiraApiBaseUrl = (config: JiraProjectManagementAdapterConfig) =>
-  `${trimTrailingSlash(config.baseUrl!)}/rest/api/${apiVersionForDeployment(config.deploymentKind ?? 'cloud')}`;
+const jiraApiBaseUrl = (config: JiraProjectManagementAdapterConfig) => {
+  const deploymentKind = config.deploymentKind ?? 'cloud';
+
+  if (deploymentKind === 'cloud' && config.authMode === 'oauth_app' && config.cloudId) {
+    return `https://api.atlassian.com/ex/jira/${encodeURIComponent(config.cloudId)}/rest/api/3`;
+  }
+
+  return `${trimTrailingSlash(config.baseUrl!)}/rest/api/${apiVersionForDeployment(deploymentKind)}`;
+};
 
 const jiraCreatemetaUrl = (config: JiraProjectManagementAdapterConfig) =>
   `${jiraApiBaseUrl(config)}/issue/createmeta?projectKeys=${encodeURIComponent(
@@ -132,7 +139,9 @@ const missingJiraConfigFields = (config: JiraProjectManagementAdapterConfig) => 
   const deploymentKind = config.deploymentKind ?? 'cloud';
   const authMode = config.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
 
-  if (!config.baseUrl) missing.push('baseUrl');
+  if (!config.baseUrl && !(deploymentKind === 'cloud' && authMode === 'oauth_app' && config.cloudId)) {
+    missing.push('baseUrl');
+  }
   if (!config.projectKey) missing.push('projectKey');
   if (!config.deploymentKind) missing.push('deploymentKind');
   if (!config.authMode) missing.push('authMode');
@@ -148,6 +157,10 @@ const missingJiraConfigFields = (config: JiraProjectManagementAdapterConfig) => 
 
   if (authMode === 'oauth_app' && !config.bearerToken) {
     missing.push('bearerToken');
+  }
+
+  if (deploymentKind === 'cloud' && authMode === 'oauth_app' && !config.cloudId) {
+    missing.push('cloudId');
   }
 
   return missing;
