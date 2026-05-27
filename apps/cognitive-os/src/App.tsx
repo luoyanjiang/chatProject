@@ -10132,6 +10132,14 @@ function ConnectorJobsView({
             <span>待派发</span>
             <strong>{externalScannerOperations.pendingJobCount}</strong>
           </div>
+          <div>
+            <span>合规阻断</span>
+            <strong>{externalScannerOperations.blockedSourceCount}</strong>
+          </div>
+          <div>
+            <span>需法务复核</span>
+            <strong>{externalScannerOperations.legalReviewSourceCount}</strong>
+          </div>
         </div>
         <div className="failure-signal-list">
           {externalScannerOperations.recommendedActions.map((action) => (

@@ -11,6 +11,8 @@ export interface ExternalScannerOperationsOverview {
   sourceCount: number;
   enabledSourceCount: number;
   healthySourceCount: number;
+  blockedSourceCount: number;
+  legalReviewSourceCount: number;
   signalCount: number;
   pendingJobCount: number;
   failedJobCount: number;
@@ -40,6 +42,13 @@ const hoursBetween = (from: string | undefined, to: string) => {
 };
 
 const runTimestamp = (run: ExternalInformationScanRun) => run.completedAt ?? run.receivedAt ?? run.startedAt;
+
+const sourceIsBlocked = (source: ExternalInformationSource) =>
+  source.sourcePolicyGate === 'blocked' || source.robotsStatus === 'disallowed';
+
+const sourceRequiresLegalReview = (source: ExternalInformationSource) =>
+  !sourceIsBlocked(source) &&
+  (source.sourcePolicyGate === 'requires_legal_review' || source.robotsStatus === 'unknown');
 
 const latestRunBySource = (runs: ExternalInformationScanRun[]) => {
   const entries = new Map<string, ExternalInformationScanRun>();
@@ -86,6 +95,8 @@ export function buildExternalScannerOperationsOverview({
   const failedRunCount = runs.filter((run) => run.status === 'failed').length;
   const failedJobCount = jobs.filter((job) => job.status === 'failed').length;
   const pendingJobCount = jobs.filter((job) => job.status === 'queued' || job.status === 'dispatched').length;
+  const blockedSourceCount = enabledSources.filter(sourceIsBlocked).length;
+  const legalReviewSourceCount = enabledSources.filter(sourceRequiresLegalReview).length;
   const latestRunAt = runs
     .map(runTimestamp)
     .filter((value): value is string => typeof value === 'string')
@@ -105,6 +116,12 @@ export function buildExternalScannerOperationsOverview({
   if (staleSources.length > 0) {
     recommendedActions.push(`复核 ${staleSources.length} 个过期信息源的 cadence、权限和抓取入口。`);
   }
+  if (blockedSourceCount > 0) {
+    recommendedActions.push(`处理 ${blockedSourceCount} 个 blocked 信息源，确认授权、robots 和内容许可后再启用扫描。`);
+  }
+  if (legalReviewSourceCount > 0) {
+    recommendedActions.push(`推进 ${legalReviewSourceCount} 个需要法务复核的信息源，复核前只允许 metadata-only 处理。`);
+  }
   if (recommendedActions.length === 0) {
     recommendedActions.push('外部扫描运行正常，等待下一轮信号进入频道每日洞察。');
   }
@@ -112,7 +129,11 @@ export function buildExternalScannerOperationsOverview({
   const health: ExternalScannerOperationsHealth =
     enabledSources.length > 0 && healthySourceCount === 0
       ? 'critical'
-      : failedRunCount > 0 || failedJobCount > 0 || staleSources.length > 0
+      : failedRunCount > 0 ||
+          failedJobCount > 0 ||
+          staleSources.length > 0 ||
+          blockedSourceCount > 0 ||
+          legalReviewSourceCount > 0
         ? 'attention'
         : 'healthy';
 
@@ -121,6 +142,8 @@ export function buildExternalScannerOperationsOverview({
     sourceCount: sources.length,
     enabledSourceCount: enabledSources.length,
     healthySourceCount,
+    blockedSourceCount,
+    legalReviewSourceCount,
     signalCount: runs.reduce((total, run) => total + run.signalCount, 0),
     pendingJobCount,
     failedJobCount,

@@ -265,6 +265,48 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('2026-05-24T09:06:00.000Z')).toBeTruthy();
   });
 
+  it('shows external scanner compliance gates in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        externalInformationSources: [
+          ...snapshot.externalInformationSources,
+          {
+            ...snapshot.externalInformationSources[0],
+            id: 'source-legal-review',
+            name: '需要法务复核的信息源',
+            robotsStatus: 'unknown',
+            sourcePolicyGate: 'requires_legal_review',
+            sourcePolicyReason: '公开来源但存在个人信息风险',
+          },
+          {
+            ...snapshot.externalInformationSources[0],
+            id: 'source-blocked',
+            name: '禁止抓取的信息源',
+            robotsStatus: 'disallowed',
+            sourcePolicyGate: 'blocked',
+            sourcePolicyReason: 'robots disallowed',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('External Scanner Service')).toBeTruthy();
+    expect(screen.getByText('合规阻断')).toBeTruthy();
+    expect(screen.getByText('需法务复核')).toBeTruthy();
+    expect(screen.getByText('处理 1 个 blocked 信息源，确认授权、robots 和内容许可后再启用扫描。')).toBeTruthy();
+    expect(screen.getByText('推进 1 个需要法务复核的信息源，复核前只允许 metadata-only 处理。')).toBeTruthy();
+  });
+
   it('shows Agent Runtime research artifact summaries in operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
