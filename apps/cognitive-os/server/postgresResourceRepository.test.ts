@@ -54,6 +54,7 @@ describe('Postgres resource repository', () => {
       '008_role_binding_status',
       '009_connector_job_claim_indexes',
       '010_connector_worker_runs',
+      '011_workflow_outbox_worker_run_operational_counts',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -79,6 +80,9 @@ describe('Postgres resource repository', () => {
     expect(migrations[9].sql).toContain('CREATE TABLE IF NOT EXISTS connector_worker_runs');
     expect(migrations[9].sql).toContain('connector_worker_runs_workspace_heartbeat_idx');
     expect(migrations[9].sql).toContain('connector_worker_runs_tenant_workspace_isolation');
+    expect(migrations[10].sql).toContain('ALTER TABLE workflow_outbox_worker_runs');
+    expect(migrations[10].sql).toContain('ADD COLUMN IF NOT EXISTS claimed_count integer');
+    expect(migrations[10].sql).toContain('workflow_outbox_worker_runs_workspace_status_idx');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -101,13 +105,14 @@ describe('Postgres resource repository', () => {
         '008_role_binding_status',
         '009_connector_job_claim_indexes',
         '010_connector_worker_runs',
+        '011_workflow_outbox_worker_run_operational_counts',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(9);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(9);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(10);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(10);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -117,7 +122,8 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS status text'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_connector_job_claim_idx'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_worker_runs'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(9);
+    expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS claimed_count integer'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(10);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
@@ -175,7 +181,9 @@ describe('Postgres resource repository', () => {
       id: 'worker-run-1',
       auditTrail: [],
       blockedCount: 0,
+      claimedCount: 2,
       completedAt: '2026-05-25T13:02:00.000Z',
+      deadLetterCount: 0,
       failedCount: 0,
       heartbeatAt: '2026-05-25T13:01:00.000Z',
       itemResults: [],
@@ -183,6 +191,7 @@ describe('Postgres resource repository', () => {
       processedCount: 2,
       queueDepthAtEnd: 0,
       queueDepthAtStart: 2,
+      retryScheduledCount: 0,
       startedAt: '2026-05-25T13:00:00.000Z',
       status: 'completed',
       succeededCount: 2,
@@ -206,6 +215,15 @@ describe('Postgres resource repository', () => {
       'worker-run-1',
       'outbox-worker-a',
       'completed',
+      2,
+      2,
+      2,
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
       '2026-05-25T13:01:00.000Z',
       '2026-05-25T13:06:00.000Z',
       run,

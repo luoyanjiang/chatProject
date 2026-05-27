@@ -118,10 +118,13 @@ export interface WorkflowOutboxWorkerRun {
   completedAt: string;
   queueDepthAtStart?: number;
   queueDepthAtEnd?: number;
+  claimedCount?: number;
   processedCount: number;
   succeededCount: number;
   failedCount: number;
   blockedCount: number;
+  deadLetterCount?: number;
+  retryScheduledCount?: number;
   itemResults: WorkflowOutboxWorkerItemResult[];
   auditTrail: WorkflowOutboxWorkerAuditEntry[];
 }
@@ -634,6 +637,8 @@ export function runWorkflowOutboxWorkerBatch(
   const itemResults: WorkflowOutboxWorkerItemResult[] = [];
   const auditTrail: WorkflowOutboxWorkerAuditEntry[] = [];
   const processedIdempotencyKeys = new Set<string>();
+  const claimedCount = items.filter((item) => item.status === 'queued').length;
+  const queueDepthAtStart = items.filter((item) => item.status !== 'succeeded' && item.status !== 'dead_letter').length;
   const appendAudit = (
     eventType: WorkflowOutboxWorkerAuditEventType,
     message: string,
@@ -718,6 +723,13 @@ export function runWorkflowOutboxWorkerBatch(
   const succeededCount = itemResults.filter((item) => item.status === 'succeeded').length;
   const failedCount = itemResults.filter((item) => item.status === 'failed').length;
   const blockedCount = itemResults.filter((item) => item.status === 'blocked').length;
+  const processedItemIds = new Set(itemResults.map((item) => item.outboxItemId));
+  const processedItems = nextItems.filter((item) => processedItemIds.has(item.id));
+  const deadLetterCount = processedItems.filter((item) => item.status === 'dead_letter').length;
+  const retryScheduledCount = processedItems.filter(
+    (item) => item.status === 'failed' && typeof item.nextAttemptAt === 'string',
+  ).length;
+  const queueDepthAtEnd = nextItems.filter((item) => item.status !== 'succeeded' && item.status !== 'dead_letter').length;
   const status: WorkflowOutboxWorkerRunStatus =
     itemResults.length === 0
       ? 'idle'
@@ -733,10 +745,15 @@ export function runWorkflowOutboxWorkerBatch(
     triggeredBy: actor,
     startedAt: now,
     completedAt: now,
+    claimedCount,
+    queueDepthAtStart,
+    queueDepthAtEnd,
     processedCount: itemResults.length,
     succeededCount,
     failedCount,
     blockedCount,
+    deadLetterCount,
+    retryScheduledCount,
     itemResults,
     auditTrail,
   };

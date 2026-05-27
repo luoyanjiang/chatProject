@@ -314,10 +314,15 @@ describe('workflow outbox', () => {
     expect(batch.run).toMatchObject({
       id: 'worker-run-2026-05-21T08-05-00-000Z',
       status: 'completed_with_errors',
+      claimedCount: 2,
       processedCount: 2,
       succeededCount: 1,
       failedCount: 1,
       blockedCount: 0,
+      deadLetterCount: 0,
+      retryScheduledCount: 1,
+      queueDepthAtStart: 2,
+      queueDepthAtEnd: 1,
       startedAt: '2026-05-21T08:05:00.000Z',
       completedAt: '2026-05-21T08:05:00.000Z',
     });
@@ -398,9 +403,14 @@ describe('workflow outbox', () => {
     });
     expect(batch.run).toMatchObject({
       status: 'blocked',
+      claimedCount: 2,
       processedCount: 2,
       succeededCount: 1,
       blockedCount: 1,
+      deadLetterCount: 0,
+      retryScheduledCount: 0,
+      queueDepthAtStart: 2,
+      queueDepthAtEnd: 1,
     });
     expect(batch.run.itemResults).toEqual([
       {
@@ -433,5 +443,75 @@ describe('workflow outbox', () => {
       'item_blocked',
       'batch_completed',
     ]);
+  });
+
+  it('records retry scheduled and dead-letter counts for exhausted worker failures', () => {
+    const retryable = createKnowledgeSyncOutboxItem(
+      {
+        blocks: [],
+        createdAt: '2026-05-21T08:00:00.000Z',
+        id: 'knowledge-packet-retryable',
+        permission: {
+          adminRole: 'channel_admin',
+          requiresAdminApproval: true,
+          visibility: 'channel_members',
+        },
+        reviewStatus: 'approved_for_sync',
+        sensitivity: 'internal',
+        sourceChannelId: 'channel-sales',
+        sourceChannelName: '中型客户转化',
+        summaryUpdatedAt: '2026-05-21T08:00:00.000Z',
+        targetKnowledgeBase: 'external-knowledge-base',
+        traceability: {
+          diffIds: [],
+          ideaIds: [],
+          knowledgeCandidateIds: [],
+          messageIds: [],
+          topicIds: [],
+        },
+        vectorHints: {
+          entities: [],
+          relationships: [],
+          retrievalScenarios: [],
+          topics: [],
+        },
+      },
+      '2026-05-21T08:00:00.000Z',
+    );
+    const exhausted = {
+      ...retryable,
+      id: 'outbox-knowledge-sync-exhausted',
+      idempotencyKey: `${retryable.idempotencyKey}:exhausted`,
+      sourceId: 'knowledge-packet-exhausted',
+      attempts: 2,
+      maxAttempts: 3,
+    };
+
+    const batch = runWorkflowOutboxWorkerBatch([retryable, exhausted], {
+      defaultOutcome: 'fail',
+      now: '2026-05-21T08:05:00.000Z',
+      triggeredBy: 'outbox-worker-pg',
+    });
+
+    expect(batch.run).toMatchObject({
+      claimedCount: 2,
+      deadLetterCount: 1,
+      failedCount: 2,
+      queueDepthAtEnd: 1,
+      queueDepthAtStart: 2,
+      retryScheduledCount: 1,
+      status: 'completed_with_errors',
+      triggeredBy: 'outbox-worker-pg',
+    });
+    expect(batch.items.find((item) => item.id === retryable.id)).toMatchObject({
+      attempts: 1,
+      nextAttemptAt: '2026-05-21T08:10:00.000Z',
+      status: 'failed',
+    });
+    expect(batch.items.find((item) => item.id === exhausted.id)).toMatchObject({
+      attempts: 3,
+      deadLetteredAt: '2026-05-21T08:05:00.000Z',
+      status: 'dead_letter',
+    });
   });
 });

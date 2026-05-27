@@ -82,6 +82,44 @@ const asQueuedForExecution = (item: WorkflowOutboxItem): WorkflowOutboxItem => (
 const addSeconds = (isoString: string, seconds: number) =>
   new Date(Date.parse(isoString) + seconds * 1000).toISOString();
 
+const parsePostgresCount = (value: unknown) => {
+  if (typeof value === 'number') {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number.parseInt(value, 10);
+
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  return 0;
+};
+
+const countPostgresWorkflowOutboxOpenItems = async ({
+  client,
+  tenantId,
+  workspaceId,
+}: {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+}) => {
+  const result = await client.query<{ open_count: string | number }>(
+    `
+SELECT COUNT(*)::int AS open_count
+FROM resource_rows
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = 'workflow_outbox_items'
+  AND COALESCE(row_data->>'status', '') NOT IN ('succeeded', 'dead_letter')
+    `.trim(),
+    [tenantId, workspaceId],
+  );
+
+  return parsePostgresCount(result.rows[0]?.open_count);
+};
+
 export async function runPostgresWorkflowOutboxWorkerBatch({
   client,
   defaultOutcome,
@@ -136,12 +174,24 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
     persistedItems.push(persisted);
   }
 
+  const queueDepthAtEnd = await countPostgresWorkflowOutboxOpenItems({
+    client,
+    tenantId,
+    workspaceId,
+  });
+  const retryScheduledCount = persistedItems.filter(
+    (item) => item.status === 'failed' && typeof item.nextAttemptAt === 'string',
+  ).length;
+  const deadLetterCount = persistedItems.filter((item) => item.status === 'dead_letter').length;
   const runWithDeploymentMetadata: WorkflowOutboxWorkerRun = {
     ...batch.run,
+    claimedCount: claimedItems.length,
+    deadLetterCount,
     heartbeatAt: now,
     leaseExpiresAt: addSeconds(now, leaseSeconds),
-    queueDepthAtEnd: 0,
+    queueDepthAtEnd,
     queueDepthAtStart: claimedItems.length,
+    retryScheduledCount,
     workerId,
   };
   const persistedRun = await persistPostgresResourceRow<WorkflowOutboxWorkerRun>({

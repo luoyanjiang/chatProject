@@ -51,16 +51,19 @@ describe('production metrics', () => {
       id: 'worker-run-stale',
       auditTrail: [],
       blockedCount: 0,
+      claimedCount: 2,
       completedAt: '2026-05-25T11:40:00.000Z',
-      failedCount: 0,
+      deadLetterCount: 1,
+      failedCount: 1,
       heartbeatAt: '2026-05-25T11:40:00.000Z',
       itemResults: [],
       leaseExpiresAt: '2026-05-25T11:45:00.000Z',
       processedCount: 0,
       queueDepthAtEnd: 2,
       queueDepthAtStart: 3,
+      retryScheduledCount: 1,
       startedAt: '2026-05-25T11:40:00.000Z',
-      status: 'idle',
+      status: 'completed_with_errors',
       succeededCount: 0,
       triggeredBy: 'outbox-worker-a',
       workerId: 'outbox-worker-a',
@@ -155,6 +158,9 @@ describe('production metrics', () => {
     expect(metrics).toContain('cognitive_os_connector_job_dead_letters{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_worker_active_leases{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_retry_scheduled{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_latest_queue_depth{tenant_id="tenant-acme",workspace_id="ws-prod"} 2');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');

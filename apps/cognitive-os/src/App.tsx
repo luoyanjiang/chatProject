@@ -10588,6 +10588,14 @@ function ConnectorJobsView({
             <strong>{operationsOverview.workflowWorkerDeployment.activeLeaseCount}</strong>
           </div>
           <div>
+            <span>Outbox 异常批次</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.failedRunCount}</strong>
+          </div>
+          <div>
+            <span>本轮重试安排</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.retryScheduledCount}</strong>
+          </div>
+          <div>
             <span>Connector Worker</span>
             <strong>{operationsOverview.connectorWorkerDeployment.latestWorkerId ?? '无'}</strong>
           </div>
@@ -11449,10 +11457,13 @@ function ConnectorJobsView({
                     </Badge>
                   </div>
                   <div className="connector-job-meta">
+                    <span>Claim {run.claimedCount ?? run.processedCount}</span>
                     <span>处理 {run.processedCount}</span>
                     <span>成功 {run.succeededCount}</span>
                     <span>失败 {run.failedCount}</span>
                     <span>阻塞 {run.blockedCount}</span>
+                    <span>死信 {run.deadLetterCount ?? 0}</span>
+                    <span>重试安排 {run.retryScheduledCount ?? 0}</span>
                     <span>Worker {run.workerId ?? run.triggeredBy}</span>
                     <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
                     <span>Lease {run.leaseExpiresAt ?? '无'}</span>

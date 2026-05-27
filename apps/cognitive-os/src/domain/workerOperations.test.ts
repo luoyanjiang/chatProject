@@ -213,11 +213,13 @@ describe('worker operations overview', () => {
     expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
     expect(overview.workflowWorkerDeployment).toMatchObject({
       deadLetterCount: 1,
+      failedRunCount: 0,
       health: 'critical',
       latestHeartbeatAt: '2026-05-21T11:50:00.000Z',
       latestWorkerId: 'outbox-worker-a',
       queueDepth: 3,
       retryCount: 1,
+      retryScheduledCount: 0,
       staleWorkerCount: 1,
     });
     expect(overview.connectorWorkerDeployment).toMatchObject({

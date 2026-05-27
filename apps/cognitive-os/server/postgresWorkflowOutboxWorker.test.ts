@@ -76,6 +76,7 @@ describe('Postgres workflow outbox worker', () => {
       [],
       [{ row_data: failurePersisted }],
       [],
+      [{ open_count: '4' }],
       [],
       [],
     );
@@ -95,11 +96,14 @@ describe('Postgres workflow outbox worker', () => {
     expect(result.processedCount).toBe(2);
     expect(result.run).toMatchObject({
       failedCount: 1,
+      claimedCount: 2,
+      deadLetterCount: 0,
       heartbeatAt: now,
       id: 'worker-run-2026-05-25T13-05-00-000Z',
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
-      queueDepthAtEnd: 0,
+      queueDepthAtEnd: 4,
       queueDepthAtStart: 2,
+      retryScheduledCount: 1,
       succeededCount: 1,
       triggeredBy: 'worker-pg',
       workerId: 'worker-pg',
@@ -157,6 +161,7 @@ describe('Postgres workflow outbox worker', () => {
       failedCount: 1,
       heartbeatAt: now,
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+      retryScheduledCount: 1,
       queueDepthAtStart: 2,
       workerId: 'worker-pg',
     });

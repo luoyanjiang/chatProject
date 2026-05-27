@@ -122,11 +122,13 @@ export interface ProjectStatusOperationsEntry {
 export interface WorkflowWorkerDeploymentSummary {
   activeLeaseCount: number;
   deadLetterCount: number;
+  failedRunCount: number;
   health: WorkerOperationsHealth;
   latestHeartbeatAt?: string;
   latestWorkerId?: string;
   queueDepth: number;
   retryCount: number;
+  retryScheduledCount: number;
   staleWorkerCount: number;
 }
 
@@ -903,16 +905,27 @@ const buildWorkflowWorkerDeploymentSummary = ({
   const activeLeaseCount = workflowOutboxWorkerRuns.filter(
     (run) => !!run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(now),
   ).length;
+  const failedRunCount = workflowOutboxWorkerRuns.filter(
+    (run) =>
+      run.status === 'completed_with_errors' ||
+      run.status === 'blocked' ||
+      run.failedCount > 0 ||
+      run.blockedCount > 0 ||
+      (run.deadLetterCount ?? 0) > 0,
+  ).length;
+  const retryScheduledCount = workflowOutboxWorkerRuns.reduce((sum, run) => sum + (run.retryScheduledCount ?? 0), 0);
   const queueDepth = workflowOutboxItems.filter((item) => item.status !== 'succeeded').length;
 
   return {
     activeLeaseCount,
     deadLetterCount,
+    failedRunCount,
     health: staleWorkerCount > 0 && health === 'healthy' ? 'attention' : health,
     latestHeartbeatAt,
     latestWorkerId: latestRun?.workerId ?? latestRun?.triggeredBy,
     queueDepth,
     retryCount,
+    retryScheduledCount,
     staleWorkerCount,
   };
 };
