@@ -25,7 +25,9 @@ describe('worker operations deployment artifacts', () => {
 
     expect(packageJson.scripts['worker:outbox:postgres:loop']).toBe('tsx server/postgresWorkflowOutboxWorkerLoop.ts');
     expect(packageJson.scripts['worker:connector:postgres:loop']).toBe('tsx server/postgresConnectorWorkerLoop.ts');
+    expect(packageJson.scripts['db:release']).toBe('tsx server/postgresReleaseNodeService.ts');
     expect(runbook).toContain('GET /api/workspaces/:workspaceId/worker-health');
+    expect(runbook).toContain('npm run db:release');
     expect(runbook).toContain('npm run worker:outbox:postgres:loop');
     expect(runbook).toContain('npm run worker:connector:postgres:loop');
     expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
@@ -40,10 +42,13 @@ describe('worker operations deployment artifacts', () => {
     const envExample = readText('../.env.production.example');
 
     expect(compose).toContain('api:');
+    expect(compose).toContain('db-release:');
     expect(compose).toContain('outbox-worker:');
     expect(compose).toContain('connector-worker:');
     expect(compose).toContain('postgres:');
     expect(compose).toContain('prometheus:');
+    expect(compose).toContain('npm run db:release');
+    expect(compose).toContain('condition: service_completed_successfully');
     expect(compose).toContain('npm run worker:outbox:postgres:loop');
     expect(compose).toContain('npm run worker:connector:postgres:loop');
     expect(compose).toContain('/api/health');

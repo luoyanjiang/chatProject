@@ -14,6 +14,7 @@
     "pm-status-callback": "tsx server/projectManagementStatusCallbackNodeService.ts",
     "db:migrations:plan": "tsx server/postgresMigrationNodeService.ts plan",
     "db:migrate": "tsx server/postgresMigrationNodeService.ts apply",
+    "db:release": "tsx server/postgresReleaseNodeService.ts",
     "db:seed:demo": "tsx server/postgresMigrationNodeService.ts seed-demo",
     "worker:outbox:postgres": "tsx server/postgresWorkflowOutboxWorker.ts",
     "worker:outbox:postgres:loop": "tsx server/postgresWorkflowOutboxWorkerLoop.ts",
