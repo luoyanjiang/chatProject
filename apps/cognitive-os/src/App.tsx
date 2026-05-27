@@ -137,6 +137,10 @@ import {
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
+  applyConnectorRemediationAction,
+  type ConnectorRemediationActionOptions,
+} from './domain/connectorRemediation';
+import {
   dryRunAgentModelRoute,
   summarizeAgentModelProviderCatalog,
   type AgentModelDryRunResult,
@@ -315,6 +319,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelWorkspace,
   CognitiveDiff,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   ExternalInformationScanDigest,
   ExternalInformationScanRun,
@@ -725,6 +730,9 @@ function App() {
     useState<Record<string, ProjectManagementConnectorJob>>(initialSnapshot.connectorJobs);
   const [connectorRequests, setConnectorRequests] =
     useState<Record<string, ProjectManagementConnectorRequest>>(initialSnapshot.connectorRequests);
+  const [connectorRemediationRecords, setConnectorRemediationRecords] = useState<ConnectorRemediationRecord[]>(
+    initialSnapshot.connectorRemediationRecords,
+  );
   const [agentModelProviders, setAgentModelProviders] = useState<AgentModelProviderCatalogItem[]>(
     initialSnapshot.agentModelProviders,
   );
@@ -808,6 +816,7 @@ function App() {
       setConnectorConfigs(snapshot.connectorConfigs);
       setConnectorJobs(snapshot.connectorJobs);
       setConnectorRequests(snapshot.connectorRequests);
+      setConnectorRemediationRecords(snapshot.connectorRemediationRecords);
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
       setServiceCredentials(snapshot.serviceCredentials);
@@ -966,6 +975,7 @@ function App() {
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      connectorRemediationRecords,
       agentModelProviders,
       agentModelRoutes,
       serviceCredentials,
@@ -1000,6 +1010,7 @@ function App() {
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    connectorRemediationRecords,
     connectorWorkerRuns,
     backendWorkerCycles,
     backendResourceMutationReceipts,
@@ -1420,6 +1431,7 @@ function App() {
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      connectorRemediationRecords,
       agentModelProviders,
       agentModelRoutes,
       serviceCredentials,
@@ -4080,6 +4092,31 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleConnectorRemediationAction = (
+    jobId: string,
+    mode: ConnectorRemediationActionOptions['mode'],
+    reason?: string,
+  ) => {
+    const jobEntry = Object.entries(connectorJobs).find(([, job]) => job.id === jobId);
+    if (!jobEntry) {
+      return;
+    }
+
+    const [jobKey, job] = jobEntry;
+    const result = applyConnectorRemediationAction(job, {
+      actor: 'operations-admin',
+      mode,
+      now: new Date().toISOString(),
+      reason: reason ?? job.lastErrorMessage ?? job.lastErrorCode ?? '连接器故障处置',
+    });
+
+    setConnectorRemediationRecords((current) => [result.record, ...current].slice(0, 12));
+    if (result.job) {
+      setConnectorJobs((current) => ({ ...current, [jobKey]: result.job! }));
+    }
+    setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
+  };
+
   const handleReceiveProjectManagementStatusCallback = () => {
     const now = new Date().toISOString();
     const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -4364,6 +4401,7 @@ function App() {
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
@@ -4840,6 +4878,7 @@ function App() {
             auditEvents={auditEvents}
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
+            connectorRemediationRecords={connectorRemediationRecords}
             definitions={connectorDefinitions}
             operationsOverview={effectiveWorkerOperationsOverview}
             externalScannerOperations={externalScannerOperationsOverview}
@@ -4854,6 +4893,7 @@ function App() {
             connectorWorkerRuns={connectorWorkerRuns}
             backendResourceCatalog={backendResourceCatalog}
             onDecideGovernanceApproval={handleGovernanceApprovalDecision}
+            onConnectorRemediationAction={handleConnectorRemediationAction}
             onFailJob={handleFailConnectorJob}
             onMarkConfigured={handleMarkConnectorConfigured}
             onOpenProjectReview={(ideaId) => {
@@ -10376,6 +10416,7 @@ function ConnectorJobsView({
   backendResourceCatalog,
   backendWorkerCycles,
   configs,
+  connectorRemediationRecords,
   definitions,
   externalScannerOperations,
   innovationOperationsSource,
@@ -10389,6 +10430,7 @@ function ConnectorJobsView({
   workflowOutboxSummary,
   workflowOutboxWorkerRuns,
   onDecideGovernanceApproval,
+  onConnectorRemediationAction,
   onFailJob,
   onMarkConfigured,
   onOpenProjectReview,
@@ -10412,6 +10454,7 @@ function ConnectorJobsView({
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorWorkerRuns: ConnectorWorkerRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
+  connectorRemediationRecords: ConnectorRemediationRecord[];
   definitions: ProjectManagementConnectorDefinition[];
   externalScannerOperations: ExternalScannerOperationsOverview;
   innovationOperationsSource: 'backend' | 'local';
@@ -10427,6 +10470,11 @@ function ConnectorJobsView({
     itemId: string,
     decision: GovernanceApprovalDecision,
     rejectionReason?: string,
+  ) => void;
+  onConnectorRemediationAction: (
+    jobId: string,
+    mode: ConnectorRemediationActionOptions['mode'],
+    reason?: string,
   ) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
@@ -10488,6 +10536,7 @@ function ConnectorJobsView({
       ].includes(event.action),
     )
     .slice(0, 6);
+  const recentConnectorRemediationRecords = connectorRemediationRecords.slice(0, 5);
 
   const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
     setSelectedApprovalId(approvalId);
@@ -11157,8 +11206,73 @@ function ConnectorJobsView({
                     {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
                   </span>
                 </div>
+                {signal.source === 'connector_job' && (
+                  <div className="workflow-actions connector-job-actions">
+                    <button
+                      className="ghost-action"
+                      onClick={() =>
+                        onConnectorRemediationAction(signal.id, 'start', signal.remediationDetail ?? signal.reason)
+                      }
+                      type="button"
+                    >
+                      记录处置 {signal.id}
+                    </button>
+                    <button
+                      className="secondary-action"
+                      onClick={() =>
+                        onConnectorRemediationAction(
+                          signal.id,
+                          'resolve_and_replay',
+                          signal.remediationDetail ?? signal.reason,
+                        )
+                      }
+                      type="button"
+                    >
+                      处置并重放 {signal.id}
+                    </button>
+                  </div>
+                )}
               </article>
             ))}
+          </div>
+        )}
+        {recentConnectorRemediationRecords.length > 0 && (
+          <div className="scanner-governance-audit">
+            <div className="subsection-heading">
+              <h3>最近处置记录</h3>
+              <span>连接器故障处置、重放和审计事件会保留在这里。</span>
+            </div>
+            <div className="failure-signal-list">
+              {recentConnectorRemediationRecords.map((record) => {
+                const recordAuditActions = auditEvents
+                  .filter((event) => record.auditEventIds.includes(event.id))
+                  .map((event) => event.action);
+
+                return (
+                  <article className="artifact-row" key={record.id}>
+                    <div>
+                      <strong>
+                        {record.jobId} · {record.status}
+                      </strong>
+                      <span>
+                        {record.remediationLabel} · {record.errorClassLabel} · {record.actor}
+                      </span>
+                      <small>{record.reason}</small>
+                    </div>
+                    <div className="candidate-meta">
+                      <Badge tone={record.status === 'replayed' ? 'positive' : 'accent'}>
+                        {record.remediationKind}
+                      </Badge>
+                      {recordAuditActions.map((action) => (
+                        <Badge key={action} tone="neutral">
+                          {action}
+                        </Badge>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

@@ -1029,6 +1029,9 @@ export interface AuditEvent {
     | 'connector.job_failed'
     | 'connector.job_retried'
     | 'connector.job_replayed'
+    | 'connector.remediation_started'
+    | 'connector.remediation_resolved'
+    | 'connector.remediation_replayed'
     | 'backend_resource.mutation_failed'
     | 'agent_runtime.daily_summary'
     | 'agent_runtime.discussion_intervention'
@@ -1123,6 +1126,7 @@ export interface AuditEvent {
     | 'idea'
     | 'project_package'
     | 'connector'
+    | 'connector_remediation'
     | 'scanner_source'
     | 'scanner_run'
     | 'approval'
@@ -1901,6 +1905,37 @@ export interface ProjectManagementConnectorJobSummary {
   deadLetter: number;
   retryable: number;
   nextRetryAt?: string;
+}
+
+export type ConnectorRemediationKind =
+  | 'fix_configuration'
+  | 'fix_auth'
+  | 'wait_rate_limit'
+  | 'repair_data'
+  | 'manual_reconcile'
+  | 'retry_external'
+  | 'human_review';
+
+export type ConnectorRemediationStatus = 'started' | 'resolved' | 'replayed';
+
+export interface ConnectorRemediationRecord {
+  id: string;
+  jobId: string;
+  adapterPayloadId: string;
+  targetSystem: ProjectManagementTargetSystem;
+  errorCode?: string;
+  errorClassLabel: string;
+  remediationKind: ConnectorRemediationKind;
+  remediationLabel: string;
+  remediationDetail: string;
+  status: ConnectorRemediationStatus;
+  actor: string;
+  reason: string;
+  createdAt: string;
+  updatedAt: string;
+  auditEventIds: string[];
+  replayTriggered?: boolean;
+  replayJobStatus?: ProjectManagementConnectorJobStatus;
 }
 
 export interface BackendWorkerWorkspaceResult {

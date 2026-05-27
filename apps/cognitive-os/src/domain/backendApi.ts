@@ -35,6 +35,7 @@ import type {
   ChannelMember,
   ChannelMessage,
   ConnectorWorkerRun,
+  ConnectorRemediationRecord,
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -495,6 +496,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'connector_configs'
   | 'connector_requests'
   | 'connector_jobs'
+  | 'connector_remediation_records'
   | 'audit_events';
 
 export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendResourceTableName> =
@@ -566,9 +568,11 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                                   ? ProjectManagementConnectorRequest
                                                                   : TableName extends 'connector_jobs'
                                                                     ? ProjectManagementConnectorJob
-                                                                    : TableName extends 'audit_events'
-                                                                      ? AuditEvent
-                                                                      : unknown;
+                                                                    : TableName extends 'connector_remediation_records'
+                                                                      ? ConnectorRemediationRecord
+                                                                      : TableName extends 'audit_events'
+                                                                        ? AuditEvent
+                                                                        : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

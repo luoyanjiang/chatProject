@@ -1,4 +1,5 @@
 import { summarizeProjectManagementConnectorJobs } from './selectors';
+import { classifyConnectorFailureForOperations } from './connectorRemediation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import { isWorkflowOutboxItemRetryable, summarizeWorkflowOutboxItems } from './workflowOutbox';
@@ -8,6 +9,7 @@ import type {
   AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
+  ConnectorRemediationKind,
   ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   Opportunity,
@@ -18,14 +20,6 @@ import type {
 } from './types';
 
 export type WorkerOperationsHealth = 'healthy' | 'attention' | 'critical';
-export type WorkerOperationsRemediationKind =
-  | 'fix_configuration'
-  | 'fix_auth'
-  | 'wait_rate_limit'
-  | 'repair_data'
-  | 'manual_reconcile'
-  | 'retry_external'
-  | 'human_review';
 
 export interface WorkerOperationsFailureSignal {
   id: string;
@@ -46,7 +40,7 @@ export interface WorkerOperationsFailureSignal {
   nextRetryAt?: string;
   errorCode?: string;
   errorClassLabel?: string;
-  remediationKind?: WorkerOperationsRemediationKind;
+  remediationKind?: ConnectorRemediationKind;
   remediationLabel?: string;
   remediationDetail?: string;
 }
@@ -567,89 +561,6 @@ const buildFailureSignals = (
   now: string,
 ): WorkerOperationsFailureSignal[] => {
   const opportunityLabels = opportunityLabelById(opportunities);
-  const classifyConnectorFailure = (job: ProjectManagementConnectorJob) => {
-    const errorCode = job.receipt?.errorCode ?? job.lastErrorCode;
-    const normalized = (errorCode ?? job.lastErrorMessage ?? job.receipt?.errorMessage ?? '').toUpperCase();
-
-    if (
-      normalized.includes('FIELD_MAPPING') ||
-      normalized.includes('CREATEMETA') ||
-      normalized.includes('REQUIRED_FIELD') ||
-      normalized.includes('CONFIG')
-    ) {
-      return {
-        errorClassLabel: '配置错误',
-        ownerRole: '集成管理员',
-        remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
-        remediationKind: 'fix_configuration' as const,
-        remediationLabel: '修字段映射',
-      };
-    }
-
-    if (
-      normalized.includes('AUTH') ||
-      normalized.includes('FORBIDDEN') ||
-      normalized.includes('UNAUTHORIZED') ||
-      normalized.includes('401') ||
-      normalized.includes('403')
-    ) {
-      return {
-        errorClassLabel: '认证权限',
-        ownerRole: '集成管理员',
-        remediationDetail: '检查 Jira 凭证、项目权限、API scope 和服务账号授权，修复后执行 connector job 重放。',
-        remediationKind: 'fix_auth' as const,
-        remediationLabel: '修认证权限',
-      };
-    }
-
-    if (normalized.includes('RATE_LIMIT') || normalized.includes('429')) {
-      return {
-        errorClassLabel: '限流',
-        ownerRole: '项目交接管理员',
-        remediationDetail: '尊重 retry-after / nextRunAt，必要时降低批量并发后重试。',
-        remediationKind: 'wait_rate_limit' as const,
-        remediationLabel: '等待限流恢复',
-      };
-    }
-
-    if (normalized.includes('NOT_FOUND') || normalized.includes('404')) {
-      return {
-        errorClassLabel: '数据缺失',
-        ownerRole: '平台管理员',
-        remediationDetail: '检查 connector request、handoff payload 和外部项目配置是否仍存在，修复资源后重放。',
-        remediationKind: 'repair_data' as const,
-        remediationLabel: '修复请求资源',
-      };
-    }
-
-    if (normalized.includes('IDEMPOTENCY') || normalized.includes('CONFLICT') || normalized.includes('409')) {
-      return {
-        errorClassLabel: '幂等冲突',
-        ownerRole: '项目交接管理员',
-        remediationDetail: '核对外部 receipt 和已创建 issue，确认无重复后从保存的 external ids 继续。',
-        remediationKind: 'manual_reconcile' as const,
-        remediationLabel: '核对外部回执',
-      };
-    }
-
-    if (normalized.includes('5XX') || normalized.includes('500') || normalized.includes('502') || normalized.includes('503')) {
-      return {
-        errorClassLabel: '外部暂态',
-        ownerRole: '项目交接管理员',
-        remediationDetail: '观察外部项目系统健康度，保留 receipt 并重试 connector job。',
-        remediationKind: 'retry_external' as const,
-        remediationLabel: '重试外部系统',
-      };
-    }
-
-    return {
-      errorClassLabel: '待诊断',
-      ownerRole: '项目交接管理员',
-      remediationDetail: '查看 connector receipt、外部请求和审计链，确认后选择重试、重放或人工处理。',
-      remediationKind: 'human_review' as const,
-      remediationLabel: '人工诊断',
-    };
-  };
   const outboxSignals = workflowOutboxItems
     .filter((item) => item.status === 'failed' || item.status === 'blocked' || item.status === 'dead_letter')
     .map((item) => ({
@@ -666,7 +577,7 @@ const buildFailureSignals = (
   const connectorSignals = connectorJobs
     .filter((job) => job.status === 'failed' || job.status === 'blocked' || job.status === 'dead_letter')
     .map((job) => {
-      const classification = classifyConnectorFailure(job);
+      const classification = classifyConnectorFailureForOperations(job);
 
       return {
         id: job.id,

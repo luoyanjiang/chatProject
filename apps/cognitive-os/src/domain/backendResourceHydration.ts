@@ -18,6 +18,7 @@ import type {
   Channel,
   ChannelMember,
   ChannelMessage,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   AgentRuntimeRun,
   CognitiveDiff,
@@ -45,6 +46,7 @@ export interface BackendResourceHydrationInput {
   cognitiveDiffs?: CognitiveDiff[];
   connectorConfigs?: ProjectManagementConnectorConfig[];
   connectorRequests?: ProjectManagementConnectorRequest[];
+  connectorRemediationRecords?: ConnectorRemediationRecord[];
   externalInformationScanRuns?: ExternalInformationScanRun[];
   externalInformationSources?: ExternalInformationSource[];
   externalScannerJobs?: ExternalScannerJob[];
@@ -86,6 +88,7 @@ const resourceStartupTables = [
   'external_information_scan_runs',
   'connector_configs',
   'connector_requests',
+  'connector_remediation_records',
   'agent_model_providers',
   'agent_model_routes',
   'service_credentials',
@@ -161,6 +164,7 @@ export async function loadBackendResourceHydrationInput(
     externalInformationScanRuns,
     connectorConfigs,
     connectorRequests,
+    connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
@@ -182,6 +186,7 @@ export async function loadBackendResourceHydrationInput(
     ExternalInformationScanRun[],
     ProjectManagementConnectorConfig[],
     ProjectManagementConnectorRequest[],
+    ConnectorRemediationRecord[],
     AgentModelProviderCatalogItem[],
     AgentModelRoute[],
     AgentModelServiceCredential[],
@@ -197,6 +202,7 @@ export async function loadBackendResourceHydrationInput(
     cognitiveDiffs,
     connectorConfigs,
     connectorRequests,
+    connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
     serviceCredentials,
@@ -232,6 +238,7 @@ export function hydrateSnapshotWithBackendResources(
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,
     connectorConfigs: buildConnectorConfigMap(snapshot, resources.connectorConfigs),
     connectorRequests: buildConnectorRequestMap(resources.connectorRequests) ?? snapshot.connectorRequests,
+    connectorRemediationRecords: resources.connectorRemediationRecords ?? snapshot.connectorRemediationRecords,
     agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
     serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
