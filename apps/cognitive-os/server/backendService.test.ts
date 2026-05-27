@@ -5895,6 +5895,123 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('records connector remediation and replays the job through the workspace command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const deadLetterJob: ProjectManagementConnectorJob = {
+      id: 'connector-job-jira-remediation',
+      requestId: 'connector-request-jira-remediation',
+      adapterPayloadId: 'handoff-payload-jira-remediation',
+      targetSystem: 'jira',
+      status: 'dead_letter',
+      attempt: 3,
+      maxAttempts: 3,
+      idempotencyKey: 'jira:handoff-payload-jira-remediation',
+      queuedAt: '2026-05-21T12:00:00.000Z',
+      updatedAt: '2026-05-21T12:05:00.000Z',
+      deadLetteredAt: '2026-05-21T12:05:00.000Z',
+      retryable: false,
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 字段映射缺失 assignee',
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-connector-remediation', snapshot);
+    await resourceRepository.upsert('ws-connector-remediation', 'connector_jobs', deadLetterJob);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-connector-remediation-admin',
+            principalId: 'ops-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-connector-remediation',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-remediation',
+          },
+        ],
+      },
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-connector-remediation': snapshot,
+        },
+      }),
+      now: () => '2026-05-21T12:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-connector-remediation/connector-jobs/connector-job-jira-remediation/remediation',
+        {
+          mode: 'resolve_and_replay',
+          reason: 'Jira 字段映射已修复',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'ops-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: AuditEvent[];
+      job: ProjectManagementConnectorJob;
+      record: { id: string; jobId: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const remediationRows = await resourceRepository.list(
+      'ws-connector-remediation',
+      'connector_remediation_records',
+    );
+    const connectorJobs = await resourceRepository.list('ws-connector-remediation', 'connector_jobs');
+    const auditRows = await resourceRepository.list('ws-connector-remediation', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.record).toMatchObject({
+      jobId: 'connector-job-jira-remediation',
+      status: 'replayed',
+    });
+    expect(payload.job).toMatchObject({
+      previousStatus: 'dead_letter',
+      replayedBy: 'ops-admin',
+      replayReason: 'Jira 字段映射已修复',
+      status: 'queued',
+    });
+    expect(payload.auditEvents.map((event) => event.action)).toEqual([
+      'connector.remediation_resolved',
+      'connector.remediation_replayed',
+      'connector.job_replayed',
+    ]);
+    expect(remediationRows).toHaveLength(1);
+    expect(remediationRows[0]).toMatchObject({
+      id: payload.record.id,
+      status: 'replayed',
+      targetSystem: 'jira',
+    });
+    expect(connectorJobs.find((job) => job.id === 'connector-job-jira-remediation')).toMatchObject({
+      status: 'queued',
+      replayedBy: 'ops-admin',
+    });
+    expect(auditRows.map((event) => event.action)).toEqual(
+      expect.arrayContaining([
+        'connector.remediation_resolved',
+        'connector.remediation_replayed',
+        'connector.job_replayed',
+      ]),
+    );
+    expect(payload.snapshot.connectorRemediationRecords).toHaveLength(1);
+  });
+
   it('runs the backend worker cycle across selected workspaces', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];

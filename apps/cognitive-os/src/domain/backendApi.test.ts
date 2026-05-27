@@ -590,6 +590,101 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('records connector remediation through the backend workspace endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-remediation',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot: {
+            ...snapshot,
+            connectorRemediationRecords: [
+              {
+                id: 'connector-remediation-1',
+                jobId: 'connector-job-1',
+                adapterPayloadId: 'handoff-payload-jira',
+                targetSystem: 'jira',
+                errorClassLabel: '配置错误',
+                remediationKind: 'fix_configuration',
+                remediationLabel: '修字段映射',
+                remediationDetail: '检查字段映射',
+                status: 'replayed',
+                actor: 'ops-admin',
+                reason: '字段映射已修复',
+                createdAt: '2026-05-21T12:00:00.000Z',
+                updatedAt: '2026-05-21T12:00:00.000Z',
+                auditEventIds: ['audit-connector-remediation-replayed'],
+              },
+            ],
+          },
+          auditEvents: [
+            {
+              id: 'audit-connector-remediation-replayed',
+              action: 'connector.remediation_replayed',
+              actor: 'ops-admin',
+              targetId: 'connector-remediation-1',
+              targetType: 'connector_remediation',
+              summary: '处置后重放 connector job',
+              createdAt: '2026-05-21T12:00:00.000Z',
+            },
+          ],
+          job: {
+            id: 'connector-job-1',
+            status: 'queued',
+          },
+          record: {
+            id: 'connector-remediation-1',
+            jobId: 'connector-job-1',
+            adapterPayloadId: 'handoff-payload-jira',
+            targetSystem: 'jira',
+            errorClassLabel: '配置错误',
+            remediationKind: 'fix_configuration',
+            remediationLabel: '修字段映射',
+            remediationDetail: '检查字段映射',
+            status: 'replayed',
+            actor: 'ops-admin',
+            reason: '字段映射已修复',
+            createdAt: '2026-05-21T12:00:00.000Z',
+            updatedAt: '2026-05-21T12:00:00.000Z',
+            auditEventIds: ['audit-connector-remediation-replayed'],
+          },
+        });
+      },
+    });
+
+    const response = await commandApi.applyConnectorRemediation('connector-job-1', {
+      actor: 'ops-admin',
+      mode: 'resolve_and_replay',
+      reason: '字段映射已修复',
+    });
+
+    expect(response.record).toMatchObject({
+      jobId: 'connector-job-1',
+      status: 'replayed',
+    });
+    expect(response.snapshot.connectorRemediationRecords).toHaveLength(1);
+    expect(response.job).toMatchObject({ status: 'queued' });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-remediation/connector-jobs/connector-job-1/remediation',
+        method: 'POST',
+        body: {
+          actor: 'ops-admin',
+          mode: 'resolve_and_replay',
+          reason: '字段映射已修复',
+        },
+      },
+    ]);
+  });
+
   it('invites channel members and resolves invitations through backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const invitedSnapshot = {

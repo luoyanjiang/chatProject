@@ -4103,11 +4103,29 @@ function App() {
     }
 
     const [jobKey, job] = jobEntry;
+    const normalizedReason = reason ?? job.lastErrorMessage ?? job.lastErrorCode ?? '连接器故障处置';
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsCommandApi
+        .applyConnectorRemediation(job.id, {
+          actor: 'operations-admin',
+          mode,
+          reason: normalizedReason,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const result = applyConnectorRemediationAction(job, {
       actor: 'operations-admin',
       mode,
       now: new Date().toISOString(),
-      reason: reason ?? job.lastErrorMessage ?? job.lastErrorCode ?? '连接器故障处置',
+      reason: normalizedReason,
     });
 
     setConnectorRemediationRecords((current) => [result.record, ...current].slice(0, 12));
