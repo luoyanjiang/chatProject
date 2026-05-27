@@ -16,6 +16,7 @@ import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
+import type { ConnectorRemediationActionOptions } from './connectorRemediation';
 import type {
   AgentModelDryRunRequest,
   AgentModelDryRunResult,
@@ -193,6 +194,13 @@ export interface CognitiveOsBackendConnectorJobRunResponse {
   job: ProjectManagementConnectorJob;
   receipt: ProjectManagementConnectorReceipt;
   auditEvent: AuditEvent;
+}
+
+export interface CognitiveOsBackendConnectorRemediationResponse {
+  snapshot: CognitiveOsSnapshot;
+  record: ConnectorRemediationRecord;
+  auditEvents: AuditEvent[];
+  job?: ProjectManagementConnectorJob;
 }
 
 export interface CognitiveOsBackendAgentRuntimeRunResponse {
@@ -385,6 +393,14 @@ export interface CognitiveOsBackendCommandApi {
     jobId: string,
     options?: { actor?: string },
   ) => Promise<CognitiveOsBackendConnectorJobRunResponse>;
+  applyConnectorRemediation: (
+    jobId: string,
+    input: {
+      actor?: string;
+      mode: ConnectorRemediationActionOptions['mode'];
+      reason?: string;
+    },
+  ) => Promise<CognitiveOsBackendConnectorRemediationResponse>;
   runAgentRuntimeTask: (task: {
     actor?: string;
     channelId?: string;
@@ -726,6 +742,9 @@ const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsB
 const connectorJobRunPath = (baseUrl: string, jobId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/connector-jobs/${encodeURIComponent(jobId)}/run`;
 
+const connectorRemediationPath = (baseUrl: string, workspaceId: string, jobId: string) =>
+  workspaceResourcePath(baseUrl, workspaceId, `/connector-jobs/${encodeURIComponent(jobId)}/remediation`);
+
 const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/backend-worker/run-cycle`;
 
 const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
@@ -1058,6 +1077,21 @@ export function createCognitiveOsBackendCommandApi(
             workspaceId,
             actor: commandOptions.actor,
           }),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    applyConnectorRemediation: async (jobId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendConnectorRemediationResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(connectorRemediationPath(options.baseUrl, workspaceId, jobId), {
+          method: 'POST',
+          ...writeJson(input),
         }),
       );
 

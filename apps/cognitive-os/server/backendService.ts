@@ -87,6 +87,7 @@ import {
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
 import { buildWorkerHealthProbe, buildWorkerOperationsOverview } from '../src/domain/workerOperations';
+import { applyConnectorRemediationAction } from '../src/domain/connectorRemediation';
 import { buildWorkerOperationsPrometheusMetrics } from '../src/domain/productionMetrics';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
@@ -10510,6 +10511,101 @@ export function createCognitiveOsBackendService(
         return jsonResponse({
           auditEvent,
           job: replayedJob,
+        });
+      }
+
+      const connectorRemediationMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/connector-jobs\/([^/]+)\/remediation$/,
+      );
+      if (connectorRemediationMatch && request.method === 'POST') {
+        const workspaceId = decodeURIComponent(connectorRemediationMatch[1]);
+        const jobId = decodeURIComponent(connectorRemediationMatch[2]);
+        const body =
+          (await readJsonBody<{
+            actor?: string;
+            mode?: 'start' | 'resolve_and_replay';
+            reason?: string;
+          }>(request)) ?? {};
+        const mode = body.mode;
+
+        if (mode !== 'start' && mode !== 'resolve_and_replay') {
+          return jsonResponse({ error: 'Connector remediation mode must be start or resolve_and_replay.' }, 400);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `connector-remediation:${workspaceId}:${jobId}:${mode}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `connector-jobs:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, `connector-job:${jobId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const job = await resourceRepository.get(workspaceId, 'connector_jobs', jobId);
+        if (!job) {
+          return jsonResponse({ error: `Connector job ${jobId} was not found.` }, 404);
+        }
+
+        const commandNow = now();
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'operations-admin',
+          options,
+          request,
+        });
+        const result = applyConnectorRemediationAction(job, {
+          actor,
+          mode,
+          now: commandNow,
+          reason: body.reason?.trim() || job.lastErrorMessage || job.lastErrorCode || 'connector remediation',
+        });
+
+        await resourceRepository.upsert(workspaceId, 'connector_remediation_records', result.record);
+        await Promise.all(
+          result.auditEvents.map((auditEvent) =>
+            resourceRepository.upsert(workspaceId, 'audit_events', auditEvent),
+          ),
+        );
+        if (result.job) {
+          await resourceRepository.upsert(workspaceId, 'connector_jobs', result.job);
+        }
+
+        const [snapshot, auditEvents, connectorJobs, connectorRemediationRecords] = await Promise.all([
+          store.getSnapshot(workspaceId),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_remediation_records'),
+        ]);
+
+        return jsonResponse({
+          snapshot: {
+            ...snapshot,
+            auditEvents,
+            connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+            connectorRemediationRecords,
+          },
+          auditEvents: result.auditEvents,
+          job: result.job,
+          record: result.record,
         });
       }
 

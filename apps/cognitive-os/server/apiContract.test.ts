@@ -45,6 +45,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/commands/idea-owner-assignment',
         '/api/workspaces/:workspaceId/commands/learning-impact',
         '/api/workspaces/:workspaceId/commands/project-management-status-callback',
+        '/api/workspaces/:workspaceId/connector-jobs/:jobId/remediation',
         '/api/workspaces/:workspaceId/knowledge-integration/query',
         '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',
