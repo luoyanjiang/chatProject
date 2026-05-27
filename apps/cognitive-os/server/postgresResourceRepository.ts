@@ -25,7 +25,8 @@ export interface PostgresProductionMigration {
     | '003_rbac_and_credentials'
     | '004_runtime_fact_tables'
     | '005_outbox_claim_indexes'
-    | '006_tenant_workspace_rls_policies';
+    | '006_tenant_workspace_rls_policies'
+    | '007_project_status_polling_runs';
   description: string;
   sql: string;
 }
@@ -309,6 +310,44 @@ CREATE INDEX IF NOT EXISTS resource_rows_workflow_outbox_claim_idx
       description: 'Install optional tenant/workspace RLS policies for all production-scoped Postgres tables.',
       sql: buildTenantWorkspaceRlsPolicySql(),
     },
+    {
+      id: '007_project_status_polling_runs',
+      description: 'Create typed Jira project status polling run facts for metrics, alerts and cursor audits.',
+      sql: `
+CREATE TABLE IF NOT EXISTS project_status_polling_runs (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  run_id text NOT NULL,
+  project_package_id text NOT NULL,
+  external_project_id text,
+  callback_count integer NOT NULL DEFAULT 0,
+  succeeded_count integer NOT NULL DEFAULT 0,
+  failed_count integer NOT NULL DEFAULT 0,
+  last_sync_at timestamptz NOT NULL,
+  next_sync_at timestamptz NOT NULL,
+  run_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, run_id)
+);
+CREATE INDEX IF NOT EXISTS project_status_polling_runs_workspace_latest_idx
+  ON project_status_polling_runs (tenant_id, workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS project_status_polling_runs_workspace_project_idx
+  ON project_status_polling_runs (tenant_id, workspace_id, project_package_id, created_at DESC);
+DROP POLICY IF EXISTS project_status_polling_runs_tenant_workspace_isolation ON project_status_polling_runs;
+CREATE POLICY project_status_polling_runs_tenant_workspace_isolation
+  ON project_status_polling_runs
+  USING (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  )
+  WITH CHECK (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  );
+COMMENT ON POLICY project_status_polling_runs_tenant_workspace_isolation ON project_status_polling_runs
+  IS 'Cognitive OS tenant/workspace RLS policy scaffold for Jira project status polling run facts.';
+      `.trim(),
+    },
   ];
 }
 
@@ -395,6 +434,77 @@ const runtimeStringArray = (row: Record<string, unknown>, key: string) => {
   const value = row[key];
 
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+};
+
+const buildProjectStatusPollingRunTypedUpsert = ({
+  row,
+  tenantId,
+  workspaceId,
+}: {
+  row: unknown;
+  tenantId: string;
+  workspaceId: string;
+}): TypedRuntimeFactUpsert | undefined => {
+  const record = asRuntimeRecord(row);
+
+  if (record.action !== 'project_management.status_polling_run') {
+    return undefined;
+  }
+
+  const metadata = asRuntimeRecord(record.metadata);
+  const runId = runtimeString(record, 'id');
+  const projectPackageId = runtimeString(metadata, 'projectPackageId');
+  const lastSyncAt = runtimeString(metadata, 'lastSyncAt');
+  const nextSyncAt = runtimeString(metadata, 'nextSyncAt');
+
+  if (!runId || !projectPackageId || !lastSyncAt || !nextSyncAt) {
+    return undefined;
+  }
+
+  return {
+    sql: `
+INSERT INTO project_status_polling_runs (
+  tenant_id,
+  workspace_id,
+  run_id,
+  project_package_id,
+  external_project_id,
+  callback_count,
+  succeeded_count,
+  failed_count,
+  last_sync_at,
+  next_sync_at,
+  run_data,
+  created_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::jsonb, $12::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, run_id)
+DO UPDATE SET
+  project_package_id = EXCLUDED.project_package_id,
+  external_project_id = EXCLUDED.external_project_id,
+  callback_count = EXCLUDED.callback_count,
+  succeeded_count = EXCLUDED.succeeded_count,
+  failed_count = EXCLUDED.failed_count,
+  last_sync_at = EXCLUDED.last_sync_at,
+  next_sync_at = EXCLUDED.next_sync_at,
+  run_data = EXCLUDED.run_data,
+  created_at = EXCLUDED.created_at
+      `.trim(),
+    params: [
+      tenantId,
+      workspaceId,
+      runId,
+      projectPackageId,
+      runtimeOptionalString(metadata, 'externalProjectId'),
+      runtimeNumber(metadata, 'callbackCount'),
+      runtimeNumber(metadata, 'succeededCount'),
+      runtimeNumber(metadata, 'failedCount'),
+      lastSyncAt,
+      nextSyncAt,
+      row,
+      runtimeString(record, 'createdAt'),
+    ],
+  };
 };
 
 const buildWorkflowOutboxItemTypedUpsert = ({
@@ -835,7 +945,7 @@ DO UPDATE SET
   return undefined;
 };
 
-const buildTypedResourceMirrorUpsert = ({
+const buildTypedResourceMirrorUpserts = ({
   now,
   row,
   tableName,
@@ -847,21 +957,33 @@ const buildTypedResourceMirrorUpsert = ({
   tableName: ResourceTableName;
   tenantId: string;
   workspaceId: string;
-}) =>
-  buildTypedOperationalFactUpsert({
-    now,
-    row,
-    tableName,
-    tenantId,
-    workspaceId,
-  }) ??
-  buildTypedRuntimeFactUpsert({
-    now,
-    row,
-    tableName,
-    tenantId,
-    workspaceId,
-  });
+}): TypedRuntimeFactUpsert[] => {
+  const upserts = [
+    buildTypedOperationalFactUpsert({
+      now,
+      row,
+      tableName,
+      tenantId,
+      workspaceId,
+    }),
+    buildTypedRuntimeFactUpsert({
+      now,
+      row,
+      tableName,
+      tenantId,
+      workspaceId,
+    }),
+    tableName === 'audit_events'
+      ? buildProjectStatusPollingRunTypedUpsert({
+          row,
+          tenantId,
+          workspaceId,
+        })
+      : undefined,
+  ];
+
+  return upserts.filter((upsert): upsert is TypedRuntimeFactUpsert => !!upsert);
+};
 
 export const mirrorTypedResourceUpsert = async ({
   client,
@@ -878,7 +1000,7 @@ export const mirrorTypedResourceUpsert = async ({
   tenantId: string;
   workspaceId: string;
 }) => {
-  const typedResourceUpsert = buildTypedResourceMirrorUpsert({
+  const typedResourceUpserts = buildTypedResourceMirrorUpserts({
     now,
     row,
     tableName,
@@ -886,7 +1008,7 @@ export const mirrorTypedResourceUpsert = async ({
     workspaceId,
   });
 
-  if (typedResourceUpsert) {
+  for (const typedResourceUpsert of typedResourceUpserts) {
     await client.query(typedResourceUpsert.sql, typedResourceUpsert.params);
   }
 };

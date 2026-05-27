@@ -25,9 +25,9 @@ CREATE TABLE resource_rows (
 );
 ```
 
-同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`，以及运行事实表 `knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`。
+同时把高价值运营表强类型化：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`，以及运行事实表 `knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`、`project_status_polling_runs`。
 
-运营与运行强类型表采用镜像策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入审计事件、outbox item、connector job、role binding、service credential、知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。授权决策以资源仓库中的 `role_bindings` 为事实来源，强类型表用于审计查询和运营分析，不成为另一套分叉授权配置。`claimPostgresWorkflowOutboxItems()`、`markPostgresWorkflowOutboxFailure()`、`markPostgresWorkflowOutboxDeadLetter()` 这些直接更新 outbox 状态的 helper 也会回填 `workflow_outbox_items` 强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
+运营与运行强类型表采用镜像策略：`PostgresResourceRepository.upsert()` 仍先写 `resource_rows`，保证 API 和前端资源目录的兼容性；当写入审计事件、outbox item、connector job、role binding、service credential、知识交互、outbox worker run、backend worker cycle 或 agent runtime run 时，会同步镜像到对应强类型表。`project_management.status_polling_run` 审计事件会额外镜像到 `project_status_polling_runs`，保留 `projectPackageId`、`externalProjectId`、callback 成功/失败数、`lastSyncAt/nextSyncAt` 游标和原始审计载荷。授权决策以资源仓库中的 `role_bindings` 为事实来源，强类型表用于审计查询和运营分析，不成为另一套分叉授权配置。`claimPostgresWorkflowOutboxItems()`、`markPostgresWorkflowOutboxFailure()`、`markPostgresWorkflowOutboxDeadLetter()` 这些直接更新 outbox 状态的 helper 也会回填 `workflow_outbox_items` 强类型表。这样运营面板、Prometheus 指标、审计查询和后续分区/归档可以直接使用结构化列，而不用长期依赖 JSONB 扫描。
 
 迁移执行：
 
@@ -48,6 +48,7 @@ CREATE TABLE resource_rows (
 - `004_runtime_fact_tables`：知识交互、outbox worker run、backend worker cycle、agent runtime run 四类运行事实表。
 - `005_outbox_claim_indexes`：为 Postgres outbox worker 的租户/工作区/status/nextAttemptAt/leaseExpiresAt claim 查询建立表达式索引。
 - `006_tenant_workspace_rls_policies`：为所有带 `tenant_id/workspace_id` 的生产表安装可选 RLS policy scaffold，但不默认 `ENABLE ROW LEVEL SECURITY`，避免尚未设置 session scope 的连接被锁死。
+- `007_project_status_polling_runs`：为 Jira project status polling worker 建立强类型运行事实表、按 workspace/project 的时间索引，以及对应租户/工作区 RLS policy scaffold。
 
 ## 3. 租户隔离
 

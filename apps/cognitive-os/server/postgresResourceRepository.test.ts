@@ -47,6 +47,7 @@ describe('Postgres resource repository', () => {
       '004_runtime_fact_tables',
       '005_outbox_claim_indexes',
       '006_tenant_workspace_rls_policies',
+      '007_project_status_polling_runs',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -63,6 +64,8 @@ describe('Postgres resource repository', () => {
     expect(migrations[5].sql).toContain("current_setting('cognitive_os.tenant_id', true)");
     expect(migrations[5].sql).toContain("current_setting('cognitive_os.workspace_id', true)");
     expect(migrations[5].sql).not.toContain('ENABLE ROW LEVEL SECURITY');
+    expect(migrations[6].sql).toContain('CREATE TABLE IF NOT EXISTS project_status_polling_runs');
+    expect(migrations[6].sql).toContain('project_status_polling_runs_workspace_latest_idx');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -81,19 +84,70 @@ describe('Postgres resource repository', () => {
         '004_runtime_fact_tables',
         '005_outbox_claim_indexes',
         '006_tenant_workspace_rls_policies',
+        '007_project_status_polling_runs',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(5);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(5);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(6);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(6);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_workflow_outbox_claim_idx'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_tenant_workspace_isolation'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(5);
+    expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS project_status_polling_runs'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(6);
+  });
+
+  it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
+    const client = new RecordingPostgresClient();
+    const pollingRun: AuditEvent = {
+      id: 'audit-jira-status-polling-pip-idea-roi-2026-05-25T10-30',
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      createdAt: '2026-05-25T10:30:00.000Z',
+      metadata: {
+        callbackCount: 3,
+        externalProjectId: 'COPS-1',
+        failedCount: 1,
+        idempotencyKey:
+          'jira-status-polling:ws-1:pip-idea-roi:2026-05-25T09:00:00.000Z:2026-05-25T09:00:00.000Z:2026-05-25T10:30:00.000Z',
+        lastSyncAt: '2026-05-25T09:00:00.000Z',
+        nextSyncAt: '2026-05-25T09:00:00.000Z',
+        projectPackageId: 'pip-idea-roi',
+        succeededCount: 2,
+      },
+      summary: 'Jira status polling checked 3 issue updates for pip-idea-roi.',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      targetType: 'connector',
+    };
+    client.rows.push([{ row_data: pollingRun }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T10:30:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'audit_events', pollingRun);
+
+    expect(client.calls[1].sql).toContain('INSERT INTO audit_events');
+    expect(client.calls[2].sql).toContain('INSERT INTO project_status_polling_runs');
+    expect(client.calls[2].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'audit-jira-status-polling-pip-idea-roi-2026-05-25T10-30',
+      'pip-idea-roi',
+      'COPS-1',
+      3,
+      2,
+      1,
+      '2026-05-25T09:00:00.000Z',
+      '2026-05-25T09:00:00.000Z',
+      pollingRun,
+      '2026-05-25T10:30:00.000Z',
+    ]);
   });
 
   it('mirrors workflow worker run upserts into the typed runtime fact table', async () => {

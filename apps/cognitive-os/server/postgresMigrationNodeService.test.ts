@@ -40,6 +40,7 @@ describe('Postgres migration node service', () => {
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS service_credentials');
     expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS agent_runtime_runs');
+    expect(result.sql).toContain('CREATE TABLE IF NOT EXISTS project_status_polling_runs');
     expect(buildPostgresMigrationSqlBundle()).toContain('-- 001_resource_rows');
   });
 
@@ -68,6 +69,7 @@ describe('Postgres migration node service', () => {
         '004_runtime_fact_tables',
         '005_outbox_claim_indexes',
         '006_tenant_workspace_rls_policies',
+        '007_project_status_polling_runs',
       ],
       mode: 'apply',
       skippedIds: [],
@@ -96,6 +98,7 @@ describe('Postgres migration node service', () => {
       '004_runtime_fact_tables',
       '005_outbox_claim_indexes',
       '006_tenant_workspace_rls_policies',
+      '007_project_status_polling_runs',
     ]);
     expect(result.seedResult?.tableCount).toBeGreaterThan(0);
     expect(result.seedResult?.rowCount).toBeGreaterThan(0);

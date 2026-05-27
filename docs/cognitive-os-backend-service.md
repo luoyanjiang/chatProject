@@ -67,7 +67,7 @@ JIRA_BEARER_TOKEN=optional-jira-oauth-bearer-token
 
 `ENTERPRISE_TENANT_ID` 会启用企业 RBAC。`ENTERPRISE_ROLE_BINDINGS_JSON` 是启动时 bootstrap 角色绑定数组，生产环境通常只放少量 tenant/workspace 管理员和服务账号最小权限；后续授权通过 `role_bindings` 资源表治理。未设置 `ENTERPRISE_TENANT_ID` 时，Node 服务保持本地开发的开放模式。
 
-`RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。审计、outbox、connector job、role binding、service credential 和运行事实类资源会同时镜像到强类型 Postgres 表：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`、`knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`，供运营查询、指标和审计使用。企业授权 gate 读取同一个资源仓库中的 `role_bindings`，所以 Postgres 与 snapshot 模式都能让管理员新增授权在后续请求中生效。生产迁移会安装租户/工作区 RLS policy scaffold，但不会默认启用 RLS；启用前需要确认 API 连接层会设置 `cognitive_os.tenant_id` 与 `cognitive_os.workspace_id`。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
+`RESOURCE_REPOSITORY_MODE=postgres` 会让 Node 服务使用 `PostgresResourceRepository` 读取和写入 `resource_rows`，并在关闭服务时释放 pg client。审计、outbox、connector job、role binding、service credential 和运行事实类资源会同时镜像到强类型 Postgres 表：`audit_events`、`workflow_outbox_items`、`connector_jobs`、`role_bindings`、`service_credentials`、`knowledge_interaction_records`、`workflow_outbox_worker_runs`、`backend_worker_cycles`、`agent_runtime_runs`、`project_status_polling_runs`，供运营查询、指标和审计使用。企业授权 gate 读取同一个资源仓库中的 `role_bindings`，所以 Postgres 与 snapshot 模式都能让管理员新增授权在后续请求中生效。生产迁移会安装租户/工作区 RLS policy scaffold，但不会默认启用 RLS；启用前需要确认 API 连接层会设置 `cognitive_os.tenant_id` 与 `cognitive_os.workspace_id`。`memory-resource-db` 仍用于本地文件/内存资源数据库验证，`snapshot` 是默认兼容模式。
 
 ### Secret ref 解析
 
