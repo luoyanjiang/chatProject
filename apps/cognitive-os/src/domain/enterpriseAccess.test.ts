@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   authorizeEnterpriseAction,
   buildAuditEventFromEnterpriseDecision,
+  buildEnterpriseRolePermissionMatrix,
   type EnterpriseAccessContext,
 } from './enterpriseAccess';
 
@@ -78,6 +79,35 @@ const baseContext: EnterpriseAccessContext = {
 };
 
 describe('enterprise access control', () => {
+  it('exposes the enterprise role permission matrix for admin UI and audit review', () => {
+    const matrix = buildEnterpriseRolePermissionMatrix();
+
+    expect(matrix.map((entry) => entry.role)).toEqual([
+      'ai_operator',
+      'auditor',
+      'channel_admin',
+      'channel_member',
+      'compliance_admin',
+      'external_service',
+      'idea_owner',
+      'integration_admin',
+      'project_owner',
+      'tenant_owner',
+      'workspace_admin',
+    ]);
+    expect(matrix.find((entry) => entry.role === 'tenant_owner')?.actions).toEqual(
+      expect.arrayContaining(['rbac.manage', 'operations.manage', 'connector.sync_callback']),
+    );
+    expect(matrix.find((entry) => entry.role === 'workspace_admin')?.actions).not.toContain('audit.export');
+    expect(matrix.find((entry) => entry.role === 'integration_admin')?.actions).toEqual([
+      'connector.config_validate',
+      'connector.run',
+      'connector.sync_callback',
+      'scanner.source_manage',
+    ]);
+    expect(matrix.find((entry) => entry.role === 'auditor')?.actions).toEqual(['audit.export', 'audit.read']);
+  });
+
   it('allows tenant owners across workspace resources inside their tenant', () => {
     const decision = authorizeEnterpriseAction(baseContext, {
       action: 'connector.config_validate',

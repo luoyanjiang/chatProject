@@ -119,6 +119,11 @@ export interface EnterpriseAuthorizationDecision {
   idempotencyKey?: string;
 }
 
+export interface EnterpriseRolePermissionMatrixEntry {
+  role: EnterpriseRole;
+  actions: EnterprisePermissionAction[];
+}
+
 const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = {
   ai_operator: ['channel.read', 'idea.read', 'knowledge.query', 'scanner.job_run'],
   auditor: ['audit.read', 'audit.export'],
@@ -210,6 +215,14 @@ const permissionsByRole: Record<EnterpriseRole, EnterprisePermissionAction[]> = 
     'scanner.source_manage',
   ],
 };
+
+export const buildEnterpriseRolePermissionMatrix = (): EnterpriseRolePermissionMatrixEntry[] =>
+  (Object.entries(permissionsByRole) as Array<[EnterpriseRole, EnterprisePermissionAction[]]>)
+    .map(([role, actions]) => ({
+      role,
+      actions: [...actions].sort(),
+    }))
+    .sort((left, right) => left.role.localeCompare(right.role));
 
 const scopeMatches = (binding: EnterpriseRoleBinding, resource: EnterpriseResourceRef) => {
   if (binding.scope.type === 'tenant') {

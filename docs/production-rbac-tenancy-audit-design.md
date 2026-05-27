@@ -64,6 +64,8 @@ Node 服务通过 `enterpriseAccess` 启动参数或 `ENTERPRISE_TENANT_ID` + `E
 - `auditor`
 - `external_service`
 
+产品设置页、审计复核和自动化测试应通过 `buildEnterpriseRolePermissionMatrix()` 读取同一份角色权限矩阵，避免 UI、文档和后端授权规则各自维护一份表导致漂移。
+
 ## 3. 权限动作
 
 覆盖：
