@@ -29,6 +29,8 @@ describe('worker operations deployment artifacts', () => {
     expect(runbook).toContain('npm run worker:outbox:postgres:loop');
     expect(runbook).toContain('npm run worker:connector:postgres:loop');
     expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
+    expect(runbook).toContain('SIGTERM');
+    expect(runbook).toContain('shutdown_signal');
     expect(runbook).toContain('dead-letter');
   });
 

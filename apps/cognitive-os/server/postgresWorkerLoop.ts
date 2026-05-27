@@ -1,4 +1,4 @@
-export type PostgresWorkerLoopStoppedReason = 'max_cycles' | 'max_failures' | 'idle_limit';
+export type PostgresWorkerLoopStoppedReason = 'max_cycles' | 'max_failures' | 'idle_limit' | 'shutdown_signal';
 
 export interface PostgresWorkerLoopBatchRun {
   id: string;
@@ -14,6 +14,7 @@ export interface PostgresWorkerLoopBatchResult {
 export interface PostgresWorkerLoopBatchContext {
   cycleIndex: number;
   now: string;
+  shutdownSignal: AbortSignal;
   workerName: string;
 }
 
@@ -38,6 +39,7 @@ export interface PostgresWorkerLoopResult<Result extends PostgresWorkerLoopBatch
   processedCount: number;
   idleCycleCount: number;
   failedCycleCount: number;
+  shutdownRequested: boolean;
 }
 
 export interface PostgresWorkerLoopOptions<Result extends PostgresWorkerLoopBatchResult> {
@@ -47,17 +49,54 @@ export interface PostgresWorkerLoopOptions<Result extends PostgresWorkerLoopBatc
   now?: () => string;
   pollIntervalMs?: number;
   runBatch: (context: PostgresWorkerLoopBatchContext) => Promise<Result> | Result;
-  sleep?: (durationMs: number) => Promise<void> | void;
+  shutdownSignal?: AbortSignal;
+  sleep?: (durationMs: number, shutdownSignal: AbortSignal) => Promise<void> | void;
   stopAfterIdleCycles?: number;
   workerName: string;
 }
 
-const defaultSleep = (durationMs: number) => new Promise<void>((resolve) => setTimeout(resolve, durationMs));
+export interface PostgresWorkerLoopProcessLike {
+  once: (eventName: NodeJS.Signals, listener: () => void) => unknown;
+}
+
+const defaultSleep = (durationMs: number, shutdownSignal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (shutdownSignal.aborted) {
+      resolve();
+      return;
+    }
+
+    const timeout = setTimeout(resolve, durationMs);
+    shutdownSignal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timeout);
+        resolve();
+      },
+      { once: true },
+    );
+  });
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : 'worker cycle failed');
 
 const shouldContinue = (cycleIndex: number, maxCycles: number, stoppedReason?: PostgresWorkerLoopStoppedReason) =>
   cycleIndex < maxCycles && !stoppedReason;
+
+export function createPostgresWorkerLoopShutdownSignal(
+  processLike: PostgresWorkerLoopProcessLike = process,
+): AbortSignal {
+  const controller = new AbortController();
+  const abort = (signal: NodeJS.Signals) => {
+    if (!controller.signal.aborted) {
+      controller.abort(signal);
+    }
+  };
+
+  processLike.once('SIGTERM', () => abort('SIGTERM'));
+  processLike.once('SIGINT', () => abort('SIGINT'));
+
+  return controller.signal;
+}
 
 export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBatchResult>({
   idleBackoffMs = 5000,
@@ -66,6 +105,7 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
   now = () => new Date().toISOString(),
   pollIntervalMs = 1000,
   runBatch,
+  shutdownSignal = new AbortController().signal,
   sleep = defaultSleep,
   stopAfterIdleCycles,
   workerName,
@@ -80,12 +120,18 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
   let stoppedReason: PostgresWorkerLoopStoppedReason | undefined;
 
   for (let cycleIndex = 1; cycleIndex <= maxCycles; cycleIndex += 1) {
+    if (shutdownSignal.aborted) {
+      stoppedReason = 'shutdown_signal';
+      break;
+    }
+
     const startedAt = now();
 
     try {
       const result = await runBatch({
         cycleIndex,
         now: startedAt,
+        shutdownSignal,
         workerName,
       });
       const cycleClaimedCount = result.claimedCount ?? result.processedCount;
@@ -109,6 +155,10 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
 
       if (stopAfterIdleCycles && idleCycleCount >= stopAfterIdleCycles) {
         stoppedReason = 'idle_limit';
+      }
+
+      if (shutdownSignal.aborted) {
+        stoppedReason = 'shutdown_signal';
       }
     } catch (error) {
       consecutiveFailures += 1;
@@ -134,7 +184,12 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
 
     if (shouldContinue(cycleIndex, maxCycles)) {
       const lastCycle = cycles[cycles.length - 1];
-      await sleep(lastCycle?.idle ? idleBackoffMs : pollIntervalMs);
+      await sleep(lastCycle?.idle ? idleBackoffMs : pollIntervalMs, shutdownSignal);
+
+      if (shutdownSignal.aborted) {
+        stoppedReason = 'shutdown_signal';
+        break;
+      }
     }
   }
 
@@ -145,6 +200,7 @@ export async function runPostgresWorkerLoop<Result extends PostgresWorkerLoopBat
     idleCycleCount,
     processedCount,
     results,
+    shutdownRequested: shutdownSignal.aborted,
     stoppedReason: stoppedReason ?? 'max_cycles',
     workerName,
   };

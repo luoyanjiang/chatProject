@@ -2,7 +2,11 @@ import {
   runPostgresWorkflowOutboxWorkerCommand,
   type PostgresWorkflowOutboxWorkerCommandOptions,
 } from './postgresWorkflowOutboxWorker';
-import { runPostgresWorkerLoop, type PostgresWorkerLoopResult } from './postgresWorkerLoop';
+import {
+  createPostgresWorkerLoopShutdownSignal,
+  runPostgresWorkerLoop,
+  type PostgresWorkerLoopResult,
+} from './postgresWorkerLoop';
 import type { WorkflowOutboxWorkerBatchResult } from '../src/domain/workflowOutbox';
 
 export interface PostgresWorkflowOutboxWorkerLoopCommandOptions {
@@ -14,7 +18,8 @@ export interface PostgresWorkflowOutboxWorkerLoopCommandOptions {
   runBatchCommand?: (
     options: Partial<PostgresWorkflowOutboxWorkerCommandOptions>,
   ) => Promise<WorkflowOutboxWorkerBatchResult>;
-  sleep?: (durationMs: number) => Promise<void> | void;
+  shutdownSignal?: AbortSignal;
+  sleep?: (durationMs: number, shutdownSignal: AbortSignal) => Promise<void> | void;
   stopAfterIdleCycles?: number;
   workerName?: string;
 }
@@ -38,6 +43,7 @@ export async function runPostgresWorkflowOutboxWorkerLoopCommand({
   now = () => new Date().toISOString(),
   pollIntervalMs = envNumber('WORKER_LOOP_POLL_INTERVAL_MS', 1000),
   runBatchCommand = runPostgresWorkflowOutboxWorkerCommand,
+  shutdownSignal,
   sleep,
   stopAfterIdleCycles = envNumber('WORKER_LOOP_STOP_AFTER_IDLE_CYCLES'),
   workerName = process.env.OUTBOX_WORKER_LOOP_NAME ?? 'workflow-outbox-postgres',
@@ -51,6 +57,7 @@ export async function runPostgresWorkflowOutboxWorkerLoopCommand({
     now,
     pollIntervalMs,
     runBatch: ({ now: cycleNow }) => runBatchCommand({ now: cycleNow }),
+    shutdownSignal,
     sleep,
     stopAfterIdleCycles,
     workerName,
@@ -60,7 +67,9 @@ export async function runPostgresWorkflowOutboxWorkerLoopCommand({
 const isMainModule = () => process.argv[1] && import.meta.url.endsWith(process.argv[1]);
 
 if (isMainModule()) {
-  runPostgresWorkflowOutboxWorkerLoopCommand()
+  runPostgresWorkflowOutboxWorkerLoopCommand({
+    shutdownSignal: createPostgresWorkerLoopShutdownSignal(),
+  })
     .then((result) => {
       console.log(
         JSON.stringify(
@@ -70,6 +79,7 @@ if (isMainModule()) {
             failedCycleCount: result.failedCycleCount,
             idleCycleCount: result.idleCycleCount,
             processedCount: result.processedCount,
+            shutdownRequested: result.shutdownRequested,
             stoppedReason: result.stoppedReason,
             workerName: result.workerName,
           },

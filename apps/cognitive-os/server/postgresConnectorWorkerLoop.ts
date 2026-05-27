@@ -3,7 +3,11 @@ import {
   type PostgresConnectorWorkerBatchResult,
   type PostgresConnectorWorkerCommandOptions,
 } from './postgresConnectorWorker';
-import { runPostgresWorkerLoop, type PostgresWorkerLoopResult } from './postgresWorkerLoop';
+import {
+  createPostgresWorkerLoopShutdownSignal,
+  runPostgresWorkerLoop,
+  type PostgresWorkerLoopResult,
+} from './postgresWorkerLoop';
 
 export interface PostgresConnectorWorkerLoopCommandOptions {
   idleBackoffMs?: number;
@@ -14,7 +18,8 @@ export interface PostgresConnectorWorkerLoopCommandOptions {
   runBatchCommand?: (
     options: Partial<PostgresConnectorWorkerCommandOptions>,
   ) => Promise<PostgresConnectorWorkerBatchResult>;
-  sleep?: (durationMs: number) => Promise<void> | void;
+  shutdownSignal?: AbortSignal;
+  sleep?: (durationMs: number, shutdownSignal: AbortSignal) => Promise<void> | void;
   stopAfterIdleCycles?: number;
   workerName?: string;
 }
@@ -38,6 +43,7 @@ export async function runPostgresConnectorWorkerLoopCommand({
   now = () => new Date().toISOString(),
   pollIntervalMs = envNumber('WORKER_LOOP_POLL_INTERVAL_MS', 1000),
   runBatchCommand = runPostgresConnectorWorkerCommand,
+  shutdownSignal,
   sleep,
   stopAfterIdleCycles = envNumber('WORKER_LOOP_STOP_AFTER_IDLE_CYCLES'),
   workerName = process.env.CONNECTOR_WORKER_LOOP_NAME ?? 'connector-postgres',
@@ -49,6 +55,7 @@ export async function runPostgresConnectorWorkerLoopCommand({
     now,
     pollIntervalMs,
     runBatch: ({ now: cycleNow }) => runBatchCommand({ now: cycleNow }),
+    shutdownSignal,
     sleep,
     stopAfterIdleCycles,
     workerName,
@@ -58,7 +65,9 @@ export async function runPostgresConnectorWorkerLoopCommand({
 const isMainModule = () => process.argv[1] && import.meta.url.endsWith(process.argv[1]);
 
 if (isMainModule()) {
-  runPostgresConnectorWorkerLoopCommand()
+  runPostgresConnectorWorkerLoopCommand({
+    shutdownSignal: createPostgresWorkerLoopShutdownSignal(),
+  })
     .then((result) => {
       console.log(
         JSON.stringify(
@@ -68,6 +77,7 @@ if (isMainModule()) {
             failedCycleCount: result.failedCycleCount,
             idleCycleCount: result.idleCycleCount,
             processedCount: result.processedCount,
+            shutdownRequested: result.shutdownRequested,
             stoppedReason: result.stoppedReason,
             workerName: result.workerName,
           },

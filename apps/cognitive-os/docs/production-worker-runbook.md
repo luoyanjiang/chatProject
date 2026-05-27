@@ -59,6 +59,12 @@ For real production, run migrations as a release job before starting workers, an
 
 The worker-health endpoint returns `ok`, `status`, component health, compact failure signals and queue/dead-letter counts. In enterprise mode it requires `audit.read` on `audit:worker-health:{workspaceId}`.
 
+## Graceful Shutdown
+
+The loop workers listen for `SIGTERM` and `SIGINT`. When a signal arrives, the worker finishes the current batch, skips the next sleep, and exits with `stoppedReason: "shutdown_signal"` and `shutdownRequested: true` in the final JSON summary.
+
+During rolling deploys, give workers enough termination grace time to finish the largest configured batch. If a process is killed before the batch returns, any claimed rows become eligible again after their lease expires.
+
 ## Alerts
 
 Load `ops/prometheus-alerts.yml` into Prometheus or Alertmanager-compatible tooling. The first production alert set covers:
