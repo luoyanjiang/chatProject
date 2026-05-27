@@ -42,4 +42,31 @@ describe('App settings connector configuration', () => {
     await userEvent.click(within(jiraCard!).getByRole('button', { name: '测试连接' }));
     expect(within(jiraCard!).getByText(/secret:\/\/jira\/project-key/)).toBeTruthy();
   });
+
+  it('shows the enterprise permission matrix in settings for admins', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'settings',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const matrixPanel = (await screen.findByText('企业权限矩阵')).closest('div.panel') as HTMLElement | null;
+    expect(matrixPanel).toBeTruthy();
+    expect(within(matrixPanel!).getByText(/11 个角色/)).toBeTruthy();
+    expect(within(matrixPanel!).getByText('tenant_owner')).toBeTruthy();
+    expect(within(matrixPanel!).getByText('workspace_admin')).toBeTruthy();
+    expect(within(matrixPanel!).getByText('integration_admin')).toBeTruthy();
+    expect(within(matrixPanel!).getAllByText('rbac.manage').length).toBeGreaterThan(0);
+    expect(within(matrixPanel!).getAllByText('connector.sync_callback').length).toBeGreaterThan(0);
+    expect(within(matrixPanel!).getAllByText('audit.export').length).toBeGreaterThan(0);
+  });
 });

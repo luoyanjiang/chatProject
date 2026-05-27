@@ -55,7 +55,10 @@ import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
-import type { EnterpriseRoleBinding } from './domain/enterpriseAccess';
+import {
+  buildEnterpriseRolePermissionMatrix,
+  type EnterpriseRoleBinding,
+} from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
@@ -9278,6 +9281,7 @@ function SettingsView({
     () => summarizeAgentModelProviderCatalog(agentModelProviders),
     [agentModelProviders],
   );
+  const enterprisePermissionMatrix = useMemo(() => buildEnterpriseRolePermissionMatrix(), []);
   const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
   const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
   const backendReadyCheckCount =
@@ -9521,6 +9525,33 @@ function SettingsView({
             <strong>跨频道引用</strong>
             <span>允许 AI 发现关联，但推荐内容必须符合权限并经过当前频道管理员确认。</span>
           </article>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={ShieldCheck}
+          title="企业权限矩阵"
+          detail={`${enterprisePermissionMatrix.length} 个角色 · 后端授权事实来源`}
+        />
+        <div className="enterprise-permission-grid">
+          {enterprisePermissionMatrix.map((entry) => (
+            <article className="enterprise-permission-card" key={entry.role}>
+              <div className="enterprise-permission-head">
+                <strong>{entry.role}</strong>
+                <Badge tone={entry.actions.includes('rbac.manage') ? 'warn' : 'neutral'}>
+                  {entry.actions.length} actions
+                </Badge>
+              </div>
+              <div className="permission-chip-row" aria-label={`${entry.role} 权限动作`}>
+                {entry.actions.map((action) => (
+                  <span className="allowed" key={action}>
+                    {action}
+                  </span>
+                ))}
+              </div>
+            </article>
+          ))}
         </div>
       </div>
     </section>

@@ -981,6 +981,36 @@
   line-height: 1.5;
 }
 
+.enterprise-permission-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.enterprise-permission-card {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.enterprise-permission-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.enterprise-permission-head strong {
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
 .agent-model-summary {
   display: flex;
   flex-wrap: wrap;
@@ -4355,6 +4385,7 @@ button:focus-visible {
   .channel-create-grid,
   .agent-model-route-grid,
   .agent-model-controls,
+  .enterprise-permission-grid,
   .settings-grid,
   .learning-meta,
   .work-order-meta,
