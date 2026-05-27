@@ -141,6 +141,7 @@ export interface ConnectorWorkerDeploymentSummary {
   latestWorkerId?: string;
   queueDepth: number;
   retryCount: number;
+  retryScheduledCount: number;
   staleWorkerCount: number;
 }
 
@@ -1029,6 +1030,7 @@ const buildConnectorWorkerDeploymentSummary = ({
   const failedRunCount = connectorWorkerRuns.filter((run) =>
     run.status === 'completed_with_errors' || run.failedCount > 0 || run.blockedCount > 0 || run.deadLetterCount > 0,
   ).length;
+  const retryScheduledCount = connectorWorkerRuns.reduce((sum, run) => sum + (run.retryScheduledCount ?? 0), 0);
   const queueDepth = connectorJobs.filter((job) => !['succeeded', 'dead_letter'].includes(job.status)).length;
 
   return {
@@ -1040,6 +1042,7 @@ const buildConnectorWorkerDeploymentSummary = ({
     latestWorkerId: latestRun?.workerId,
     queueDepth,
     retryCount,
+    retryScheduledCount,
     staleWorkerCount,
   };
 };

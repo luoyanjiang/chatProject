@@ -99,6 +99,9 @@ describe('worker operations overview', () => {
       ],
       leaseExpiresAt: '2026-05-21T12:10:00.000Z',
       processedCount: 2,
+      queueDepthAtEnd: 1,
+      queueDepthAtStart: 2,
+      retryScheduledCount: 1,
       startedAt: '2026-05-21T12:05:00.000Z',
       status: 'completed_with_errors',
       succeededCount: 1,
@@ -231,6 +234,7 @@ describe('worker operations overview', () => {
       latestWorkerId: 'connector-worker-pg',
       queueDepth: 1,
       retryCount: 0,
+      retryScheduledCount: 1,
       staleWorkerCount: 0,
     });
     const healthProbe = buildWorkerHealthProbe(overview, {

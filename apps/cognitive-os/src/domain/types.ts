@@ -1950,5 +1950,8 @@ export interface ConnectorWorkerRun {
   failedCount: number;
   blockedCount: number;
   deadLetterCount: number;
+  retryScheduledCount?: number;
+  queueDepthAtStart?: number;
+  queueDepthAtEnd?: number;
   jobResults: ConnectorWorkerRunJobResult[];
 }

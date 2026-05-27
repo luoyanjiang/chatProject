@@ -72,6 +72,20 @@ const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const addSeconds = (isoString: string, seconds: number) =>
   new Date(Date.parse(isoString) + seconds * 1000).toISOString();
 
+const parsePostgresCount = (value: unknown) => {
+  if (typeof value === 'number') {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number.parseInt(value, 10);
+
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  return 0;
+};
+
 const persistPostgresResourceRow = async <Row>({
   client,
   now,
@@ -137,6 +151,30 @@ WHERE tenant_id = $1
   );
 
   return result.rows[0]?.row_data;
+};
+
+const countPostgresConnectorOpenJobs = async ({
+  client,
+  tenantId,
+  workspaceId,
+}: {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+}) => {
+  const result = await client.query<{ open_count: string | number }>(
+    `
+SELECT COUNT(*)::int AS open_count
+FROM resource_rows
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = 'connector_jobs'
+  AND COALESCE(row_data->>'status', '') NOT IN ('succeeded', 'dead_letter')
+    `.trim(),
+    [tenantId, workspaceId],
+  );
+
+  return parsePostgresCount(result.rows[0]?.open_count);
 };
 
 const makeConnectorWorkerFailureReceipt = ({
@@ -421,6 +459,12 @@ export async function runPostgresConnectorWorkerBatch({
   const failedCount = jobs.filter((job) => job.status === 'failed').length;
   const blockedCount = jobs.filter((job) => job.status === 'blocked').length;
   const deadLetterCount = jobs.filter((job) => job.status === 'dead_letter').length;
+  const retryScheduledCount = jobs.filter((job) => job.status === 'failed' && job.retryable && job.nextRunAt).length;
+  const queueDepthAtEnd = await countPostgresConnectorOpenJobs({
+    client,
+    tenantId,
+    workspaceId,
+  });
   const run: ConnectorWorkerRun = {
     id: `connector-worker-run-${compactId(now)}`,
     blockedCount,
@@ -440,8 +484,16 @@ export async function runPostgresConnectorWorkerBatch({
     })),
     leaseExpiresAt: addSeconds(now, leaseSeconds),
     processedCount: jobs.length,
+    queueDepthAtEnd,
+    queueDepthAtStart: claimedJobs.length,
+    retryScheduledCount,
     startedAt: now,
-    status: failedCount > 0 || blockedCount > 0 || deadLetterCount > 0 ? 'completed_with_errors' : 'completed',
+    status:
+      claimedJobs.length === 0
+        ? 'idle'
+        : failedCount > 0 || blockedCount > 0 || deadLetterCount > 0
+          ? 'completed_with_errors'
+          : 'completed',
     succeededCount,
     workerId,
   };

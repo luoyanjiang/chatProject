@@ -35,6 +35,12 @@ class PatternPostgresClient implements PostgresQueryClient {
       };
     }
 
+    if (sql.includes('SELECT COUNT') && sql.includes("table_name = 'connector_jobs'")) {
+      return {
+        rows: [{ open_count: '4' }] as Row[],
+      };
+    }
+
     if (sql.includes('WITH current_row') && params[2] === 'connector_jobs') {
       const source = this.jobs.find((job) => job.id === params[3]);
       const failedJob = {
@@ -200,6 +206,9 @@ describe('Postgres connector worker', () => {
         id: 'connector-worker-run-2026-05-25T13-05-00-000Z',
         leaseExpiresAt: '2026-05-25T13:10:00.000Z',
         processedCount: 2,
+        queueDepthAtEnd: 4,
+        queueDepthAtStart: 2,
+        retryScheduledCount: 1,
         status: 'completed_with_errors',
         succeededCount: 1,
         workerId: 'connector-worker-pg',
@@ -258,6 +267,9 @@ describe('Postgres connector worker', () => {
       failedCount: 1,
       heartbeatAt: now,
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
+      queueDepthAtEnd: 4,
+      queueDepthAtStart: 2,
+      retryScheduledCount: 1,
       workerId: 'connector-worker-pg',
     });
     expect(
