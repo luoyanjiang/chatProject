@@ -295,6 +295,82 @@ describe('worker operations overview', () => {
     });
   });
 
+  it('classifies connector job failures into operator remediation actions', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T10:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const baseRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(
+        buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage)),
+        'jira',
+      ),
+    );
+    const baseJob = buildProjectManagementConnectorJob(baseRequest);
+    const fieldMappingJob = {
+      ...baseJob,
+      id: 'connector-job-jira-field-mapping',
+      status: 'dead_letter' as const,
+      retryable: false,
+      lastErrorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+    };
+    const authJob = {
+      ...baseJob,
+      id: 'connector-job-jira-forbidden',
+      status: 'blocked' as const,
+      retryable: false,
+      lastErrorCode: 'JIRA_FORBIDDEN',
+      lastErrorMessage: 'Jira 403',
+    };
+    const rateLimitJob = {
+      ...baseJob,
+      id: 'connector-job-jira-rate-limit',
+      status: 'failed' as const,
+      retryable: true,
+      nextRunAt: '2026-05-24T10:10:00.000Z',
+      lastErrorCode: 'JIRA_RATE_LIMITED',
+      lastErrorMessage: 'Jira 429',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [fieldMappingJob, authJob, rateLimitJob],
+      now: '2026-05-24T10:05:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.failureSignals.filter((signal) => signal.source === 'connector_job')).toEqual([
+      expect.objectContaining({
+        id: 'connector-job-jira-field-mapping',
+        errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+        remediationKind: 'fix_configuration',
+        remediationLabel: '修字段映射',
+        remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+        ownerRole: '集成管理员',
+      }),
+      expect.objectContaining({
+        id: 'connector-job-jira-forbidden',
+        errorCode: 'JIRA_FORBIDDEN',
+        remediationKind: 'fix_auth',
+        remediationLabel: '修认证权限',
+        remediationDetail: '检查 Jira 凭证、项目权限、API scope 和服务账号授权，修复后执行 connector job 重放。',
+        ownerRole: '集成管理员',
+      }),
+      expect.objectContaining({
+        id: 'connector-job-jira-rate-limit',
+        errorCode: 'JIRA_RATE_LIMITED',
+        remediationKind: 'wait_rate_limit',
+        remediationLabel: '等待限流恢复',
+        remediationDetail: '尊重 retry-after / nextRunAt，必要时降低批量并发后重试。',
+        ownerRole: '项目交接管理员',
+      }),
+    ]);
+  });
+
   it('surfaces pending human approval outbox items as an approval queue', () => {
     const governanceApproval = createGovernanceApprovalOutboxItem(
       {
