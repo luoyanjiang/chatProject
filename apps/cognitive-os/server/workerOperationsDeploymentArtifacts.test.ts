@@ -30,6 +30,8 @@ describe('worker operations deployment artifacts', () => {
     expect(runbook).toContain('npm run db:release');
     expect(runbook).toContain('npm run worker:outbox:postgres:loop');
     expect(runbook).toContain('npm run worker:connector:postgres:loop');
+    expect(runbook).toContain('POST /api/workflow-outbox/:itemId/retry');
+    expect(runbook).toContain('workflow_outbox.item_replayed');
     expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
     expect(runbook).toContain('SIGTERM');
     expect(runbook).toContain('shutdown_signal');

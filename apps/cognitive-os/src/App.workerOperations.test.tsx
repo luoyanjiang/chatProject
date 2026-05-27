@@ -225,6 +225,7 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('过期 Worker')).toBeTruthy();
     expect(screen.getByText('队列 4 → 3')).toBeTruthy();
     expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
   });
 
   it('shows Jira polling run health in project status operations', async () => {

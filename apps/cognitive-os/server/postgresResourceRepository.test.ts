@@ -8,6 +8,7 @@ import {
   markPostgresConnectorJobFailure,
   markPostgresWorkflowOutboxDeadLetter,
   markPostgresWorkflowOutboxFailure,
+  replayPostgresWorkflowOutboxItem,
   runPostgresProductionMigrations,
   seedPostgresResourceRows,
   type PostgresQueryClient,
@@ -723,6 +724,65 @@ describe('Postgres resource repository', () => {
     ]);
     expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
     expect(client.calls[3].sql).toContain('INSERT INTO workflow_outbox_items');
+  });
+
+  it('replays failed or dead-letter workflow outbox rows as queued with operator context', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'outbox-replay',
+            status: 'queued',
+            attempts: 0,
+            maxAttempts: 3,
+            replayCount: 2,
+            previousStatus: 'dead_letter',
+            replayedAt: '2026-05-25T12:20:00.000Z',
+            replayedBy: 'ops-admin',
+            replayReason: 'Jira permission fixed',
+            nextAttemptAt: '2026-05-25T12:20:00.000Z',
+          },
+        },
+      ],
+      [],
+    );
+
+    const replayed = await replayPostgresWorkflowOutboxItem({
+      actor: 'ops-admin',
+      client,
+      itemId: 'outbox-replay',
+      now: '2026-05-25T12:20:00.000Z',
+      reason: 'Jira permission fixed',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+
+    expect(replayed).toMatchObject({
+      attempts: 0,
+      id: 'outbox-replay',
+      nextAttemptAt: '2026-05-25T12:20:00.000Z',
+      previousStatus: 'dead_letter',
+      replayCount: 2,
+      replayedBy: 'ops-admin',
+      replayReason: 'Jira permission fixed',
+      status: 'queued',
+    });
+    expect(client.calls[0].sql).toContain("row_data->>'status' IN ('failed', 'blocked', 'dead_letter')");
+    expect(client.calls[0].sql).toContain("'replayCount', COALESCE((row_data->>'replayCount')::int, 0) + 1");
+    expect(client.calls[0].sql).toContain("- 'deadLetteredAt'");
+    expect(client.calls[0].sql).toContain("- 'blockedReason'");
+    expect(client.calls[0].sql).toContain("- 'leaseExpiresAt'");
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'workflow_outbox_items',
+      'outbox-replay',
+      'ops-admin',
+      '2026-05-25T12:20:00.000Z',
+      'Jira permission fixed',
+    ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
   });
 
   it('claims connector jobs with tenant scope, retry schedule, and skip-locked leases', async () => {

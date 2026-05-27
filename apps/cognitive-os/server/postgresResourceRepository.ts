@@ -81,6 +81,16 @@ export interface PostgresOutboxFailureOptions {
   now: string;
 }
 
+export interface PostgresOutboxReplayOptions {
+  actor: string;
+  client: PostgresQueryClient;
+  itemId: string;
+  now: string;
+  reason: string;
+  tenantId: string;
+  workspaceId: string;
+}
+
 export interface PostgresConnectorJobClaimOptions {
   client: PostgresQueryClient;
   leaseSeconds?: number;
@@ -1768,6 +1778,58 @@ WHERE tenant_id = $1
 RETURNING resource_rows.row_data
     `.trim(),
     [tenantId, workspaceId, 'workflow_outbox_items', itemId, errorMessage, now, nextAttemptAt],
+  );
+
+  const item = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (item) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: item,
+      tableName: 'workflow_outbox_items',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return item;
+}
+
+export async function replayPostgresWorkflowOutboxItem({
+  actor,
+  client,
+  itemId,
+  now,
+  reason,
+  tenantId,
+  workspaceId,
+}: PostgresOutboxReplayOptions): Promise<WorkflowOutboxItem | undefined> {
+  const result = await client.query<{ row_data: WorkflowOutboxItem }>(
+    `
+UPDATE resource_rows
+SET row_data = ((((((
+  row_data || jsonb_build_object(
+    'status', 'queued',
+    'attempts', 0,
+    'updatedAt', $6,
+    'nextAttemptAt', $6,
+    'previousStatus', row_data->>'status',
+    'replayedAt', $6,
+    'replayedBy', $5,
+    'replayReason', $7,
+    'replayCount', COALESCE((row_data->>'replayCount')::int, 0) + 1
+  )
+) - 'deadLetteredAt') - 'blockedReason') - 'leaseExpiresAt') - 'claimedAt') - 'claimedBy') - 'completedAt',
+  updated_at = $6::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = $4
+  AND row_data->>'status' IN ('failed', 'blocked', 'dead_letter')
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, 'workflow_outbox_items', itemId, actor, now, reason],
   );
 
   const item = result.rows[0] ? rowData(result.rows[0]) : undefined;
