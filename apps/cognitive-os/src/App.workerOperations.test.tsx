@@ -8,7 +8,13 @@ import type { BackendResourceMutationBatchReceipt } from './domain/backendResour
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import { buildIdeaResearchDossier } from './domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
-import type { ActionItem, AuditEvent, ProjectManagementConnectorJob, ProjectManagementConnectorRequest } from './domain/types';
+import type {
+  ActionItem,
+  AuditEvent,
+  ConnectorWorkerRun,
+  ProjectManagementConnectorJob,
+  ProjectManagementConnectorRequest,
+} from './domain/types';
 import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
 
@@ -300,6 +306,48 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('Jira 重放项目')).toBeTruthy();
     expect(screen.getByText('错误 Jira 字段映射缺失 assignee')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重放' })).toBeTruthy();
+  });
+
+  it('shows connector worker operational queue counts in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-jira-operational-counts',
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-24T08:12:00.000Z',
+      deadLetterCount: 0,
+      failedCount: 1,
+      heartbeatAt: '2026-05-24T08:12:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-24T08:17:00.000Z',
+      processedCount: 2,
+      queueDepthAtEnd: 3,
+      queueDepthAtStart: 5,
+      retryScheduledCount: 1,
+      startedAt: '2026-05-24T08:10:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorWorkerRuns: [connectorWorkerRun],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Connector Worker 运行记录')).toBeTruthy();
+    expect(screen.getByText('Connector 重试安排')).toBeTruthy();
+    expect(screen.getByText('重试安排 1')).toBeTruthy();
+    expect(screen.getByText('队列 5 → 3')).toBeTruthy();
   });
 
   it('shows Jira polling run health in project status operations', async () => {

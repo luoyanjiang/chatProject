@@ -271,6 +271,7 @@ describe('cognitive os backend service', () => {
         { id: '009_connector_job_claim_indexes' },
         { id: '010_connector_worker_runs' },
         { id: '011_workflow_outbox_worker_run_operational_counts' },
+        { id: '012_connector_worker_run_operational_counts' },
       ],
     });
     expect(saved.status).toBe(200);

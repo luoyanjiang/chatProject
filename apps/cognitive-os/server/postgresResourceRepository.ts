@@ -31,7 +31,8 @@ export interface PostgresProductionMigration {
     | '008_role_binding_status'
     | '009_connector_job_claim_indexes'
     | '010_connector_worker_runs'
-    | '011_workflow_outbox_worker_run_operational_counts';
+    | '011_workflow_outbox_worker_run_operational_counts'
+    | '012_connector_worker_run_operational_counts';
   description: string;
   sql: string;
 }
@@ -488,6 +489,18 @@ ALTER TABLE workflow_outbox_worker_runs
   ADD COLUMN IF NOT EXISTS queue_depth_at_end integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS workflow_outbox_worker_runs_workspace_status_idx
   ON workflow_outbox_worker_runs (tenant_id, workspace_id, status, updated_at DESC);
+      `.trim(),
+    },
+    {
+      id: '012_connector_worker_run_operational_counts',
+      description: 'Add first-class operational counts to connector worker run facts.',
+      sql: `
+ALTER TABLE connector_worker_runs
+  ADD COLUMN IF NOT EXISTS retry_scheduled_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS queue_depth_at_start integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS queue_depth_at_end integer NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS connector_worker_runs_workspace_status_idx
+  ON connector_worker_runs (tenant_id, workspace_id, status, updated_at DESC);
       `.trim(),
     },
   ];
@@ -1044,6 +1057,9 @@ INSERT INTO connector_worker_runs (
   failed_count,
   blocked_count,
   dead_letter_count,
+  retry_scheduled_count,
+  queue_depth_at_start,
+  queue_depth_at_end,
   heartbeat_at,
   lease_expires_at,
   run_data,
@@ -1051,7 +1067,7 @@ INSERT INTO connector_worker_runs (
   completed_at,
   updated_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz, $13::timestamptz, $14::jsonb, $15::timestamptz, $16::timestamptz, $17::timestamptz)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::timestamptz, $16::timestamptz, $17::jsonb, $18::timestamptz, $19::timestamptz, $20::timestamptz)
 ON CONFLICT (tenant_id, workspace_id, run_id)
 DO UPDATE SET
   worker_id = EXCLUDED.worker_id,
@@ -1062,6 +1078,9 @@ DO UPDATE SET
   failed_count = EXCLUDED.failed_count,
   blocked_count = EXCLUDED.blocked_count,
   dead_letter_count = EXCLUDED.dead_letter_count,
+  retry_scheduled_count = EXCLUDED.retry_scheduled_count,
+  queue_depth_at_start = EXCLUDED.queue_depth_at_start,
+  queue_depth_at_end = EXCLUDED.queue_depth_at_end,
   heartbeat_at = EXCLUDED.heartbeat_at,
   lease_expires_at = EXCLUDED.lease_expires_at,
   run_data = EXCLUDED.run_data,
@@ -1081,6 +1100,9 @@ DO UPDATE SET
         runtimeNumber(record, 'failedCount'),
         runtimeNumber(record, 'blockedCount'),
         runtimeNumber(record, 'deadLetterCount'),
+        runtimeNumber(record, 'retryScheduledCount'),
+        runtimeNumber(record, 'queueDepthAtStart'),
+        runtimeNumber(record, 'queueDepthAtEnd'),
         runtimeString(record, 'heartbeatAt', runtimeString(record, 'completedAt', runtimeString(record, 'startedAt', now))),
         runtimeOptionalString(record, 'leaseExpiresAt'),
         row,

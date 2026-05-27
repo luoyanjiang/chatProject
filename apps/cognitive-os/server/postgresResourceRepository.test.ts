@@ -22,6 +22,7 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   ProjectManagementConnectorJob,
 } from '../src/domain/types';
@@ -57,6 +58,7 @@ describe('Postgres resource repository', () => {
       '009_connector_job_claim_indexes',
       '010_connector_worker_runs',
       '011_workflow_outbox_worker_run_operational_counts',
+      '012_connector_worker_run_operational_counts',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -85,6 +87,9 @@ describe('Postgres resource repository', () => {
     expect(migrations[10].sql).toContain('ALTER TABLE workflow_outbox_worker_runs');
     expect(migrations[10].sql).toContain('ADD COLUMN IF NOT EXISTS claimed_count integer');
     expect(migrations[10].sql).toContain('workflow_outbox_worker_runs_workspace_status_idx');
+    expect(migrations[11].sql).toContain('ALTER TABLE connector_worker_runs');
+    expect(migrations[11].sql).toContain('ADD COLUMN IF NOT EXISTS retry_scheduled_count integer');
+    expect(migrations[11].sql).toContain('connector_worker_runs_workspace_status_idx');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -108,13 +113,14 @@ describe('Postgres resource repository', () => {
         '009_connector_job_claim_indexes',
         '010_connector_worker_runs',
         '011_workflow_outbox_worker_run_operational_counts',
+        '012_connector_worker_run_operational_counts',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(10);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(10);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(11);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(11);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -125,7 +131,8 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('resource_rows_connector_job_claim_idx'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_worker_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS claimed_count integer'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(10);
+    expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS retry_scheduled_count integer'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(11);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
@@ -232,6 +239,65 @@ describe('Postgres resource repository', () => {
       '2026-05-25T13:00:00.000Z',
       '2026-05-25T13:02:00.000Z',
       '2026-05-25T13:02:00.000Z',
+    ]);
+  });
+
+  it('mirrors connector worker run operational counts into the typed runtime fact table', async () => {
+    const client = new RecordingPostgresClient();
+    const run: ConnectorWorkerRun = {
+      id: 'connector-worker-run-1',
+      blockedCount: 0,
+      claimedCount: 3,
+      completedAt: '2026-05-25T13:32:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-25T13:31:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-25T13:36:00.000Z',
+      processedCount: 3,
+      queueDepthAtEnd: 4,
+      queueDepthAtStart: 6,
+      retryScheduledCount: 1,
+      startedAt: '2026-05-25T13:30:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-a',
+    };
+    client.rows.push([{ row_data: run }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T13:32:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'connector_worker_runs', run);
+
+    expect(client.calls[0].sql).toContain('INSERT INTO resource_rows');
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_worker_runs');
+    expect(client.calls[1].sql).toContain('retry_scheduled_count');
+    expect(client.calls[1].sql).toContain('queue_depth_at_start');
+    expect(client.calls[1].sql).toContain('queue_depth_at_end');
+    expect(client.calls[1].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector-worker-run-1',
+      'connector-worker-a',
+      'completed_with_errors',
+      3,
+      3,
+      1,
+      1,
+      0,
+      1,
+      1,
+      6,
+      4,
+      '2026-05-25T13:31:00.000Z',
+      '2026-05-25T13:36:00.000Z',
+      run,
+      '2026-05-25T13:30:00.000Z',
+      '2026-05-25T13:32:00.000Z',
+      '2026-05-25T13:32:00.000Z',
     ]);
   });
 

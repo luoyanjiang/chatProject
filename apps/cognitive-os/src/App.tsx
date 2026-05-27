@@ -10609,6 +10609,10 @@ function ConnectorJobsView({
             <span>Connector 异常批次</span>
             <strong>{operationsOverview.connectorWorkerDeployment.failedRunCount}</strong>
           </div>
+          <div>
+            <span>Connector 重试安排</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.retryScheduledCount}</strong>
+          </div>
         </div>
         <div className="connector-job-summary worker-summary validation-action-summary">
           <div>
@@ -11532,8 +11536,10 @@ function ConnectorJobsView({
                     <span>失败 {run.failedCount}</span>
                     <span>阻塞 {run.blockedCount}</span>
                     <span>死信 {run.deadLetterCount}</span>
+                    <span>重试安排 {run.retryScheduledCount ?? 0}</span>
                     <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
                     <span>Lease {run.leaseExpiresAt ?? '无'}</span>
+                    <span>队列 {run.queueDepthAtStart ?? 0} → {run.queueDepthAtEnd ?? 0}</span>
                   </div>
                   <div className="connector-job-list">
                     {run.jobResults.slice(0, 5).map((item) => (
