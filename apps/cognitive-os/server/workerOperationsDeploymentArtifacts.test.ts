@@ -1,0 +1,56 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import packageJson from '../package.json' with { type: 'json' };
+
+const readText = (relativePath: string) => readFileSync(new URL(relativePath, import.meta.url), 'utf8');
+
+describe('worker operations deployment artifacts', () => {
+  it('ships Prometheus alert rules for the production worker loop', () => {
+    const alerts = readText('../ops/prometheus-alerts.yml');
+
+    expect(alerts).toContain('CognitiveOSWorkerUnhealthy');
+    expect(alerts).toContain('cognitive_os_worker_health{health="critical"} == 1');
+    expect(alerts).toContain('CognitiveOSWorkflowOutboxDeadLetters');
+    expect(alerts).toContain('cognitive_os_workflow_outbox_dead_letters > 0');
+    expect(alerts).toContain('CognitiveOSWorkflowWorkerStale');
+    expect(alerts).toContain('cognitive_os_worker_stale_count > 0');
+    expect(alerts).toContain('CognitiveOSConnectorWorkerFailedRuns');
+    expect(alerts).toContain('cognitive_os_connector_worker_failed_runs > 0');
+    expect(alerts).toContain('CognitiveOSProjectStatusPollingFailures');
+    expect(alerts).toContain('cognitive_os_project_status_polling_failures > 0');
+  });
+
+  it('documents worker loop scripts and health probes for operators', () => {
+    const runbook = readText('../docs/production-worker-runbook.md');
+
+    expect(packageJson.scripts['worker:outbox:postgres:loop']).toBe('tsx server/postgresWorkflowOutboxWorkerLoop.ts');
+    expect(packageJson.scripts['worker:connector:postgres:loop']).toBe('tsx server/postgresConnectorWorkerLoop.ts');
+    expect(runbook).toContain('GET /api/workspaces/:workspaceId/worker-health');
+    expect(runbook).toContain('npm run worker:outbox:postgres:loop');
+    expect(runbook).toContain('npm run worker:connector:postgres:loop');
+    expect(runbook).toContain('WORKER_LOOP_MAX_FAILURES');
+    expect(runbook).toContain('SIGTERM');
+    expect(runbook).toContain('shutdown_signal');
+    expect(runbook).toContain('dead-letter');
+  });
+
+  it('ships a production topology with API, workers, Postgres and Prometheus scrape wiring', () => {
+    const compose = readText('../ops/docker-compose.production.yml');
+    const prometheus = readText('../ops/prometheus.yml');
+    const envExample = readText('../.env.production.example');
+
+    expect(compose).toContain('api:');
+    expect(compose).toContain('outbox-worker:');
+    expect(compose).toContain('connector-worker:');
+    expect(compose).toContain('postgres:');
+    expect(compose).toContain('prometheus:');
+    expect(compose).toContain('npm run worker:outbox:postgres:loop');
+    expect(compose).toContain('npm run worker:connector:postgres:loop');
+    expect(compose).toContain('/api/health');
+    expect(prometheus).toContain('/api/workspaces/default/metrics');
+    expect(prometheus).toContain('prometheus-alerts.yml');
+    expect(envExample).toContain('DATABASE_URL=');
+    expect(envExample).toContain('WORKER_LOOP_MAX_FAILURES=');
+    expect(envExample).toContain('JIRA_BASE_URL=');
+  });
+});

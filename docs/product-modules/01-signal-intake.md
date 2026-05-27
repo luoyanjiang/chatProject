@@ -14,7 +14,7 @@ Signal Intake 负责把频道讨论、外部扫描、知识平台反馈、项目
 ## 3. 输入来源
 
 ```text
-ChannelMessage：频道讨论、AI 插话、行动卡
+ChannelMessage：频道讨论、AI 插话、行动卡、结构化分享帖子和链接
 ExternalScannerResult：独立扫描服务回传的外部信息
 KnowledgeCallback：知识平台返回的知识更新、相似案例、知识缺口
 PostLaunchReview：复盘中暴露的新问题或失败模式
@@ -60,12 +60,15 @@ interface Signal {
 操作：
 
 ```text
+标记为 Signal
 忽略
 合并到已有信号
 请求 AI 补充调研
 升级为 Opportunity
 标记敏感
 ```
+
+频道讨论流中的普通消息、AI 插话和结构化分享帖子都可以由频道成员人工标记为 Signal。人工标记不依赖关键词命中，会保留原消息、分享链接、操作者、频道权限和审计事件，作为“讨论内容进入机会漏斗”的低摩擦入口。
 
 ### 5.2 外部信号收件箱
 

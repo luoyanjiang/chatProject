@@ -8,7 +8,11 @@ import {
   ideas,
   topics,
 } from './sampleData';
-import { buildExternalInformationScanRun, buildExternalScannerJob } from './channelInsights';
+import {
+  buildExternalInformationScanRun,
+  buildExternalScannerJob,
+  type IdeaCandidateFeedbackCounts,
+} from './channelInsights';
 import {
   buildSignalsFromChannelMessages,
   buildSignalsFromExternalScanRuns,
@@ -17,6 +21,15 @@ import {
 import { buildKnowledgeCandidates } from './selectors';
 import type { UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
+import {
+  buildAgentModelProviderCatalog,
+  buildDefaultAgentModelRoutes,
+  buildDefaultAgentModelServiceCredentials,
+  type AgentModelProviderCatalogItem,
+  type AgentModelRoute,
+  type AgentModelServiceCredential,
+} from './agentModelSettings';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
@@ -30,6 +43,7 @@ import type {
   ChannelMessage,
   ChannelSmartLinkKey,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
@@ -103,15 +117,21 @@ export interface CognitiveOsSnapshot {
   promotedReviewActionIds: Record<string, boolean>;
   channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
   channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  channelIdeaCandidateFeedbackCounts: Record<string, IdeaCandidateFeedbackCounts>;
   ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
   connectorRequests: Record<string, ProjectManagementConnectorRequest>;
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
+  serviceCredentials: AgentModelServiceCredential[];
+  roleBindings: EnterpriseRoleBinding[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   auditEvents: AuditEvent[];
 }
 
@@ -346,15 +366,21 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     promotedReviewActionIds: {},
     channelKnowledgePacketStatuses: {},
     channelIdeaCandidateStatuses: {},
+    channelIdeaCandidateFeedbackCounts: {},
     ideaResearchDossierStatuses: {},
     connectorConfigs: defaultConnectorConfigs,
     connectorJobs: {},
     connectorRequests: {},
+    agentModelProviders: buildAgentModelProviderCatalog(),
+    agentModelRoutes: buildDefaultAgentModelRoutes(),
+    serviceCredentials: buildDefaultAgentModelServiceCredentials(),
+    roleBindings: [],
     backendWorkerCycles: [],
     backendResourceMutationReceipts: [],
     agentRuntimeRuns: [],
     workflowOutboxItems: [],
     workflowOutboxWorkerRuns: [],
+    connectorWorkerRuns: [],
     auditEvents: [],
   };
 }
@@ -410,6 +436,10 @@ export function normalizeCognitiveOsSnapshot(
       input.channelIdeaCandidateStatuses,
       base.channelIdeaCandidateStatuses,
     ),
+    channelIdeaCandidateFeedbackCounts: recordOr<IdeaCandidateFeedbackCounts>(
+      input.channelIdeaCandidateFeedbackCounts,
+      base.channelIdeaCandidateFeedbackCounts,
+    ),
     ideaResearchDossierStatuses: recordOr<IdeaResearchDossier['status']>(
       input.ideaResearchDossierStatuses,
       base.ideaResearchDossierStatuses,
@@ -420,6 +450,10 @@ export function normalizeCognitiveOsSnapshot(
     },
     connectorJobs: normalizeConnectorJobs(input.connectorJobs, base.connectorJobs),
     connectorRequests: recordOr<ProjectManagementConnectorRequest>(input.connectorRequests, base.connectorRequests),
+    agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
+    agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
+    serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
+    roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),
     backendResourceMutationReceipts: arrayOr<BackendResourceMutationBatchReceipt>(
       input.backendResourceMutationReceipts,
@@ -431,6 +465,7 @@ export function normalizeCognitiveOsSnapshot(
       input.workflowOutboxWorkerRuns,
       base.workflowOutboxWorkerRuns,
     ),
+    connectorWorkerRuns: arrayOr<ConnectorWorkerRun>(input.connectorWorkerRuns, base.connectorWorkerRuns),
     auditEvents: arrayOr<AuditEvent>(input.auditEvents, base.auditEvents),
   };
 }

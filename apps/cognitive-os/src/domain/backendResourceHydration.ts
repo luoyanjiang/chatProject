@@ -5,6 +5,12 @@ import type {
   CognitiveOsBackendWorkerOperations,
 } from './backendApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
 import type { CognitiveOsSnapshot } from './mockApi';
 import type {
   ActionItem,
@@ -12,7 +18,9 @@ import type {
   Channel,
   ChannelMember,
   ChannelMessage,
+  ConnectorWorkerRun,
   AgentRuntimeRun,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
@@ -20,6 +28,7 @@ import type {
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
+  ProductionWorkOrder,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
@@ -33,6 +42,7 @@ export interface BackendResourceHydrationInput {
   channels?: Channel[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
+  cognitiveDiffs?: CognitiveDiff[];
   connectorConfigs?: ProjectManagementConnectorConfig[];
   connectorRequests?: ProjectManagementConnectorRequest[];
   externalInformationScanRuns?: ExternalInformationScanRun[];
@@ -42,8 +52,14 @@ export interface BackendResourceHydrationInput {
   knowledgeInteractionRecords?: KnowledgeInteractionRecord[];
   knowledgeCandidates?: KnowledgeCandidate[];
   opportunities?: Opportunity[];
+  productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
   agentRuntimeRuns?: AgentRuntimeRun[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
+  agentModelProviders?: AgentModelProviderCatalogItem[];
+  agentModelRoutes?: AgentModelRoute[];
+  serviceCredentials?: AgentModelServiceCredential[];
+  roleBindings?: EnterpriseRoleBinding[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   innovationOperations?: CognitiveOsBackendInnovationOperations;
   workerOperations?: CognitiveOsBackendWorkerOperations;
@@ -58,6 +74,7 @@ const resourceStartupTables = [
   'channels',
   'channel_members',
   'channel_messages',
+  'cognitive_diffs',
   'signals',
   'opportunities',
   'ideas',
@@ -69,6 +86,10 @@ const resourceStartupTables = [
   'external_information_scan_runs',
   'connector_configs',
   'connector_requests',
+  'agent_model_providers',
+  'agent_model_routes',
+  'service_credentials',
+  'role_bindings',
   'backend_resource_mutation_receipts',
 ] as const satisfies CognitiveOsBackendResourceTableName[];
 
@@ -128,6 +149,7 @@ export async function loadBackendResourceHydrationInput(
     channels,
     channelMembers,
     channelMessages,
+    cognitiveDiffs,
     signals,
     opportunities,
     ideas,
@@ -139,11 +161,16 @@ export async function loadBackendResourceHydrationInput(
     externalInformationScanRuns,
     connectorConfigs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
+    roleBindings,
     backendResourceMutationReceipts,
   ] = resourceRows as [
     Channel[],
     ChannelMember[],
     ChannelMessage[],
+    CognitiveDiff[],
     Signal[],
     Opportunity[],
     IdeaRecord[],
@@ -155,6 +182,10 @@ export async function loadBackendResourceHydrationInput(
     ExternalInformationScanRun[],
     ProjectManagementConnectorConfig[],
     ProjectManagementConnectorRequest[],
+    AgentModelProviderCatalogItem[],
+    AgentModelRoute[],
+    AgentModelServiceCredential[],
+    EnterpriseRoleBinding[],
     BackendResourceMutationBatchReceipt[],
   ];
 
@@ -163,8 +194,13 @@ export async function loadBackendResourceHydrationInput(
     channels,
     channelMembers,
     channelMessages,
+    cognitiveDiffs,
     connectorConfigs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
+    roleBindings,
     externalInformationScanRuns,
     externalInformationSources,
     externalScannerJobs,
@@ -183,15 +219,23 @@ export function hydrateSnapshotWithBackendResources(
   snapshot: CognitiveOsSnapshot,
   resources: BackendResourceHydrationInput,
 ): CognitiveOsSnapshot {
+  const hydratedProductionWorkOrders =
+    resources.productionWorkOrders ?? resources.workerOperations?.productionWorkOrders;
+
   return {
     ...snapshot,
     actions: resources.actions ?? snapshot.actions,
-    auditEvents: resources.auditEvents ?? snapshot.auditEvents,
+    auditEvents: resources.auditEvents ?? resources.workerOperations?.auditEvents ?? snapshot.auditEvents,
     channels: resources.channels ?? snapshot.channels,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
+    cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,
     connectorConfigs: buildConnectorConfigMap(snapshot, resources.connectorConfigs),
     connectorRequests: buildConnectorRequestMap(resources.connectorRequests) ?? snapshot.connectorRequests,
+    agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
+    agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
+    serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
+    roleBindings: resources.roleBindings ?? snapshot.roleBindings,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,
     externalInformationSources: resources.externalInformationSources ?? snapshot.externalInformationSources,
     externalScannerJobs: resources.externalScannerJobs ?? snapshot.externalScannerJobs,
@@ -199,6 +243,9 @@ export function hydrateSnapshotWithBackendResources(
     knowledgeInteractionRecords: resources.knowledgeInteractionRecords ?? snapshot.knowledgeInteractionRecords,
     knowledgeCandidates: resources.knowledgeCandidates ?? snapshot.knowledgeCandidates,
     opportunities: resources.opportunities ?? snapshot.opportunities,
+    workOrderOverrides: hydratedProductionWorkOrders
+      ? Object.fromEntries(hydratedProductionWorkOrders.map((workOrder) => [workOrder.id, workOrder]))
+      : snapshot.workOrderOverrides,
     signals: resources.signals ?? snapshot.signals,
     agentRuntimeRuns:
       resources.agentRuntimeRuns ?? resources.workerOperations?.agentRuntimeRuns ?? snapshot.agentRuntimeRuns,
@@ -211,6 +258,10 @@ export function hydrateSnapshotWithBackendResources(
     workflowOutboxItems: resources.workerOperations?.workflowOutboxItems ?? snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns:
       resources.workerOperations?.workflowOutboxWorkerRuns ?? snapshot.workflowOutboxWorkerRuns,
+    connectorWorkerRuns:
+      resources.connectorWorkerRuns ??
+      resources.workerOperations?.connectorWorkerRuns ??
+      snapshot.connectorWorkerRuns,
     backendResourceMutationReceipts:
       resources.backendResourceMutationReceipts ??
       resources.workerOperations?.backendResourceMutationReceipts ??

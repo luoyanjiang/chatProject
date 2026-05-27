@@ -75,6 +75,7 @@ import type {
   WorkOrderLearningTargetZone,
   WorkOrderLearningType,
 } from './types';
+import { buildIdeaResearchPlaybookSnapshot } from './researchPlaybooks';
 
 const riskRank: Record<RiskLevel, number> = {
   L0: 0,
@@ -241,9 +242,25 @@ export function composeChannelMessage({
   currentMessageCount,
   humanActor,
   now,
+  replyToMessage,
+  sharedPost,
 }: ComposeChannelMessageInput): ChannelMessageCompositionResult {
   const normalizedContent = content.trim();
   const messageNumber = currentMessageCount + 1;
+  const normalizedSharedPost = sharedPost?.title.trim()
+    ? {
+        title: sharedPost.title.trim(),
+        ...(sharedPost.url?.trim() ? { url: sharedPost.url.trim() } : {}),
+        ...(sharedPost.sourceLabel?.trim() ? { sourceLabel: sharedPost.sourceLabel.trim() } : {}),
+      }
+    : undefined;
+  const replyContext = replyToMessage
+    ? {
+        replyToMessageId: replyToMessage.id,
+        replyToAuthorName: replyToMessage.authorName,
+        replyToContentPreview: replyToMessage.content.trim(),
+      }
+    : {};
   const humanMessage: ChannelMessage = {
     id: `message-${channel.id}-${messageNumber}`,
     channelId: channel.id,
@@ -253,7 +270,9 @@ export function composeChannelMessage({
     authorRole: humanActor.role,
     content: normalizedContent,
     createdAt: now,
-    kind: 'message',
+    kind: normalizedSharedPost ? 'shared_post' : 'message',
+    ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
+    ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);
 
@@ -1140,10 +1159,12 @@ export type ProjectQualityGateContext = Pick<
 >;
 
 const knowledgeConflictKeywords = ['冲突', 'conflict', 'contradiction', '不一致'];
+const activeKnowledgeConflictStatuses = new Set<KnowledgeInteractionRecord['status']>(['received', 'proposed', 'failed']);
 
 const hasKnowledgeConflictSignal = (record: KnowledgeInteractionRecord) =>
-  record.status === 'failed' ||
-  knowledgeConflictKeywords.some((keyword) => record.summary.toLocaleLowerCase().includes(keyword));
+  activeKnowledgeConflictStatuses.has(record.status) &&
+  (record.status === 'failed' ||
+    knowledgeConflictKeywords.some((keyword) => record.summary.toLocaleLowerCase().includes(keyword)));
 
 const hasSharedKnowledgeRef = (recordRefs: string[], projectRefs: Set<string>) =>
   recordRefs.some((ref) => projectRefs.has(ref));
@@ -1186,6 +1207,15 @@ const signalMatchesIdeaOrOpportunity = (signal: Signal, idea: IdeaRecord, opport
   signal.relatedIdeaIds.includes(idea.id) ||
   signal.channelIds.includes(idea.sourceChannelId) ||
   Boolean(opportunity?.signalIds.includes(signal.id));
+
+const agentResearchArtifactEvidencePrefix = 'ev-agent-artifact-';
+
+const deriveAgentResearchArtifactIds = (evidenceRefs: string[]) =>
+  uniqueStrings(
+    evidenceRefs
+      .filter((ref) => ref.startsWith(agentResearchArtifactEvidencePrefix))
+      .map((ref) => ref.replace(agentResearchArtifactEvidencePrefix, '')),
+  );
 
 const buildProjectHypothesisLedger = (idea: IdeaRecord, hypotheses?: HypothesisRecord[]) => {
   if (hypotheses) {
@@ -1235,6 +1265,7 @@ const buildProjectTraceability = (
     opportunityId: context.opportunity?.id,
     signalIds,
     evidenceRefs,
+    agentResearchArtifactIds: deriveAgentResearchArtifactIds(evidenceRefs),
     hypothesisIds: uniqueStrings([
       ...(context.opportunity?.hypothesisIds ?? []),
       ...hypothesisLedger.map((hypothesis) => hypothesis.id),
@@ -1254,6 +1285,10 @@ const buildProjectEvidenceGraph = (
   const hypothesisNodes = traceability.hypothesisIds.map((id) => `hypothesis:${id}`);
   const signalNodes = traceability.signalIds.map((id) => `signal:${id}`);
   const evidenceNodes = traceability.evidenceRefs.map((id) => `evidence:${id}`);
+  const agentResearchArtifactNodes = (traceability.agentResearchArtifactIds ?? []).map(
+    (id) => `agent_research_artifact:${id}`,
+  );
+  const counterEvidenceNodes = (idea.counterEvidence ?? []).map((counterEvidence) => `counter_evidence:${counterEvidence.id}`);
   const knowledgeNodes = traceability.knowledgeLinkIds.map((id) => `knowledge:${id}`);
   const baseLinks = context.evidenceGraph?.links ?? [];
   const evidenceLinks: EvidenceGraphLink[] = traceability.evidenceRefs.flatMap((evidenceId) =>
@@ -1265,6 +1300,26 @@ const buildProjectEvidenceGraph = (
       confidence: idea.evidence.find((evidence) => evidence.id === evidenceId)?.strength ?? 0.7,
     })),
   );
+  const agentArtifactEvidenceLinks: EvidenceGraphLink[] = (traceability.agentResearchArtifactIds ?? []).flatMap(
+    (artifactId) => {
+      const evidenceId = `${agentResearchArtifactEvidencePrefix}${artifactId}`;
+      const evidence = idea.evidence.find((item) => item.id === evidenceId);
+
+      if (!evidence) {
+        return [];
+      }
+
+      return [
+        {
+          id: `link-${idea.id}-${artifactId}-${evidenceId}`,
+          fromRef: `agent_research_artifact:${artifactId}`,
+          toRef: `evidence:${evidenceId}`,
+          relationship: 'derived_from' as const,
+          confidence: evidence.strength,
+        },
+      ];
+    },
+  );
   const opportunityLinks: EvidenceGraphLink[] = traceability.opportunityId
     ? traceability.signalIds.map((signalId) => ({
         id: `link-${idea.id}-${signalId}-${traceability.opportunityId}`,
@@ -1274,6 +1329,15 @@ const buildProjectEvidenceGraph = (
         confidence: 0.8,
       }))
     : [];
+  const counterEvidenceLinks: EvidenceGraphLink[] = (idea.counterEvidence ?? []).flatMap((counterEvidence) =>
+    traceability.hypothesisIds.map((hypothesisId) => ({
+      id: `link-${idea.id}-${counterEvidence.id}-${hypothesisId}`,
+      fromRef: `counter_evidence:${counterEvidence.id}`,
+      toRef: `hypothesis:${hypothesisId}`,
+      relationship: 'contradicts' as const,
+      confidence: counterEvidence.strength,
+    })),
+  );
 
   return {
     id: context.evidenceGraph?.id ?? `graph-${context.opportunity?.id ?? idea.id}`,
@@ -1284,10 +1348,12 @@ const buildProjectEvidenceGraph = (
       ...opportunityNode,
       `idea:${idea.id}`,
       ...evidenceNodes,
+      ...agentResearchArtifactNodes,
+      ...counterEvidenceNodes,
       ...hypothesisNodes,
       ...knowledgeNodes,
     ]),
-    links: [...baseLinks, ...evidenceLinks, ...opportunityLinks],
+    links: [...baseLinks, ...evidenceLinks, ...agentArtifactEvidenceLinks, ...counterEvidenceLinks, ...opportunityLinks],
     ontologyRefs: uniqueStrings([...(context.evidenceGraph?.ontologyRefs ?? []), ...traceability.ontologyRefs]),
     updatedAt: context.evidenceGraph?.updatedAt ?? context.opportunity?.updatedAt ?? new Date(0).toISOString(),
   };
@@ -1396,7 +1462,7 @@ export function buildIdeaResearchDossier(
     .filter((assumption) => ['unverified', 'needs-experiment', 'contradicted'].includes(assumption.status))
     .map((assumption) => `需要验证：${assumption.label}`);
 
-  return {
+  const dossier: IdeaResearchDossier = {
     id: `ird-${idea.id}-${compactDate(now)}`,
     ideaId: idea.id,
     title: `${idea.title}调研论证`,
@@ -1446,6 +1512,11 @@ export function buildIdeaResearchDossier(
       blockers: qualityGate.blockers,
       packageId: projectPackage.packageId,
     },
+  };
+
+  return {
+    ...dossier,
+    researchPlaybook: buildIdeaResearchPlaybookSnapshot(idea, dossier),
   };
 }
 
@@ -1563,12 +1634,14 @@ export function transitionActionItem(
   actionItem: ActionItem,
   decision: 'approve' | 'reject',
   actor: string,
+  options: { rejectionReason?: string } = {},
 ): TransitionResult<ActionItem> {
   const approved = decision === 'approve';
   const item: ActionItem = {
     ...actionItem,
     status: approved ? 'Approved' : 'Rejected',
   };
+  const reasonSuffix = !approved && options.rejectionReason ? `，原因：${options.rejectionReason}` : '';
 
   return {
     item,
@@ -1577,7 +1650,7 @@ export function transitionActionItem(
       actor,
       actionItem.id,
       'ActionItem',
-      `${actor}${approved ? '批准' : '驳回'}行动项：${actionItem.title}`,
+      `${actor}${approved ? '批准' : '驳回'}行动项：${actionItem.title}${reasonSuffix}`,
     ),
   };
 }
@@ -2578,6 +2651,7 @@ export function buildProjectHandoffPayload(
     pipelineId: pipeline.id,
     signalIds: traceability.signalIds,
     evidenceRefs: traceability.evidenceRefs,
+    agentResearchArtifactIds: traceability.agentResearchArtifactIds,
     hypothesisIds: traceability.hypothesisIds,
     ontologyRefs: traceability.ontologyRefs,
     knowledgeInteractionIds: traceability.knowledgeInteractionIds,
@@ -2606,6 +2680,7 @@ export function buildProjectHandoffPayload(
         `信号：${traceability.signalIds.join('、') || '无'}`,
         `Idea：${traceability.ideaId}`,
         `证据：${traceability.evidenceRefs.join('、') || '无'}`,
+        `Agent 调研产物：${traceability.agentResearchArtifactIds?.join('、') || '无'}`,
         `假设：${traceability.hypothesisIds.join('、') || '无'}`,
         `本体引用：${traceability.ontologyRefs.join('、') || '待知识系统补齐'}`,
         `知识交互：${traceability.knowledgeInteractionIds.join('、') || '无'}`,
@@ -2685,6 +2760,7 @@ export function buildProjectHandoffPayload(
           opportunityId: traceability.opportunityId,
           signalIds: traceability.signalIds,
           evidenceRefs: traceability.evidenceRefs,
+          agentResearchArtifactIds: traceability.agentResearchArtifactIds,
           hypothesisIds: task.linkedAssumptionIds.length > 0 ? task.linkedAssumptionIds : [],
           ontologyRefs: traceability.ontologyRefs,
           knowledgeInteractionIds: traceability.knowledgeInteractionIds,
@@ -2795,7 +2871,7 @@ const connectorDefinitions: ProjectManagementConnectorDefinition[] = [
     targetSystem: 'jira',
     displayName: targetSystemDisplayNames.jira,
     authMode: 'api_token',
-    requiredSecrets: ['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_API_TOKEN'],
+    requiredSecrets: ['JIRA_BASE_URL', 'JIRA_DEPLOYMENT_KIND', 'JIRA_PROJECT_KEY', 'JIRA_EMAIL', 'JIRA_API_TOKEN'],
     defaultEndpoint: '/connectors/jira/projects',
     supportsRetry: true,
     supportsDryRun: true,
@@ -2803,7 +2879,10 @@ const connectorDefinitions: ProjectManagementConnectorDefinition[] = [
     terminology: {
       project: 'Project',
       workItem: 'Issue',
-      document: 'Page',
+      document: 'Issue Description',
+      page: 'Confluence Page',
+      requirement: 'Story',
+      design: 'Task',
     },
   },
   {
@@ -2981,6 +3060,7 @@ export function buildProjectManagementAdapterPayload(
         opportunityId: projectTraceability?.opportunityId ?? '',
         signalIds: projectTraceability?.signalIds ?? [],
         evidenceRefs: projectTraceability?.evidenceRefs ?? [],
+        agentResearchArtifactIds: projectTraceability?.agentResearchArtifactIds ?? [],
         hypothesisIds: projectTraceability?.hypothesisIds ?? [],
         assumptionIds: projectTraceability?.assumptionIds ?? [],
         knowledgeRefs: projectTraceability?.knowledgeIds ?? [],
@@ -3240,6 +3320,7 @@ export function summarizeProjectManagementConnectorJobs(
     succeeded: 0,
     failed: 0,
     blocked: 0,
+    deadLetter: 0,
     retryable: 0,
   };
 
@@ -3251,7 +3332,8 @@ export function summarizeProjectManagementConnectorJobs(
 
     return {
       ...summary,
-      [job.status]: summary[job.status] + 1,
+      [job.status === 'dead_letter' ? 'deadLetter' : job.status]:
+        summary[job.status === 'dead_letter' ? 'deadLetter' : job.status] + 1,
       retryable: summary.retryable + (job.retryable ? 1 : 0),
       nextRetryAt,
     };

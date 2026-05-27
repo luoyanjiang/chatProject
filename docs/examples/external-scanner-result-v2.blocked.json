@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "external-scanner.result.v2",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "jobId": "external-scan-job-source-paid-report",
+  "externalRunId": "scanner-run-source-paid-report-2026-05-25",
+  "sourceId": "source-paid-report",
+  "channelId": "channel-sales",
+  "status": "blocked",
+  "fetchedAt": "2026-05-25T10:00:00.000Z",
+  "idempotencyKey": "external-scan-result:tenant-acme:ws-1:source-paid-report:2026-05-25",
+  "sourcePolicy": {
+    "gate": "blocked",
+    "reason": "robots disallowed and paid content"
+  },
+  "legalBasis": "public_low_risk",
+  "robotsStatus": "disallowed",
+  "contentLicense": "restricted",
+  "dedupeHashes": [],
+  "digest": {
+    "title": "Blocked source",
+    "summary": "The source was blocked during preflight and no content was ingested.",
+    "keyChanges": [],
+    "candidateIdeas": []
+  },
+  "riskFlags": ["paid_content", "anti_crawl"],
+  "rawContentRefs": [],
+  "signals": [],
+  "errorMessage": "Blocked by source policy before content ingestion."
+}

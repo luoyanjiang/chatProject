@@ -7,13 +7,25 @@ import {
   type SnapshotStorage,
 } from './mockApi';
 import type { WorkflowEffect } from './workflowCommands';
+import type { ResearchPlaybookTask } from './researchPlaybooks';
+import type { ExperimentCard } from './validationLab';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
-import type { InnovationOperationsReadModel } from './workerOperations';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
+import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './workerOperations';
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
+import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
+import type {
+  AgentModelDryRunRequest,
+  AgentModelDryRunResult,
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
 import type {
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AgentTrace,
   ActionItem,
@@ -22,10 +34,13 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ConnectorWorkerRun,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -63,8 +78,20 @@ export interface CognitiveOsClientApiOptions {
 
 export type CognitiveOsBackendWorkflowCommand =
   | {
+      type: 'approved_action_idea_promotion';
+      actionId: string;
+      actor?: string;
+    }
+  | {
+      type: 'idea_owner_assignment';
+      ideaId: string;
+      ownerMemberId: string;
+      actor?: string;
+    }
+  | {
       type: 'action_decision';
       actionId: string;
+      channelId?: string;
       decision: 'approve' | 'reject';
       actor?: string;
     }
@@ -78,6 +105,25 @@ export type CognitiveOsBackendWorkflowCommand =
       type: 'channel_idea_candidate_review';
       channelId: string;
       decision: 'accept' | 'reject';
+      actor?: string;
+    }
+  | {
+      type: 'validation_experiment_action_queue';
+      ideaId: string;
+      card: ExperimentCard;
+      actor?: string;
+    }
+  | {
+      type: 'research_playbook_task_action_queue';
+      ideaId: string;
+      task: ResearchPlaybookTask;
+      actor?: string;
+    }
+  | {
+      type: 'agent_research_artifact_acceptance';
+      ideaId: string;
+      runId: string;
+      artifact: AgentRuntimeResearchArtifact;
       actor?: string;
     }
   | {
@@ -117,15 +163,27 @@ export type CognitiveOsBackendWorkflowCommand =
       targetSystem?: ProjectManagementTargetSystem;
     }
   | {
+      type: 'review_knowledge_intake_sync';
+      ideaId: string;
+      actor?: string;
+      targetSystem?: ProjectManagementTargetSystem;
+    }
+  | {
       type: 'knowledge_platform_callback';
       actor?: string;
       callback: KnowledgePlatformCallback;
+    }
+  | {
+      type: 'project_management_status_callback';
+      actor?: string;
+      callback: ProjectManagementStatusCallback;
     };
 
 export interface CognitiveOsBackendWorkflowCommandResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   effects: WorkflowEffect[];
+  idempotentReplay?: boolean;
   outboxItems: WorkflowOutboxItem[];
 }
 
@@ -148,6 +206,20 @@ export interface CognitiveOsBackendChannelInvitationResponse {
   auditEvent: AuditEvent;
   member: ChannelMember;
   message: ChannelMessage;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelMessageResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendDailyCognitiveDiffResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  diff: CognitiveDiff;
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
@@ -174,10 +246,57 @@ export interface PlaneConnectorValidationResult {
   errorMessage?: string;
 }
 
+export interface JiraConnectorValidationRequest {
+  apiTokenRef?: string;
+  authMode?: 'api_token' | 'oauth_app' | 'pat';
+  baseUrlRef?: string;
+  bearerTokenRef?: string;
+  deploymentKind?: 'cloud' | 'data_center';
+  emailRef?: string;
+  fieldMap?: {
+    epicLink?: string;
+    epicName?: string;
+    labels?: string;
+    sourceId?: string;
+    traceability?: string;
+  };
+  issueTypeMap?: {
+    epic?: string;
+    subtask?: string;
+    workItem?: string;
+  };
+  personalAccessTokenRef?: string;
+  projectKeyRef?: string;
+  webhookSecretRef?: string;
+}
+
+export interface JiraConnectorValidationResult {
+  targetSystem: 'jira';
+  deploymentKind: 'cloud' | 'data_center';
+  status: 'ready' | 'not_configured' | 'failed';
+  checkedAt: string;
+  validationUrl?: string;
+  missingFields: string[];
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export interface CognitiveOsBackendHealth {
   ok: boolean;
   service?: string;
   [key: string]: unknown;
+}
+
+export interface CognitiveOsBackendReadinessCheck {
+  name: string;
+  status: 'ready' | 'configured' | 'not_configured';
+  detail?: Record<string, unknown>;
+}
+
+export interface CognitiveOsBackendReadiness {
+  ok: boolean;
+  service: string;
+  checks: CognitiveOsBackendReadinessCheck[];
 }
 
 export interface CognitiveOsApiContractEndpoint {
@@ -207,6 +326,45 @@ export interface CognitiveOsBackendPostLaunchReviewBundle {
   reviewSession: PostLaunchReviewSession;
   knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
   learningEntries: WorkOrderLearningEntry[];
+}
+
+export type CognitiveOsKnowledgeIntegrationQueryMode = 'ask' | 'both' | 'search';
+
+export interface CognitiveOsKnowledgeIntegrationQueryRequest {
+  actorId?: string;
+  channelId?: string;
+  ideaId?: string;
+  maxItems?: number;
+  mode?: CognitiveOsKnowledgeIntegrationQueryMode;
+  projectPackageId?: string;
+  query: string;
+}
+
+export interface CognitiveOsKnowledgeIntegrationQueryResult {
+  answer?: {
+    citations?: string[];
+    text?: string;
+    [key: string]: unknown;
+  };
+  search?: {
+    items?: Array<{
+      id?: string;
+      summary?: string;
+      title?: string;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface CognitiveOsBackendKnowledgeIntegrationQueryResponse {
+  auditEvent: AuditEvent;
+  interactionRecord: KnowledgeInteractionRecord;
+  query: CognitiveOsKnowledgeIntegrationQueryRequest & {
+    mode: CognitiveOsKnowledgeIntegrationQueryMode;
+  };
+  result: CognitiveOsKnowledgeIntegrationQueryResult;
 }
 
 export interface AdminApprovalTokenMintRequest {
@@ -284,8 +442,12 @@ export interface CognitiveOsBackendCommandApi {
 }
 
 export interface CognitiveOsBackendWorkerOperations {
+  auditEvents: AuditEvent[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
+  overview?: WorkerOperationsOverview;
+  productionWorkOrders: ProductionWorkOrder[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
   agentRuntimeRuns: AgentRuntimeRun[];
@@ -302,9 +464,11 @@ export type CognitiveOsBackendResourceTableName =
   | 'channels'
   | 'channel_members'
   | 'channel_messages'
+  | 'cognitive_diffs'
   | 'signals'
   | 'opportunities'
   | 'ideas'
+  | 'idea_research_dossiers'
   | 'project_initiation_packages'
   | 'project_handoff_payloads'
   | 'post_launch_review_sessions'
@@ -319,10 +483,15 @@ export type CognitiveOsBackendResourceTableName =
   | 'work_order_learning_entries'
   | 'workflow_outbox_items'
   | 'workflow_outbox_worker_runs'
+  | 'connector_worker_runs'
   | 'backend_worker_cycles'
   | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
   | 'agent_traces'
+  | 'agent_model_providers'
+  | 'agent_model_routes'
+  | 'service_credentials'
+  | 'role_bindings'
   | 'connector_configs'
   | 'connector_requests'
   | 'connector_jobs'
@@ -335,57 +504,71 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
       ? ChannelMember
       : TableName extends 'channel_messages'
         ? ChannelMessage
-        : TableName extends 'signals'
-          ? Signal
-          : TableName extends 'opportunities'
-            ? Opportunity
-            : TableName extends 'ideas'
-              ? IdeaRecord
-              : TableName extends 'project_initiation_packages'
-                ? ProjectInitiationPackage
-                : TableName extends 'project_handoff_payloads'
-                  ? ProjectHandoffPayload
-                  : TableName extends 'post_launch_review_sessions'
-                    ? PostLaunchReviewSession
-                    : TableName extends 'actions'
-                      ? ActionItem
-                      : TableName extends 'knowledge_interaction_records'
-                        ? KnowledgeInteractionRecord
-                        : TableName extends 'knowledge_candidates'
-                          ? KnowledgeCandidate
-                          : TableName extends 'channel_knowledge_packets'
-                            ? ChannelKnowledgePacket
-                            : TableName extends 'external_information_sources'
-                              ? ExternalInformationSource
-                              : TableName extends 'external_scanner_jobs'
-                                ? ExternalScannerJob
-                                : TableName extends 'external_information_scan_runs'
-                                  ? ExternalInformationScanRun
-                                  : TableName extends 'production_work_orders'
-                                    ? ProductionWorkOrder
-                                    : TableName extends 'work_order_learning_entries'
-                                      ? WorkOrderLearningEntry
-                                      : TableName extends 'workflow_outbox_items'
-                                        ? WorkflowOutboxItem
-                                        : TableName extends 'workflow_outbox_worker_runs'
-                                          ? WorkflowOutboxWorkerRun
-                                          : TableName extends 'backend_worker_cycles'
-                                            ? BackendWorkerCycleRun
-                                            : TableName extends 'backend_resource_mutation_receipts'
-                                              ? BackendResourceMutationBatchReceipt
-                                              : TableName extends 'agent_runtime_runs'
-                                                ? AgentRuntimeRun
-                                                : TableName extends 'agent_traces'
-                                                  ? AgentTrace
-                                                  : TableName extends 'connector_configs'
-                                                    ? ProjectManagementConnectorConfig
-                                                    : TableName extends 'connector_requests'
-                                                      ? ProjectManagementConnectorRequest
-                                                      : TableName extends 'connector_jobs'
-                                                        ? ProjectManagementConnectorJob
-                                                        : TableName extends 'audit_events'
-                                                          ? AuditEvent
-                                                          : unknown;
+        : TableName extends 'cognitive_diffs'
+          ? CognitiveDiff
+          : TableName extends 'signals'
+            ? Signal
+            : TableName extends 'opportunities'
+              ? Opportunity
+              : TableName extends 'ideas'
+                ? IdeaRecord
+                : TableName extends 'idea_research_dossiers'
+                  ? IdeaResearchDossier
+                  : TableName extends 'project_initiation_packages'
+                    ? ProjectInitiationPackage
+                    : TableName extends 'project_handoff_payloads'
+                      ? ProjectHandoffPayload
+                      : TableName extends 'post_launch_review_sessions'
+                        ? PostLaunchReviewSession
+                        : TableName extends 'actions'
+                          ? ActionItem
+                          : TableName extends 'knowledge_interaction_records'
+                            ? KnowledgeInteractionRecord
+                            : TableName extends 'knowledge_candidates'
+                              ? KnowledgeCandidate
+                              : TableName extends 'channel_knowledge_packets'
+                                ? ChannelKnowledgePacket
+                                : TableName extends 'external_information_sources'
+                                  ? ExternalInformationSource
+                                  : TableName extends 'external_scanner_jobs'
+                                    ? ExternalScannerJob
+                                    : TableName extends 'external_information_scan_runs'
+                                      ? ExternalInformationScanRun
+                                      : TableName extends 'production_work_orders'
+                                        ? ProductionWorkOrder
+                                      : TableName extends 'work_order_learning_entries'
+                                        ? WorkOrderLearningEntry
+                                        : TableName extends 'workflow_outbox_items'
+                                          ? WorkflowOutboxItem
+                                          : TableName extends 'workflow_outbox_worker_runs'
+                                            ? WorkflowOutboxWorkerRun
+                                            : TableName extends 'connector_worker_runs'
+                                              ? ConnectorWorkerRun
+                                              : TableName extends 'backend_worker_cycles'
+                                                ? BackendWorkerCycleRun
+                                                : TableName extends 'backend_resource_mutation_receipts'
+                                                  ? BackendResourceMutationBatchReceipt
+                                                  : TableName extends 'agent_runtime_runs'
+                                                    ? AgentRuntimeRun
+                                                    : TableName extends 'agent_traces'
+                                                      ? AgentTrace
+                                                      : TableName extends 'agent_model_providers'
+                                                        ? AgentModelProviderCatalogItem
+                                                        : TableName extends 'agent_model_routes'
+                                                          ? AgentModelRoute
+                                                          : TableName extends 'service_credentials'
+                                                            ? AgentModelServiceCredential
+                                                            : TableName extends 'role_bindings'
+                                                              ? EnterpriseRoleBinding
+                                                              : TableName extends 'connector_configs'
+                                                                ? ProjectManagementConnectorConfig
+                                                                : TableName extends 'connector_requests'
+                                                                  ? ProjectManagementConnectorRequest
+                                                                  : TableName extends 'connector_jobs'
+                                                                    ? ProjectManagementConnectorJob
+                                                                    : TableName extends 'audit_events'
+                                                                      ? AuditEvent
+                                                                      : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
@@ -419,12 +602,31 @@ export interface CognitiveOsBackendResourceMutationBatchRequest {
 
 export interface CognitiveOsBackendResourceApi {
   getHealth: () => Promise<CognitiveOsBackendHealth>;
+  getReadiness: () => Promise<CognitiveOsBackendReadiness>;
   getApiContract: () => Promise<CognitiveOsApiContract>;
   getChannel: (channelId: string) => Promise<Channel>;
   listChannels: () => Promise<Channel[]>;
   listChannelMembers: (channelId: string) => Promise<ChannelMember[]>;
   listAllChannelMessages: () => Promise<ChannelMessage[]>;
   listChannelMessages: (channelId: string) => Promise<ChannelMessage[]>;
+  createChannelMessage: (
+    channelId: string,
+    input: {
+      actorId: string;
+      content: string;
+      kind?: ChannelMessage['kind'];
+      replyToMessageId?: string;
+      sharedPost?: ChannelMessage['sharedPost'];
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  listAllCognitiveDiffs: () => Promise<CognitiveDiff[]>;
+  listCognitiveDiffs: (channelId: string) => Promise<CognitiveDiff[]>;
+  createDailyCognitiveDiff: (
+    channelId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendDailyCognitiveDiffResponse>;
   listAllIdeas: () => Promise<IdeaRecord[]>;
   listIdeas: (channelId: string) => Promise<IdeaRecord[]>;
   listProjectPackages: (channelId: string) => Promise<ProjectInitiationPackage[]>;
@@ -465,7 +667,12 @@ export interface CognitiveOsBackendResourceApi {
     ideaId: string,
     targetSystem: ProjectManagementTargetSystem,
   ) => Promise<CognitiveOsBackendPostLaunchReviewBundle>;
+  queryKnowledgeIntegration: (
+    request: CognitiveOsKnowledgeIntegrationQueryRequest,
+  ) => Promise<CognitiveOsBackendKnowledgeIntegrationQueryResponse>;
   validatePlaneConnector: (config: PlaneConnectorValidationRequest) => Promise<PlaneConnectorValidationResult>;
+  validateJiraConnector: (config: JiraConnectorValidationRequest) => Promise<JiraConnectorValidationResult>;
+  dryRunAgentModelRoute: (request: AgentModelDryRunRequest) => Promise<AgentModelDryRunResult>;
 }
 
 export type CognitiveOsApiMode =
@@ -488,16 +695,23 @@ const snapshotPath = (baseUrl: string, workspaceId: string) =>
 
 const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsBackendWorkflowCommand) => {
   const endpointByType: Record<CognitiveOsBackendWorkflowCommand['type'], string> = {
+    approved_action_idea_promotion: 'approved-action-idea-promotion',
+    idea_owner_assignment: 'idea-owner-assignment',
     action_decision: 'action-decision',
     channel_knowledge_packet_review: 'channel-knowledge-packet-review',
     channel_idea_candidate_review: 'channel-idea-candidate-review',
+    validation_experiment_action_queue: 'validation-experiment-action-queue',
+    research_playbook_task_action_queue: 'research-playbook-task-action-queue',
+    agent_research_artifact_acceptance: 'agent-research-artifact-acceptance',
     idea_research_complete: 'idea-research-complete',
     project_submit: 'project-submit',
     project_approve: 'project-approve',
     work_order_transition: 'work-order-transition',
     learning_sync: 'learning-sync',
     learning_impact: 'learning-impact',
+    review_knowledge_intake_sync: 'review-knowledge-intake-sync',
     knowledge_platform_callback: 'knowledge-platform-callback',
+    project_management_status_callback: 'project-management-status-callback',
   };
 
   return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
@@ -533,17 +747,39 @@ const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
 
 const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
 
+const backendReadinessPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/readiness`;
+
 const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
+
+const knowledgeIntegrationQueryPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/knowledge-integration/query`;
 
 const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
 
+const jiraConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/jira/validate`;
+
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-model-routes/${encodeURIComponent(routeId)}/dry-run`;
 
 const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
   )}/invitations`;
+
+const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages`;
+
+const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/daily-diffs`;
 
 const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
@@ -579,9 +815,25 @@ const postLaunchReviewPath = (
   )}?targetSystem=${encodeURIComponent(targetSystem)}`;
 
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
+  if (command.type === 'approved_action_idea_promotion') {
+    return {
+      actionId: command.actionId,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'idea_owner_assignment') {
+    return {
+      ideaId: command.ideaId,
+      ownerMemberId: command.ownerMemberId,
+      actor: command.actor,
+    };
+  }
+
   if (command.type === 'action_decision') {
     return {
       actionId: command.actionId,
+      channelId: command.channelId,
       decision: command.decision,
       actor: command.actor,
     };
@@ -599,6 +851,31 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
     return {
       channelId: command.channelId,
       decision: command.decision,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'validation_experiment_action_queue') {
+    return {
+      ideaId: command.ideaId,
+      card: command.card,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'research_playbook_task_action_queue') {
+    return {
+      ideaId: command.ideaId,
+      task: command.task,
+      actor: command.actor,
+    };
+  }
+
+  if (command.type === 'agent_research_artifact_acceptance') {
+    return {
+      ideaId: command.ideaId,
+      runId: command.runId,
+      artifact: command.artifact,
       actor: command.actor,
     };
   }
@@ -644,6 +921,21 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   }
 
   if (command.type === 'knowledge_platform_callback') {
+    return {
+      actor: command.actor,
+      callback: command.callback,
+    };
+  }
+
+  if (command.type === 'review_knowledge_intake_sync') {
+    return {
+      ideaId: command.ideaId,
+      actor: command.actor,
+      targetSystem: command.targetSystem,
+    };
+  }
+
+  if (command.type === 'project_management_status_callback') {
     return {
       actor: command.actor,
       callback: command.callback,
@@ -901,6 +1193,7 @@ export function createCognitiveOsBackendResourceApi(
 
   return {
     getHealth: async () => readJson<CognitiveOsBackendHealth>(await fetchFn(backendHealthPath(options.baseUrl))),
+    getReadiness: async () => readJson<CognitiveOsBackendReadiness>(await fetchFn(backendReadinessPath(options.baseUrl))),
     getApiContract: async () => readJson<CognitiveOsApiContract>(await fetchFn(apiContractPath(options.baseUrl))),
     getChannel: (channelId) => load<Channel>(`/channels/${encodeURIComponent(channelId)}`),
     listChannels: () => load<Channel[]>('/channels'),
@@ -908,6 +1201,23 @@ export function createCognitiveOsBackendResourceApi(
     listAllChannelMessages: () => load<ChannelMessage[]>('/resources/channel_messages'),
     listChannelMessages: (channelId) =>
       load<ChannelMessage[]>(`/channels/${encodeURIComponent(channelId)}/messages`),
+    createChannelMessage: async (channelId, input) =>
+      readJson<CognitiveOsBackendChannelMessageResponse>(
+        await fetchFn(channelMessagePath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      ),
+    listAllCognitiveDiffs: () => load<CognitiveDiff[]>('/resources/cognitive_diffs'),
+    listCognitiveDiffs: (channelId) =>
+      load<CognitiveDiff[]>(`/channels/${encodeURIComponent(channelId)}/daily-diffs`),
+    createDailyCognitiveDiff: async (channelId, input) =>
+      readJson<CognitiveOsBackendDailyCognitiveDiffResponse>(
+        await fetchFn(dailyCognitiveDiffPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      ),
     listAllIdeas: () => load<IdeaRecord[]>('/resources/ideas'),
     listIdeas: (channelId) => load<IdeaRecord[]>(`/channels/${encodeURIComponent(channelId)}/ideas`),
     listProjectPackages: (channelId) =>
@@ -969,11 +1279,32 @@ export function createCognitiveOsBackendResourceApi(
       readJson<CognitiveOsBackendPostLaunchReviewBundle>(
         await fetchFn(postLaunchReviewPath(options.baseUrl, workspaceId, ideaId, targetSystem)),
       ),
+    queryKnowledgeIntegration: async (request) =>
+      readJson<CognitiveOsBackendKnowledgeIntegrationQueryResponse>(
+        await fetchFn(knowledgeIntegrationQueryPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ),
     validatePlaneConnector: async (config) =>
       readJson<PlaneConnectorValidationResult>(
         await fetchFn(planeConnectorValidatePath(options.baseUrl), {
           method: 'POST',
           ...writeJson(config),
+        }),
+      ),
+    validateJiraConnector: async (config) =>
+      readJson<JiraConnectorValidationResult>(
+        await fetchFn(jiraConnectorValidatePath(options.baseUrl), {
+          method: 'POST',
+          ...writeJson(config),
+        }),
+      ),
+    dryRunAgentModelRoute: async (request) =>
+      readJson<AgentModelDryRunResult>(
+        await fetchFn(agentModelRouteDryRunPath(options.baseUrl, workspaceId, request.workload), {
+          method: 'POST',
+          ...writeJson(request),
         }),
       ),
   };

@@ -1,0 +1,372 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+import { buildIdeaResearchDossier } from './domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from './domain/researchPlaybooks';
+import type { ActionItem, AuditEvent } from './domain/types';
+import { applyResearchPlaybookTaskActionQueue } from './domain/workflowCommands';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './domain/workflowOutbox';
+
+describe('App worker operations panel', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-worker-operations');
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
+
+  it('shows concrete affected resource ids for resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const validationAction: ActionItem = {
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: {
+        channelId: 'channel-sales',
+        dossierId: 'validation-dossier-idea-roi',
+        experimentId: 'experiment-validation-dossier-idea-roi-1',
+        ideaId: 'idea-roi',
+        label: '验证实验 · 行业化 ROI 证明材料',
+        sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+        type: 'ValidationExperiment',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+    };
+    const blockedValidationAction: ActionItem = {
+      ...validationAction,
+      id: 'action-experiment-validation-dossier-idea-retention-1',
+      origin: {
+        ...validationAction.origin!,
+        experimentId: 'experiment-validation-dossier-idea-retention-1',
+        ideaId: 'idea-retention',
+        label: '验证实验 · 留存提醒',
+        sourceRefs: ['idea:idea-retention'],
+      },
+      status: 'Blocked',
+      title: '运行验证实验：留存提醒',
+    };
+    const receipt: BackendResourceMutationBatchReceipt = {
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      idempotencyKey:
+        'resource-batch:validation-experiment-action:ws-app-worker-operations:action-experiment-validation-dossier-idea-roi-1',
+      operation: '推进验证实验到行动队列',
+      status: 'succeeded',
+      startedAt: '2026-05-24T08:30:00.000Z',
+      completedAt: '2026-05-24T08:30:00.000Z',
+      replayCount: 1,
+      lastReplayBatchId:
+        'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+      succeededCount: 2,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+          operation: 'upsert',
+          resourceId: 'action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'actions',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+        {
+          id: 'upsert-validation-experiment-action-audit-audit-validation-experiment-action-queued',
+          operation: 'upsert',
+          resourceId: 'audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'audit_events',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+      ],
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: [validationAction, blockedValidationAction, ...snapshot.actions],
+        backendResourceMutationReceipts: [receipt],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('资源写入批次')).toBeTruthy();
+    expect(screen.getByText('验证实验行动')).toBeTruthy();
+    expect(screen.getByText('总数 2')).toBeTruthy();
+    expect(screen.getByText('待处理 1')).toBeTruthy();
+    expect(screen.getByText('阻塞 1')).toBeTruthy();
+    expect(screen.getByText('actions:action-experiment-validation-dossier-idea-roi-1')).toBeTruthy();
+    expect(
+      screen.getByText('audit_events:audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1'),
+    ).toBeTruthy();
+    expect(screen.getByText(/重复命中 1 次/)).toBeTruthy();
+  });
+
+  it('shows research playbook task details in workflow outbox operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:40:00.000Z',
+      task,
+    });
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: queued.patch.actions,
+        workflowOutboxItems: queued.outboxItems,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Workflow Outbox')).toBeTruthy();
+    expect(screen.getByText('Playbook 调研行动')).toBeTruthy();
+    expect(screen.getByText('调研总数 1')).toBeTruthy();
+    expect(screen.getByText('调研待处理 1')).toBeTruthy();
+    expect(screen.getByText(`调研任务 ${task.id}`)).toBeTruthy();
+    expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
+    expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();
+  });
+
+  it('shows workflow worker deployment telemetry in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const staleWorkerRun: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-stale',
+      auditTrail: [],
+      blockedCount: 0,
+      completedAt: '2026-05-24T07:40:00.000Z',
+      failedCount: 0,
+      heartbeatAt: '2026-05-24T07:40:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-24T07:45:00.000Z',
+      processedCount: 0,
+      queueDepthAtEnd: 3,
+      queueDepthAtStart: 4,
+      startedAt: '2026-05-24T07:40:00.000Z',
+      status: 'idle',
+      succeededCount: 0,
+      triggeredBy: 'manual-outbox-worker',
+      workerId: 'outbox-worker-a',
+    };
+    const queuedOutbox: WorkflowOutboxItem = {
+      id: 'outbox-project-handoff-worker-telemetry',
+      attempts: 1,
+      createdAt: '2026-05-24T07:30:00.000Z',
+      idempotencyKey: 'project-handoff:idea-roi',
+      kind: 'project_handoff',
+      maxAttempts: 3,
+      payload: {},
+      sourceId: 'pip-idea-roi',
+      sourceType: 'ProjectInitiationPackage',
+      status: 'queued',
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system',
+      updatedAt: '2026-05-24T07:30:00.000Z',
+    };
+    const deadLetterOutbox: WorkflowOutboxItem = {
+      ...queuedOutbox,
+      id: 'outbox-knowledge-sync-dead-letter',
+      deadLetteredAt: '2026-05-24T07:50:00.000Z',
+      idempotencyKey: 'knowledge-sync:idea-roi',
+      kind: 'knowledge_sync',
+      lastErrorMessage: '知识平台回调签名错误',
+      sourceType: 'KnowledgeInteractionRecord',
+      status: 'dead_letter',
+      summary: '同步知识交互记录',
+      targetSystem: 'external-knowledge-base',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+        workflowOutboxWorkerRuns: [staleWorkerRun],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('后台运营总览')).toBeTruthy();
+    expect(screen.getByText('最新 Worker')).toBeTruthy();
+    expect(screen.getAllByText('outbox-worker-a').length).toBeGreaterThan(0);
+    expect(screen.getByText('Worker 心跳')).toBeTruthy();
+    expect(screen.getAllByText('2026-05-24T07:40:00.000Z').length).toBeGreaterThan(0);
+    expect(screen.getByText('过期 Worker')).toBeTruthy();
+    expect(screen.getByText('队列 4 → 3')).toBeTruthy();
+    expect(screen.getByText('死信时间 2026-05-24T07:50:00.000Z')).toBeTruthy();
+  });
+
+  it('shows Jira polling run health in project status operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const pollingRun: AuditEvent = {
+      id: 'audit-jira-status-polling-pip-idea-roi',
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      targetType: 'connector',
+      summary: 'Jira polling checked project status updates.',
+      createdAt: '2026-05-24T09:06:00.000Z',
+      metadata: {
+        failedCount: 1,
+        nextSyncAt: '2026-05-24T09:05:00.000Z',
+        projectPackageId: 'pip-idea-roi',
+      },
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        auditEvents: [pollingRun, ...snapshot.auditEvents],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('项目状态回写')).toBeTruthy();
+    expect(screen.getByText('轮询运行')).toBeTruthy();
+    expect(screen.getByText('轮询失败')).toBeTruthy();
+    expect(screen.getByText('最近轮询')).toBeTruthy();
+    expect(screen.getAllByText('1').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('2026-05-24T09:06:00.000Z')).toBeTruthy();
+  });
+
+  it('shows external scanner compliance gates in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        externalInformationSources: [
+          ...snapshot.externalInformationSources,
+          {
+            ...snapshot.externalInformationSources[0],
+            id: 'source-legal-review',
+            name: '需要法务复核的信息源',
+            robotsStatus: 'unknown',
+            sourcePolicyGate: 'requires_legal_review',
+            sourcePolicyReason: '公开来源但存在个人信息风险',
+          },
+          {
+            ...snapshot.externalInformationSources[0],
+            id: 'source-blocked',
+            name: '禁止抓取的信息源',
+            robotsStatus: 'disallowed',
+            sourcePolicyGate: 'blocked',
+            sourcePolicyReason: 'robots disallowed',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('External Scanner Service')).toBeTruthy();
+    expect(screen.getByText('合规阻断')).toBeTruthy();
+    expect(screen.getByText('需法务复核')).toBeTruthy();
+    expect(screen.getByText('合规治理队列')).toBeTruthy();
+    expect(screen.getByText('处理 1 个 blocked 信息源，确认授权、robots 和内容许可后再启用扫描。')).toBeTruthy();
+    expect(screen.getByText('推进 1 个需要法务复核的信息源，复核前只允许 metadata-only 处理。')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '批准 需要法务复核的信息源 扫描' }));
+    await userEvent.click(screen.getByRole('button', { name: '保持 禁止抓取的信息源 阻断' }));
+    expect(screen.getByText('需要法务复核的信息源 · approved · enabled')).toBeTruthy();
+    expect(screen.getByText('禁止抓取的信息源 · blocked · disabled')).toBeTruthy();
+    expect(screen.getByText('最近治理记录')).toBeTruthy();
+    expect(screen.getByText('external_source.policy_approved')).toBeTruthy();
+    expect(screen.getByText('external_source.policy_blocked')).toBeTruthy();
+  });
+
+  it('shows Agent Runtime research artifact summaries in operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        agentRuntimeRuns: [
+          {
+            id: 'agent-run-research-playbook-task-market',
+            actor: 'AI 研究员',
+            approvalStatus: 'not_required',
+            completedAt: '2026-05-24T09:00:00.000Z',
+            ideaId: idea.id,
+            inputRefs: [`idea:${idea.id}`],
+            outputRefs: ['research-output:market'],
+            outputSummary: '已完成市场格局研究',
+            researchArtifacts: [
+              {
+                id: 'research-artifact-market',
+                confidence: 0.82,
+                evidenceRefs: [`idea:${idea.id}`],
+                findings: ['市场格局研究已形成结构化结论。'],
+                nextActions: ['人工复核调研结论。'],
+                playbookId: 'business-feasibility-deep-dive',
+                riskSignals: ['风险等级 L1'],
+                skillId: 'market-landscape-research',
+                summary: '已完成市场格局研究',
+                taskId: 'research-task-market',
+                title: '市场格局研究：行业化 ROI 证明材料',
+              },
+            ],
+            riskLevel: 'L1',
+            startedAt: '2026-05-24T09:00:00.000Z',
+            status: 'succeeded',
+            taskKind: 'idea_research',
+          },
+        ],
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('Agent Runtime Runs')).toBeTruthy();
+    expect(screen.getByText('产物 1')).toBeTruthy();
+    expect(screen.getByText('已完成市场格局研究')).toBeTruthy();
+  });
+});

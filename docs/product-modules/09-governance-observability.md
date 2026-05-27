@@ -68,6 +68,19 @@ dead-letter 重新入队
 可执行操作
 ```
 
+Playbook 调研任务进入行动队列后，后台运营面板需要把它显示为一条 `agent_run` outbox，并露出：
+
+- 调研任务 id：`researchTaskId`
+- Playbook id：`playbookId`
+- 技能 id：`skillId`
+- 来源引用：`sourceRefs`
+- Worker 成功后的 `AgentRuntimeRun` 输入/输出引用
+- Worker 成功后的 `AgentRuntimeRun.researchArtifacts`：产物数量、摘要、证据引用、风险信号、下一步动作
+- 对应 `ActionItem` 的状态桶：调研总数、待处理、待审批、运行中、阻塞、完成
+- Worker 成功后的行动闭环：来源行动标记为 `Completed`，并产生 `research_playbook_task.action_completed` 审计事件
+
+这样管理员能判断任务是卡在队列、worker、Agent Runtime，还是已经产出可复核调研结论但等待人工处理。
+
 ## 6. 关键运行对象
 
 ```ts

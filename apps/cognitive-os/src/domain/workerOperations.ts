@@ -4,11 +4,14 @@ import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutb
 import { isWorkflowOutboxItemRetryable, summarizeWorkflowOutboxItems } from './workflowOutbox';
 import type {
   AuditEvent,
+  ActionItem,
   AgentTraceProjection,
   AgentRuntimeRun,
   BackendWorkerCycleRun,
+  ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   Opportunity,
+  ProductionWorkOrder,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorJobSummary,
   Signal,
@@ -29,7 +32,8 @@ export interface WorkerOperationsFailureSignal {
     | 'agent_runtime'
     | 'backend_resource'
     | 'knowledge_platform'
-    | 'innovation_signal';
+    | 'innovation_signal'
+    | 'project_status';
   reason: string;
   nextRetryAt?: string;
 }
@@ -59,6 +63,7 @@ export interface ResourceMutationAuditTrailEntry {
   completedAt: string;
   health: WorkerOperationsHealth;
   affectedTables: string[];
+  affectedResources: string[];
   affectedResourceCount: number;
   succeededCount: number;
   failedCount: number;
@@ -68,6 +73,75 @@ export interface ResourceMutationAuditTrailEntry {
   failedStepLabel?: string;
   skippedStepIds: string[];
   idempotencyKey: string;
+}
+
+export interface ActionOperationsSummary {
+  total: number;
+  suggested: number;
+  needsHuman: number;
+  running: number;
+  blocked: number;
+  completed: number;
+}
+
+export type ValidationExperimentActionOperationsSummary = ActionOperationsSummary;
+
+export interface ProjectStatusOperationsSummary {
+  callbacksReceived: number;
+  syncedProjects: number;
+  readyForReview: number;
+  blockedOrFailed: number;
+  waitingForCallback: number;
+  callbackOverdue: number;
+  pollingRuns: number;
+  pollingFailures: number;
+  totalWorkOrders: number;
+  completedWorkOrders: number;
+  documentSyncRate: number;
+  latestCallbackAt?: string;
+  latestPollingRunAt?: string;
+}
+
+export interface ProjectStatusOperationsEntry {
+  id: string;
+  ideaId?: string;
+  pipelineId?: string;
+  projectPackageId?: string;
+  targetSystem: ProjectManagementConnectorJob['targetSystem'];
+  status: ProjectManagementConnectorJob['status'] | NonNullable<ProjectManagementConnectorJob['receipt']>['status'];
+  readiness: 'ready_for_review' | 'in_progress' | 'blocked' | 'failed' | 'waiting_for_callback';
+  externalProjectId?: string;
+  completedWorkOrders: number;
+  totalWorkOrders: number;
+  documentSyncRate: number;
+  latestCallbackAt?: string;
+  blockedReason?: string;
+  nextAction: string;
+}
+
+export interface WorkflowWorkerDeploymentSummary {
+  activeLeaseCount: number;
+  deadLetterCount: number;
+  failedRunCount: number;
+  health: WorkerOperationsHealth;
+  latestHeartbeatAt?: string;
+  latestWorkerId?: string;
+  queueDepth: number;
+  retryCount: number;
+  retryScheduledCount: number;
+  staleWorkerCount: number;
+}
+
+export interface ConnectorWorkerDeploymentSummary {
+  activeLeaseCount: number;
+  deadLetterCount: number;
+  failedRunCount: number;
+  health: WorkerOperationsHealth;
+  latestHeartbeatAt?: string;
+  latestWorkerId?: string;
+  queueDepth: number;
+  retryCount: number;
+  staleWorkerCount: number;
 }
 
 export interface WorkerOperationsOverview {
@@ -80,9 +154,13 @@ export interface WorkerOperationsOverview {
   approvalQueue: WorkerOperationsApprovalRequest[];
   latestBackendCycle?: BackendWorkerCycleRun;
   latestOutboxRun?: WorkflowOutboxWorkerRun;
+  workflowWorkerDeployment: WorkflowWorkerDeploymentSummary;
+  connectorWorkerDeployment: ConnectorWorkerDeploymentSummary;
   connectorSummary: ProjectManagementConnectorJobSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
+  validationExperimentSummary: ValidationExperimentActionOperationsSummary;
+  researchPlaybookTaskSummary: ActionOperationsSummary;
   recentResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   resourceMutationAuditTrail: ResourceMutationAuditTrailEntry[];
   outboxSummary: ReturnType<typeof summarizeWorkflowOutboxItems>;
@@ -90,6 +168,56 @@ export interface WorkerOperationsOverview {
   governanceSummary: WorkerOperationsGovernanceSummary;
   approvalHistory: WorkerOperationsApprovalHistoryEntry[];
   innovationSummary: InnovationOperationsSummary;
+  projectStatusSummary: ProjectStatusOperationsSummary;
+  projectStatusProjects: ProjectStatusOperationsEntry[];
+}
+
+export type WorkerHealthProbeStatus = 'healthy' | 'degraded' | 'unhealthy';
+
+export interface WorkerHealthProbeComponent {
+  status: WorkerHealthProbeStatus;
+  activeLeaseCount?: number;
+  callbackOverdue?: number;
+  deadLetterCount?: number;
+  failedRunCount?: number;
+  latestHeartbeatAt?: string;
+  pollingFailures?: number;
+  queueDepth?: number;
+  retryCount?: number;
+  staleWorkerCount?: number;
+  waitingForCallback?: number;
+}
+
+export interface WorkerHealthProbe {
+  checkedAt: string;
+  ok: boolean;
+  status: WorkerHealthProbeStatus;
+  workspaceId: string;
+  components: {
+    approvals: WorkerHealthProbeComponent & { queueDepth: number };
+    connectorWorker: WorkerHealthProbeComponent & {
+      deadLetterCount: number;
+      failedRunCount: number;
+      queueDepth: number;
+    };
+    projectStatus: WorkerHealthProbeComponent & {
+      callbackOverdue: number;
+      pollingFailures: number;
+      waitingForCallback: number;
+    };
+    workflowOutbox: WorkerHealthProbeComponent & {
+      deadLetterCount: number;
+      failedRunCount: number;
+      queueDepth: number;
+    };
+  };
+  failureSignals: Array<Pick<WorkerOperationsFailureSignal, 'id' | 'label' | 'ownerRole' | 'reason' | 'severity'>>;
+  summary: {
+    deadLetterCount: number;
+    dueRetryCount: number;
+    manualInterventionCount: number;
+    pendingAutomationCount: number;
+  };
 }
 
 export interface InnovationOperationsSummary {
@@ -168,6 +296,29 @@ export interface WorkerOperationsApprovalHistoryEntry extends WorkerOperationsAp
 const isPastOrNow = (isoString: string | undefined, now: string) =>
   !!isoString && Date.parse(isoString) <= Date.parse(now);
 
+const degradeStatus = (...statuses: WorkerHealthProbeStatus[]): WorkerHealthProbeStatus => {
+  if (statuses.includes('unhealthy')) {
+    return 'unhealthy';
+  }
+
+  if (statuses.includes('degraded')) {
+    return 'degraded';
+  }
+
+  return 'healthy';
+};
+
+const statusFromOperationsHealth = (health: WorkerOperationsHealth): WorkerHealthProbeStatus =>
+  health === 'critical' ? 'unhealthy' : health === 'attention' ? 'degraded' : 'healthy';
+
+const statusFromOperationalCounts = ({
+  criticalCount = 0,
+  degradedCount = 0,
+}: {
+  criticalCount?: number;
+  degradedCount?: number;
+}): WorkerHealthProbeStatus => (criticalCount > 0 ? 'unhealthy' : degradedCount > 0 ? 'degraded' : 'healthy');
+
 const minIso = (values: Array<string | undefined>) =>
   values.filter((value): value is string => typeof value === 'string').sort()[0];
 
@@ -180,6 +331,216 @@ const isConnectorRetryDue = (job: ProjectManagementConnectorJob, now: string) =>
 const opportunityLabelById = (opportunities: Opportunity[]) =>
   new Map(opportunities.map((opportunity) => [opportunity.id, opportunity.title]));
 
+const projectStatusCallbackEvents = (auditEvents: AuditEvent[]) =>
+  auditEvents.filter((event) => event.action === 'project_management.status_callback_received');
+
+const projectStatusPollingRunEvents = (auditEvents: AuditEvent[]) =>
+  auditEvents.filter((event) => event.action === 'project_management.status_polling_run');
+
+const hasProjectStatusReceipt = (job: ProjectManagementConnectorJob) =>
+  job.receipt?.errorCode?.startsWith('PROJECT_STATUS_') ?? false;
+
+const isAcceptedExternalProjectJob = (job: ProjectManagementConnectorJob) =>
+  job.receipt?.status === 'accepted' && typeof job.receipt.externalProjectId === 'string';
+
+const projectStatusCallbackSlaMs = 24 * 60 * 60 * 1000;
+
+const isProjectStatusOperationsJob = (
+  job: ProjectManagementConnectorJob,
+  projectStatusJobIds: Set<string>,
+) => projectStatusJobIds.has(job.id) || hasProjectStatusReceipt(job) || isAcceptedExternalProjectJob(job);
+
+const isProjectStatusCallbackOverdue = (
+  job: ProjectManagementConnectorJob,
+  projectStatusJobIds: Set<string>,
+  now: string,
+) =>
+  isAcceptedExternalProjectJob(job) &&
+  !projectStatusJobIds.has(job.id) &&
+  Date.parse(job.updatedAt) <= Date.parse(now) - projectStatusCallbackSlaMs;
+
+const projectStatusExpectedDocumentCount = 3;
+
+const pipelineIdFromProjectStatusJob = (job: ProjectManagementConnectorJob) =>
+  job.adapterPayloadId.match(/handoff-(pipeline-.+)$/)?.[1];
+
+const projectPackageIdFromPipelineId = (pipelineId: string | undefined) =>
+  pipelineId?.replace(/^pipeline-/, '');
+
+const ideaIdFromProjectPackageId = (projectPackageId: string | undefined) =>
+  projectPackageId?.replace(/^pip-/, '');
+
+const projectStatusWorkOrdersForJob = (
+  job: ProjectManagementConnectorJob,
+  productionWorkOrders: ProductionWorkOrder[],
+) => {
+  const pipelineId = pipelineIdFromProjectStatusJob(job);
+  const externalItemKeys = new Set((job.receipt?.externalItemIds ?? []).map((item) => item.externalKey));
+
+  return productionWorkOrders.filter(
+    (workOrder) =>
+      (pipelineId && workOrder.pipelineId === pipelineId) ||
+      externalItemKeys.has(workOrder.taskId) ||
+      externalItemKeys.has(workOrder.id),
+  );
+};
+
+const isProjectStatusReadyForReview = (
+  job: ProjectManagementConnectorJob,
+  productionWorkOrders: ProductionWorkOrder[],
+) => {
+  const workOrders = projectStatusWorkOrdersForJob(job, productionWorkOrders);
+  const documentsSynced = (job.receipt?.externalDocumentIds.length ?? 0) >= projectStatusExpectedDocumentCount;
+
+  return workOrders.length > 0 && workOrders.every((workOrder) => workOrder.status === 'completed') && documentsSynced;
+};
+
+const documentSyncRateForProjectStatusJob = (job: ProjectManagementConnectorJob) =>
+  Math.min(100, Math.round(((job.receipt?.externalDocumentIds.length ?? 0) / projectStatusExpectedDocumentCount) * 100));
+
+const latestCallbackAtByProjectStatusJobId = (auditEvents: AuditEvent[]) => {
+  const latestByJobId = new Map<string, string>();
+
+  for (const event of projectStatusCallbackEvents(auditEvents)) {
+    const current = latestByJobId.get(event.targetId);
+    if (!current || event.createdAt > current) {
+      latestByJobId.set(event.targetId, event.createdAt);
+    }
+  }
+
+  return latestByJobId;
+};
+
+const projectStatusReadiness = (
+  job: ProjectManagementConnectorJob,
+  productionWorkOrders: ProductionWorkOrder[],
+  hasStatusCallback: boolean,
+): ProjectStatusOperationsEntry['readiness'] => {
+  const status = job.receipt?.status ?? job.status;
+
+  if (status === 'blocked') return 'blocked';
+  if (status === 'failed') return 'failed';
+  if (status === 'accepted' && !hasStatusCallback) return 'waiting_for_callback';
+  if (isProjectStatusReadyForReview(job, productionWorkOrders)) return 'ready_for_review';
+  if (status === 'accepted' || job.status === 'succeeded') return 'in_progress';
+  return 'waiting_for_callback';
+};
+
+const projectStatusNextAction = (
+  readiness: ProjectStatusOperationsEntry['readiness'],
+  job: ProjectManagementConnectorJob,
+  completedWorkOrders: number,
+  totalWorkOrders: number,
+  hasStatusCallback: boolean,
+): string => {
+  if (readiness === 'ready_for_review') return '生成复盘分析并邀请项目成员';
+  if (readiness === 'blocked') return '排查外部项目阻塞原因';
+  if (readiness === 'failed') return job.retryable ? '等待重试或手动重跑回写' : '人工排查项目状态回写失败';
+  if (isAcceptedExternalProjectJob(job) && !hasStatusCallback) return '催办项目管理系统状态回写';
+  if (completedWorkOrders < totalWorkOrders) return '等待生产工单完成';
+  if ((job.receipt?.externalDocumentIds.length ?? 0) < projectStatusExpectedDocumentCount) return '补齐外部项目文档回写';
+  return '等待项目管理系统下一次状态回写';
+};
+
+const buildProjectStatusOperationsEntries = ({
+  auditEvents,
+  connectorJobs,
+  productionWorkOrders,
+}: {
+  auditEvents: AuditEvent[];
+  connectorJobs: ProjectManagementConnectorJob[];
+  productionWorkOrders: ProductionWorkOrder[];
+}): ProjectStatusOperationsEntry[] => {
+  const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
+  const latestCallbackByJobId = latestCallbackAtByProjectStatusJobId(auditEvents);
+
+  return connectorJobs
+    .filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds))
+    .map((job) => {
+      const pipelineId = pipelineIdFromProjectStatusJob(job);
+      const projectPackageId = projectPackageIdFromPipelineId(pipelineId);
+      const hasStatusCallback = projectStatusJobIds.has(job.id);
+      const workOrders = projectStatusWorkOrdersForJob(job, productionWorkOrders);
+      const completedWorkOrders = workOrders.filter((workOrder) => workOrder.status === 'completed').length;
+      const documentSyncRate = documentSyncRateForProjectStatusJob(job);
+      const readiness = projectStatusReadiness(job, productionWorkOrders, hasStatusCallback);
+
+      return {
+        id: job.id,
+        ideaId: ideaIdFromProjectPackageId(projectPackageId),
+        pipelineId,
+        projectPackageId,
+        targetSystem: job.targetSystem,
+        status: job.receipt?.status ?? job.status,
+        readiness,
+        externalProjectId: job.receipt?.externalProjectId,
+        completedWorkOrders,
+        totalWorkOrders: workOrders.length,
+        documentSyncRate,
+        latestCallbackAt: latestCallbackByJobId.get(job.id),
+        blockedReason: job.receipt?.errorMessage ?? job.lastErrorMessage,
+        nextAction: projectStatusNextAction(readiness, job, completedWorkOrders, workOrders.length, hasStatusCallback),
+      };
+    })
+    .sort((left, right) => (right.latestCallbackAt ?? '').localeCompare(left.latestCallbackAt ?? ''))
+    .slice(0, 8);
+};
+
+const summarizeProjectStatusOperations = ({
+  auditEvents,
+  connectorJobs,
+  now,
+  productionWorkOrders,
+}: {
+  auditEvents: AuditEvent[];
+  connectorJobs: ProjectManagementConnectorJob[];
+  now: string;
+  productionWorkOrders: ProductionWorkOrder[];
+}): ProjectStatusOperationsSummary => {
+  const callbackEvents = projectStatusCallbackEvents(auditEvents);
+  const pollingRunEvents = projectStatusPollingRunEvents(auditEvents);
+  const projectStatusJobIds = new Set(callbackEvents.map((event) => event.targetId));
+  const projectStatusJobs = connectorJobs.filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds));
+  const syncedJobs = projectStatusJobs.filter(
+    (job) => job.receipt?.status === 'accepted' && typeof job.receipt.externalProjectId === 'string',
+  );
+  const completedWorkOrders = productionWorkOrders.filter((workOrder) => workOrder.status === 'completed').length;
+  const totalExpectedDocuments = syncedJobs.length * projectStatusExpectedDocumentCount;
+  const syncedDocumentCount = syncedJobs.reduce(
+    (sum, job) => sum + Math.min(job.receipt?.externalDocumentIds.length ?? 0, projectStatusExpectedDocumentCount),
+    0,
+  );
+  const documentSyncRate =
+    totalExpectedDocuments === 0 ? 0 : Math.min(100, Math.round((syncedDocumentCount / totalExpectedDocuments) * 100));
+  const readyForReview = syncedJobs.filter((job) => isProjectStatusReadyForReview(job, productionWorkOrders)).length;
+  const waitingForCallback = syncedJobs.filter((job) => !projectStatusJobIds.has(job.id)).length;
+  const callbackOverdue = syncedJobs.filter((job) =>
+    isProjectStatusCallbackOverdue(job, projectStatusJobIds, now),
+  ).length;
+
+  return {
+    callbacksReceived: callbackEvents.length,
+    syncedProjects: syncedJobs.length,
+    readyForReview,
+    blockedOrFailed: projectStatusJobs.filter((job) =>
+      ['blocked', 'failed'].includes(job.receipt?.status ?? job.status),
+    ).length,
+    waitingForCallback,
+    callbackOverdue,
+    pollingRuns: pollingRunEvents.length,
+    pollingFailures: pollingRunEvents.filter((event) => {
+      const failedCount = event.metadata?.failedCount;
+
+      return typeof failedCount === 'number' && failedCount > 0;
+    }).length,
+    totalWorkOrders: productionWorkOrders.length,
+    completedWorkOrders,
+    documentSyncRate,
+    latestCallbackAt: callbackEvents.map((event) => event.createdAt).sort().at(-1),
+    latestPollingRunAt: pollingRunEvents.map((event) => event.createdAt).sort().at(-1),
+  };
+};
+
 const buildFailureSignals = (
   workflowOutboxItems: WorkflowOutboxItem[],
   connectorJobs: ProjectManagementConnectorJob[],
@@ -189,6 +550,7 @@ const buildFailureSignals = (
   knowledgeInteractions: KnowledgeInteractionRecord[],
   opportunities: Opportunity[],
   signals: Signal[],
+  now: string,
 ): WorkerOperationsFailureSignal[] => {
   const opportunityLabels = opportunityLabelById(opportunities);
   const outboxSignals = workflowOutboxItems
@@ -205,17 +567,44 @@ const buildFailureSignals = (
       nextRetryAt: item.nextAttemptAt,
     }));
   const connectorSignals = connectorJobs
-    .filter((job) => job.status === 'failed' || job.status === 'blocked')
+    .filter((job) => job.status === 'failed' || job.status === 'blocked' || job.status === 'dead_letter')
     .map((job) => ({
       id: job.id,
       label: `${job.targetSystem} · ${job.status}`,
       affectedObjectLabel: job.adapterPayloadId,
       ownerRole: '项目交接管理员',
       retryable: job.status === 'failed' && job.retryable,
-      severity: job.status === 'blocked' ? 'critical' as const : 'attention' as const,
+      severity: job.status === 'blocked' || job.status === 'dead_letter' ? 'critical' as const : 'attention' as const,
       source: 'connector_job' as const,
-      reason: job.lastErrorMessage ?? job.lastErrorCode ?? '等待 connector 回执',
+      reason: job.blockedReason?.message ?? job.lastErrorMessage ?? job.lastErrorCode ?? '等待 connector 回执',
       nextRetryAt: job.nextRunAt,
+    }));
+  const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
+  const projectStatusSignals = connectorJobs
+    .filter((job) => isProjectStatusOperationsJob(job, projectStatusJobIds))
+    .filter((job) => ['blocked', 'failed'].includes(job.receipt?.status ?? job.status))
+    .map((job) => ({
+      id: `project-status-${job.id}`,
+      label: `project status · ${job.receipt?.status ?? job.status}`,
+      affectedObjectLabel: job.receipt?.externalProjectId ?? job.adapterPayloadId,
+      ownerRole: '项目交接管理员',
+      retryable: job.receipt?.status === 'failed' && job.retryable,
+      severity: (job.receipt?.status ?? job.status) === 'blocked' ? 'critical' as const : 'attention' as const,
+      source: 'project_status' as const,
+      reason: job.receipt?.errorMessage ?? job.lastErrorMessage ?? '生产系统状态回写需要人工排查',
+      nextRetryAt: job.nextRunAt,
+    }));
+  const overdueProjectStatusSignals = connectorJobs
+    .filter((job) => isProjectStatusCallbackOverdue(job, projectStatusJobIds, now))
+    .map((job) => ({
+      id: `project-status-overdue-${job.id}`,
+      label: 'project status · callback overdue',
+      affectedObjectLabel: job.receipt?.externalProjectId ?? job.adapterPayloadId,
+      ownerRole: '项目交接管理员',
+      retryable: false,
+      severity: 'attention' as const,
+      source: 'project_status' as const,
+      reason: '外部项目已同步超过 24 小时但未收到状态回写',
     }));
   const agentSignals = agentRuntimeRuns
     .filter((run) => run.status === 'failed' || run.status === 'blocked')
@@ -279,6 +668,25 @@ const buildFailureSignals = (
       source: 'knowledge_platform' as const,
       reason: interaction.summary,
     }));
+  const staleKnowledgePlatformSignals = knowledgeInteractions
+    .filter(
+      (interaction) =>
+        ['received', 'proposed'].includes(interaction.status) &&
+        Date.parse(interaction.updatedAt) <= Date.parse(now) - 24 * 60 * 60 * 1000,
+    )
+    .map((interaction) => ({
+      id: `stale-${interaction.id}`,
+      label: 'knowledge platform · pending review overdue',
+      affectedObjectLabel:
+        (interaction.opportunityId ? opportunityLabels.get(interaction.opportunityId) : undefined) ??
+        interaction.knowledgeBaseRef ??
+        interaction.id,
+      ownerRole: '频道管理员',
+      retryable: false,
+      severity: 'critical' as const,
+      source: 'knowledge_platform' as const,
+      reason: `知识回调超过 24 小时未完成审批：${interaction.summary}`,
+    }));
   const restrictedInnovationSignals = signals
     .filter(
       (signal) =>
@@ -300,10 +708,13 @@ const buildFailureSignals = (
   return [
     ...outboxSignals,
     ...connectorSignals,
+    ...projectStatusSignals,
+    ...overdueProjectStatusSignals,
     ...agentSignals,
     ...backendResourceSignals,
     ...backendResourceReceiptSignals,
     ...knowledgePlatformSignals,
+    ...staleKnowledgePlatformSignals,
     ...restrictedInnovationSignals,
   ].slice(0, 8);
 };
@@ -341,6 +752,22 @@ const summarizeResourceMutationReceipts = (
   };
 };
 
+const summarizeActionsByOriginType = (
+  actions: ActionItem[],
+  originType: NonNullable<ActionItem['origin']>['type'],
+): ActionOperationsSummary => {
+  const filteredActions = actions.filter((action) => action.origin?.type === originType);
+
+  return {
+    total: filteredActions.length,
+    suggested: filteredActions.filter((action) => action.status === 'Suggested').length,
+    needsHuman: filteredActions.filter((action) => action.status === 'NeedsHuman').length,
+    running: filteredActions.filter((action) => action.status === 'Approved' || action.status === 'Running').length,
+    blocked: filteredActions.filter((action) => action.status === 'Blocked').length,
+    completed: filteredActions.filter((action) => action.status === 'Completed').length,
+  };
+};
+
 const formatResourceMutationStep = (
   step: BackendResourceMutationBatchReceipt['steps'][number] | undefined,
 ) =>
@@ -355,6 +782,9 @@ const buildResourceMutationAuditTrail = (
     .slice(0, 6)
     .map((receipt) => {
       const affectedTables = [...new Set(receipt.steps.map((step) => step.tableName))];
+      const affectedResources = receipt.steps.map(
+        (step) => `${step.tableName}:${step.resourceId ?? step.id}`,
+      );
       const failedStep = receipt.steps.find((step) => step.status === 'failed');
       const replayCount = receipt.replayCount ?? 0;
 
@@ -365,6 +795,7 @@ const buildResourceMutationAuditTrail = (
         completedAt: receipt.completedAt,
         health: receipt.status === 'succeeded' ? 'healthy' : 'critical',
         affectedTables,
+        affectedResources,
         affectedResourceCount: receipt.steps.length,
         succeededCount: receipt.succeededCount,
         failedCount: receipt.failedCount,
@@ -502,29 +933,146 @@ const buildInnovationSummary = ({
   },
 });
 
+const workerHeartbeatStaleAfterMs = 10 * 60 * 1000;
+
+const latestWorkflowWorkerRun = (runs: WorkflowOutboxWorkerRun[]) =>
+  [...runs].sort((left, right) => {
+    const leftTime = left.heartbeatAt ?? left.completedAt ?? left.startedAt;
+    const rightTime = right.heartbeatAt ?? right.completedAt ?? right.startedAt;
+
+    return rightTime.localeCompare(leftTime);
+  })[0];
+
+const latestConnectorWorkerRun = (runs: ConnectorWorkerRun[]) =>
+  [...runs].sort((left, right) => {
+    const leftTime = left.heartbeatAt ?? left.completedAt ?? left.startedAt;
+    const rightTime = right.heartbeatAt ?? right.completedAt ?? right.startedAt;
+
+    return rightTime.localeCompare(leftTime);
+  })[0];
+
+const buildWorkflowWorkerDeploymentSummary = ({
+  deadLetterCount,
+  health,
+  now,
+  retryCount,
+  workflowOutboxItems,
+  workflowOutboxWorkerRuns,
+}: {
+  deadLetterCount: number;
+  health: WorkerOperationsHealth;
+  now: string;
+  retryCount: number;
+  workflowOutboxItems: WorkflowOutboxItem[];
+  workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+}): WorkflowWorkerDeploymentSummary => {
+  const latestRun = latestWorkflowWorkerRun(workflowOutboxWorkerRuns);
+  const latestHeartbeatAt = latestRun?.heartbeatAt ?? latestRun?.completedAt ?? latestRun?.startedAt;
+  const staleWorkerCount = workflowOutboxWorkerRuns.filter((run) => {
+    const heartbeatAt = run.heartbeatAt ?? run.completedAt ?? run.startedAt;
+
+    return Date.parse(heartbeatAt) <= Date.parse(now) - workerHeartbeatStaleAfterMs;
+  }).length;
+  const activeLeaseCount = workflowOutboxWorkerRuns.filter(
+    (run) => !!run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(now),
+  ).length;
+  const failedRunCount = workflowOutboxWorkerRuns.filter(
+    (run) =>
+      run.status === 'completed_with_errors' ||
+      run.status === 'blocked' ||
+      run.failedCount > 0 ||
+      run.blockedCount > 0 ||
+      (run.deadLetterCount ?? 0) > 0,
+  ).length;
+  const retryScheduledCount = workflowOutboxWorkerRuns.reduce((sum, run) => sum + (run.retryScheduledCount ?? 0), 0);
+  const queueDepth = workflowOutboxItems.filter((item) => item.status !== 'succeeded').length;
+
+  return {
+    activeLeaseCount,
+    deadLetterCount,
+    failedRunCount,
+    health: staleWorkerCount > 0 && health === 'healthy' ? 'attention' : health,
+    latestHeartbeatAt,
+    latestWorkerId: latestRun?.workerId ?? latestRun?.triggeredBy,
+    queueDepth,
+    retryCount,
+    retryScheduledCount,
+    staleWorkerCount,
+  };
+};
+
+const buildConnectorWorkerDeploymentSummary = ({
+  connectorJobs,
+  connectorWorkerRuns,
+  deadLetterCount,
+  health,
+  now,
+  retryCount,
+}: {
+  connectorJobs: ProjectManagementConnectorJob[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
+  deadLetterCount: number;
+  health: WorkerOperationsHealth;
+  now: string;
+  retryCount: number;
+}): ConnectorWorkerDeploymentSummary => {
+  const latestRun = latestConnectorWorkerRun(connectorWorkerRuns);
+  const latestHeartbeatAt = latestRun?.heartbeatAt ?? latestRun?.completedAt ?? latestRun?.startedAt;
+  const staleWorkerCount = connectorWorkerRuns.filter((run) => {
+    const heartbeatAt = run.heartbeatAt ?? run.completedAt ?? run.startedAt;
+
+    return Date.parse(heartbeatAt) <= Date.parse(now) - workerHeartbeatStaleAfterMs;
+  }).length;
+  const activeLeaseCount = connectorWorkerRuns.filter(
+    (run) => !!run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(now),
+  ).length;
+  const failedRunCount = connectorWorkerRuns.filter((run) =>
+    run.status === 'completed_with_errors' || run.failedCount > 0 || run.blockedCount > 0 || run.deadLetterCount > 0,
+  ).length;
+  const queueDepth = connectorJobs.filter((job) => !['succeeded', 'dead_letter'].includes(job.status)).length;
+
+  return {
+    activeLeaseCount,
+    deadLetterCount,
+    failedRunCount,
+    health: staleWorkerCount > 0 && health === 'healthy' ? 'attention' : health,
+    latestHeartbeatAt,
+    latestWorkerId: latestRun?.workerId,
+    queueDepth,
+    retryCount,
+    staleWorkerCount,
+  };
+};
+
 export function buildWorkerOperationsOverview({
+  actions = [],
   auditEvents = [],
   agentTraceProjection,
   agentRuntimeRuns = [],
   backendResourceMutationReceipts = [],
   backendWorkerCycles,
   connectorJobs,
+  connectorWorkerRuns = [],
   knowledgeInteractions = [],
   now,
   opportunities = [],
+  productionWorkOrders = [],
   signals = [],
   workflowOutboxItems,
   workflowOutboxWorkerRuns,
 }: {
+  actions?: ActionItem[];
   auditEvents?: AuditEvent[];
   agentTraceProjection?: AgentTraceProjection;
   agentRuntimeRuns?: AgentRuntimeRun[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  connectorWorkerRuns?: ConnectorWorkerRun[];
   knowledgeInteractions?: KnowledgeInteractionRecord[];
   now: string;
   opportunities?: Opportunity[];
+  productionWorkOrders?: ProductionWorkOrder[];
   signals?: Signal[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
@@ -533,13 +1081,31 @@ export function buildWorkerOperationsOverview({
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
+  const validationExperimentSummary = summarizeActionsByOriginType(actions, 'ValidationExperiment');
+  const researchPlaybookTaskSummary = summarizeActionsByOriginType(actions, 'ResearchPlaybookTask');
+  const projectStatusSummary = summarizeProjectStatusOperations({
+    auditEvents,
+    connectorJobs,
+    now,
+    productionWorkOrders,
+  });
+  const projectStatusProjects = buildProjectStatusOperationsEntries({
+    auditEvents,
+    connectorJobs,
+    productionWorkOrders,
+  });
+  const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
+  const overdueProjectStatusCount = connectorJobs.filter((job) =>
+    isProjectStatusCallbackOverdue(job, projectStatusJobIds, now),
+  ).length;
   const recentResourceMutationReceipts = sortResourceMutationReceipts(backendResourceMutationReceipts).slice(0, 6);
   const resourceMutationAuditTrail = buildResourceMutationAuditTrail(backendResourceMutationReceipts);
   const dueOutboxRetryCount = workflowOutboxItems.filter((item) => isOutboxRetryDue(item, now)).length;
   const dueConnectorRetryCount = connectorJobs.filter((job) => isConnectorRetryDue(job, now)).length;
   const backendResourceFailureCount = auditEvents.filter((event) => event.action === 'backend_resource.mutation_failed').length;
   const failedResourceMutationReceiptCount = resourceMutationSummary.partial + resourceMutationSummary.failed;
-  const manualInterventionCount = outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked;
+  const manualInterventionCount =
+    outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked + connectorSummary.deadLetter;
   const dueRetryCount = dueOutboxRetryCount + dueConnectorRetryCount;
   const hasFailedWork =
     outboxSummary.failed > 0 ||
@@ -547,7 +1113,8 @@ export function buildWorkerOperationsOverview({
     connectorSummary.retryable > 0 ||
     agentRuntimeSummary.failed > 0 ||
     backendResourceFailureCount > 0 ||
-    failedResourceMutationReceiptCount > 0;
+    failedResourceMutationReceiptCount > 0 ||
+    overdueProjectStatusCount > 0;
   const health: WorkerOperationsHealth =
     manualInterventionCount > 0
       ? 'critical'
@@ -559,7 +1126,7 @@ export function buildWorkerOperationsOverview({
     health,
     pendingAutomationCount: outboxSummary.queued + connectorSummary.queued,
     dueRetryCount,
-    deadLetterCount: outboxSummary.deadLetter,
+    deadLetterCount: outboxSummary.deadLetter + connectorSummary.deadLetter,
     manualInterventionCount,
     nextRetryAt: minIso([
       ...workflowOutboxItems.map((item) => item.nextAttemptAt),
@@ -568,9 +1135,27 @@ export function buildWorkerOperationsOverview({
     approvalQueue: buildApprovalQueue(workflowOutboxItems),
     latestBackendCycle: backendWorkerCycles[0],
     latestOutboxRun: workflowOutboxWorkerRuns[0],
+    workflowWorkerDeployment: buildWorkflowWorkerDeploymentSummary({
+      deadLetterCount: outboxSummary.deadLetter,
+      health,
+      now,
+      retryCount: dueOutboxRetryCount,
+      workflowOutboxItems,
+      workflowOutboxWorkerRuns,
+    }),
+    connectorWorkerDeployment: buildConnectorWorkerDeploymentSummary({
+      connectorJobs,
+      connectorWorkerRuns,
+      deadLetterCount: connectorSummary.deadLetter,
+      health,
+      now,
+      retryCount: dueConnectorRetryCount,
+    }),
     connectorSummary,
     agentRuntimeSummary,
     resourceMutationSummary,
+    validationExperimentSummary,
+    researchPlaybookTaskSummary,
     recentResourceMutationReceipts,
     resourceMutationAuditTrail,
     outboxSummary,
@@ -583,6 +1168,7 @@ export function buildWorkerOperationsOverview({
       knowledgeInteractions,
       opportunities,
       signals,
+      now,
     ),
     governanceSummary: buildGovernanceSummary(workflowOutboxItems, auditEvents),
     approvalHistory: buildApprovalHistory(workflowOutboxItems),
@@ -592,6 +1178,102 @@ export function buildWorkerOperationsOverview({
       opportunities,
       signals,
     }),
+    projectStatusSummary,
+    projectStatusProjects,
+  };
+}
+
+export function buildWorkerHealthProbe(
+  overview: WorkerOperationsOverview,
+  {
+    checkedAt,
+    workspaceId,
+  }: {
+    checkedAt: string;
+    workspaceId: string;
+  },
+): WorkerHealthProbe {
+  const workflowOutboxStatus = statusFromOperationalCounts({
+    criticalCount:
+      overview.workflowWorkerDeployment.deadLetterCount + overview.workflowWorkerDeployment.failedRunCount,
+    degradedCount:
+      overview.workflowWorkerDeployment.retryCount +
+      overview.workflowWorkerDeployment.staleWorkerCount +
+      overview.workflowWorkerDeployment.activeLeaseCount,
+  });
+  const connectorWorkerStatus = statusFromOperationalCounts({
+    criticalCount:
+      overview.connectorWorkerDeployment.deadLetterCount + overview.connectorWorkerDeployment.failedRunCount,
+    degradedCount:
+      overview.connectorWorkerDeployment.retryCount +
+      overview.connectorWorkerDeployment.staleWorkerCount +
+      overview.connectorWorkerDeployment.activeLeaseCount,
+  });
+  const projectStatusStatus = statusFromOperationalCounts({
+    criticalCount: overview.projectStatusSummary.blockedOrFailed + overview.projectStatusSummary.pollingFailures,
+    degradedCount: overview.projectStatusSummary.waitingForCallback + overview.projectStatusSummary.callbackOverdue,
+  });
+  const approvalsStatus = statusFromOperationalCounts({
+    degradedCount: overview.approvalQueue.length,
+  });
+  const status = degradeStatus(
+    statusFromOperationsHealth(overview.health),
+    workflowOutboxStatus,
+    connectorWorkerStatus,
+    projectStatusStatus,
+    approvalsStatus,
+  );
+
+  return {
+    checkedAt,
+    components: {
+      approvals: {
+        queueDepth: overview.approvalQueue.length,
+        status: approvalsStatus,
+      },
+      connectorWorker: {
+        activeLeaseCount: overview.connectorWorkerDeployment.activeLeaseCount,
+        deadLetterCount: overview.connectorWorkerDeployment.deadLetterCount,
+        failedRunCount: overview.connectorWorkerDeployment.failedRunCount,
+        latestHeartbeatAt: overview.connectorWorkerDeployment.latestHeartbeatAt,
+        queueDepth: overview.connectorWorkerDeployment.queueDepth,
+        retryCount: overview.connectorWorkerDeployment.retryCount,
+        staleWorkerCount: overview.connectorWorkerDeployment.staleWorkerCount,
+        status: connectorWorkerStatus,
+      },
+      projectStatus: {
+        callbackOverdue: overview.projectStatusSummary.callbackOverdue,
+        pollingFailures: overview.projectStatusSummary.pollingFailures,
+        status: projectStatusStatus,
+        waitingForCallback: overview.projectStatusSummary.waitingForCallback,
+      },
+      workflowOutbox: {
+        activeLeaseCount: overview.workflowWorkerDeployment.activeLeaseCount,
+        deadLetterCount: overview.workflowWorkerDeployment.deadLetterCount,
+        failedRunCount: overview.workflowWorkerDeployment.failedRunCount,
+        latestHeartbeatAt: overview.workflowWorkerDeployment.latestHeartbeatAt,
+        queueDepth: overview.workflowWorkerDeployment.queueDepth,
+        retryCount: overview.workflowWorkerDeployment.retryCount,
+        staleWorkerCount: overview.workflowWorkerDeployment.staleWorkerCount,
+        status: workflowOutboxStatus,
+      },
+    },
+    failureSignals: overview.failureSignals.slice(0, 5).map((signal) => ({
+      id: signal.id,
+      label: signal.label,
+      ownerRole: signal.ownerRole,
+      reason: signal.reason,
+      severity: signal.severity,
+    })),
+    ok: status !== 'unhealthy',
+    status,
+    summary: {
+      deadLetterCount: overview.deadLetterCount,
+      dueRetryCount: overview.dueRetryCount,
+      manualInterventionCount: overview.manualInterventionCount,
+      pendingAutomationCount: overview.pendingAutomationCount,
+    },
+    workspaceId,
   };
 }
 
@@ -616,4 +1298,19 @@ export function mergeInnovationOperationsReadModel(
     ],
     innovationSummary: readModel.summary,
   };
+}
+
+export function resolveEffectiveWorkerOperationsOverview({
+  backendInnovationOperations,
+  backendWorkerOperationsOverview,
+  localOverview,
+}: {
+  backendInnovationOperations?: InnovationOperationsReadModel;
+  backendWorkerOperationsOverview?: WorkerOperationsOverview;
+  localOverview: WorkerOperationsOverview;
+}): WorkerOperationsOverview {
+  return mergeInnovationOperationsReadModel(
+    backendWorkerOperationsOverview ?? localOverview,
+    backendInnovationOperations,
+  );
 }

@@ -14,6 +14,7 @@ import {
   buildResourceDatabaseFromSnapshot,
 } from './resourceRepository';
 import type { AgentRuntimeRun } from '../src/domain/types';
+import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 
 describe('resource repository', () => {
   it('projects a workspace snapshot into normalized backend resource tables', () => {
@@ -34,6 +35,7 @@ describe('resource repository', () => {
     expect(database.tables.agent_traces.order).toEqual([]);
     expect(database.tables.connector_configs.order).toEqual(['generic', 'plane', 'linear', 'jira', 'feishu']);
     expect(database.tables.workflow_outbox_items.order).toEqual([]);
+    expect(database.tables.role_bindings.order).toEqual([]);
   });
 
   it('projects agent runtime runs into read-only agent trace tables', () => {
@@ -91,6 +93,22 @@ describe('resource repository', () => {
     const deletedMember = await repository.delete('ws-resources', 'channel_members', 'member-product');
     const detail = await repository.get('ws-resources', 'channels', channels[0].id);
     const snapshot = await store.getSnapshot('ws-resources');
+    const roleBinding: EnterpriseRoleBinding = {
+      id: 'rb-workspace-admin',
+      allowedActions: ['channel.manage'],
+      principalId: 'user-admin',
+      principalType: 'user',
+      role: 'workspace_admin',
+      scope: {
+        id: 'ws-resources',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-resources',
+    };
+    const upsertedRoleBinding = await repository.upsert('ws-resources', 'role_bindings', roleBinding);
+    const roleBindings = await repository.list('ws-resources', 'role_bindings');
+    const snapshotAfterRoleBinding = await store.getSnapshot('ws-resources');
 
     expect(updated).toMatchObject({
       id: channels[0].id,
@@ -100,6 +118,9 @@ describe('resource repository', () => {
     expect(detail).toMatchObject(updated);
     expect(snapshot.channels[0].summary).toBe('已升级为真实资源集合的频道。');
     expect(snapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
+    expect(upsertedRoleBinding).toEqual(roleBinding);
+    expect(roleBindings).toEqual([roleBinding]);
+    expect(snapshotAfterRoleBinding.roleBindings).toEqual([roleBinding]);
   });
 
   it('upserts connector runtime resources while keeping generated read models read-only', async () => {

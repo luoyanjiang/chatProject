@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-os.local/contracts/knowledge-platform-request-v1.schema.json",
+  "title": "Knowledge Platform Request Envelope V1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "tenantId",
+    "workspaceId",
+    "operation",
+    "actor",
+    "purpose",
+    "permissionScope",
+    "sensitivity",
+    "idempotencyKey",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "knowledge-platform.request.v1" },
+    "tenantId": { "type": "string", "minLength": 1 },
+    "workspaceId": { "type": "string", "minLength": 1 },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "searchKnowledgeContext",
+        "resolveOntologyRefs",
+        "detectKnowledgeGaps",
+        "recommendReusablePatterns",
+        "syncKnowledgeIntake",
+        "recordInteraction"
+      ]
+    },
+    "actor": { "type": "string", "minLength": 1 },
+    "serviceAccount": { "type": "string", "minLength": 1 },
+    "purpose": { "type": "string", "minLength": 1 },
+    "permissionScope": { "type": "string", "minLength": 1 },
+    "sensitivity": { "type": "string", "enum": ["public", "internal", "confidential", "restricted"] },
+    "idempotencyKey": { "type": "string", "minLength": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  }
+}

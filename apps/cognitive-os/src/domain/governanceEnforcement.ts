@@ -3,6 +3,7 @@ import type { ChannelGovernanceRole, ChannelMember, RiskLevel } from './types';
 export type GovernanceProtectedOperation =
   | 'channel_knowledge_packet_review'
   | 'channel_idea_candidate_review'
+  | 'idea_owner_assignment'
   | 'channel_member_invite'
   | 'channel_member_manage'
   | 'channel_ai_role_manage'
@@ -83,7 +84,11 @@ export function evaluateGovernanceEnforcement({
 }: GovernanceEnforcementRequest): GovernanceEnforcementDecision {
   const actorRole = resolveActorRole(channelMembers, actor, channelId);
 
-  if (operation === 'channel_knowledge_packet_review' || operation === 'channel_idea_candidate_review') {
+  if (
+    operation === 'channel_knowledge_packet_review' ||
+    operation === 'channel_idea_candidate_review' ||
+    operation === 'idea_owner_assignment'
+  ) {
     const allowed = isChannelAdmin(channelMembers, actor, channelId);
 
     return {
@@ -93,7 +98,9 @@ export function evaluateGovernanceEnforcement({
       actorRole,
       requiredRole: 'channel_admin',
       requiredApproval: true,
-      reason: allowed ? '频道管理员已确认频道级知识或 Idea 推荐。' : '频道级知识和 Idea 推荐必须由本频道管理员确认。',
+      reason: allowed
+        ? '频道管理员已确认频道级知识、Idea 推荐或 Owner 指派。'
+        : '频道级知识、Idea 推荐和 Owner 指派必须由本频道管理员确认。',
     };
   }
 

@@ -1,27 +1,47 @@
 import { createServer, type IncomingMessage } from 'node:http';
-import { createCognitiveOsBackendService } from './backendService';
+import { createCognitiveOsBackendService, type CognitiveOsBackendServiceOptions } from './backendService';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import {
   FileResourceDatabaseAdapter,
   MemoryResourceDatabaseAdapter,
   SnapshotSeededResourceDatabaseRepository,
 } from './resourceDatabaseAdapter';
+import { createPgMigrationClient, type PostgresMigrationNodeClient } from './postgresMigrationNodeService';
+import { PostgresResourceRepository } from './postgresResourceRepository';
 import type { CognitiveOsResourceRepository } from './resourceRepository';
 import { FileWorkspaceStore, MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
-export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db';
+export type CognitiveOsNodeResourceRepositoryMode = 'snapshot' | 'memory-resource-db' | 'postgres';
 
 export interface CognitiveOsNodeServerOptions {
   port?: number;
   genericEndpointUrl?: string;
   genericAuthToken?: string;
+  connectPostgresClient?: (databaseUrl: string) => Promise<PostgresMigrationNodeClient>;
+  databaseUrl?: string;
+  enterpriseAccess?: CognitiveOsBackendServiceOptions['enterpriseAccess'];
+  jiraApiToken?: string;
+  jiraAuthMode?: 'api_token' | 'oauth_app' | 'pat';
+  jiraBaseUrl?: string;
+  jiraBearerToken?: string;
+  jiraCloudId?: string;
+  jiraDeploymentKind?: 'cloud' | 'data_center';
+  jiraEmail?: string;
+  jiraPersonalAccessToken?: string;
+  jiraProjectKey?: string;
+  knowledgeCallbackSharedSecret?: string;
+  knowledgeIntegrationBaseUrl?: string;
+  knowledgeIntegrationUserId?: string;
+  knowledgeIntegrationUserRoles?: string[];
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
+  projectManagementCallbackSharedSecret?: string;
   now?: () => string;
   store?: WorkspaceStore;
   workerIntervalMs?: number;
   workerTriggeredBy?: string;
+  postgresTenantId?: string;
   workspaceStoreFile?: string;
   resourceDatabaseFile?: string;
   resourceDatabaseAdapter?: MemoryResourceDatabaseAdapter;
@@ -49,7 +69,47 @@ const readRequestBody = async (request: IncomingMessage): Promise<Buffer> =>
   });
 
 const resolveResourceRepositoryMode = (value?: string): CognitiveOsNodeResourceRepositoryMode =>
-  value === 'memory-resource-db' ? value : 'snapshot';
+  value === 'memory-resource-db' || value === 'postgres' ? value : 'snapshot';
+
+const parseEnterpriseRoleBindings = (value?: string): NonNullable<CognitiveOsBackendServiceOptions['enterpriseAccess']>['roleBindings'] => {
+  if (!value?.trim()) {
+    return [];
+  }
+
+  const parsed = JSON.parse(value) as unknown;
+
+  if (!Array.isArray(parsed)) {
+    throw new Error('ENTERPRISE_ROLE_BINDINGS_JSON must be a JSON array.');
+  }
+
+  return parsed as NonNullable<CognitiveOsBackendServiceOptions['enterpriseAccess']>['roleBindings'];
+};
+
+const resolveEnterpriseAccess = (
+  configured?: CognitiveOsBackendServiceOptions['enterpriseAccess'],
+): CognitiveOsBackendServiceOptions['enterpriseAccess'] => {
+  if (configured) {
+    return configured;
+  }
+
+  const tenantId = process.env.ENTERPRISE_TENANT_ID;
+
+  if (!tenantId?.trim()) {
+    return undefined;
+  }
+
+  return {
+    defaultActorId: process.env.ENTERPRISE_DEFAULT_ACTOR_ID,
+    roleBindings: parseEnterpriseRoleBindings(process.env.ENTERPRISE_ROLE_BINDINGS_JSON),
+    tenantId,
+  };
+};
+
+const parseKnowledgeIntegrationUserRoles = (value?: string) =>
+  (value ?? 'viewer')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 4180);
@@ -67,26 +127,80 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     workspaceSlug: options.planeWorkspaceSlug ?? process.env.PLANE_WORKSPACE_SLUG,
     apiKey: options.planeApiKey ?? process.env.PLANE_API_KEY,
   };
+  const jiraConnector = {
+    apiToken: options.jiraApiToken ?? process.env.JIRA_API_TOKEN,
+    authMode: options.jiraAuthMode ?? (process.env.JIRA_AUTH_MODE as 'api_token' | 'oauth_app' | 'pat' | undefined),
+    baseUrl: options.jiraBaseUrl ?? process.env.JIRA_BASE_URL,
+    bearerToken: options.jiraBearerToken ?? process.env.JIRA_BEARER_TOKEN,
+    cloudId: options.jiraCloudId ?? process.env.JIRA_CLOUD_ID,
+    deploymentKind:
+      options.jiraDeploymentKind ?? (process.env.JIRA_DEPLOYMENT_KIND as 'cloud' | 'data_center' | undefined),
+    email: options.jiraEmail ?? process.env.JIRA_EMAIL,
+    personalAccessToken: options.jiraPersonalAccessToken ?? process.env.JIRA_PERSONAL_ACCESS_TOKEN,
+    projectKey: options.jiraProjectKey ?? process.env.JIRA_PROJECT_KEY,
+  };
+  const knowledgeCallbackSharedSecret =
+    options.knowledgeCallbackSharedSecret ?? process.env.KNOWLEDGE_CALLBACK_SHARED_SECRET;
+  const knowledgeIntegrationBaseUrl =
+    options.knowledgeIntegrationBaseUrl ??
+    process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL ??
+    process.env.KNOWLEDGE_PLATFORM_INTEGRATION_BASE_URL ??
+    process.env.KNOWLEDGE_PLATFORM_BASE_URL;
+  const knowledgeIntegration = {
+    auth: {
+      roles:
+        options.knowledgeIntegrationUserRoles ??
+        parseKnowledgeIntegrationUserRoles(process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ROLES),
+      userId: options.knowledgeIntegrationUserId ?? process.env.COGNITIVE_OS_KNOWLEDGE_INTEGRATION_USER_ID ?? 'external_pm_system',
+    },
+    baseUrl: knowledgeIntegrationBaseUrl,
+  };
+  const projectManagementCallbackSharedSecret =
+    options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
+  const enterpriseAccess = resolveEnterpriseAccess(options.enterpriseAccess);
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
   );
   const resourceDatabaseFile = options.resourceDatabaseFile ?? process.env.RESOURCE_DATABASE_FILE;
+  const databaseUrl = options.databaseUrl ?? process.env.DATABASE_URL;
+  const postgresTenantId = options.postgresTenantId ?? process.env.TENANT_ID ?? 'default';
+  let postgresClient: PostgresMigrationNodeClient | undefined;
+  if (!options.resourceRepository && resourceRepositoryMode === 'postgres') {
+    if (!databaseUrl) {
+      throw new Error('DATABASE_URL is required when RESOURCE_REPOSITORY_MODE=postgres.');
+    }
+
+    postgresClient = await (options.connectPostgresClient ?? createPgMigrationClient)(databaseUrl);
+  }
   const resourceRepository =
     options.resourceRepository ??
-    (resourceRepositoryMode === 'memory-resource-db'
-      ? new SnapshotSeededResourceDatabaseRepository({
-          adapter:
-            options.resourceDatabaseAdapter ??
-            (resourceDatabaseFile
-              ? new FileResourceDatabaseAdapter({ filePath: resourceDatabaseFile, now })
-              : new MemoryResourceDatabaseAdapter({ now })),
-          store,
-        })
-      : undefined);
+    (resourceRepositoryMode === 'postgres'
+      ? postgresClient
+        ? new PostgresResourceRepository({
+            client: postgresClient,
+            now,
+            tenantId: postgresTenantId,
+          })
+        : undefined
+      : resourceRepositoryMode === 'memory-resource-db'
+        ? new SnapshotSeededResourceDatabaseRepository({
+            adapter:
+              options.resourceDatabaseAdapter ??
+              (resourceDatabaseFile
+                ? new FileResourceDatabaseAdapter({ filePath: resourceDatabaseFile, now })
+                : new MemoryResourceDatabaseAdapter({ now })),
+            store,
+          })
+        : undefined);
   const service = createCognitiveOsBackendService({
     store,
     genericConnector,
+    enterpriseAccess,
+    jiraConnector,
+    knowledgeCallbackSharedSecret,
+    knowledgeIntegration,
     planeConnector,
+    projectManagementCallbackSharedSecret,
     now,
     resourceRepository,
   });
@@ -103,6 +217,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
       store,
       resourceRepository,
       genericConnector,
+      jiraConnector,
       planeConnector,
       now,
       triggeredBy: options.workerTriggeredBy ?? 'backend-interval-worker',
@@ -152,7 +267,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
 
       await workerCyclePromise?.catch(() => undefined);
 
-      return new Promise<void>((resolve, reject) => {
+      await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {
             reject(error);
@@ -161,6 +276,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
           resolve();
         });
       });
+      await postgresClient?.end?.();
     },
   };
 }

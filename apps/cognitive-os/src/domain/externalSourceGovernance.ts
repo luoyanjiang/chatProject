@@ -1,4 +1,5 @@
 import { buildExternalScannerJob } from './channelInsights';
+import { evaluateExternalScannerSourcePolicy } from './externalScannerContract';
 import type { AuditEvent, Channel, ExternalInformationSource, ExternalScannerJob } from './types';
 
 export interface CreateChannelExternalInformationSourceInput {
@@ -22,8 +23,10 @@ export interface QueueExternalScanJobInput {
 
 export interface QueueExternalScanJobResult {
   auditEvent: AuditEvent;
-  job: ExternalScannerJob;
+  job?: ExternalScannerJob;
   wasAlreadyQueued: boolean;
+  wasBlocked: boolean;
+  wasLegalReviewRequired: boolean;
 }
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
@@ -79,6 +82,57 @@ export function queueExternalScanJob({
   now,
   source,
 }: QueueExternalScanJobInput): QueueExternalScanJobResult {
+  const policy = evaluateExternalScannerSourcePolicy(source);
+  if (policy.gate === 'blocked') {
+    const reason = source.sourcePolicyReason ?? policy.reason;
+
+    return {
+      wasAlreadyQueued: false,
+      wasBlocked: true,
+      wasLegalReviewRequired: false,
+      auditEvent: {
+        id: `audit-external-scan-blocked-${source.id}-${compactTimestamp(now)}`,
+        action: 'external_scanner.source_blocked',
+        actor: actorName,
+        targetId: source.id,
+        targetType: 'ExternalInformationSource',
+        summary: `${actorName} 阻止 ${source.name} 创建扫描任务：${reason}`,
+        createdAt: now,
+        metadata: {
+          gate: policy.gate,
+          reason,
+          robotsStatus: source.robotsStatus,
+          sourcePolicyGate: source.sourcePolicyGate,
+        },
+      },
+    };
+  }
+
+  if (policy.gate === 'requires_legal_review') {
+    const reason = source.sourcePolicyReason ?? policy.reason;
+
+    return {
+      wasAlreadyQueued: false,
+      wasBlocked: false,
+      wasLegalReviewRequired: true,
+      auditEvent: {
+        id: `audit-external-scan-legal-review-${source.id}-${compactTimestamp(now)}`,
+        action: 'external_scanner.legal_review_required',
+        actor: actorName,
+        targetId: source.id,
+        targetType: 'ExternalInformationSource',
+        summary: `${actorName} 暂停 ${source.name} 扫描任务：${reason}`,
+        createdAt: now,
+        metadata: {
+          gate: policy.gate,
+          reason,
+          robotsStatus: source.robotsStatus,
+          sourcePolicyGate: source.sourcePolicyGate,
+        },
+      },
+    };
+  }
+
   const nextJob = buildExternalScannerJob(source, actorName, now);
   const existingJob = existingJobs.find((job) => job.idempotencyKey === nextJob.idempotencyKey);
   const job = existingJob ?? nextJob;
@@ -90,6 +144,8 @@ export function queueExternalScanJob({
   return {
     job,
     wasAlreadyQueued,
+    wasBlocked: false,
+    wasLegalReviewRequired: false,
     auditEvent: {
       id: `audit-${job.id}-queued-${compactTimestamp(now)}`,
       action: 'external_scanner.job_queued',

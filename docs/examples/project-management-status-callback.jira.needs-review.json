@@ -1,0 +1,27 @@
+{
+  "id": "jira-status-pip-idea-roi-2026-05-25",
+  "targetSystem": "jira",
+  "projectPackageId": "pip-idea-roi",
+  "externalProjectId": "COPS-1024",
+  "status": "needs_review",
+  "summary": "Jira issues are done and the project is ready for post-launch review.",
+  "occurredAt": "2026-05-25T12:00:00.000Z",
+  "externalItemStatuses": [
+    {
+      "externalKey": "work-order-idea-roi-1",
+      "externalId": "COPS-1025",
+      "status": "done"
+    },
+    {
+      "externalKey": "work-order-idea-roi-2",
+      "externalId": "COPS-1026",
+      "status": "in_progress"
+    }
+  ],
+  "externalDocumentIds": [
+    {
+      "externalKey": "project-requirements-idea-roi",
+      "externalId": "COPS-1024#description"
+    }
+  ]
+}

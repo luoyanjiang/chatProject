@@ -1,0 +1,18 @@
+{
+  "sourceSystem": "cognitive_os",
+  "externalId": "knowledge-interaction-sync-review-idea-roi",
+  "projectId": "pip-idea-roi",
+  "projectName": "pip-idea-roi",
+  "domain": "channel-sales",
+  "scope": "project",
+  "period": "2026-05-25",
+  "summary": "复盘确认 ROI 证明链路可作为中型客户转化的可复用模式。",
+  "participants": ["review-owner"],
+  "decisions": [],
+  "lessons": ["复盘确认 ROI 证明链路可作为中型客户转化的可复用模式。"],
+  "risks": [],
+  "actionItems": [],
+  "promoteMode": "memory_and_review_candidates",
+  "autoParse": true,
+  "autoExtract": false
+}

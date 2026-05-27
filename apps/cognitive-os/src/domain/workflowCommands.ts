@@ -17,15 +17,30 @@ import {
   createKnowledgeSyncOutboxItem,
   createLearningSyncOutboxItem,
   createProjectHandoffOutboxItem,
+  createReviewKnowledgeIntakeSyncOutboxItem,
+  createResearchPlaybookTaskAgentRunOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
+import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
+import {
+  buildResearchArtifactQualityScorecard,
+  buildResearchPlaybookTaskAction,
+  type ResearchPlaybookTask,
+} from './researchPlaybooks';
 import type { CognitiveOsSnapshot } from './mockApi';
-import { handleKnowledgePlatformCallback, type KnowledgePlatformCallback } from './knowledgePlatformContract';
+import {
+  handleKnowledgePlatformCallback,
+  toKnowledgeCallbackInteractionId,
+  type KnowledgePlatformCallback,
+} from './knowledgePlatformContract';
 import type {
   ActionItem,
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
+  ChannelMember,
+  CognitiveDiff,
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeCandidate,
@@ -37,6 +52,7 @@ import type {
   ProjectQualityGate,
   ProductionWorkOrder,
   ProductionWorkOrderTransition,
+  ReviewKnowledgeIntakePackage,
   Signal,
   WorkOrderLearningEntry,
 } from './types';
@@ -66,6 +82,7 @@ export interface WorkflowCommandResult<Patch> {
   patch: Patch;
   auditEvent: AuditEvent;
   effects: WorkflowEffect[];
+  idempotentReplay?: boolean;
   outboxItems: WorkflowOutboxItem[];
 }
 
@@ -87,6 +104,7 @@ const updateIdeaStatus = (
 });
 
 const highRiskApprovalLevels = new Set<ActionItem['riskLevel']>(['L2', 'L3', 'L4']);
+const compactAuditIdPart = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => ({
   id: `kc-${idea.id}`,
@@ -101,15 +119,223 @@ const createIdeaKnowledgeCandidate = (idea: IdeaRecord): KnowledgeCandidate => (
   targetZone: '候选区',
 });
 
+const createIdeaFromApprovedDiffAction = (diff: CognitiveDiff, action: ActionItem): IdeaRecord => ({
+  id: `idea-${diff.id}`,
+  title: diff.title,
+  status: 'Raw Idea',
+  ownerName: undefined,
+  summary: `${diff.suggestedAction} 来自 Daily Diff，已有 ${diff.evidenceCount} 条证据，置信度 ${Math.round(
+    diff.confidence * 100,
+  )}%。`,
+  sourceChannelId: diff.channelId,
+  relatedTopicIds: [],
+  evidence: [
+    {
+      id: `ev-${diff.id}`,
+      label: `Daily Diff：${diff.title}，证据 ${diff.evidenceCount} 条`,
+      strength: diff.confidence,
+    },
+  ],
+  assumptions: [
+    {
+      id: `asm-${diff.id}`,
+      label: `${action.title} 可以转化为可验证的业务机会`,
+      status: 'unverified',
+    },
+  ],
+  successMetrics: ['Idea 可行性调研通过率', '相关频道反馈质量'],
+  risks: ['证据来自 Daily Diff 聚合，需要 Owner 在 Idea 详情页补充反例、边界和量化影响。'],
+  knowledgeLinks: [`cognitive-diff:${diff.id}`],
+  productType: '运营实验型',
+});
+
+export function applyCognitiveDiffActionPromotion({
+  actions,
+  actor,
+  diff,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  diff: CognitiveDiff;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const riskLevel: ActionItem['riskLevel'] = diff.confidence >= 0.9 || diff.evidenceCount >= 10 ? 'L2' : 'L1';
+  const requiresApproval = highRiskApprovalLevels.has(riskLevel);
+  const action: ActionItem = {
+    id: `action-${diff.id}`,
+    title: `确认 Daily Diff：${diff.title}`,
+    riskLevel,
+    priority: diff.type === 'Rising' || diff.type === 'Shifted' ? 'P1' : 'P2',
+    status: requiresApproval ? 'NeedsHuman' : 'Suggested',
+  };
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-cognitive-diff-action-promoted-${diff.id}`,
+      action: 'cognitive_diff.action_promoted',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor}将 Daily Diff 建议转入行动队列：${diff.suggestedAction}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [{ type: 'open_view', view: 'actions' }],
+    idempotentReplay: exists,
+    outboxItems: !exists && requiresApproval
+      ? [createActionApprovalOutboxItem(action, actor, 'approve', new Date(0).toISOString(), { channelId: diff.channelId })]
+      : [],
+  };
+}
+
+export function applyValidationExperimentActionQueue({
+  actions,
+  actor,
+  card,
+  idea,
+  now = new Date(0).toISOString(),
+}: {
+  actions: ActionItem[];
+  actor: string;
+  card: ExperimentCard;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const action = buildValidationExperimentAction({ card, idea });
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-validation-experiment-action-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'validation_experiment.action_queued',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor} 将验证实验加入行动队列：${card.title}`,
+      createdAt: now,
+    },
+    effects: [],
+    idempotentReplay: exists,
+    outboxItems: [],
+  };
+}
+
+export function applyResearchPlaybookTaskActionQueue({
+  actions,
+  actor,
+  idea,
+  now = new Date(0).toISOString(),
+  task,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+  task: ResearchPlaybookTask;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const action = buildResearchPlaybookTaskAction({ idea, task });
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-research-playbook-task-action-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'research_playbook_task.action_queued',
+      actor,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor} 将 Playbook 调研任务加入行动队列：${task.title}`,
+      createdAt: now,
+    },
+    effects: [],
+    idempotentReplay: exists,
+    outboxItems: exists ? [] : [createResearchPlaybookTaskAgentRunOutboxItem(action, task, now)],
+  };
+}
+
+export function applyApprovedActionIdeaPromotion({
+  action,
+  actions,
+  actor,
+  diff,
+  ideaRows,
+  knowledgeCandidates,
+}: {
+  action: ActionItem;
+  actions: ActionItem[];
+  actor: string;
+  diff: CognitiveDiff;
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+  ideaRows: IdeaRecord[];
+  knowledgeCandidates: KnowledgeCandidate[];
+}> {
+  if (action.id !== `action-${diff.id}`) {
+    throw new Error('Action does not belong to the provided Daily Diff.');
+  }
+
+  if (action.status !== 'Approved' && action.status !== 'Completed') {
+    throw new Error('Only approved Daily Diff actions can be promoted to Idea.');
+  }
+
+  const idea = createIdeaFromApprovedDiffAction(diff, action);
+  const completedAction: ActionItem = {
+    ...action,
+    status: 'Completed',
+  };
+  const ideaExists = ideaRows.some((item) => item.id === idea.id);
+  const knowledgeCandidate = createIdeaKnowledgeCandidate(idea);
+
+  return {
+    patch: {
+      actions: actions.map((item) => (item.id === action.id ? completedAction : item)),
+      ideaRows: upsertById(ideaRows, idea),
+      knowledgeCandidates: upsertById(knowledgeCandidates, knowledgeCandidate),
+    },
+    auditEvent: {
+      id: `audit-cognitive-diff-idea-created-${diff.id}`,
+      action: 'cognitive_diff.idea_created',
+      actor,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+      summary: `${actor}将已批准的 Daily Diff 行动升级为 Idea：${idea.title}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    idempotentReplay: ideaExists,
+    outboxItems: [],
+  };
+}
+
 export function applyActionDecision({
   action,
   actions,
   actor,
+  channelId,
   decision,
 }: {
   action: ActionItem;
   actions: ActionItem[];
   actor: string;
+  channelId?: string;
   decision: 'approve' | 'reject';
 }): WorkflowCommandResult<{
   actions: ActionItem[];
@@ -123,7 +349,7 @@ export function applyActionDecision({
     },
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'actions' }],
-    outboxItems: requiresApprovalRecord ? [createActionApprovalOutboxItem(action, actor, decision)] : [],
+    outboxItems: requiresApprovalRecord ? [createActionApprovalOutboxItem(action, actor, decision, undefined, { channelId })] : [],
   };
 }
 
@@ -210,6 +436,58 @@ export function applyChannelIdeaCandidateReview({
   };
 }
 
+const ideaStatusesThatStartResearch = new Set<IdeaRecord['status']>(['Raw Idea', 'Enriched Idea']);
+
+export function applyIdeaOwnerAssignment({
+  actor,
+  channelMembers,
+  idea,
+  ideaRows,
+  ownerMemberId,
+}: {
+  actor: string;
+  channelMembers: ChannelMember[];
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
+  ownerMemberId: string;
+}): WorkflowCommandResult<{
+  ideaRows: IdeaRecord[];
+}> {
+  const owner = channelMembers.find((member) => member.id === ownerMemberId);
+
+  if (!owner || owner.kind !== 'human' || owner.channelId !== idea.sourceChannelId) {
+    throw new Error('Idea owner must be a human member of the source channel.');
+  }
+
+  const nextIdea: IdeaRecord = {
+    ...idea,
+    ownerName: owner.name,
+    status: ideaStatusesThatStartResearch.has(idea.status) ? 'Researching' : idea.status,
+  };
+  const idempotentReplay = idea.ownerName === owner.name && idea.status === nextIdea.status;
+
+  return {
+    patch: {
+      ideaRows: upsertById(ideaRows, nextIdea),
+    },
+    auditEvent: {
+      id: `audit-idea-owner-assigned-${idea.id}-${owner.id}`,
+      action: 'idea.owner_assigned',
+      actor,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+      summary: `${actor} 将 Idea Owner 指派给 ${owner.name}：${idea.title}`,
+      createdAt: new Date(0).toISOString(),
+    },
+    effects: [
+      { type: 'focus_idea', ideaId: idea.id },
+      { type: 'open_view', view: 'ideas' },
+    ],
+    idempotentReplay,
+    outboxItems: [],
+  };
+}
+
 export function applyIdeaResearchCompletion({
   actor,
   dossier,
@@ -238,6 +516,151 @@ export function applyIdeaResearchCompletion({
     },
     auditEvent: result.auditEvent,
     effects: [{ type: 'open_view', view: 'package' }],
+    outboxItems: [],
+  };
+}
+
+const isActionableArtifactRisk = (risk: string) =>
+  risk.trim().length > 0 && !risk.includes('低风险自动执行') && !risk.includes('需要人工审批后继续推进');
+
+export function applyAgentResearchArtifactAcceptance({
+  actor,
+  artifact,
+  idea,
+  ideaRows,
+  runId,
+}: {
+  actor: string;
+  artifact: AgentRuntimeResearchArtifact;
+  idea: IdeaRecord;
+  ideaRows: IdeaRecord[];
+  runId: string;
+}): WorkflowCommandResult<{
+  ideaRows: IdeaRecord[];
+}> {
+  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+  const effects: WorkflowEffect[] = [
+    { type: 'focus_idea', ideaId: idea.id },
+    { type: 'open_view', view: 'ideas' },
+  ];
+
+  if (scorecard.gate !== 'ready_for_human_review') {
+    return {
+      patch: {
+        ideaRows,
+      },
+      auditEvent: {
+        id: `audit-agent-research-artifact-blocked-${compactAuditIdPart(idea.id)}-${compactAuditIdPart(artifact.id)}`,
+        action: 'agent_research_artifact.acceptance_blocked',
+        actor,
+        createdAt: new Date(0).toISOString(),
+        summary: `${actor} 暂缓采纳 Agent 调研产物：${artifact.title}（${scorecard.gateLabel}：${scorecard.blockers.join('、') || '质量门未通过'}）`,
+        targetId: idea.id,
+        targetType: 'IdeaRecord',
+      },
+      effects,
+      idempotentReplay: false,
+      outboxItems: [],
+    };
+  }
+
+  const evidenceId = `ev-agent-artifact-${artifact.id}`;
+  const evidenceLabel = artifact.findings[0] ?? artifact.summary ?? artifact.title;
+  const evidenceExists = idea.evidence.some((evidence) => evidence.id === evidenceId);
+  const acceptedRisks = uniqueStrings(artifact.riskSignals.filter(isActionableArtifactRisk));
+  const nextIdea: IdeaRecord = {
+    ...idea,
+    evidence: evidenceExists
+      ? idea.evidence
+      : [
+          ...idea.evidence,
+          {
+            id: evidenceId,
+            label: evidenceLabel,
+            strength: artifact.confidence,
+          },
+        ],
+    risks: uniqueStrings([...idea.risks, ...acceptedRisks]),
+  };
+
+  return {
+    patch: {
+      ideaRows: upsertById(ideaRows, nextIdea),
+    },
+    auditEvent: {
+      id: `audit-agent-research-artifact-accepted-${compactAuditIdPart(idea.id)}-${compactAuditIdPart(artifact.id)}`,
+      action: 'agent_research_artifact.accepted',
+      actor,
+      createdAt: new Date(0).toISOString(),
+      summary: `${actor} 采纳 Agent 调研产物为 Idea 判断材料：${artifact.title}（${runId}）`,
+      targetId: idea.id,
+      targetType: 'IdeaRecord',
+    },
+    effects,
+    idempotentReplay: evidenceExists && acceptedRisks.every((risk) => idea.risks.includes(risk)),
+    outboxItems: [],
+  };
+}
+
+export function applyAgentResearchArtifactRemediationActionQueue({
+  actions,
+  actor,
+  artifact,
+  idea,
+  now = new Date(0).toISOString(),
+  runId,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  artifact: AgentRuntimeResearchArtifact;
+  idea: Pick<IdeaRecord, 'id' | 'sourceChannelId' | 'title'>;
+  now?: string;
+  runId: string;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+  const compactIdeaId = compactAuditIdPart(idea.id);
+  const compactArtifactId = compactAuditIdPart(artifact.id);
+  const action: ActionItem = {
+    id: `action-agent-artifact-quality-${compactIdeaId}-${compactArtifactId}`,
+    origin: {
+      artifactId: artifact.id,
+      channelId: idea.sourceChannelId,
+      ideaId: idea.id,
+      label: `Agent 调研产物质量门：${scorecard.gateLabel}`,
+      qualityGate: scorecard.gate,
+      runId,
+      sourceRefs: uniqueStrings([
+        `idea:${idea.id}`,
+        `agent-runtime-run:${runId}`,
+        `agent-research-artifact:${artifact.id}`,
+        ...artifact.evidenceRefs,
+      ]),
+      type: 'AgentArtifactQualityGate',
+    },
+    priority: 'P1',
+    riskLevel: scorecard.gate === 'requires_counter_evidence' ? 'L2' : 'L1',
+    status: 'Suggested',
+    title: `补齐调研质量：${artifact.title}`,
+  };
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-agent-research-artifact-remediation-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'agent_research_artifact.remediation_queued',
+      actor,
+      createdAt: now,
+      summary: `${actor} 为 Agent 调研产物生成补证行动：${artifact.title}（${scorecard.gateLabel}：${scorecard.blockers.join('、') || '质量门待补齐'}）`,
+      targetId: action.id,
+      targetType: 'ActionItem',
+    },
+    effects: [{ type: 'open_view', view: 'actions' }],
+    idempotentReplay: exists,
     outboxItems: [],
   };
 }
@@ -367,6 +790,89 @@ export function applyWorkOrderLearningSync({
   };
 }
 
+const buildReviewKnowledgeIntakeInteractionId = (intakePackageId: string) =>
+  `knowledge-interaction-review-intake-${compactAuditIdPart(intakePackageId)}`;
+
+const buildReviewKnowledgeIntakeSourceRefs = (intakePackage: ReviewKnowledgeIntakePackage) =>
+  uniqueStrings([
+    `review-knowledge-intake:${intakePackage.id}`,
+    `review-session:${intakePackage.sourceReviewSessionId}`,
+    ...intakePackage.artifacts.map((artifact) => `review-artifact:${artifact.id}`),
+    ...intakePackage.artifacts.flatMap((artifact) => artifact.sourceRefs),
+  ]);
+
+export function applyReviewKnowledgeIntakeSync({
+  actor,
+  channelId,
+  knowledgeIntakePackage,
+  knowledgeInteractionRecords,
+  now = new Date(0).toISOString(),
+  opportunityId,
+}: {
+  actor: string;
+  channelId?: string;
+  knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+  now?: string;
+  opportunityId?: string;
+}): WorkflowCommandResult<{
+  knowledgeInteractionRecords: KnowledgeInteractionRecord[];
+}> {
+  const interactionId = buildReviewKnowledgeIntakeInteractionId(knowledgeIntakePackage.id);
+  const existingInteraction = knowledgeInteractionRecords.find((record) => record.id === interactionId);
+
+  if (existingInteraction) {
+    return {
+      patch: {
+        knowledgeInteractionRecords,
+      },
+      auditEvent: {
+        id: `audit-review-knowledge-intake-sync-replay-${compactAuditIdPart(knowledgeIntakePackage.id)}`,
+        action: 'review_knowledge_intake.sync_requested',
+        actor,
+        targetId: existingInteraction.id,
+        targetType: 'KnowledgeInteractionRecord',
+        summary: `${actor}重复提交复盘知识包同步请求，已按幂等规则复用既有记录：${knowledgeIntakePackage.id}`,
+        createdAt: now,
+      },
+      effects: [{ type: 'open_view', view: 'knowledge' }],
+      idempotentReplay: true,
+      outboxItems: [],
+    };
+  }
+
+  const interactionRecord: KnowledgeInteractionRecord = {
+    id: interactionId,
+    direction: 'cognitive_os_to_knowledge',
+    status: 'proposed',
+    summary: `复盘知识包 ${knowledgeIntakePackage.id} 待同步到 ${knowledgeIntakePackage.targetKnowledgeBase}：${knowledgeIntakePackage.artifacts.length} 条素材，${knowledgeIntakePackage.ontologyUpdates.length} 条本体更新。`,
+    channelId,
+    opportunityId,
+    knowledgeBaseRef: knowledgeIntakePackage.targetKnowledgeBase,
+    ontologyRefs: knowledgeIntakePackage.ontologyUpdates,
+    sourceRefs: buildReviewKnowledgeIntakeSourceRefs(knowledgeIntakePackage),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return {
+    patch: {
+      knowledgeInteractionRecords: upsertById(knowledgeInteractionRecords, interactionRecord),
+    },
+    auditEvent: {
+      id: `audit-review-knowledge-intake-sync-${compactAuditIdPart(knowledgeIntakePackage.id)}`,
+      action: 'review_knowledge_intake.sync_requested',
+      actor,
+      targetId: interactionRecord.id,
+      targetType: 'KnowledgeInteractionRecord',
+      summary: `${actor}提交复盘知识包到知识平台：${knowledgeIntakePackage.id}`,
+      createdAt: now,
+    },
+    effects: [{ type: 'open_view', view: 'knowledge' }],
+    outboxItems: [createReviewKnowledgeIntakeSyncOutboxItem(interactionRecord, knowledgeIntakePackage, now)],
+  };
+}
+
 export function applyKnowledgePlatformCallback({
   actor,
   callback,
@@ -386,6 +892,31 @@ export function applyKnowledgePlatformCallback({
   opportunityRows: Opportunity[];
   signalRows: Signal[];
 }> {
+  const interactionId = toKnowledgeCallbackInteractionId(callback.id);
+  const existingInteraction = knowledgeInteractionRecords.find((record) => record.id === interactionId);
+
+  if (existingInteraction) {
+    return {
+      patch: {
+        knowledgeInteractionRecords,
+        opportunityRows,
+        signalRows,
+      },
+      auditEvent: {
+        id: `audit-knowledge-callback-replay-${callback.id}`,
+        action: 'knowledge.callback_received',
+        actor,
+        targetId: existingInteraction.id,
+        targetType: 'KnowledgeInteractionRecord',
+        summary: `${actor}重复接收知识平台回调：${callback.kind}，已按幂等规则复用既有记录`,
+        createdAt: callback.occurredAt,
+      },
+      effects: [{ type: 'open_view', view: existingInteraction.status === 'received' ? 'actions' : 'knowledge' }],
+      idempotentReplay: true,
+      outboxItems: [],
+    };
+  }
+
   const result = handleKnowledgePlatformCallback(callback, snapshot);
   const signalIds = result.signals.map((signal) => signal.id);
   const opportunityRowsWithInteraction = result.interactionRecord.opportunityId

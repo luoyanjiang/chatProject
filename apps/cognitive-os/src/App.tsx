@@ -46,7 +46,9 @@ import {
   type CognitiveOsApiMode,
   type CognitiveOsBackendHealth,
   type CognitiveOsBackendPostLaunchReviewBundle,
+  type CognitiveOsBackendReadiness,
   type CognitiveOsBackendWorkflowCommand,
+  type JiraConnectorValidationResult,
   type PlaneConnectorValidationResult,
 } from './domain/backendApi';
 import {
@@ -54,6 +56,15 @@ import {
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
 import {
+  buildEnterpriseRolePermissionMatrix,
+  type EnterprisePermissionAction,
+  type EnterprisePrincipalType,
+  type EnterpriseRole,
+  type EnterpriseRoleBinding,
+  type EnterpriseScope,
+} from './domain/enterpriseAccess';
+import {
+  persistActionPromotionResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
@@ -94,6 +105,7 @@ import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
 } from './domain/externalSourceGovernance';
+import { createDailyCognitiveDiff } from './domain/dailyCognitiveDiffs';
 import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
@@ -120,10 +132,18 @@ import {
 } from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
-  mergeInnovationOperationsReadModel,
+  resolveEffectiveWorkerOperationsOverview,
   type InnovationOperationsReadModel,
   type WorkerOperationsOverview,
 } from './domain/workerOperations';
+import {
+  dryRunAgentModelRoute,
+  summarizeAgentModelProviderCatalog,
+  type AgentModelDryRunResult,
+  type AgentModelProviderCatalogItem,
+  type AgentModelRoute,
+  type AgentModelServiceCredential,
+} from './domain/agentModelSettings';
 import {
   applyGovernanceApprovalDecision,
   type GovernanceApprovalDecision,
@@ -169,11 +189,29 @@ import {
 } from './domain/knowledgeInteractionInbox';
 import {
   buildOpportunityRadarRows,
+  buildOpportunitySignalInboxRows,
   createIdeaFromOpportunity,
   transitionOpportunityForRadar,
   type OpportunityRadarRow,
+  type OpportunitySignalInboxRow,
 } from './domain/opportunityRadar';
-import { buildValidationDossier } from './domain/validationLab';
+import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
+import {
+  applyProjectManagementStatusCallback,
+  type ProjectManagementStatusCallback,
+} from './domain/projectManagementStatusCallback';
+import {
+  buildResearchArtifactQualityScorecard,
+  buildResearchPlaybookExecutionPlan,
+  type ResearchPlaybookExecutionPlan,
+  type ResearchPlaybookTask,
+} from './domain/researchPlaybooks';
+import { buildLocalIdeaResearchArtifact } from './domain/localAgentResearchArtifacts';
+import {
+  buildValidationDossier,
+  type ExperimentCard,
+  type ValidationDossierSectionSource,
+} from './domain/validationLab';
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
@@ -225,14 +263,22 @@ import {
 } from './domain/selectors';
 import {
   applyActionDecision,
+  applyApprovedActionIdeaPromotion,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
+  applyCognitiveDiffActionPromotion,
+  applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
+  applyAgentResearchArtifactAcceptance,
+  applyAgentResearchArtifactRemediationActionQueue,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
+  applyReviewKnowledgeIntakeSync,
+  applyResearchPlaybookTaskActionQueue,
+  applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
   type WorkflowEffect,
 } from './domain/workflowCommands';
@@ -252,6 +298,7 @@ import type {
 } from './domain/identityAccess';
 import type {
   ActionItem,
+  AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AgentRoleTemplate,
   AgentTraceProjection,
@@ -268,12 +315,14 @@ import type {
   ChannelKnowledgePacket,
   ChannelWorkspace,
   CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanDigest,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
+  IdeaResearchPlaybookSnapshot,
   ChannelSummarySnapshot,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
@@ -310,6 +359,8 @@ import type {
 } from './domain/types';
 
 type ViewKey = WorkspaceViewKey;
+type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
+type IdeaDiscussionExtractionState = Record<IdeaDiscussionExtractionKind, boolean>;
 
 interface ConnectorJobRecord {
   key: string;
@@ -336,13 +387,103 @@ interface BackendResourceMutationRunOptions {
   resourceTable: string;
 }
 
+interface AuditExportFilters {
+  action?: AuditEvent['action'] | 'all';
+  actor?: string;
+  from?: string;
+  targetType?: AuditEvent['targetType'] | 'all';
+  to?: string;
+}
+
+type RoleBindingStatus = NonNullable<EnterpriseRoleBinding['status']>;
+
 const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
   'Member name is required.': '请输入成员姓名。',
 };
 
+const ideaDiscussionExtractionLabelByKind: Record<IdeaDiscussionExtractionKind, string> = {
+  assumption: '假设',
+  counter_evidence: '反证',
+  evidence: '证据',
+  risk: '风险',
+};
+
+const stripIdeaTracePrefix = (content: string) => content.replace(/^\[Idea:[^\]]+\]\s*/, '').trim();
+
+const normalizeSignalSourceId = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const buildIdeaDiscussionExtractionRefs = (message: ChannelMessage) => {
+  const label = stripIdeaTracePrefix(message.content);
+  const normalizedMessageId = normalizeSignalSourceId(message.id);
+
+  return {
+    assumptionId: `asm-${normalizedMessageId}`,
+    counterEvidenceId: `ce-${normalizedMessageId}`,
+    evidenceId: `ev-${normalizedMessageId}`,
+    label,
+    normalizedMessageId,
+    riskLabel: `风险：${label}`,
+  };
+};
+
+const resolveIdeaDiscussionExtractionState = (
+  idea: IdeaRecord,
+  message: ChannelMessage,
+): IdeaDiscussionExtractionState => {
+  const refs = buildIdeaDiscussionExtractionRefs(message);
+
+  return {
+    assumption: idea.assumptions.some((assumption) => assumption.id === refs.assumptionId),
+    counter_evidence: (idea.counterEvidence ?? []).some((counterEvidence) => counterEvidence.id === refs.counterEvidenceId),
+    evidence: idea.evidence.some((evidence) => evidence.id === refs.evidenceId),
+    risk: idea.risks.includes(refs.riskLabel),
+  };
+};
+
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
+
+const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
+  const actorFilter = filters.actor?.trim().toLowerCase();
+  const from = parseAuditExportDate(filters.from);
+  const to = parseAuditExportDate(filters.to);
+
+  return events.filter((event) => {
+    if (actorFilter && !event.actor.toLowerCase().includes(actorFilter)) {
+      return false;
+    }
+
+    if (filters.action && filters.action !== 'all' && event.action !== filters.action) {
+      return false;
+    }
+
+    if (filters.targetType && filters.targetType !== 'all' && event.targetType !== filters.targetType) {
+      return false;
+    }
+
+    const createdAt = parseAuditExportDate(event.createdAt);
+    if (createdAt === undefined) {
+      return from === undefined && to === undefined;
+    }
+
+    if (from !== undefined && createdAt < from) {
+      return false;
+    }
+
+    return !(to !== undefined && createdAt > to);
+  });
+};
+
+const parseAuditExportDate = (value?: string) => {
+  if (!value?.trim()) {
+    return undefined;
+  }
+
+  const timestamp = Date.parse(value.trim());
+
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+};
 
 const isBackendResourceMutationBatchReceipt = (value: unknown): value is BackendResourceMutationBatchReceipt => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -397,6 +538,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareTe
   ideas: Lightbulb,
   package: PackageCheck,
   handoff: GitBranch,
+  workOrders: ListChecks,
   review: RefreshCw,
   governance: ShieldCheck,
 };
@@ -416,6 +558,7 @@ const connectorJobStatusOptions: Array<{ key: ProjectManagementConnectorJobStatu
   { key: 'failed', label: '失败' },
   { key: 'succeeded', label: '完成' },
   { key: 'blocked', label: '阻塞' },
+  { key: 'dead_letter', label: '死信' },
 ];
 const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
   queued: 'accent',
@@ -423,6 +566,7 @@ const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 
   succeeded: 'positive',
   failed: 'warn',
   blocked: 'warn',
+  dead_letter: 'warn',
 };
 const externalScannerHealthTone: Record<ExternalScannerOperationsOverview['health'], 'positive' | 'accent' | 'warn'> = {
   attention: 'accent',
@@ -441,6 +585,16 @@ const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'p
   ready: 'accent',
   running: 'accent',
   completed: 'positive',
+};
+const projectStatusReadinessTone: Record<
+  WorkerOperationsOverview['projectStatusProjects'][number]['readiness'],
+  'neutral' | 'accent' | 'positive' | 'warn'
+> = {
+  blocked: 'warn',
+  failed: 'warn',
+  in_progress: 'accent',
+  ready_for_review: 'positive',
+  waiting_for_callback: 'neutral',
 };
 const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: string }> = [
   { key: 'generic', label: '通用' },
@@ -468,6 +622,8 @@ const cognitiveOsApiOptions = {
   workspaceId: import.meta.env.VITE_COGNITIVE_OS_WORKSPACE_ID,
 };
 const cognitiveOsApiMode = resolveCognitiveOsApiMode(cognitiveOsApiOptions);
+const cognitiveOsDemoToolsEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_COGNITIVE_OS_ENABLE_DEMO_TOOLS === 'true';
 const cognitiveOsApi = createCognitiveOsClientApi(cognitiveOsApiOptions);
 const cognitiveOsCommandApi =
   cognitiveOsApiMode.mode === 'backend'
@@ -554,6 +710,9 @@ function App() {
   const [channelIdeaCandidateStatuses, setChannelIdeaCandidateStatuses] = useState<
     Record<string, ChannelIdeaCandidate['reviewStatus']>
   >(initialSnapshot.channelIdeaCandidateStatuses);
+  const [channelIdeaCandidateFeedbackCounts, setChannelIdeaCandidateFeedbackCounts] = useState<
+    Record<string, IdeaCandidateFeedbackCounts>
+  >(initialSnapshot.channelIdeaCandidateFeedbackCounts);
   const [ideaResearchDossierStatuses, setIdeaResearchDossierStatuses] = useState<
     Record<string, IdeaResearchDossier['status']>
   >(initialSnapshot.ideaResearchDossierStatuses);
@@ -566,6 +725,15 @@ function App() {
     useState<Record<string, ProjectManagementConnectorJob>>(initialSnapshot.connectorJobs);
   const [connectorRequests, setConnectorRequests] =
     useState<Record<string, ProjectManagementConnectorRequest>>(initialSnapshot.connectorRequests);
+  const [agentModelProviders, setAgentModelProviders] = useState<AgentModelProviderCatalogItem[]>(
+    initialSnapshot.agentModelProviders,
+  );
+  const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
+  const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
+    initialSnapshot.serviceCredentials,
+  );
+  const [roleBindings, setRoleBindings] = useState<EnterpriseRoleBinding[]>(initialSnapshot.roleBindings);
+  const [agentModelDryRunResults, setAgentModelDryRunResults] = useState<Record<string, AgentModelDryRunResult>>({});
   const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
     initialSnapshot.backendWorkerCycles,
   );
@@ -579,16 +747,25 @@ function App() {
   const [workflowOutboxWorkerRuns, setWorkflowOutboxWorkerRuns] = useState<WorkflowOutboxWorkerRun[]>(
     initialSnapshot.workflowOutboxWorkerRuns,
   );
+  const [connectorWorkerRuns, setConnectorWorkerRuns] = useState<ConnectorWorkerRun[]>(
+    initialSnapshot.connectorWorkerRuns,
+  );
   const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
+  const [auditExportStatus, setAuditExportStatus] = useState<string>();
   const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
   const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
   const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
   const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
+  const [jiraValidationResult, setJiraValidationResult] = useState<JiraConnectorValidationResult | undefined>();
   const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
+  const [backendReadiness, setBackendReadiness] = useState<CognitiveOsBackendReadiness | undefined>();
   const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
   const [backendInnovationOperations, setBackendInnovationOperations] = useState<
     InnovationOperationsReadModel | undefined
+  >();
+  const [backendWorkerOperationsOverview, setBackendWorkerOperationsOverview] = useState<
+    WorkerOperationsOverview | undefined
   >();
   const [projectApprovalGrants, setProjectApprovalGrants] = useState<Record<string, AdminApprovalToken>>({});
   const [projectApprovalGrantMessages, setProjectApprovalGrantMessages] = useState<Record<string, string>>({});
@@ -626,15 +803,21 @@ function App() {
       setPromotedReviewActionIds(snapshot.promotedReviewActionIds);
       setChannelKnowledgePacketStatuses(snapshot.channelKnowledgePacketStatuses);
       setChannelIdeaCandidateStatuses(snapshot.channelIdeaCandidateStatuses);
+      setChannelIdeaCandidateFeedbackCounts(snapshot.channelIdeaCandidateFeedbackCounts);
       setIdeaResearchDossierStatuses(snapshot.ideaResearchDossierStatuses);
       setConnectorConfigs(snapshot.connectorConfigs);
       setConnectorJobs(snapshot.connectorJobs);
       setConnectorRequests(snapshot.connectorRequests);
+      setAgentModelProviders(snapshot.agentModelProviders);
+      setAgentModelRoutes(snapshot.agentModelRoutes);
+      setServiceCredentials(snapshot.serviceCredentials);
+      setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
       setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
       setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
       setWorkflowOutboxItems(snapshot.workflowOutboxItems);
       setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
+      setConnectorWorkerRuns(snapshot.connectorWorkerRuns);
       setChannelMessageRows(snapshot.channelMessages);
       setAuditEvents(snapshot.auditEvents);
       setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
@@ -691,21 +874,27 @@ function App() {
           snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
           if (isMounted) {
             setBackendInnovationOperations(backendResources.innovationOperations);
+            setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
           }
         } catch {
           snapshot = loadedSnapshot;
           if (isMounted) {
             setBackendInnovationOperations(undefined);
+            setBackendWorkerOperationsOverview(undefined);
           }
         }
 
-        const [healthResult, contractResult] = await Promise.allSettled([
+        const [healthResult, readinessResult, contractResult] = await Promise.allSettled([
           cognitiveOsResourceApi.getHealth(),
+          cognitiveOsResourceApi.getReadiness(),
           cognitiveOsResourceApi.getApiContract(),
         ]);
 
         if (isMounted && healthResult.status === 'fulfilled') {
           setBackendHealth(healthResult.value);
+        }
+        if (isMounted && readinessResult.status === 'fulfilled') {
+          setBackendReadiness(readinessResult.value);
         }
         if (isMounted && contractResult.status === 'fulfilled') {
           setBackendApiContract(contractResult.value);
@@ -772,15 +961,21 @@ function App() {
       promotedReviewActionIds,
       channelKnowledgePacketStatuses,
       channelIdeaCandidateStatuses,
+      channelIdeaCandidateFeedbackCounts,
       ideaResearchDossierStatuses,
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      agentModelProviders,
+      agentModelRoutes,
+      serviceCredentials,
+      roleBindings,
       backendWorkerCycles,
       backendResourceMutationReceipts,
       agentRuntimeRuns,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
+      connectorWorkerRuns,
       auditEvents,
     };
 
@@ -790,8 +985,13 @@ function App() {
     agentRuntimeRuns,
     activeChannelSmartLink,
     activeView,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
+    roleBindings,
     auditEvents,
     channelIdeaCandidateStatuses,
+    channelIdeaCandidateFeedbackCounts,
     channelKnowledgePacketStatuses,
     channelMemberRows,
     channelMessageRows,
@@ -800,6 +1000,7 @@ function App() {
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    connectorWorkerRuns,
     backendWorkerCycles,
     backendResourceMutationReceipts,
     externalScannerJobRows,
@@ -856,6 +1057,13 @@ function App() {
   const selectedOrganizationIdea =
     organizationScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? organizationScopedIdeas[0] ?? selectedIdea;
   const activeWorkflowIdea = isChannelPrimaryWorkspace ? selectedChannelIdea : selectedOrganizationIdea;
+  const activeIdeaOwnerCandidates = channelMemberRows.filter(
+    (member) =>
+      member.channelId === activeWorkflowIdea.sourceChannelId &&
+      member.kind === 'human' &&
+      member.invitationStatus !== 'pending' &&
+      member.invitationStatus !== 'rejected',
+  );
   const organizationScopedKnowledgeCandidates = filterRowsByOrganizationScope(
     knowledgeCandidates,
     organizationScope,
@@ -878,6 +1086,13 @@ function App() {
   });
   const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
   const opportunityRadarRows = buildOpportunityRadarRows({
+    channels: channelRows,
+    opportunities: opportunityRows,
+    organizationScope,
+    signals: signalRows,
+    userChannelPreferences,
+  });
+  const opportunitySignalInboxRows = buildOpportunitySignalInboxRows({
     channels: channelRows,
     opportunities: opportunityRows,
     organizationScope,
@@ -934,6 +1149,27 @@ function App() {
   const productionPipeline = buildProductionPipeline(projectPackage);
   const baseWorkOrders = buildProductionWorkOrders(productionPipeline);
   const productionWorkOrders = baseWorkOrders.map((workOrder) => workOrderOverrides[workOrder.id] ?? workOrder);
+  const workspaceProductionWorkOrderMap = new Map<string, ProductionWorkOrder>(
+    Object.values(workOrderOverrides).map((workOrder) => [workOrder.id, workOrder]),
+  );
+  for (const idea of ideaRows) {
+    const ideaOpportunity = opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(idea.id));
+    const ideaSignals = signalRows.filter((signal) => signal.relatedIdeaIds.includes(idea.id));
+    const draftPackage = buildProjectInitiationPackage(idea, {
+      opportunity: ideaOpportunity,
+      signals: ideaSignals,
+    });
+    const workspacePackage: ProjectInitiationPackage = {
+      ...draftPackage,
+      status: projectStatuses[idea.id] ?? draftPackage.status,
+    };
+    const workspacePipeline = buildProductionPipeline(workspacePackage);
+
+    for (const workOrder of buildProductionWorkOrders(workspacePipeline)) {
+      workspaceProductionWorkOrderMap.set(workOrder.id, workOrderOverrides[workOrder.id] ?? workOrder);
+    }
+  }
+  const workspaceProductionWorkOrders = [...workspaceProductionWorkOrderMap.values()];
   const baseLearningEntries = buildWorkOrderLearningEntries(productionWorkOrders);
   const workOrderLearningEntries = baseLearningEntries.map((entry) => learningEntryOverrides[entry.id] ?? entry);
   const workOrderLearningSummary = summarizeWorkOrderLearningEntries(workOrderLearningEntries);
@@ -1028,6 +1264,15 @@ function App() {
     reviewSession: effectivePostLaunchReviewSession,
   });
   const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
+  const signalLinkedChannelMessageIds = useMemo(
+    () =>
+      new Set(
+        signalRows
+          .filter((signal) => signal.sourceRef.type === 'channel_message')
+          .map((signal) => signal.sourceRef.id),
+      ),
+    [signalRows],
+  );
   const channelWorkspace = buildChannelWorkspace(
     selectedChannel,
     channelMemberRows,
@@ -1113,23 +1358,27 @@ function App() {
     [agentRuntimeRuns, channelMemberRows],
   );
   const workerOperationsOverview = buildWorkerOperationsOverview({
+    actions,
     auditEvents,
     agentTraceProjection,
     agentRuntimeRuns,
     backendResourceMutationReceipts,
     backendWorkerCycles,
     connectorJobs: connectorJobRecords.map((record) => record.job),
+    connectorWorkerRuns,
     knowledgeInteractions: knowledgeInteractionRecords,
     now: new Date().toISOString(),
     opportunities: opportunityRows,
+    productionWorkOrders: workspaceProductionWorkOrders,
     signals: signalRows,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
   });
-  const effectiveWorkerOperationsOverview = mergeInnovationOperationsReadModel(
-    workerOperationsOverview,
+  const effectiveWorkerOperationsOverview = resolveEffectiveWorkerOperationsOverview({
     backendInnovationOperations,
-  );
+    backendWorkerOperationsOverview,
+    localOverview: workerOperationsOverview,
+  });
   const externalScannerOperationsOverview = buildExternalScannerOperationsOverview({
     jobs: externalScannerJobRows,
     now: new Date().toISOString(),
@@ -1171,6 +1420,9 @@ function App() {
       connectorConfigs,
       connectorJobs,
       connectorRequests,
+      agentModelProviders,
+      agentModelRoutes,
+      serviceCredentials,
       backendWorkerCycles,
       backendResourceMutationReceipts,
       agentRuntimeRuns,
@@ -1192,6 +1444,8 @@ function App() {
   const visibleConnectorJobRecords = connectorJobRecords.filter((record) => visibleConnectorJobIds.has(record.job.id));
   const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
+  const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
+  const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
 
   const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
     const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
@@ -1308,6 +1562,14 @@ function App() {
       return;
     }
 
+    if (view === 'actions' || view === 'diff') {
+      setActiveView('channels');
+      setActiveChannelTab('summary');
+      setActiveChannelSmartLink(view);
+      focusChannelScope(selectedChannel.id);
+      return;
+    }
+
     const channelTab = resolveChannelTabFromView(view, activeChannelTab);
     const smartLink = resolveSmartLinkForChannelTab(channelTab);
     setActiveView('channels');
@@ -1392,14 +1654,21 @@ function App() {
 
   const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
     setAuditEvents((current) => [event, ...current].slice(0, 8));
-    const shouldOpenPanel = options.openPanel ?? isAiEventPanelTriggerEvent(event);
-    if (!shouldOpenPanel) {
+
+    if (options.openPanel === true) {
+      setIsAiEventPanelOpen(true);
+      setIsAiEventPanelDismissed(false);
+      return;
+    }
+
+    const shouldNotify = isAiEventPanelTriggerEvent(event) && options.openPanel !== false;
+    if (!shouldNotify) {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       return;
     }
 
-    setIsAiEventPanelOpen(true);
+    setIsAiEventPanelOpen(false);
     setIsAiEventPanelDismissed(false);
   };
 
@@ -1539,6 +1808,43 @@ function App() {
     });
   };
 
+  const handleCreateOpportunityFromSignal = (signalId: string) => {
+    const signal = signalRows.find((item) => item.id === signalId);
+    if (!signal || opportunityRows.some((opportunity) => opportunity.signalIds.includes(signal.id))) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const baseOpportunityId = `opp-from-${signal.id.replace(/^signal-/, '')}`;
+    const opportunityId = opportunityRows.some((opportunity) => opportunity.id === baseOpportunityId)
+      ? `${baseOpportunityId}-${opportunityRows.length + 1}`
+      : baseOpportunityId;
+    const opportunity = promoteSignalsToOpportunity({
+      id: opportunityId,
+      now,
+      signals: [signal],
+      title: signal.title,
+    });
+
+    setOpportunityRows((current) =>
+      current.some((item) => item.id === opportunity.id || item.signalIds.includes(signal.id))
+        ? current
+        : [opportunity, ...current],
+    );
+    setSignalRows((current) =>
+      current.map((item) =>
+        item.id === signal.id ? { ...item, status: 'promoted_to_opportunity', updatedAt: now } : item,
+      ),
+    );
+    setSelectedOpportunityId(opportunity.id);
+    addOpportunityAuditEvent(
+      opportunity,
+      'opportunity.created_from_signal',
+      `Signal 已生成 Opportunity：${signal.title}`,
+      now,
+    );
+  };
+
   const persistBackendResourceMutation = (
     mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
     options: BackendResourceMutationRunOptions,
@@ -1573,15 +1879,21 @@ function App() {
   };
 
   const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
+    let focusIdeaId: string | undefined;
+
     effects.forEach((effect) => {
       if (effect.type === 'focus_idea') {
-        setSelectedIdeaId(effect.ideaId);
+        focusIdeaId = effect.ideaId;
       }
 
       if (effect.type === 'open_view') {
-        openWorkspaceView(effect.view);
+        openWorkspaceView(effect.view, focusIdeaId ? { focusIdeaId } : undefined);
       }
     });
+
+    if (focusIdeaId) {
+      setSelectedIdeaId(focusIdeaId);
+    }
   };
 
   const runBackendWorkflowCommand = (command: CognitiveOsBackendWorkflowCommand) => {
@@ -1610,12 +1922,60 @@ function App() {
     setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
   };
 
-  const handleChannelMessageSend = (content: string) => {
+  const handleChannelMessageSend = (
+    content: string,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => {
     const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     const aiActor = channelWorkspace.aiParticipants[0];
     const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
       return undefined;
+    }
+    const replyToMessage = replyToMessageId
+      ? channelMessageRows.find(
+          (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
+        )
+      : undefined;
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
+
+      void cognitiveOsResourceApi
+        .createChannelMessage(selectedChannel.id, {
+          actorId: humanActor.id,
+          content: trimmedContent,
+          replyToMessageId: replyToMessage?.id,
+          sharedPost,
+        })
+        .then((response) => {
+          setChannelMessageRows((current) =>
+            current.some((message) => message.id === response.message.id)
+              ? current
+              : [...current, response.message],
+          );
+          addAuditEvent(response.auditEvent);
+
+          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
+            return cognitiveOsCommandApi
+              .runAgentRuntimeTask({
+                actor: aiActor.name,
+                channelId: selectedChannel.id,
+                kind: 'discussion_intervention',
+              })
+              .then((agentResponse) => {
+                applySnapshotToState(agentResponse.snapshot);
+                setIsAiEventPanelOpen(true);
+                setIsAiEventPanelDismissed(false);
+              });
+          }
+
+          return undefined;
+        })
+        .catch(() => undefined);
+
+      return shouldTriggerAiIntervention ? 'summary' : undefined;
     }
 
     const result = composeChannelMessage({
@@ -1625,6 +1985,8 @@ function App() {
       humanActor,
       aiActor,
       now: new Date().toISOString(),
+      replyToMessage,
+      sharedPost,
     });
     setChannelMessageRows((current) => [...current, ...result.messages]);
     if (result.auditEvent) {
@@ -1632,6 +1994,206 @@ function App() {
     }
 
     return result.openSmartLink;
+  };
+
+  const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
+    if (signalLinkedChannelMessageIds.has(message.id)) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const actorName = channelWorkspace.admins[0]?.name ?? '频道管理员';
+    const signal = createManualSignalFromChannelMessage({
+      actor: actorName,
+      channels: channelRows,
+      message,
+      now,
+      topics: topicRows,
+    });
+
+    setSignalRows((current) =>
+      current.some((item) => item.id === signal.id || (item.sourceRef.id === message.id && item.tags.includes('manual')))
+        ? current
+        : [signal, ...current],
+    );
+    addAuditEvent(
+      {
+        id: `audit-signal-manual-marked-${signal.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action: 'signal.manual_marked',
+        actor: actorName,
+        targetId: signal.id,
+        targetType: 'Signal',
+        summary: `${actorName} 将频道消息标记为机会信号：${signal.title}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
+  const handleIdeaDiscussionMessageSend = (content: string) => {
+    const trimmedContent = content.trim();
+    const sourceChannel =
+      channelRows.find((channel) => channel.id === activeWorkflowIdea.sourceChannelId) ?? selectedChannel;
+    const sourceMembers = channelMemberRows.filter((member) => member.channelId === sourceChannel.id);
+    const humanActor = sourceMembers.find((member) => member.kind === 'human' && member.isAdmin) ??
+      sourceMembers.find((member) => member.kind === 'human');
+    const aiActor = sourceMembers.find((member) => member.kind === 'ai');
+
+    if (!trimmedContent || !humanActor) {
+      return;
+    }
+
+    const tracedContent = `[Idea:${activeWorkflowIdea.id}] ${trimmedContent}`;
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
+
+      void cognitiveOsResourceApi
+        .createChannelMessage(sourceChannel.id, {
+          actorId: humanActor.id,
+          content: tracedContent,
+        })
+        .then((response) => {
+          setChannelMessageRows((current) =>
+            current.some((message) => message.id === response.message.id)
+              ? current
+              : [...current, response.message],
+          );
+          addAuditEvent(response.auditEvent);
+
+          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
+            return cognitiveOsCommandApi
+              .runAgentRuntimeTask({
+                actor: aiActor.name,
+                channelId: sourceChannel.id,
+                ideaId: activeWorkflowIdea.id,
+                kind: 'discussion_intervention',
+              })
+              .then((agentResponse) => {
+                applySnapshotToState(agentResponse.snapshot);
+                setIsAiEventPanelOpen(true);
+                setIsAiEventPanelDismissed(false);
+              });
+          }
+
+          return undefined;
+        })
+        .catch(() => undefined);
+
+      return;
+    }
+
+    const result = composeChannelMessage({
+      channel: sourceChannel,
+      content: tracedContent,
+      currentMessageCount: channelMessageRows.filter((message) => message.channelId === sourceChannel.id).length,
+      humanActor,
+      aiActor,
+      now: new Date().toISOString(),
+    });
+
+    setChannelMessageRows((current) => [...current, ...result.messages]);
+    if (result.auditEvent) {
+      addAuditEvent(result.auditEvent);
+    }
+  };
+
+  const handleIdeaDiscussionMessageExtraction = (
+    message: ChannelMessage,
+    extractionKind: IdeaDiscussionExtractionKind,
+  ) => {
+    const refs = buildIdeaDiscussionExtractionRefs(message);
+    if (!refs.label || resolveIdeaDiscussionExtractionState(activeWorkflowIdea, message)[extractionKind]) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const compactNow = normalizeSignalSourceId(now);
+    setIdeaRows((current) =>
+      current.map((idea) => {
+        if (idea.id !== activeWorkflowIdea.id) {
+          return idea;
+        }
+
+        if (extractionKind === 'evidence') {
+          if (idea.evidence.some((evidence) => evidence.id === refs.evidenceId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            evidence: [
+              ...idea.evidence,
+              {
+                id: refs.evidenceId,
+                label: refs.label,
+                strength: 0.68,
+              },
+            ],
+          };
+        }
+
+        if (extractionKind === 'assumption') {
+          if (idea.assumptions.some((assumption) => assumption.id === refs.assumptionId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            assumptions: [
+              ...idea.assumptions,
+              {
+                id: refs.assumptionId,
+                label: refs.label,
+                status: 'unverified',
+              },
+            ],
+          };
+        }
+
+        if (extractionKind === 'counter_evidence') {
+          if ((idea.counterEvidence ?? []).some((counterEvidence) => counterEvidence.id === refs.counterEvidenceId)) {
+            return idea;
+          }
+
+          return {
+            ...idea,
+            counterEvidence: [
+              ...(idea.counterEvidence ?? []),
+              {
+                id: refs.counterEvidenceId,
+                label: refs.label,
+                sourceMessageId: message.id,
+                strength: 0.64,
+              },
+            ],
+          };
+        }
+
+        const riskLabel = refs.riskLabel;
+        if (idea.risks.includes(riskLabel)) {
+          return idea;
+        }
+
+        return {
+          ...idea,
+          risks: [...idea.risks, riskLabel],
+        };
+      }),
+    );
+
+    addAuditEvent(
+      {
+        id: `audit-idea-discussion-extracted-${activeWorkflowIdea.id}-${refs.normalizedMessageId}-${extractionKind}-${compactNow}`,
+        action: 'idea.discussion_extracted',
+        actor: message.authorName,
+        targetId: activeWorkflowIdea.id,
+        targetType: 'IdeaRecord',
+        summary: `${message.authorName} 将讨论消息提取为${ideaDiscussionExtractionLabelByKind[extractionKind]}：${refs.label}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
   };
 
   const applyChannelParticipantMutation = (result: ReturnType<typeof inviteHumanMemberToChannel>) => {
@@ -2070,16 +2632,142 @@ function App() {
       source,
     });
 
-    setExternalScannerJobRows((current) =>
-      current.some((job) => job.idempotencyKey === result.job.idempotencyKey) ? current : [result.job, ...current],
-    );
+    const queuedJob = result.job;
+    if (queuedJob) {
+      setExternalScannerJobRows((current) =>
+        current.some((job) => job.idempotencyKey === queuedJob.idempotencyKey) ? current : [queuedJob, ...current],
+      );
+    }
     addAuditEvent(result.auditEvent, { openPanel: false });
     persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result), {
-      operation: '派发外部扫描任务',
-      resourceId: result.job.id,
+      operation: queuedJob ? '派发外部扫描任务' : result.wasLegalReviewRequired ? '暂停外部扫描任务' : '阻止外部扫描任务',
+      resourceId: queuedJob?.id ?? result.auditEvent.targetId,
       resourceTable: 'external_scanner_jobs/audit_events',
     });
     setActiveChannelSmartLink('summary');
+  };
+
+  const handleCreateChannelDailyDiff = () => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .createDailyCognitiveDiff(selectedChannel.id, {
+          actorId: actor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          const { receipt } = response;
+          if (receipt) {
+            setBackendResourceMutationReceipts((current) =>
+              [receipt, ...current.filter((item) => item.id !== receipt.id)].slice(0, 30),
+            );
+          }
+          setActiveChannelSmartLink('diff');
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = createDailyCognitiveDiff({
+      actor,
+      channel: selectedChannel,
+      channelMessages: channelMessageRows,
+      cognitiveDiffs: cognitiveDiffRows,
+      externalInformationScanRuns: externalInformationScanRunRows,
+      now: new Date().toISOString(),
+    });
+
+    setCognitiveDiffRows((current) =>
+      current.some((diff) => diff.id === result.diff.id)
+        ? current.map((diff) => (diff.id === result.diff.id ? result.diff : diff))
+        : [result.diff, ...current],
+    );
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    setActiveChannelSmartLink('diff');
+  };
+
+  const handlePromoteDailyDiffAction = (diffId: string) => {
+    const diff = cognitiveDiffRows.find((item) => item.id === diffId);
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!diff || !actor) {
+      return;
+    }
+
+    const result = applyCognitiveDiffActionPromotion({
+      actions,
+      actor: actor.name,
+      diff,
+    });
+    const promotedAction = result.patch.actions.find((action) => action.id === `action-${diff.id}`);
+
+    setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+
+    if (promotedAction && !result.idempotentReplay) {
+      persistBackendResourceMutation(
+        (api) =>
+          persistActionPromotionResources(api, {
+            action: promotedAction,
+            auditEvent: result.auditEvent,
+            outboxItems: result.outboxItems,
+          }),
+        {
+          operation: '推进 Daily Diff 建议到行动队列',
+          resourceId: promotedAction.id,
+          resourceTable: 'actions/audit_events',
+        },
+      );
+    }
+  };
+
+  const handlePromoteApprovedActionToIdea = (actionId: string) => {
+    const action = actions.find((item) => item.id === actionId);
+    const diffId = actionId.startsWith('action-') ? actionId.replace(/^action-/, '') : undefined;
+    const diff = diffId ? cognitiveDiffRows.find((item) => item.id === diffId) : undefined;
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!action || !diff || !actor) {
+      return;
+    }
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'approved_action_idea_promotion',
+        actionId,
+        actor: actor.name,
+      })
+    ) {
+      return;
+    }
+
+    try {
+      const result = applyApprovedActionIdeaPromotion({
+        action,
+        actions,
+        actor: actor.name,
+        diff,
+        ideaRows,
+        knowledgeCandidates,
+      });
+
+      setActions(result.patch.actions);
+      setIdeaRows(result.patch.ideaRows);
+      setKnowledgeCandidates(result.patch.knowledgeCandidates);
+      applyWorkflowEffects(result.effects);
+      addAuditEvent(result.auditEvent, { openPanel: false });
+    } catch {
+      return;
+    }
   };
 
   const openAiEventContext = () => {
@@ -2097,6 +2785,7 @@ function App() {
         type: 'action_decision',
         actionId,
         actor: 'channel-admin',
+        channelId: selectedChannel.id,
         decision,
       })
     ) {
@@ -2112,6 +2801,7 @@ function App() {
       action,
       actions,
       actor: 'channel-admin',
+      channelId: selectedChannel.id,
       decision,
     });
 
@@ -2258,6 +2948,20 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleIdeaCandidateFeedback = (reaction: IdeaCandidateFeedbackKind) => {
+    setChannelIdeaCandidateFeedbackCounts((current) => {
+      const currentCounts = current[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts;
+
+      return {
+        ...current,
+        [channelIdeaCandidate.id]: {
+          ...currentCounts,
+          [reaction]: currentCounts[reaction] + 1,
+        },
+      };
+    });
+  };
+
   const handleCompleteIdeaResearch = () => {
     if (
       runBackendWorkflowCommand({
@@ -2284,6 +2988,185 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleAcceptAgentResearchArtifact = (runId: string, artifact: AgentRuntimeResearchArtifact) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'agent_research_artifact_acceptance',
+          actor,
+          artifact,
+          ideaId: activeWorkflowIdea.id,
+          runId,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = applyAgentResearchArtifactAcceptance({
+      actor,
+      artifact,
+      idea: activeWorkflowIdea,
+      ideaRows,
+      runId,
+    });
+
+    setIdeaRows(result.patch.ideaRows);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+  };
+
+  const handleQueueAgentArtifactQualityRemediation = (runId: string, artifact: AgentRuntimeResearchArtifact) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+    const result = applyAgentResearchArtifactRemediationActionQueue({
+      actions,
+      actor,
+      artifact,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+      runId,
+    });
+    const action = result.patch.actions.find(
+      (item) =>
+        item.origin?.type === 'AgentArtifactQualityGate' &&
+        item.origin.ideaId === activeWorkflowIdea.id &&
+        item.origin.artifactId === artifact.id &&
+        item.origin.runId === runId,
+    );
+
+    applyWorkflowEffects(result.effects);
+
+    if (!action || result.idempotentReplay) {
+      return;
+    }
+
+    setActions(result.patch.actions);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
+      {
+        operation: '生成 Agent 调研补证行动',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
+      },
+    );
+  };
+
+  const handleQueueValidationExperimentAction = (card: ExperimentCard) => {
+    const actor = activeWorkflowIdea.ownerName ?? '产品负责人';
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'validation_experiment_action_queue',
+          actor,
+          card,
+          ideaId: activeWorkflowIdea.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = applyValidationExperimentActionQueue({
+      actions,
+      actor,
+      card,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+    });
+    const action = result.patch.actions.find((item) => item.id === `action-${card.id}`);
+
+    if (!action || result.idempotentReplay) {
+      return;
+    }
+
+    setActions(result.patch.actions);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
+      {
+        operation: '推进验证实验到行动队列',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
+      },
+    );
+  };
+
+  const handleQueueResearchPlaybookTaskAction = (task: ResearchPlaybookTask) => {
+    const actor = task.ownerRole;
+
+    if (cognitiveOsCommandApi) {
+      void cognitiveOsCommandApi
+        .runCommand({
+          type: 'research_playbook_task_action_queue',
+          actor,
+          ideaId: activeWorkflowIdea.id,
+          task,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          applyWorkflowEffects(response.effects);
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const result = applyResearchPlaybookTaskActionQueue({
+      actions,
+      actor,
+      idea: activeWorkflowIdea,
+      now: new Date().toISOString(),
+      task,
+    });
+    const action = result.patch.actions.find((item) => item.id === `action-${task.id}`);
+
+    if (!action || result.idempotentReplay) {
+      return;
+    }
+
+    setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+    persistBackendResourceMutation(
+      (api) =>
+        persistActionPromotionResources(api, {
+          action,
+          auditEvent: result.auditEvent,
+          outboxItems: result.outboxItems,
+        }),
+      {
+        operation: '推进 Playbook 调研任务到行动队列',
+        resourceId: action.id,
+        resourceTable: 'actions/audit_events',
+      },
+    );
+  };
+
   const handleRunIdeaAgentResearch = () => {
     if (cognitiveOsCommandApi) {
       void cognitiveOsCommandApi
@@ -2301,15 +3184,78 @@ function App() {
       return;
     }
 
+    const now = new Date().toISOString();
+    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const researchArtifact = buildLocalIdeaResearchArtifact({
+      dossier: ideaResearchDossier,
+      idea: activeWorkflowIdea,
+      now,
+    });
+    const localAgentRun: AgentRuntimeRun = {
+      id: `agent-run-idea-research-${activeWorkflowIdea.id}-${compactNow}`,
+      actor: 'AI 调研员',
+      approvalStatus: 'not_required',
+      channelId: activeWorkflowIdea.sourceChannelId,
+      completedAt: now,
+      ideaId: activeWorkflowIdea.id,
+      inputRefs: [
+        `idea:${activeWorkflowIdea.id}`,
+        ...(ideaResearchDossier.researchPlaybook ? [`research-playbook:${ideaResearchDossier.researchPlaybook.id}`] : []),
+        ...activeWorkflowIdea.evidence.map((evidence) => `evidence:${evidence.id}`),
+        ...activeWorkflowIdea.knowledgeLinks.map((knowledgeLink) => `knowledge:${knowledgeLink}`),
+      ],
+      outputRefs: [`idea-research-dossier:${ideaResearchDossier.id}`],
+      outputSummary: researchArtifact.summary,
+      researchArtifacts: [researchArtifact],
+      riskLevel: 'L1',
+      startedAt: now,
+      status: 'succeeded',
+      taskKind: 'idea_research',
+    };
+    setAgentRuntimeRuns((current) =>
+      current.some((run) => run.id === localAgentRun.id) ? current : [localAgentRun, ...current],
+    );
+
     handleCompleteIdeaResearch();
   };
 
-  const handleAssignIdeaOwner = () => {
-    const ownerName = channelWorkspace.admins[0]?.name ?? selectedChannel.name;
-
-    setIdeaRows((current) =>
-      current.map((idea) => (idea.id === activeWorkflowIdea.id ? { ...idea, ownerName } : idea)),
+  const handleAssignIdeaOwner = (ownerMemberId: string) => {
+    const sourceChannelMembers = channelMemberRows.filter(
+      (member) => member.channelId === activeWorkflowIdea.sourceChannelId,
     );
+    const actor = sourceChannelMembers.find((member) => member.kind === 'human' && member.isAdmin);
+    const owner = sourceChannelMembers.find((member) => member.id === ownerMemberId);
+
+    if (!actor || !owner) {
+      return;
+    }
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'idea_owner_assignment',
+        actor: actor.name,
+        ideaId: activeWorkflowIdea.id,
+        ownerMemberId,
+      })
+    ) {
+      return;
+    }
+
+    try {
+      const result = applyIdeaOwnerAssignment({
+        actor: actor.name,
+        channelMembers: channelMemberRows,
+        idea: activeWorkflowIdea,
+        ideaRows,
+        ownerMemberId,
+      });
+
+      setIdeaRows(result.patch.ideaRows);
+      applyWorkflowEffects(result.effects);
+      addAuditEvent(result.auditEvent, { openPanel: false });
+    } catch {
+      return;
+    }
   };
 
   const setActiveIdeaLifecycleStatus = (status: IdeaRecord['status']) => {
@@ -2439,6 +3385,40 @@ function App() {
     }));
     applyWorkflowEffects(result.effects);
     addAuditEvent(result.auditEvent);
+  };
+
+  const handleReviewKnowledgeIntakeSync = () => {
+    if (
+      runBackendWorkflowCommand({
+        type: 'review_knowledge_intake_sync',
+        actor: 'review-admin',
+        ideaId: activeWorkflowIdea.id,
+        targetSystem: handoffTargetSystem,
+      })
+    ) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const result = applyReviewKnowledgeIntakeSync({
+      actor: 'review-admin',
+      channelId: selectedChannel.id,
+      knowledgeIntakePackage: effectiveReviewKnowledgeIntakePackage,
+      knowledgeInteractionRecords,
+      now,
+      opportunityId: activeWorkflowOpportunity?.id,
+    });
+
+    setKnowledgeInteractionRecords(result.patch.knowledgeInteractionRecords);
+    enqueueOutboxItems(result.outboxItems);
+    setLearningLoopImpactMessages((current) => ({
+      ...current,
+      [postLaunchReviewBundleKey]: result.idempotentReplay
+        ? '复盘知识包同步请求已存在，已跳转到知识素材网关。'
+        : `已提交复盘知识包同步请求：${effectiveReviewKnowledgeIntakePackage.id}`,
+    }));
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent, { openPanel: false });
   };
 
   const handleSubmitProject = () => {
@@ -2656,6 +3636,78 @@ function App() {
       });
   };
 
+  const handleValidateJiraConnector = () => {
+    const jiraSecretRefConfig = {
+      apiTokenRef: 'secret://jira/api-token',
+      authMode: 'api_token' as const,
+      baseUrlRef: 'secret://jira/base-url',
+      deploymentKind: 'cloud' as const,
+      emailRef: 'secret://jira/email',
+      fieldMap: {
+        sourceId: 'customfield_12000',
+        traceability: 'customfield_12001',
+      },
+      projectKeyRef: 'secret://jira/project-key',
+      webhookSecretRef: 'secret://jira/webhook-secret',
+    };
+
+    if (!cognitiveOsResourceApi) {
+      handleMarkConnectorConfigured('jira');
+      setJiraValidationResult({
+        targetSystem: 'jira',
+        deploymentKind: jiraSecretRefConfig.deploymentKind,
+        status: 'not_configured',
+        checkedAt: new Date().toISOString(),
+        missingFields: [],
+        errorCode: 'LOCAL_SECRET_RESOLVER_UNAVAILABLE',
+        errorMessage: '本地模式只展示 Jira secret ref；真实校验需要后端 secret resolver。',
+      });
+      return;
+    }
+
+    void cognitiveOsResourceApi
+      .validateJiraConnector(jiraSecretRefConfig)
+      .then((validation) => {
+        setJiraValidationResult(validation);
+        if (validation.status === 'ready') {
+          const nextConfig: ProjectManagementConnectorConfig = {
+            ...connectorConfigs.jira,
+            configuredSecrets: [
+              'JIRA_BASE_URL',
+              'JIRA_PROJECT_KEY',
+              'JIRA_EMAIL',
+              'JIRA_API_TOKEN',
+            ],
+            enabled: true,
+            lastValidatedAt: validation.checkedAt,
+            mode: 'live',
+            targetSystem: 'jira',
+          };
+
+          setConnectorConfigs((current) => ({
+            ...current,
+            jira: nextConfig,
+          }));
+          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+            operation: '写入 Jira Connector 校验结果',
+            resourceId: 'jira',
+            resourceTable: 'connector_configs',
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        setJiraValidationResult({
+          targetSystem: 'jira',
+          deploymentKind: jiraSecretRefConfig.deploymentKind,
+          status: 'failed',
+          checkedAt: new Date().toISOString(),
+          missingFields: [],
+          errorCode: 'FRONTEND_VALIDATE_ERROR',
+          errorMessage: error instanceof Error ? error.message : 'Jira validation failed.',
+        });
+      });
+  };
+
   const handleSetConnectorMode = (
     targetSystem: ProjectManagementTargetSystem,
     mode: ProjectManagementConnectorConfig['mode'],
@@ -2696,6 +3748,231 @@ function App() {
       resourceId: targetSystem,
       resourceTable: 'connector_configs',
     });
+  };
+
+  const handleAgentModelRouteChange = (nextRoute: AgentModelRoute) => {
+    setAgentModelRoutes((current) =>
+      current.map((route) => (route.id === nextRoute.id || route.agentWorkload === nextRoute.agentWorkload ? nextRoute : route)),
+    );
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .upsertResource('agent_model_routes', nextRoute, nextRoute.id)
+        .catch((error: unknown) => {
+          addAuditEvent(
+            createBackendResourceMutationFailureAuditEvent({
+              actor: 'Cognitive OS Client',
+              createdAt: new Date().toISOString(),
+              error,
+              operation: '更新 Agent 模型路由',
+              resourceId: nextRoute.id,
+              resourceTable: 'agent_model_routes',
+            }),
+            { openPanel: true },
+          );
+        });
+    }
+  };
+
+  const handleAuditExport = (filters: AuditExportFilters = {}) => {
+    if (cognitiveOsApiMode.mode === 'backend') {
+      const endpoint = new URL(`${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
+        cognitiveOsApiMode.workspaceId,
+      )}/audit/export`);
+      if (filters.actor?.trim()) {
+        endpoint.searchParams.set('actor', filters.actor.trim());
+      }
+      if (filters.action && filters.action !== 'all') {
+        endpoint.searchParams.set('action', filters.action);
+      }
+      if (filters.targetType && filters.targetType !== 'all') {
+        endpoint.searchParams.set('targetType', filters.targetType);
+      }
+      if (filters.from?.trim()) {
+        endpoint.searchParams.set('from', filters.from.trim());
+      }
+      if (filters.to?.trim()) {
+        endpoint.searchParams.set('to', filters.to.trim());
+      }
+
+      void fetch(endpoint)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Audit export failed: ${response.status}`);
+          }
+
+          return response.json() as Promise<{ events?: AuditEvent[] }>;
+        })
+        .then((payload) => {
+          const filteredEvents = filterAuditEventsForExport(payload.events ?? [], filters);
+          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · backend audit/export`);
+        })
+        .catch((error: unknown) => {
+          setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
+        });
+      return;
+    }
+
+    const filteredEvents = filterAuditEventsForExport(auditEvents, filters);
+    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · localStorage mock`);
+  };
+
+  const upsertRoleBinding = (binding: EnterpriseRoleBinding) => {
+    setRoleBindings((current) => [binding, ...current.filter((item) => item.id !== binding.id)]);
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.upsertResource('role_bindings', binding, binding.id).catch(() => undefined);
+    }
+  };
+
+  const handleCreateRoleBinding = (binding: EnterpriseRoleBinding) => {
+    upsertRoleBinding(binding);
+  };
+
+  const handleAddExternalScannerRoleBinding = () => {
+    const allowedActions: EnterprisePermissionAction[] = [
+      'scanner.source_manage',
+      'scanner.job_run',
+      'scanner.result_ingest',
+    ];
+    const binding: EnterpriseRoleBinding = {
+      allowedActions,
+      id: `rb-external-scanner-${cognitiveOsApiMode.workspaceId}`,
+      principalId: 'svc-external-scanner',
+      principalType: 'service_account',
+      role: 'external_service',
+      scope: {
+        id: cognitiveOsApiMode.workspaceId,
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: cognitiveOsApiMode.workspaceId,
+      status: 'active',
+    };
+
+    upsertRoleBinding(binding);
+  };
+
+  const handleToggleRoleBindingStatus = (bindingId: string, status: RoleBindingStatus) => {
+    const binding = roleBindings.find((item) => item.id === bindingId);
+    if (!binding) {
+      return;
+    }
+    const nextBinding: EnterpriseRoleBinding = {
+      ...binding,
+      status,
+    };
+    setRoleBindings((current) => current.map((item) => (item.id === bindingId ? nextBinding : item)));
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.patchResource<EnterpriseRoleBinding>('role_bindings', bindingId, { status }).catch(() => undefined);
+    }
+  };
+
+  const handleDeleteRoleBinding = (bindingId: string) => {
+    setRoleBindings((current) => current.filter((item) => item.id !== bindingId));
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.deleteResource('role_bindings', bindingId).catch(() => undefined);
+    }
+  };
+
+  const handleResolveExternalSourcePolicy = (
+    sourceId: string,
+    decision: 'approve' | 'keep_blocked',
+  ) => {
+    const source = externalInformationSourceRows.find((item) => item.id === sourceId);
+    if (!source) {
+      return;
+    }
+
+    const patch: Partial<ExternalInformationSource> =
+      decision === 'approve'
+        ? {
+            enabled: true,
+            legalBasis: source.legalBasis ?? 'public_low_risk',
+            robotsStatus: source.robotsStatus === 'disallowed' ? 'allowed' : (source.robotsStatus ?? 'allowed'),
+            sourcePolicyGate: 'approved',
+            sourcePolicyReason: '合规管理员确认授权、robots 与内容许可后批准扫描。',
+          }
+        : {
+            enabled: false,
+            sourcePolicyGate: 'blocked',
+            sourcePolicyReason: source.sourcePolicyReason ?? '合规管理员保持阻断，等待授权或法务复核。',
+          };
+
+    const now = new Date().toISOString();
+    const auditEvent: AuditEvent = {
+      id: `audit-external-source-policy-${decision}-${sourceId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: decision === 'approve' ? 'external_source.policy_approved' : 'external_source.policy_blocked',
+      actor: '合规管理员',
+      targetId: sourceId,
+      targetType: 'ExternalInformationSource',
+      summary:
+        decision === 'approve'
+          ? `合规管理员批准 ${source.name} 进入外部扫描。`
+          : `合规管理员保持 ${source.name} 阻断。`,
+      createdAt: now,
+      metadata: {
+        sourcePolicyGate: patch.sourcePolicyGate,
+        robotsStatus: patch.robotsStatus ?? source.robotsStatus,
+      },
+    };
+
+    setExternalInformationSourceRows((current) =>
+      current.map((item) => (item.id === sourceId ? { ...item, ...patch } : item)),
+    );
+    addAuditEvent(auditEvent, { openPanel: false });
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .patchResource<ExternalInformationSource>('external_information_sources', sourceId, patch)
+        .catch(() => undefined);
+      void cognitiveOsResourceApi.upsertResource('audit_events', auditEvent, auditEvent.id).catch(() => undefined);
+    }
+  };
+
+  const handleAgentModelRouteDryRun = (routeId: string) => {
+    const route = agentModelRoutes.find((item) => item.id === routeId || item.agentWorkload === routeId);
+    if (!route) {
+      return;
+    }
+
+    const applyResult = (result: AgentModelDryRunResult) => {
+      setAgentModelDryRunResults((current) => ({
+        ...current,
+        [route.id]: result,
+      }));
+    };
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi
+        .dryRunAgentModelRoute({
+          actor: 'platform-admin',
+          workload: route.agentWorkload,
+        })
+        .then(applyResult)
+        .catch((error: unknown) => {
+          applyResult({
+            checkedAt: new Date().toISOString(),
+            errorCode: 'FRONTEND_AGENT_MODEL_DRY_RUN_FAILED',
+            errorMessage: error instanceof Error ? error.message : 'Agent model dry-run failed.',
+            missingFields: [],
+            status: 'failed',
+            workload: route.agentWorkload,
+          });
+        });
+      return;
+    }
+
+    void dryRunAgentModelRoute({
+      credentials: serviceCredentials,
+      now: new Date().toISOString(),
+      providers: agentModelProviders,
+      request: {
+        actor: 'platform-admin',
+        workload: route.agentWorkload,
+      },
+      routes: agentModelRoutes,
+    }).then(applyResult);
   };
 
   const handleWorkOrderTransition = (
@@ -2801,6 +4078,63 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
+  const handleReceiveProjectManagementStatusCallback = () => {
+    const now = new Date().toISOString();
+    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const callback: ProjectManagementStatusCallback = {
+      id: `pm-status-${projectPackage.packageId}-${handoffTargetSystem}-${compactNow}`,
+      targetSystem: handoffTargetSystem,
+      projectPackageId: projectPackage.packageId,
+      externalProjectId: connectorReceipt?.externalProjectId ?? `${handoffTargetSystem}-${projectPackage.packageId}`,
+      status: 'needs_review',
+      summary: `${handoffTargetSystem} 项目已完成上线任务，等待复盘。`,
+      occurredAt: now,
+      externalItemStatuses: productionWorkOrders.map((workOrder) => ({
+        externalKey: workOrder.taskId,
+        externalId: connectorReceipt?.externalItemIds.find((item) => item.externalKey === workOrder.taskId)?.externalId,
+        status: 'done',
+      })),
+      externalDocumentIds: projectHandoff.documents.map((document) => ({
+        externalKey: document.externalKey,
+        externalId:
+          connectorReceipt?.externalDocumentIds.find((item) => item.externalKey === document.externalKey)?.externalId ??
+          `${handoffTargetSystem}-${document.externalKey}`,
+      })),
+    };
+
+    if (
+      runBackendWorkflowCommand({
+        type: 'project_management_status_callback',
+        actor: 'project-management-webhook',
+        callback,
+      })
+    ) {
+      return;
+    }
+
+    const result = applyProjectManagementStatusCallback({
+      actor: 'project-management-webhook',
+      callback,
+      connectorJobs,
+      connectorRequests: {
+        ...connectorRequests,
+        [handoffStatusKey]: connectorRequest,
+      },
+      handoffStatuses,
+      ideaRows,
+      productionWorkOrders,
+      projectPackage,
+      workOrderOverrides,
+    });
+
+    setConnectorJobs(result.patch.connectorJobs);
+    setHandoffStatuses(result.patch.handoffStatuses);
+    setIdeaRows(result.patch.ideaRows);
+    setWorkOrderOverrides(result.patch.workOrderOverrides);
+    applyWorkflowEffects(result.effects);
+    addAuditEvent(result.auditEvent);
+  };
+
   const handleOpenOpportunityLifecycleView = (view: OpportunityLifecycleTargetView) => {
     openWorkspaceView(view, {
       preserveOrganizationScope: true,
@@ -2819,7 +4153,13 @@ function App() {
     }
 
     if (nextAction === 'assign_owner') {
-      handleAssignIdeaOwner();
+      const defaultOwnerMemberId =
+        activeIdeaOwnerCandidates.find((candidate) => candidate.name === activeWorkflowIdea.ownerName)?.id ??
+        activeIdeaOwnerCandidates[0]?.id;
+
+      if (defaultOwnerMemberId) {
+        handleAssignIdeaOwner(defaultOwnerMemberId);
+      }
       openWorkspaceView('ideas', { preserveOrganizationScope: true });
       return;
     }
@@ -2936,7 +4276,18 @@ function App() {
           workspaceIds: [cognitiveOsApiMode.workspaceId],
         })
         .then(async (cycle) => {
-          const snapshot = await cognitiveOsApi.loadSnapshot();
+          let snapshot = await cognitiveOsApi.loadSnapshot();
+          if (cognitiveOsResourceApi) {
+            try {
+              const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
+              snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
+              setBackendInnovationOperations(backendResources.innovationOperations);
+              setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
+            } catch {
+              setBackendInnovationOperations(undefined);
+              setBackendWorkerOperationsOverview(undefined);
+            }
+          }
           applySnapshotToState(snapshot);
           appendBackendWorkerCycle(cycle);
         })
@@ -3006,20 +4357,28 @@ function App() {
     promotedReviewActionIds,
     channelKnowledgePacketStatuses,
     channelIdeaCandidateStatuses,
+    channelIdeaCandidateFeedbackCounts,
     ideaResearchDossierStatuses,
     connectorConfigs,
     connectorJobs,
     connectorRequests,
+    agentModelProviders,
+    agentModelRoutes,
+    serviceCredentials,
+    roleBindings,
     backendWorkerCycles,
     backendResourceMutationReceipts,
     agentRuntimeRuns,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
+    connectorWorkerRuns,
     auditEvents,
   });
 
   const resolveGovernanceApprovalActor = (item: WorkflowOutboxItem) => {
-    const channelId = getRecordText(item.payload, 'channelId');
+    const channelId =
+      getRecordText(item.payload, 'channelId') ??
+      (item.sourceType === 'ActionItem' ? selectedChannel.id : undefined);
     return (
       channelMemberRows.find((member) => member.channelId === channelId && member.isAdmin) ??
       channelMemberRows.find((member) => member.channelId === channelId && member.kind === 'human')
@@ -3240,21 +4599,30 @@ function App() {
             externalScannerJobs={channelExternalScannerJobs}
             externalSources={channelExternalSources}
             governancePolicy={channelGovernancePolicy}
+            ideaCandidateFeedbackCounts={
+              channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
+            }
             learningReview={learningLoopReview}
+            signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
             key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
+            onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateExternalSource={handleCreateChannelExternalSource}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
+            onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+            onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
+            onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
             onRemoveMember={handleRemoveChannelMember}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
+            onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
           />
@@ -3267,9 +4635,11 @@ function App() {
             organizationScopeLabel={organizationScopeLabel}
             rows={opportunityRadarRows}
             selectedRow={selectedOpportunityRow}
+            signalInboxRows={opportunitySignalInboxRows}
             userChannelPreferences={userChannelPreferences}
             onArchive={handleArchiveOpportunity}
             onAssignOwner={handleAssignOpportunityOwner}
+            onCreateOpportunityFromSignal={handleCreateOpportunityFromSignal}
             onCreateIdea={handleCreateIdeaFromOpportunity}
             onDismiss={handleDismissOpportunity}
             onJoinChannel={handleJoinChannel}
@@ -3283,9 +4653,11 @@ function App() {
         {activeView === 'actions' && (
           <ActionQueueView
             actions={visibleActions}
+            cognitiveDiffs={cognitiveDiffRows}
             riskFilter={riskFilter}
             setRiskFilter={setRiskFilter}
             onDecision={handleActionDecision}
+            onPromoteToIdea={handlePromoteApprovedActionToIdea}
           />
         )}
         {activeView === 'ideas' && channelScopedIdeas.length === 0 && (
@@ -3295,6 +4667,7 @@ function App() {
           <IdeaCenterView
             channels={channelRows}
             ideas={channelScopedIdeas}
+            agentRuntimeRuns={agentRuntimeRuns}
             organizationScope={selectedChannelScope}
             organizationScopeLabel={selectedChannel.name}
             connectorReceipt={connectorReceipt}
@@ -3311,12 +4684,19 @@ function App() {
             selectedIdea={activeWorkflowIdea}
             selectedIdeaId={activeWorkflowIdea.id}
             userChannelPreferences={userChannelPreferences}
+            ownerCandidates={activeIdeaOwnerCandidates}
             onAssignOwner={handleAssignIdeaOwner}
+            onAcceptResearchArtifact={handleAcceptAgentResearchArtifact}
             onCompleteResearch={handleCompleteIdeaResearch}
+            onExtractIdeaMessage={handleIdeaDiscussionMessageExtraction}
             onJoinChannel={handleJoinChannel}
             onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
             onOrganizationScopeChange={handleOrganizationScopeChange}
+            onQueueArtifactQualityRemediation={handleQueueAgentArtifactQualityRemediation}
+            onQueueExperimentAction={handleQueueValidationExperimentAction}
+            onQueueResearchTaskAction={handleQueueResearchPlaybookTaskAction}
             onRunAiResearch={handleRunIdeaAgentResearch}
+            onSendIdeaMessage={handleIdeaDiscussionMessageSend}
             onToggleFollowChannel={handleToggleFollowChannel}
             onTogglePinChannel={handleTogglePinChannel}
             setSelectedIdeaId={setSelectedIdeaId}
@@ -3330,6 +4710,7 @@ function App() {
             knowledgeInteractions={knowledgeInteractionInboxRows}
             learningEntries={workOrderLearningEntries}
             learningSummary={workOrderLearningSummary}
+            demoToolsEnabled={cognitiveOsDemoToolsEnabled}
             organizationScope={isChannelPrimaryWorkspace ? selectedChannelScope : organizationScope}
             organizationScopeLabel={isChannelPrimaryWorkspace ? selectedChannel.name : organizationScopeLabel}
             userChannelPreferences={userChannelPreferences}
@@ -3368,6 +4749,7 @@ function App() {
               onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
               onPromoteAction={handlePromoteReviewAction}
               onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
+              onSyncKnowledgeIntake={handleReviewKnowledgeIntakeSync}
             />
           </>
         )}
@@ -3417,6 +4799,7 @@ function App() {
               handoffTargetSystem={handoffTargetSystem}
               onFailConnectorJob={() => handleFailConnectorJob(handoffStatusKey)}
               onQueueConnectorJob={handleQueueConnectorJob}
+              onReceiveProjectStatusCallback={handleReceiveProjectManagementStatusCallback}
               onRetryConnectorJob={() => handleRetryConnectorJob(handoffStatusKey)}
               onRunConnectorJob={() => handleRunConnectorJob(handoffStatusKey)}
               onTargetSystemChange={setHandoffTargetSystem}
@@ -3452,6 +4835,7 @@ function App() {
             agentRoleTemplates={agentRoleTemplates}
             agentRuntimeRuns={agentRuntimeRuns}
             agentTraceProjection={agentTraceProjection}
+            auditEvents={auditEvents}
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
             definitions={connectorDefinitions}
@@ -3465,16 +4849,26 @@ function App() {
             workflowOutboxItems={workflowOutboxItems}
             workflowOutboxSummary={workflowOutboxSummary}
             workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
+            connectorWorkerRuns={connectorWorkerRuns}
             backendResourceCatalog={backendResourceCatalog}
             onDecideGovernanceApproval={handleGovernanceApprovalDecision}
             onFailJob={handleFailConnectorJob}
             onMarkConfigured={handleMarkConnectorConfigured}
+            onOpenProjectReview={(ideaId) => {
+              const idea = ideaRows.find((item) => item.id === ideaId);
+              openWorkspaceView('review', {
+                focusIdeaId: ideaId,
+                organizationScope: createSourceChannelOrganizationScope(idea?.sourceChannelId ?? selectedChannel.id),
+                preserveOrganizationScope: true,
+              });
+            }}
             onOpenPipeline={() => openWorkspaceView('pipeline')}
             onOutboxTransition={handleOutboxTransition}
             onRetryJob={handleRetryConnectorJob}
             onRunBackendWorkerCycle={handleRunBackendWorkerCycle}
             onRunJob={handleRunConnectorJob}
             onRunOutboxWorkerBatch={handleRunOutboxWorkerBatch}
+            onResolveExternalSourcePolicy={handleResolveExternalSourcePolicy}
             onSetMode={handleSetConnectorMode}
             onStatusFilterChange={setConnectorJobStatusFilter}
             onToggleEnabled={handleToggleConnectorEnabled}
@@ -3483,20 +4877,54 @@ function App() {
         {activeView === 'settings' && (
           <SettingsView
             apiMode={cognitiveOsApiMode}
+            auditEvents={auditEvents}
+            auditExportStatus={auditExportStatus}
             backendApiContract={backendApiContract}
             backendHealth={backendHealth}
+            backendReadiness={backendReadiness}
+            agentModelDryRunResults={agentModelDryRunResults}
+            agentModelProviders={agentModelProviders}
+            agentModelRoutes={agentModelRoutes}
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
             channels={channelRows}
+            jiraValidationResult={jiraValidationResult}
             planeValidationResult={planeValidationResult}
+            roleBindings={roleBindings}
+            serviceCredentials={serviceCredentials}
             userChannelPreferences={userChannelPreferences}
+            onAddExternalScannerRoleBinding={handleAddExternalScannerRoleBinding}
+            onAgentModelRouteChange={handleAgentModelRouteChange}
+            onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
+            onAuditExport={handleAuditExport}
+            onCreateRoleBinding={handleCreateRoleBinding}
+            onDeleteRoleBinding={handleDeleteRoleBinding}
             onOpenOperations={() => openWorkspaceView('jobs')}
+            onToggleRoleBindingStatus={handleToggleRoleBindingStatus}
+            onValidateJiraConnector={handleValidateJiraConnector}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
         )}
       </main>
 
-      {aiEventPanelState.isVisible && (
+      {shouldShowAiEventToast && (
+        <button
+          aria-label="打开 AI 事件通知"
+          className="ai-event-toast"
+          onClick={() => {
+            setIsAiEventPanelOpen(true);
+            setIsAiEventPanelDismissed(false);
+          }}
+          type="button"
+        >
+          <Bot size={17} aria-hidden="true" />
+          <span>{aiEventPanelContext.sourceLabel}</span>
+          <strong>{aiEventPanelContext.primaryActionLabel}</strong>
+          <small>{aiEventPanelState.triggerCount} 个事件</small>
+        </button>
+      )}
+
+      {shouldShowAiEventDrawer && (
         <aside className="ai-event-drawer" aria-label="AI 事件面板">
           <AiRail
             selectedChannel={selectedChannel}
@@ -3810,21 +5238,28 @@ function ChannelsView({
   externalSources,
   governancePolicy,
   ideaCandidate,
+  ideaCandidateFeedbackCounts,
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
+  signalLinkedChannelMessageIds,
   setActiveSmartLink,
   summary,
   workspace,
   onAddAiRole,
+  onCreateDailyDiff,
   onCreateExternalSource,
   onDecideInvitation,
   onInviteMember,
+  onMarkMessageAsSignal,
   onQueueExternalScanJob,
+  onPromoteApprovedActionToIdea,
+  onPromoteDailyDiffAction,
   onRemoveMember,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
+  onRecordIdeaCandidateFeedback,
   onSendMessage,
   onUpdateMemberRole,
   showTabbar = true,
@@ -3837,25 +5272,36 @@ function ChannelsView({
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
+  ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
+  signalLinkedChannelMessageIds: Set<string>;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateDailyDiff: () => void;
   onCreateExternalSource: () => void;
   onDecideInvitation: (
     memberId: string,
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
+  onMarkMessageAsSignal: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteApprovedActionToIdea: (actionId: string) => void;
+  onPromoteDailyDiffAction: (diffId: string) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
-  onSendMessage: (content: string) => ChannelSmartLinkKey | undefined;
+  onRecordIdeaCandidateFeedback: (reaction: IdeaCandidateFeedbackKind) => void;
+  onSendMessage: (
+    content: string,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => ChannelSmartLinkKey | undefined;
   onUpdateMemberRole: (
     memberId: string,
     role: string,
@@ -3864,6 +5310,10 @@ function ChannelsView({
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
+  const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
+  const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
+  const [sharedPostTitle, setSharedPostTitle] = useState('');
+  const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
   const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -3889,9 +5339,18 @@ function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
   const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
+  const replyToMessage = replyToMessageId
+    ? workspace.messages.find((message) => message.id === replyToMessageId)
+    : undefined;
   const participantCount = memberRosterSummary.total;
   const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
-  const canSend = draftMessage.trim().length > 0;
+  const sharedPost = sharedPostTitle.trim()
+    ? {
+        title: sharedPostTitle.trim(),
+        ...(sharedPostUrl.trim() ? { url: sharedPostUrl.trim() } : {}),
+      }
+    : undefined;
+  const canSend = draftMessage.trim().length > 0 || Boolean(sharedPost);
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
 
@@ -3909,8 +5368,13 @@ function ChannelsView({
       return;
     }
 
-    const smartLink = onSendMessage(draftMessage);
+    const outgoingContent = draftMessage.trim() || sharedPost?.title || '';
+    const smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
     setDraftMessage('');
+    setReplyToMessageId(undefined);
+    setSharedPostTitle('');
+    setSharedPostUrl('');
+    setIsSharedPostPanelOpen(false);
     if (smartLink) {
       setActiveSmartLink(smartLink);
     }
@@ -4218,13 +5682,20 @@ function ChannelsView({
         </div>
 
         <div className="message-stream im-stream">
-          {workspace.messages.map((message) => (
-            <ChannelMessageBubble
-              message={message}
-              key={message.id}
-              onOpenSummary={() => setActiveSmartLink('summary')}
-            />
-          ))}
+          {workspace.messages.map((message) => {
+            const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
+
+            return (
+              <ChannelMessageBubble
+                isSignalMarked={isSignalLinked}
+                message={message}
+                key={message.id}
+                onMarkSignal={() => onMarkMessageAsSignal(message)}
+                onOpenSummary={() => setActiveSmartLink('summary')}
+                onReply={() => setReplyToMessageId(message.id)}
+              />
+            );
+          })}
         </div>
 
         <form
@@ -4234,6 +5705,44 @@ function ChannelsView({
             handleSubmit();
           }}
         >
+          {replyToMessage && (
+            <div className="composer-reply-preview" role="note" aria-label="当前引用消息">
+              <div>
+                <strong>正在引用 {replyToMessage.authorName}</strong>
+                <span>{replyToMessage.content}</span>
+              </div>
+              <button
+                aria-label="取消引用"
+                className="icon-button composer-reply-dismiss"
+                onClick={() => setReplyToMessageId(undefined)}
+                type="button"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {isSharedPostPanelOpen && (
+            <div className="composer-share-panel" role="group" aria-label="分享帖子">
+              <label>
+                <span>帖子标题</span>
+                <input
+                  aria-label="帖子标题"
+                  onChange={(event) => setSharedPostTitle(event.target.value)}
+                  placeholder="例如：预算审批场景案例"
+                  value={sharedPostTitle}
+                />
+              </label>
+              <label>
+                <span>帖子链接</span>
+                <input
+                  aria-label="帖子链接"
+                  onChange={(event) => setSharedPostUrl(event.target.value)}
+                  placeholder="https://..."
+                  value={sharedPostUrl}
+                />
+              </label>
+            </div>
+          )}
           <textarea
             aria-label="频道消息输入"
             className="composer-input"
@@ -4250,6 +5759,14 @@ function ChannelsView({
           />
           <div className="composer-tools">
             <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
+            <button
+              className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
+              onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
+              type="button"
+            >
+              分享帖子
+              <FileText size={15} aria-hidden="true" />
+            </button>
             <button className="primary-action" disabled={!canSend} type="submit">
               发送
               <Send size={15} aria-hidden="true" />
@@ -4534,13 +6051,18 @@ function ChannelsView({
             externalSources={externalSources}
             governancePolicy={governancePolicy}
             ideaCandidate={ideaCandidate}
+            ideaCandidateFeedbackCounts={ideaCandidateFeedbackCounts}
             knowledgeCandidates={knowledgeCandidates}
             knowledgePacket={knowledgePacket}
             learningReview={learningReview}
             onCreateExternalSource={onCreateExternalSource}
+            onCreateDailyDiff={onCreateDailyDiff}
             onQueueExternalScanJob={onQueueExternalScanJob}
+            onPromoteApprovedActionToIdea={onPromoteApprovedActionToIdea}
+            onPromoteDailyDiffAction={onPromoteDailyDiffAction}
             onReviewIdeaCandidate={onReviewIdeaCandidate}
             onReviewKnowledgePacket={onReviewKnowledgePacket}
+            onRecordIdeaCandidateFeedback={onRecordIdeaCandidateFeedback}
             summary={summary}
             topics={relatedTopics}
             workspace={workspace}
@@ -4562,13 +6084,18 @@ function ChannelSmartPanel({
   externalSources,
   governancePolicy,
   ideaCandidate,
+  ideaCandidateFeedbackCounts,
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
   onCreateExternalSource,
+  onCreateDailyDiff,
   onQueueExternalScanJob,
+  onPromoteApprovedActionToIdea,
+  onPromoteDailyDiffAction,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
+  onRecordIdeaCandidateFeedback,
   summary,
   topics: relatedTopics,
   workspace,
@@ -4582,17 +6109,24 @@ function ChannelSmartPanel({
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
   ideaCandidate: ChannelIdeaCandidate;
+  ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
   onCreateExternalSource: () => void;
+  onCreateDailyDiff: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onPromoteApprovedActionToIdea: (actionId: string) => void;
+  onPromoteDailyDiffAction: (diffId: string) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
+  onRecordIdeaCandidateFeedback: (reaction: IdeaCandidateFeedbackKind) => void;
   summary: ChannelSummarySnapshot;
   topics: Topic[];
   workspace: ChannelWorkspace;
 }) {
+  const diffIds = new Set(diffs.map((diff) => diff.id));
+
   if (activeTab === 'ideas') {
     return (
       <>
@@ -4601,7 +6135,12 @@ function ChannelSmartPanel({
           <h3>Idea 候选</h3>
           <span>{ideaCandidate.reviewStatus}</span>
         </div>
-        <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} />
+        <IdeaCandidatePreview
+          candidate={ideaCandidate}
+          feedbackCounts={ideaCandidateFeedbackCounts}
+          onReact={onRecordIdeaCandidateFeedback}
+          onReview={onReviewIdeaCandidate}
+        />
       </>
     );
   }
@@ -4614,7 +6153,18 @@ function ChannelSmartPanel({
           <h3>Daily Diff</h3>
           <span>{diffs.length}</span>
         </div>
-        <DiffRows diffs={diffs} compact />
+        <div className="workflow-actions source-actions">
+          <button className="secondary-action" onClick={onCreateDailyDiff} type="button">
+            生成 Daily Diff
+            <Activity size={15} aria-hidden="true" />
+          </button>
+        </div>
+        <DiffRows
+          diffs={diffs}
+          compact
+          promotedActionIds={new Set(actions.map((action) => action.id))}
+          onPromoteAction={onPromoteDailyDiffAction}
+        />
       </>
     );
   }
@@ -4645,6 +6195,12 @@ function ChannelSmartPanel({
             <article className="smart-mini-row" key={action.id}>
               <strong>{action.title}</strong>
               <span>{action.status} · {action.priority} · {action.riskLevel}</span>
+              <ActionOriginTrace compact origin={action.origin} />
+              {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
+                <button className="primary-action compact" onClick={() => onPromoteApprovedActionToIdea(action.id)} type="button">
+                  转为 Idea
+                </button>
+              )}
             </article>
           ))}
         </div>
@@ -4710,11 +6266,18 @@ function ChannelSmartPanel({
         insight={dailyInsight}
         summary={summary}
         workspace={workspace}
+        onCreateDailyDiff={onCreateDailyDiff}
         onCreateExternalSource={onCreateExternalSource}
         onQueueExternalScanJob={onQueueExternalScanJob}
       />
       <KnowledgePacketPreview packet={knowledgePacket} onReview={onReviewKnowledgePacket} compact />
-      <IdeaCandidatePreview candidate={ideaCandidate} onReview={onReviewIdeaCandidate} compact />
+      <IdeaCandidatePreview
+        candidate={ideaCandidate}
+        feedbackCounts={ideaCandidateFeedbackCounts}
+        onReact={onRecordIdeaCandidateFeedback}
+        onReview={onReviewIdeaCandidate}
+        compact
+      />
     </>
   );
 }
@@ -4765,7 +6328,97 @@ function EmptyChannelIdeaState({ channel, moduleLabel }: { channel: Channel; mod
   );
 }
 
-function ValidationSection({ items, title }: { items: string[]; title: string }) {
+function ResearchPlaybookPanel({ playbook }: { playbook: IdeaResearchPlaybookSnapshot }) {
+  return (
+    <section className="research-playbook" role="group" aria-label="研究 Playbook">
+      <div className="channel-card-header compact">
+        <Search size={17} aria-hidden="true" />
+        <h3>研究 Playbook</h3>
+        <span>{playbook.skillSnapshots.length} 个技能</span>
+      </div>
+      <div className="research-playbook-overview">
+        <div>
+          <span>推荐路径</span>
+          <strong>{playbook.title}</strong>
+          <p>{playbook.summary}</p>
+        </div>
+        <div className="research-playbook-tags" aria-label="评估标准">
+          {playbook.evaluationCriteria.slice(0, 8).map((criterion) => (
+            <span key={criterion}>{criterion}</span>
+          ))}
+        </div>
+      </div>
+      <div className="research-skill-grid" aria-label="研究技能">
+        {playbook.skillSnapshots.map((skill) => (
+          <article className="research-skill-card" key={skill.id}>
+            <div>
+              <strong>{skill.name}</strong>
+              <span>{skill.category} · {skill.riskLevel}</span>
+            </div>
+            <p>{skill.description}</p>
+          </article>
+        ))}
+      </div>
+      <div className="research-source-line">
+        <span>来源</span>
+        <strong>{playbook.sourceRefs.slice(0, 4).join(' · ')}</strong>
+      </div>
+    </section>
+  );
+}
+
+function ResearchTaskQueuePanel({
+  plan,
+  onQueueResearchTaskAction,
+}: {
+  plan: ResearchPlaybookExecutionPlan;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
+}) {
+  return (
+    <section className="research-task-panel" role="group" aria-label="Playbook 调研任务">
+      <div className="channel-card-header compact">
+        <ListChecks size={17} aria-hidden="true" />
+        <h3>Playbook 调研任务</h3>
+        <span>{plan.tasks.length} 个任务 · {plan.humanApprovalRequired ? '含人工确认' : '自动低风险'}</span>
+      </div>
+      <div className="research-task-grid">
+        {plan.tasks.map((task) => (
+          <article className="research-task-card" key={task.id}>
+            <div className="research-task-card-main">
+              <div>
+                <strong>{task.title}</strong>
+                <span>{task.ownerRole} · {task.priority} · {task.riskLevel}</span>
+              </div>
+              <button className="secondary-action compact" onClick={() => onQueueResearchTaskAction(task)} type="button">
+                加入调研队列
+              </button>
+            </div>
+            <p>{task.summary}</p>
+            <div className="research-playbook-tags" aria-label={`${task.title}来源路由`}>
+              {task.sourceRoutes.map((route) => (
+                <span key={`${task.id}:${route.kind}:${route.inputRef}`}>
+                  {route.label}
+                </span>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ValidationSection({
+  items,
+  sources = [],
+  title,
+}: {
+  items: string[];
+  sources?: ValidationDossierSectionSource[];
+  title: string;
+}) {
+  const sourceRefsByLabel = new Map(sources.map((source) => [source.label, source.sourceRefs]));
+
   return (
     <section className="validation-section">
       <h4>{title}</h4>
@@ -4773,9 +6426,16 @@ function ValidationSection({ items, title }: { items: string[]; title: string })
         <p>暂无</p>
       ) : (
         <ul>
-          {items.slice(0, 4).map((item) => (
-            <li key={item}>{item}</li>
-          ))}
+          {items.slice(0, 4).map((item) => {
+            const sourceRefs = sourceRefsByLabel.get(item) ?? [];
+
+            return (
+              <li key={item}>
+                <span>{item}</span>
+                {sourceRefs.length > 0 && <small>来源 {sourceRefs.join(' · ')}</small>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -4789,6 +6449,7 @@ function ChannelDailyInsightPanel({
   summary,
   workspace,
   onCreateExternalSource,
+  onCreateDailyDiff,
   onQueueExternalScanJob,
 }: {
   externalScannerJobs: ExternalScannerJob[];
@@ -4796,6 +6457,7 @@ function ChannelDailyInsightPanel({
   insight: ChannelDailyInsight;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
+  onCreateDailyDiff: () => void;
   onCreateExternalSource: () => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
 }) {
@@ -4833,6 +6495,10 @@ function ChannelDailyInsightPanel({
         <div className="source-governance-heading">
           <h4>外部信息源</h4>
           <div className="workflow-actions source-actions">
+            <button className="secondary-action" onClick={onCreateDailyDiff} type="button">
+              生成 Daily Diff
+              <Activity size={15} aria-hidden="true" />
+            </button>
             <button className="secondary-action" onClick={onCreateExternalSource} type="button">
               新增外部信息源
               <Search size={15} aria-hidden="true" />
@@ -5180,27 +6846,22 @@ function KnowledgePacketPreview({
 function IdeaCandidatePreview({
   candidate,
   compact = false,
+  feedbackCounts,
+  onReact,
   onReview,
 }: {
   candidate: ChannelIdeaCandidate;
   compact?: boolean;
+  feedbackCounts: IdeaCandidateFeedbackCounts;
+  onReact: (reaction: IdeaCandidateFeedbackKind) => void;
   onReview: (decision: 'accept' | 'reject') => void;
 }) {
   const isSuggested = candidate.reviewStatus === 'suggested';
-  const [feedbackCounts, setFeedbackCounts] = useState<IdeaCandidateFeedbackCounts>({
-    ...emptyIdeaCandidateFeedbackCounts,
-  });
   const feedbackSummary = summarizeIdeaCandidateFeedback(feedbackCounts, candidate.confidence);
   const statusText: Record<ChannelIdeaCandidate['reviewStatus'], string> = {
     suggested: '待频道管理员确认',
     accepted_for_research: '已进入 Idea 池',
     rejected: '已驳回',
-  };
-  const handleReaction = (reaction: IdeaCandidateFeedbackKind) => {
-    setFeedbackCounts((current) => ({
-      ...current,
-      [reaction]: current[reaction] + 1,
-    }));
   };
 
   return (
@@ -5226,7 +6887,7 @@ function IdeaCandidatePreview({
             <button
               className={reaction && reaction.count > 0 ? 'reaction-button active' : 'reaction-button'}
               key={option.key}
-              onClick={() => handleReaction(option.key)}
+              onClick={() => onReact(option.key)}
               type="button"
             >
               {option.label}
@@ -5291,9 +6952,11 @@ function OpportunityRadarView({
   organizationScopeLabel,
   rows,
   selectedRow,
+  signalInboxRows,
   userChannelPreferences,
   onArchive,
   onAssignOwner,
+  onCreateOpportunityFromSignal,
   onCreateIdea,
   onDismiss,
   onJoinChannel,
@@ -5308,9 +6971,11 @@ function OpportunityRadarView({
   organizationScopeLabel: string;
   rows: OpportunityRadarRow[];
   selectedRow?: OpportunityRadarRow;
+  signalInboxRows: OpportunitySignalInboxRow[];
   userChannelPreferences: Record<string, UserChannelPreference>;
   onArchive: (opportunityId: string) => void;
   onAssignOwner: (opportunityId: string) => void;
+  onCreateOpportunityFromSignal: (signalId: string) => void;
   onCreateIdea: (opportunityId: string) => void;
   onDismiss: (opportunityId: string) => void;
   onJoinChannel: (channelId: string) => void;
@@ -5364,6 +7029,46 @@ function OpportunityRadarView({
           </button>
         ))}
       </div>
+      {signalInboxRows.length > 0 && (
+        <section className="signal-inbox-panel" aria-label="待聚合 Signal">
+          <div className="section-heading compact-heading">
+            <div>
+              <strong>待聚合 Signal</strong>
+              <span>{signalInboxRows.length} 条新信号等待频道管理员判断是否形成 Opportunity</span>
+            </div>
+          </div>
+          <div className="signal-inbox-grid">
+            {signalInboxRows.slice(0, 4).map((signal) => (
+              <article
+                aria-label={`待聚合 Signal：${signal.title}`}
+                className="signal-inbox-card"
+                key={signal.id}
+              >
+                <div>
+                  <div className="signal-inbox-meta">
+                    <Badge tone={signal.recommendedAction === 'request_human_review' ? 'warn' : 'accent'}>
+                      {signal.signalType}
+                    </Badge>
+                    <Badge>{Math.round(signal.confidence * 100)}%</Badge>
+                  </div>
+                  <h3>{signal.title}</h3>
+                  <p>{signal.summary}</p>
+                  <span>
+                    {signal.channelNames.join(' / ')} · {signal.sourceLabel} · 证据 {signal.evidenceCount}
+                  </span>
+                </div>
+                <button
+                  className="primary-action compact"
+                  onClick={() => onCreateOpportunityFromSignal(signal.id)}
+                  type="button"
+                >
+                  生成 Opportunity
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="opportunity-radar-layout">
         <div className="opportunity-radar-list" aria-label="机会列表">
           {visibleRows.length === 0 ? (
@@ -5431,6 +7136,33 @@ function OpportunityRadarView({
                   ['关联 Idea', activeRow.relatedIdeaIds.length > 0 ? activeRow.relatedIdeaIds.join('、') : '未生成'],
                 ]}
               />
+              {activeRow.signalSummaries.length > 0 && (
+                <div className="opportunity-signal-source-list" role="group" aria-label="机会信号来源">
+                  <div className="section-heading compact-heading">
+                    <div>
+                      <strong>信号来源</strong>
+                      <span>{activeRow.signalSummaries.length} 条可追溯证据</span>
+                    </div>
+                  </div>
+                  {activeRow.signalSummaries.slice(0, 5).map((signal) => (
+                    <article className="opportunity-signal-source-row" key={signal.id}>
+                      <div>
+                        <div className="signal-inbox-meta">
+                          <Badge tone={signal.recommendedAction === 'request_human_review' ? 'warn' : 'accent'}>
+                            {signal.signalType}
+                          </Badge>
+                          <Badge>{Math.round(signal.confidence * 100)}%</Badge>
+                        </div>
+                        <h3>{signal.title}</h3>
+                        <p>{signal.summary}</p>
+                        <span>
+                          {signal.sourceLabel} · 证据 {signal.evidenceRefs.length}
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
               <div className="workflow-actions opportunity-actions">
                 <button className="secondary-action" onClick={() => onAssignOwner(activeRow.id)} type="button">
                   指定 Owner
@@ -5463,15 +7195,21 @@ function OpportunityRadarView({
 
 function ActionQueueView({
   actions,
+  cognitiveDiffs,
   riskFilter,
   setRiskFilter,
   onDecision,
+  onPromoteToIdea,
 }: {
   actions: ActionItem[];
+  cognitiveDiffs: CognitiveDiff[];
   riskFilter: RiskLevel;
   setRiskFilter: (riskLevel: RiskLevel) => void;
   onDecision: (actionId: string, decision: 'approve' | 'reject') => void;
+  onPromoteToIdea: (actionId: string) => void;
 }) {
+  const diffIds = new Set(cognitiveDiffs.map((diff) => diff.id));
+
   return (
     <section className="panel full-panel">
       <PanelHeader icon={ListChecks} title="AI 行动队列" detail="自动触发动作的治理入口" />
@@ -5493,6 +7231,7 @@ function ActionQueueView({
             <div>
               <strong>{action.title}</strong>
               <span>{action.status}</span>
+              <ActionOriginTrace origin={action.origin} />
             </div>
             <div className="row-badges">
               <Badge>{action.priority}</Badge>
@@ -5510,10 +7249,48 @@ function ActionQueueView({
                 </button>
               </div>
             )}
+            {action.status === 'Approved' && diffIds.has(action.id.replace(/^action-/, '')) && (
+              <div className="workflow-actions">
+                <button className="primary-action compact" onClick={() => onPromoteToIdea(action.id)} type="button">
+                  转为 Idea
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>
     </section>
+  );
+}
+
+function ActionOriginTrace({
+  compact = false,
+  origin,
+}: {
+  compact?: boolean;
+  origin?: ActionItem['origin'];
+}) {
+  if (!origin) {
+    return null;
+  }
+
+  const leadingRefs = origin.sourceRefs.slice(0, 2);
+  const hasFullTrace = origin.sourceRefs.length > leadingRefs.length;
+
+  return (
+    <div className={compact ? 'action-origin-trace compact' : 'action-origin-trace'}>
+      <small className="action-origin">来源：{origin.label}</small>
+      {leadingRefs.length > 0 && <small className="action-origin refs">{leadingRefs.join(' · ')}</small>}
+      {hasFullTrace && (
+        <div className="action-origin-chain" aria-label="完整来源引用">
+          {origin.sourceRefs.map((sourceRef) => (
+            <span className="source-ref-chip" key={sourceRef}>
+              {sourceRef}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -5677,6 +7454,7 @@ function OrganizationScopeBar({
 }
 
 function IdeaCenterView({
+  agentRuntimeRuns,
   channels,
   ideas,
   organizationScope,
@@ -5695,17 +7473,25 @@ function IdeaCenterView({
   selectedIdea,
   selectedIdeaId,
   userChannelPreferences,
+  ownerCandidates,
+  onAcceptResearchArtifact,
   onAssignOwner,
   onCompleteResearch,
+  onExtractIdeaMessage,
   onJoinChannel,
   onOpenPackage,
   onOrganizationScopeChange,
+  onQueueArtifactQualityRemediation,
+  onQueueExperimentAction,
+  onQueueResearchTaskAction,
   onRunAiResearch,
+  onSendIdeaMessage,
   onToggleFollowChannel,
   onTogglePinChannel,
   setSelectedIdeaId,
   showScopeBar = true,
 }: {
+  agentRuntimeRuns: AgentRuntimeRun[];
   channels: Channel[];
   ideas: IdeaRecord[];
   organizationScope: OrganizationScope;
@@ -5724,12 +7510,19 @@ function IdeaCenterView({
   selectedIdea: IdeaRecord;
   selectedIdeaId: string;
   userChannelPreferences: Record<string, UserChannelPreference>;
-  onAssignOwner: () => void;
+  ownerCandidates: ChannelMember[];
+  onAcceptResearchArtifact: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
+  onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
+  onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenPackage: () => void;
   onOrganizationScopeChange: (scope: OrganizationScope) => void;
+  onQueueArtifactQualityRemediation: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
+  onQueueExperimentAction: (card: ExperimentCard) => void;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
+  onSendIdeaMessage: (content: string) => void;
   onToggleFollowChannel: (channelId: string) => void;
   onTogglePinChannel: (channelId: string) => void;
   setSelectedIdeaId: (ideaId: string) => void;
@@ -5798,21 +7591,29 @@ function IdeaCenterView({
 
       <IdeaWorkspacePanel
         activeTab={activeIdeaTab}
+        agentRuntimeRuns={agentRuntimeRuns}
         canCompleteResearch={canCompleteResearch}
         channelName={channelNameById.get(selectedIdea.sourceChannelId) ?? selectedIdea.sourceChannelId}
         idea={selectedIdea}
         ideaDetail={ideaDetail}
-          connectorReceipt={connectorReceipt}
-          handoffOperationTimeline={handoffOperationTimeline}
-          handoffPayload={handoffPayload}
-          handoffTargetSystem={handoffTargetSystem}
-          postLaunchAnalysis={postLaunchAnalysis}
-          productionStatusRecord={productionStatusRecord}
-          onAssignOwner={onAssignOwner}
-          onCompleteResearch={onCompleteResearch}
-          onOpenPackage={onOpenPackage}
-          onRunAiResearch={onRunAiResearch}
-          onSelectTab={setActiveIdeaTab}
+        connectorReceipt={connectorReceipt}
+        handoffOperationTimeline={handoffOperationTimeline}
+        handoffPayload={handoffPayload}
+        handoffTargetSystem={handoffTargetSystem}
+        postLaunchAnalysis={postLaunchAnalysis}
+        productionStatusRecord={productionStatusRecord}
+        ownerCandidates={ownerCandidates}
+        onAcceptResearchArtifact={onAcceptResearchArtifact}
+        onAssignOwner={onAssignOwner}
+        onCompleteResearch={onCompleteResearch}
+        onExtractIdeaMessage={onExtractIdeaMessage}
+        onOpenPackage={onOpenPackage}
+        onQueueArtifactQualityRemediation={onQueueArtifactQualityRemediation}
+        onQueueExperimentAction={onQueueExperimentAction}
+        onQueueResearchTaskAction={onQueueResearchTaskAction}
+        onRunAiResearch={onRunAiResearch}
+        onSendIdeaMessage={onSendIdeaMessage}
+        onSelectTab={setActiveIdeaTab}
         researchDossier={researchDossier}
         reviewKnowledgeIntakePackage={reviewKnowledgeIntakePackage}
         reviewSession={reviewSession}
@@ -5821,8 +7622,194 @@ function IdeaCenterView({
   );
 }
 
+function IdeaOwnerAssignmentControl({
+  currentOwnerMemberId,
+  defaultOwnerMemberId,
+  ownerCandidates,
+  onAssignOwner,
+}: {
+  currentOwnerMemberId: string;
+  defaultOwnerMemberId: string;
+  ownerCandidates: ChannelMember[];
+  onAssignOwner: (ownerMemberId: string) => void;
+}) {
+  const [draftOwnerMemberId, setDraftOwnerMemberId] = useState(defaultOwnerMemberId);
+
+  return (
+    <>
+      <label className="inline-field">
+        <span>Owner</span>
+        <select
+          aria-label="选择 Idea Owner"
+          disabled={ownerCandidates.length === 0}
+          onChange={(event) => setDraftOwnerMemberId(event.target.value)}
+          value={draftOwnerMemberId}
+        >
+          {ownerCandidates.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {candidate.name} · {candidate.role}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        className="secondary-action"
+        disabled={!draftOwnerMemberId || draftOwnerMemberId === currentOwnerMemberId}
+        onClick={() => onAssignOwner(draftOwnerMemberId)}
+        type="button"
+      >
+        确认指派 Owner
+      </button>
+    </>
+  );
+}
+
+function IdeaDiscussionComposer({ onSendMessage }: { onSendMessage: (content: string) => void }) {
+  const [draftMessage, setDraftMessage] = useState('');
+  const canSend = draftMessage.trim().length > 0;
+
+  const handleSubmit = () => {
+    if (!canSend) {
+      return;
+    }
+
+    onSendMessage(draftMessage);
+    setDraftMessage('');
+  };
+
+  return (
+    <form
+      className="composer idea-discussion-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        handleSubmit();
+      }}
+    >
+      <textarea
+        aria-label="Idea 讨论输入"
+        className="composer-input"
+        onChange={(event) => setDraftMessage(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            handleSubmit();
+          }
+        }}
+        placeholder="补充判断、证据、反例或 @AI 请求调研"
+        rows={2}
+        value={draftMessage}
+      />
+      <div className="composer-tools">
+        <span>消息会写入来源频道，并带上当前 Idea 引用</span>
+        <button className="primary-action" disabled={!canSend} type="submit">
+          发送 Idea 讨论
+          <Send size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function IdeaDiscussionMessageCard({
+  idea,
+  message,
+  onExtractMessage,
+}: {
+  idea: IdeaRecord;
+  message: ChannelMessage;
+  onExtractMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
+}) {
+  const extractionState = resolveIdeaDiscussionExtractionState(idea, message);
+  const renderExtractionButton = (extractionKind: IdeaDiscussionExtractionKind) => {
+    const label = ideaDiscussionExtractionLabelByKind[extractionKind];
+    const isExtracted = extractionState[extractionKind];
+
+    return (
+      <button
+        className={isExtracted ? 'ghost-action extracted' : 'ghost-action'}
+        disabled={isExtracted}
+        onClick={() => onExtractMessage(message, extractionKind)}
+        type="button"
+      >
+        {isExtracted ? `已提取${label}` : `提取为${label}`}
+      </button>
+    );
+  };
+
+  return (
+    <div className="idea-discussion-message-row" role="group" aria-label={`讨论消息：${message.content}`}>
+      <ChannelMessageBubble message={message} onOpenSummary={() => undefined} />
+      <div className="message-actions idea-extraction-actions" aria-label="提取讨论信号">
+        {renderExtractionButton('evidence')}
+        {renderExtractionButton('assumption')}
+        {renderExtractionButton('counter_evidence')}
+        {renderExtractionButton('risk')}
+      </div>
+    </div>
+  );
+}
+
+function IdeaEvidenceSignalSummary({ idea }: { idea: IdeaRecord }) {
+  const counterEvidence = idea.counterEvidence ?? [];
+
+  return (
+    <section className="idea-signal-summary" role="group" aria-label="Idea 证据信号分组">
+      <article className="idea-signal-column evidence">
+        <div className="channel-card-header compact">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <h3>支持证据</h3>
+          <span>{idea.evidence.length} 条</span>
+        </div>
+        <div className="signal-chip-list">
+          {idea.evidence.map((evidence) => (
+            <div className="signal-chip" key={evidence.id}>
+              <strong>{evidence.label}</strong>
+              <span>强度 {Math.round(evidence.strength * 100)}/100</span>
+            </div>
+          ))}
+        </div>
+      </article>
+      <article className="idea-signal-column counter-evidence">
+        <div className="channel-card-header compact">
+          <CircleAlert size={16} aria-hidden="true" />
+          <h3>反证</h3>
+          <span>{counterEvidence.length} 条</span>
+        </div>
+        <div className="signal-chip-list">
+          {counterEvidence.length > 0 ? (
+            counterEvidence.map((item) => (
+              <div className="signal-chip" key={item.id}>
+                <strong>{item.label}</strong>
+                <span>{item.sourceMessageId ? '来自讨论消息' : '反证材料'} · 强度 {Math.round(item.strength * 100)}/100</span>
+              </div>
+            ))
+          ) : (
+            <p className="empty-inline">暂无结构化反证</p>
+          )}
+        </div>
+      </article>
+      <article className="idea-signal-column risk">
+        <div className="channel-card-header compact">
+          <ShieldCheck size={16} aria-hidden="true" />
+          <h3>风险</h3>
+          <span>{idea.risks.length} 个</span>
+        </div>
+        <div className="signal-chip-list">
+          {idea.risks.map((risk) => (
+            <div className="signal-chip" key={risk}>
+              <strong>{risk}</strong>
+              <span>执行约束</span>
+            </div>
+          ))}
+        </div>
+      </article>
+    </section>
+  );
+}
+
 function IdeaWorkspacePanel({
   activeTab,
+  agentRuntimeRuns,
   canCompleteResearch,
   channelName,
   idea,
@@ -5833,16 +7820,24 @@ function IdeaWorkspacePanel({
   handoffTargetSystem,
   postLaunchAnalysis,
   productionStatusRecord,
+  ownerCandidates,
+  onAcceptResearchArtifact,
   onAssignOwner,
   onCompleteResearch,
+  onExtractIdeaMessage,
   onOpenPackage,
+  onQueueArtifactQualityRemediation,
+  onQueueExperimentAction,
+  onQueueResearchTaskAction,
   onRunAiResearch,
+  onSendIdeaMessage,
   onSelectTab,
   researchDossier,
   reviewKnowledgeIntakePackage,
   reviewSession,
 }: {
   activeTab: IdeaWorkspaceTabKey;
+  agentRuntimeRuns: AgentRuntimeRun[];
   canCompleteResearch: boolean;
   channelName: string;
   idea: IdeaRecord;
@@ -5853,10 +7848,17 @@ function IdeaWorkspacePanel({
   handoffTargetSystem: ProjectManagementTargetSystem;
   postLaunchAnalysis: PostLaunchAnalysisModel;
   productionStatusRecord: ProductionSystemStatusRecord;
-  onAssignOwner: () => void;
+  ownerCandidates: ChannelMember[];
+  onAcceptResearchArtifact: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
+  onAssignOwner: (ownerMemberId: string) => void;
   onCompleteResearch: () => void;
+  onExtractIdeaMessage: (message: ChannelMessage, extractionKind: IdeaDiscussionExtractionKind) => void;
   onOpenPackage: () => void;
+  onQueueArtifactQualityRemediation: (runId: string, artifact: AgentRuntimeResearchArtifact) => void;
+  onQueueExperimentAction: (card: ExperimentCard) => void;
+  onQueueResearchTaskAction: (task: ResearchPlaybookTask) => void;
   onRunAiResearch: () => void;
+  onSendIdeaMessage: (content: string) => void;
   onSelectTab: (tab: IdeaWorkspaceTabKey) => void;
   researchDossier: IdeaResearchDossier;
   reviewKnowledgeIntakePackage: ReviewKnowledgeIntakePackage;
@@ -5864,6 +7866,9 @@ function IdeaWorkspacePanel({
 }) {
   const lifecycleStage = resolveIdeaLifecycleStage(idea.status);
   const ownerName = ideaDetail.header.ownerName;
+  const persistedOwnerCandidate = ownerCandidates.find((candidate) => candidate.name === idea.ownerName);
+  const currentOwnerMemberId = persistedOwnerCandidate?.id ?? '';
+  const defaultDraftOwnerMemberId = persistedOwnerCandidate?.id ?? ownerCandidates[0]?.id ?? '';
   const externalDocumentIdsByKey = new Map(
     connectorReceipt?.externalDocumentIds?.map((document) => [document.externalKey, document.externalId]) ?? [],
   );
@@ -5874,6 +7879,18 @@ function IdeaWorkspacePanel({
     ideaDetail,
     researchDossier,
   });
+  const researchExecutionPlan = buildResearchPlaybookExecutionPlan({
+    dossier: researchDossier,
+    idea,
+  });
+  const researchArtifactRows = agentRuntimeRuns
+    .filter((run) => run.ideaId === idea.id)
+    .flatMap((run) =>
+      (run.researchArtifacts ?? []).map((artifact) => ({
+        artifact,
+        run,
+      })),
+    );
 
   return (
     <div className="panel wide">
@@ -5908,9 +7925,13 @@ function IdeaWorkspacePanel({
             ]}
           />
           <div className="package-actions">
-            <button className="secondary-action" onClick={onAssignOwner} type="button">
-              指定频道管理员为 Owner
-            </button>
+            <IdeaOwnerAssignmentControl
+              currentOwnerMemberId={currentOwnerMemberId}
+              defaultOwnerMemberId={defaultDraftOwnerMemberId}
+              key={`${idea.id}:${defaultDraftOwnerMemberId}`}
+              ownerCandidates={ownerCandidates}
+              onAssignOwner={onAssignOwner}
+            />
             <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
               AI 辅助调研
             </button>
@@ -5919,32 +7940,45 @@ function IdeaWorkspacePanel({
       )}
 
       {activeTab === 'discussion' && (
-        <div className="message-stream im-stream compact-list">
-          <article className="message">
-            <div className="avatar">{ownerName.slice(0, 1)}</div>
-            <div className="message-body">
-              <div className="message-meta">
-                <strong>{ownerName}</strong>
-                <span>Idea Owner · 待确认</span>
+        <div className="idea-discussion-workspace">
+          <div className="message-stream im-stream compact-list">
+            {ideaDetail.discussion.messages.map((message) => (
+              <IdeaDiscussionMessageCard
+                idea={idea}
+                key={message.id}
+                message={message}
+                onExtractMessage={onExtractIdeaMessage}
+              />
+            ))}
+            <article className="message">
+              <div className="avatar">{ownerName.slice(0, 1)}</div>
+              <div className="message-body">
+                <div className="message-meta">
+                  <strong>{ownerName}</strong>
+                  <span>Idea Owner · 待确认</span>
+                </div>
+                <p>围绕“{idea.title}”补齐业务判断、反例和推进约束。</p>
               </div>
-              <p>围绕“{idea.title}”补齐业务判断、反例和推进约束。</p>
-            </div>
-          </article>
-          <article className="message ai">
-            <div className="avatar ai-avatar">A</div>
-            <div className="message-body">
-              <div className="message-meta">
-                <strong>AI 调研员</strong>
-                <span>可行性辅助 · {researchDossier.status}</span>
+            </article>
+            <article className="message ai">
+              <div className="avatar ai-avatar">A</div>
+              <div className="message-body">
+                <div className="message-meta">
+                  <strong>AI 调研员</strong>
+                  <span>可行性辅助 · {researchDossier.status}</span>
+                </div>
+                <p>{researchDossier.researchQuestions[0] ?? '等待补充研究问题。'}</p>
               </div>
-              <p>{researchDossier.researchQuestions[0] ?? '等待补充研究问题。'}</p>
-            </div>
-          </article>
+            </article>
+          </div>
+          <IdeaDiscussionComposer onSendMessage={onSendIdeaMessage} />
         </div>
       )}
 
       {activeTab === 'evidence' && (
         <div className="idea-evidence-workspace">
+          <IdeaEvidenceSignalSummary idea={idea} />
+
           <section>
             <div className="channel-card-header compact">
               <Gauge size={17} aria-hidden="true" />
@@ -6009,19 +8043,117 @@ function IdeaWorkspacePanel({
 
       {activeTab === 'research' && (
         <>
+          {researchDossier.researchPlaybook && <ResearchPlaybookPanel playbook={researchDossier.researchPlaybook} />}
+          <ResearchTaskQueuePanel plan={researchExecutionPlan} onQueueResearchTaskAction={onQueueResearchTaskAction} />
+          {researchArtifactRows.length > 0 && (
+            <section className="research-task-panel" role="group" aria-label="Agent 调研产物">
+              <div className="channel-card-header compact">
+                <DatabaseZap size={17} aria-hidden="true" />
+                <h3>Agent 调研产物</h3>
+                <span>{researchArtifactRows.length} 个产物</span>
+              </div>
+              <div className="research-task-grid">
+                {researchArtifactRows.map(({ artifact, run }) => {
+                  const isAccepted = idea.evidence.some(
+                    (evidence) => evidence.id === `ev-agent-artifact-${artifact.id}`,
+                  );
+                  const scorecard = buildResearchArtifactQualityScorecard(artifact);
+                  const isQualityBlocked = scorecard.gate !== 'ready_for_human_review';
+                  const gateTone = scorecard.gate === 'ready_for_human_review' ? 'positive' : 'warn';
+                  const acceptanceButtonLabel = isAccepted
+                    ? '已采纳'
+                    : isQualityBlocked
+                      ? scorecard.gateLabel
+                      : '采纳为判断材料';
+
+                  return (
+                    <article className="research-task-card" key={`${run.id}:${artifact.id}`}>
+                      <div className="research-task-card-main">
+                        <div>
+                          <strong>{artifact.title}</strong>
+                          <span>
+                            {run.actor} · 置信度 {Math.round(artifact.confidence * 100)}%
+                          </span>
+                        </div>
+                        <div className="package-actions compact">
+                          <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
+                            {run.status}
+                          </Badge>
+                          <button
+                            className="secondary-action compact"
+                            disabled={isAccepted || isQualityBlocked}
+                            onClick={isAccepted || isQualityBlocked ? undefined : () => onAcceptResearchArtifact(run.id, artifact)}
+                            type="button"
+                          >
+                            {acceptanceButtonLabel}
+                          </button>
+                          {isQualityBlocked && !isAccepted && (
+                            <button
+                              className="secondary-action compact"
+                              onClick={() => onQueueArtifactQualityRemediation(run.id, artifact)}
+                              type="button"
+                            >
+                              生成补证行动
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="research-artifact-quality">
+                        <div>
+                          <strong>质量 {scorecard.overall}/100</strong>
+                          <span>{scorecard.reviewNotes[0]}</span>
+                        </div>
+                        <Badge tone={gateTone}>{scorecard.gateLabel}</Badge>
+                      </div>
+                      <div className="research-artifact-dimensions" aria-label={`${artifact.title}质量维度`}>
+                        {scorecard.dimensions.map((dimension) => (
+                          <span className={dimension.status} key={`${artifact.id}:quality:${dimension.key}`}>
+                            {dimension.label} {dimension.score}
+                          </span>
+                        ))}
+                      </div>
+                      <p>{artifact.summary}</p>
+                      <div className="research-playbook-tags" aria-label={`${artifact.title}证据引用`}>
+                        {artifact.evidenceRefs.slice(0, 5).map((ref) => (
+                          <span key={`${artifact.id}:evidence:${ref}`}>证据 {ref}</span>
+                        ))}
+                      </div>
+                      <div className="research-playbook-tags" aria-label={`${artifact.title}风险与建议`}>
+                        {artifact.riskSignals.slice(0, 3).map((risk) => (
+                          <span key={`${artifact.id}:risk:${risk}`}>风险 {risk}</span>
+                        ))}
+                        {artifact.nextActions.slice(0, 3).map((action) => (
+                          <span key={`${artifact.id}:next:${action}`}>建议 {action}</span>
+                        ))}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <div className="validation-dossier">
             <div className="channel-card-header compact">
               <ShieldCheck size={17} aria-hidden="true" />
               <h3>验证档案</h3>
               <span>{validationDossier.status}</span>
             </div>
-            <div className="validation-section-grid">
-              <ValidationSection title="事实" items={validationDossier.facts} />
-              <ValidationSection title="证据主张" items={validationDossier.evidenceBackedClaims} />
-              <ValidationSection title="AI 推断" items={validationDossier.aiInferences} />
-              <ValidationSection title="未知问题" items={validationDossier.openQuestions} />
-              <ValidationSection title="反证" items={validationDossier.counterEvidence} />
-              <ValidationSection title="建议" items={[validationDossier.recommendation.rationale]} />
+            <div className="validation-section-grid" role="group" aria-label="验证档案分区">
+              <ValidationSection title="事实" items={validationDossier.facts} sources={validationDossier.sectionSources.facts} />
+              <ValidationSection
+                title="证据主张"
+                items={validationDossier.evidenceBackedClaims}
+                sources={validationDossier.sectionSources.evidenceBackedClaims}
+              />
+              <ValidationSection title="AI 推断" items={validationDossier.aiInferences} sources={validationDossier.sectionSources.aiInferences} />
+              <ValidationSection title="未知问题" items={validationDossier.openQuestions} sources={validationDossier.sectionSources.openQuestions} />
+              <ValidationSection title="反证" items={validationDossier.counterEvidence} sources={validationDossier.sectionSources.counterEvidence} />
+              <ValidationSection title="风险" items={validationDossier.risks} sources={validationDossier.sectionSources.risks} />
+              <ValidationSection
+                title="建议"
+                items={[validationDossier.recommendation.rationale]}
+                sources={validationDossier.sectionSources.recommendation}
+              />
             </div>
             <div className="experiment-card-list">
               {validationDossier.experimentCards.map((card) => (
@@ -6030,6 +8162,9 @@ function IdeaWorkspacePanel({
                     <strong>{card.title}</strong>
                     <span>{card.status} · {card.successMetric}</span>
                   </div>
+                  <button className="secondary-action compact" onClick={() => onQueueExperimentAction(card)} type="button">
+                    加入行动队列
+                  </button>
                   <p>{card.method}</p>
                 </article>
               ))}
@@ -6079,7 +8214,7 @@ function IdeaWorkspacePanel({
           </div>
           <div className="package-actions">
             <button className="secondary-action" disabled={!canCompleteResearch} onClick={onCompleteResearch} type="button">
-              {canCompleteResearch ? '确认调研论证' : '论证已确认'}
+              {canCompleteResearch ? '确认验证档案' : '验证档案已确认'}
             </button>
             <button className="secondary-action" disabled={!ideaDetail.research.canRunAiResearch} onClick={onRunAiResearch} type="button">
               运行 Agent Runtime
@@ -6208,6 +8343,7 @@ function IdeaWorkspacePanel({
 function KnowledgeSyncView({
   candidates,
   channels,
+  demoToolsEnabled,
   knowledgeInteractions,
   learningEntries,
   learningSummary,
@@ -6224,6 +8360,7 @@ function KnowledgeSyncView({
 }: {
   candidates: KnowledgeCandidate[];
   channels: Channel[];
+  demoToolsEnabled: boolean;
   knowledgeInteractions: KnowledgeInteractionInboxRow[];
   learningEntries: WorkOrderLearningEntry[];
   learningSummary: WorkOrderLearningSummary;
@@ -6287,11 +8424,13 @@ function KnowledgeSyncView({
         <p className="body-copy">
           低风险认知变化自动同步到临时区；Idea、模式、假设和执行经验进入候选区或专题知识区，等待管理员确认。
         </p>
-        <div className="workflow-actions">
-          <button className="secondary-action" onClick={onSimulateKnowledgeCallback} type="button">
-            接收示例回调
-          </button>
-        </div>
+        {demoToolsEnabled && (
+          <div className="workflow-actions">
+            <button className="secondary-action" onClick={onSimulateKnowledgeCallback} type="button">
+              接收示例回调
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="panel wide">
@@ -6425,6 +8564,7 @@ function LearningLoopView({
   onOpenWorkOrders,
   onPromoteAction,
   onRefreshPostLaunchReview,
+  onSyncKnowledgeIntake,
 }: {
   analysisModel: PostLaunchAnalysisModel;
   knowledgeIntakePackage: ReviewKnowledgeIntakePackage;
@@ -6440,6 +8580,7 @@ function LearningLoopView({
   onOpenWorkOrders: () => void;
   onPromoteAction: (actionId: string) => void;
   onRefreshPostLaunchReview: () => void;
+  onSyncKnowledgeIntake: () => void;
 }) {
   const metricTrackingCount = review.metricSignals.filter((signal) => signal.status === 'tracking').length;
   const statusTone: Record<LearningLoopReview['status'], 'neutral' | 'accent' | 'positive' | 'warn'> = {
@@ -6488,6 +8629,9 @@ function LearningLoopView({
           </button>
           <button className="secondary-action" onClick={onOpenKnowledge} type="button">
             查看知识素材
+          </button>
+          <button className="secondary-action" onClick={onSyncKnowledgeIntake} type="button">
+            同步复盘知识包
           </button>
         </div>
         <p className="notice-text">
@@ -6784,6 +8928,7 @@ function PackageView({
             ['Opportunity', projectPackage.traceability.opportunityId ?? '待绑定'],
             ['Idea', projectPackage.traceability.ideaId],
             ['Evidence', projectPackage.traceability.evidenceRefs.join('、') || '待补充'],
+            ['Agent 调研产物', projectPackage.traceability.agentResearchArtifactIds?.join('、') || '无'],
             ['Hypotheses', projectPackage.traceability.hypothesisIds.join('、') || '待补充'],
           ]}
         />
@@ -6871,6 +9016,7 @@ function PipelineView({
   handoffTargetSystem,
   onFailConnectorJob,
   onQueueConnectorJob,
+  onReceiveProjectStatusCallback,
   onRetryConnectorJob,
   onRunConnectorJob,
   onTargetSystemChange,
@@ -6888,6 +9034,7 @@ function PipelineView({
   handoffTargetSystem: ProjectManagementTargetSystem;
   onFailConnectorJob: () => void;
   onQueueConnectorJob: () => void;
+  onReceiveProjectStatusCallback: () => void;
   onRetryConnectorJob: () => void;
   onRunConnectorJob: () => void;
   onTargetSystemChange: (targetSystem: ProjectManagementTargetSystem) => void;
@@ -7105,6 +9252,14 @@ function PipelineView({
           <button className="secondary-action" disabled={!canRetryJob} onClick={onRetryConnectorJob} type="button">
             重新排队
           </button>
+          <button
+            className="secondary-action"
+            disabled={connectorJob?.status !== 'succeeded'}
+            onClick={onReceiveProjectStatusCallback}
+            type="button"
+          >
+            接收上线回写
+          </button>
         </div>
       </div>
 
@@ -7304,27 +9459,84 @@ function ProductionWorkOrdersView({
   );
 }
 
+const backendReadinessCheckLabels: Record<string, string> = {
+  enterprise_rbac: '企业 RBAC',
+  generic_project_management_connector: 'Generic 项目管理',
+  jira_project_management_connector: 'Jira 项目管理',
+  plane_project_management_connector: 'Plane 项目管理',
+  resource_repository: '资源仓库',
+  workspace_store: 'Workspace Store',
+};
+
+const enterpriseRoleDisplayNames: Record<EnterpriseRole, string> = {
+  ai_operator: 'AI 操作员',
+  auditor: '审计员',
+  channel_admin: '频道管理员',
+  channel_member: '频道成员',
+  compliance_admin: '合规管理员',
+  external_service: '外部服务账号',
+  idea_owner: 'Idea Owner',
+  integration_admin: '集成管理员',
+  project_owner: '项目 Owner',
+  tenant_owner: '租户 Owner',
+  workspace_admin: '工作区管理员',
+};
+
 function SettingsView({
   apiMode,
+  auditEvents,
+  auditExportStatus,
   backendApiContract,
   backendHealth,
+  backendReadiness,
+  agentModelDryRunResults,
+  agentModelProviders,
+  agentModelRoutes,
   channels,
   connectorConfigs,
   connectorDefinitions,
+  jiraValidationResult,
   planeValidationResult,
+  roleBindings,
+  serviceCredentials,
   userChannelPreferences,
+  onAddExternalScannerRoleBinding,
+  onAgentModelRouteChange,
+  onAgentModelRouteDryRun,
+  onAuditExport,
+  onCreateRoleBinding,
+  onDeleteRoleBinding,
   onOpenOperations,
+  onToggleRoleBindingStatus,
+  onValidateJiraConnector,
   onValidatePlaneConnector,
 }: {
   apiMode: CognitiveOsApiMode;
+  auditEvents: AuditEvent[];
+  auditExportStatus?: string;
   backendApiContract?: CognitiveOsApiContract;
   backendHealth?: CognitiveOsBackendHealth;
+  backendReadiness?: CognitiveOsBackendReadiness;
+  agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
+  jiraValidationResult?: JiraConnectorValidationResult;
   planeValidationResult?: PlaneConnectorValidationResult;
+  roleBindings: EnterpriseRoleBinding[];
+  serviceCredentials: AgentModelServiceCredential[];
   userChannelPreferences: Record<string, UserChannelPreference>;
+  onAddExternalScannerRoleBinding: () => void;
+  onAgentModelRouteChange: (route: AgentModelRoute) => void;
+  onAgentModelRouteDryRun: (routeId: string) => void;
+  onAuditExport: (filters?: AuditExportFilters) => void;
+  onCreateRoleBinding: (binding: EnterpriseRoleBinding) => void;
+  onDeleteRoleBinding: (bindingId: string) => void;
   onOpenOperations: () => void;
+  onToggleRoleBindingStatus: (bindingId: string, status: RoleBindingStatus) => void;
+  onValidateJiraConnector: () => void;
   onValidatePlaneConnector: () => void;
 }) {
   const enabledConnectors = connectorDefinitions.filter(
@@ -7332,6 +9544,80 @@ function SettingsView({
   );
   const joinedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined);
   const followedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed);
+  const agentModelProviderSummary = useMemo(
+    () => summarizeAgentModelProviderCatalog(agentModelProviders),
+    [agentModelProviders],
+  );
+  const enterprisePermissionMatrix = useMemo(() => buildEnterpriseRolePermissionMatrix(), []);
+  const [auditActorFilter, setAuditActorFilter] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState<AuditEvent['action'] | 'all'>('all');
+  const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState<AuditEvent['targetType'] | 'all'>('all');
+  const [auditFromFilter, setAuditFromFilter] = useState('');
+  const [auditToFilter, setAuditToFilter] = useState('');
+  const [rolePrincipalId, setRolePrincipalId] = useState('');
+  const [rolePrincipalType, setRolePrincipalType] = useState<EnterprisePrincipalType>('service_account');
+  const [roleValue, setRoleValue] = useState<EnterpriseRole>('integration_admin');
+  const [roleScopeType, setRoleScopeType] = useState<EnterpriseScope['type']>('workspace');
+  const [roleScopeId, setRoleScopeId] = useState(apiMode.workspaceId);
+  const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
+  const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
+  const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
+  const auditTargetTypeOptions = Array.from(new Set(auditEvents.map((event) => event.targetType))).sort();
+  const filteredAuditEvents = filterAuditEventsForExport(auditEvents, {
+    action: auditActionFilter,
+    actor: auditActorFilter,
+    from: auditFromFilter,
+    targetType: auditTargetTypeFilter,
+    to: auditToFilter,
+  });
+  const roleOptions = enterprisePermissionMatrix.map((entry) => entry.role);
+  const principalTypeOptions: EnterprisePrincipalType[] = ['user', 'group', 'service_account', 'ai_principal'];
+  const scopeTypeOptions: EnterpriseScope['type'][] = ['tenant', 'workspace', 'channel', 'idea', 'project_package', 'connector'];
+  const backendReadyCheckCount =
+    backendReadiness?.checks.filter((check) => check.status === 'ready' || check.status === 'configured').length ?? 0;
+  const updateAgentModelRoute = (route: AgentModelRoute, providerId: string) => {
+    const provider = agentModelProviderById.get(providerId);
+    const credential = agentModelCredentialByProviderId.get(providerId);
+
+    onAgentModelRouteChange({
+      ...route,
+      credentialRef: credential?.secretRef ?? provider?.credentialHint ?? route.credentialRef,
+      model: provider?.defaultModels[0] ?? route.model,
+      providerId,
+    });
+  };
+  const updateAgentModelRouteModel = (route: AgentModelRoute, model: string) => {
+    onAgentModelRouteChange({
+      ...route,
+      model,
+    });
+  };
+  const submitRoleBinding = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const principalId = rolePrincipalId.trim();
+    const scopeId = roleScopeId.trim();
+    if (!principalId || !scopeId) {
+      return;
+    }
+
+    const id = `rb-${principalId}-${roleValue}-${roleScopeType}-${scopeId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+    onCreateRoleBinding({
+      id,
+      principalId,
+      principalType: rolePrincipalType,
+      role: roleValue,
+      scope: {
+        id: scopeId,
+        type: roleScopeType,
+      },
+      status: 'active',
+      tenantId: 'tenant-acme',
+      workspaceId: apiMode.workspaceId,
+    });
+    setRolePrincipalId('');
+    setRoleScopeId(apiMode.workspaceId);
+    setRoleScopeType('workspace');
+  };
 
   return (
     <section className="content-grid two-column">
@@ -7382,10 +9668,25 @@ function SettingsView({
                       {planeValidationResult.status} · {planeValidationResult.errorMessage ?? planeValidationResult.validationUrl ?? planeValidationResult.checkedAt}
                     </small>
                   )}
+                  {definition.targetSystem === 'jira' && (
+                    <small>
+                      secret://jira/base-url · secret://jira/project-key · secret://jira/api-token
+                    </small>
+                  )}
+                  {definition.targetSystem === 'jira' && jiraValidationResult && (
+                    <small>
+                      · 校验 {jiraValidationResult.status} · {jiraValidationResult.errorMessage ?? jiraValidationResult.validationUrl ?? jiraValidationResult.checkedAt}
+                    </small>
+                  )}
                 </div>
                 <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
                 {definition.targetSystem === 'plane' && (
                   <button className="secondary-action" onClick={onValidatePlaneConnector} type="button">
+                    测试连接
+                  </button>
+                )}
+                {definition.targetSystem === 'jira' && (
+                  <button className="secondary-action" onClick={onValidateJiraConnector} type="button">
                     测试连接
                   </button>
                 )}
@@ -7401,16 +9702,349 @@ function SettingsView({
           items={[
             ['健康状态', apiMode.mode === 'backend' ? (backendHealth?.ok ? 'healthy' : '未确认') : 'localStorage mock'],
             ['服务', backendHealth?.service ?? (apiMode.mode === 'backend' ? '等待 /api/health' : '未启用后端')],
+            ['就绪状态', apiMode.mode === 'backend' ? (backendReadiness?.ok ? 'ready' : '等待 /api/readiness') : 'localStorage mock'],
+            [
+              '就绪检查',
+              backendReadiness ? `${backendReadyCheckCount}/${backendReadiness.checks.length} ready` : '0/0 ready',
+            ],
             ['API Contract', backendApiContract?.schemaVersion ?? '未加载'],
             ['Endpoint Groups', backendApiContract ? `${backendApiContract.endpointGroups.length} 组` : '0 组'],
           ]}
         />
+        {backendReadiness && (
+          <div className="connector-config-meta">
+            {backendReadiness.checks.map((check) => (
+              <span key={check.name}>
+                {backendReadinessCheckLabels[check.name] ?? check.name} · {check.status}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="connector-config-meta">
           {(backendApiContract?.endpointGroups ?? []).map((group) => (
             <span key={group.group}>
               {group.group} · {group.endpoints.length}
             </span>
           ))}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader
+          icon={FileText}
+          title="审计导出"
+          detail={apiMode.mode === 'backend' ? 'backend audit/export' : 'localStorage mock'}
+        />
+        <StructuredList
+          items={[
+            ['当前来源', apiMode.mode === 'backend' ? '后端审计表' : '本地快照'],
+            ['事件数量', `${auditEvents.length} 条`],
+            ['匹配事件', `${filteredAuditEvents.length} 条`],
+            ['导出格式', 'cognitive-os.audit-export.v1 / JSON'],
+          ]}
+        />
+        <div className="settings-control-grid">
+          <label className="channel-create-field">
+            <span>Actor</span>
+            <input
+              aria-label="审计 actor 筛选"
+              onChange={(event) => setAuditActorFilter(event.target.value)}
+              placeholder="例如：Jira / 合规管理员"
+              value={auditActorFilter}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>Action</span>
+            <select
+              aria-label="审计 action 筛选"
+              onChange={(event) => setAuditActionFilter(event.target.value as AuditEvent['action'] | 'all')}
+              value={auditActionFilter}
+            >
+              <option value="all">全部 action</option>
+              {auditActionOptions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Target Type</span>
+            <select
+              aria-label="审计 targetType 筛选"
+              onChange={(event) => setAuditTargetTypeFilter(event.target.value as AuditEvent['targetType'] | 'all')}
+              value={auditTargetTypeFilter}
+            >
+              <option value="all">全部 targetType</option>
+              {auditTargetTypeOptions.map((targetType) => (
+                <option key={targetType} value={targetType}>
+                  {targetType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>From</span>
+            <input
+              aria-label="审计开始时间筛选"
+              onChange={(event) => setAuditFromFilter(event.target.value)}
+              placeholder="2026-05-25T00:00:00.000Z"
+              value={auditFromFilter}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>To</span>
+            <input
+              aria-label="审计结束时间筛选"
+              onChange={(event) => setAuditToFilter(event.target.value)}
+              placeholder="2026-05-26T00:00:00.000Z"
+              value={auditToFilter}
+            />
+          </label>
+        </div>
+        <div className="package-actions">
+          <button
+            className="secondary-action"
+            onClick={() =>
+              onAuditExport({
+                action: auditActionFilter,
+                actor: auditActorFilter,
+                from: auditFromFilter,
+                targetType: auditTargetTypeFilter,
+                to: auditToFilter,
+              })
+            }
+            type="button"
+          >
+            导出审计 JSON
+          </button>
+          {auditExportStatus && <Badge tone="positive">{auditExportStatus}</Badge>}
+        </div>
+      </div>
+
+      <div className="panel">
+        <PanelHeader icon={ShieldCheck} title="RBAC 角色绑定" detail={`${roleBindings.length} 条绑定`} />
+        <form className="rbac-binding-form" onSubmit={submitRoleBinding}>
+          <label className="channel-create-field">
+            <span>主体 ID</span>
+            <input
+              aria-label="主体 ID"
+              onChange={(event) => setRolePrincipalId(event.target.value)}
+              placeholder="例如：svc-jira-sync"
+              value={rolePrincipalId}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>主体类型</span>
+            <select
+              aria-label="主体类型"
+              onChange={(event) => setRolePrincipalType(event.target.value as EnterprisePrincipalType)}
+              value={rolePrincipalType}
+            >
+              {principalTypeOptions.map((principalType) => (
+                <option key={principalType} value={principalType}>
+                  {principalType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>角色</span>
+            <select
+              aria-label="角色"
+              onChange={(event) => setRoleValue(event.target.value as EnterpriseRole)}
+              value={roleValue}
+            >
+              {roleOptions.map((role) => (
+                <option key={role} value={role}>
+                  {enterpriseRoleDisplayNames[role]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Scope 类型</span>
+            <select
+              aria-label="Scope 类型"
+              onChange={(event) => setRoleScopeType(event.target.value as EnterpriseScope['type'])}
+              value={roleScopeType}
+            >
+              {scopeTypeOptions.map((scopeType) => (
+                <option key={scopeType} value={scopeType}>
+                  {scopeType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Scope ID</span>
+            <input
+              aria-label="Scope ID"
+              onChange={(event) => setRoleScopeId(event.target.value)}
+              placeholder={apiMode.workspaceId}
+              value={roleScopeId}
+            />
+          </label>
+          <button className="primary-action" disabled={!rolePrincipalId.trim() || !roleScopeId.trim()} type="submit">
+            创建角色绑定
+          </button>
+        </form>
+        <div className="package-actions">
+          <button className="secondary-action" onClick={onAddExternalScannerRoleBinding} type="button">
+            新增服务账号绑定
+          </button>
+        </div>
+        <div className="rbac-binding-list">
+          {roleBindings.length === 0 && (
+            <article className="artifact-row">
+              <span>暂无角色绑定。生产环境应先配置 tenant_owner / workspace_admin。</span>
+              <Badge tone="warn">empty</Badge>
+            </article>
+          )}
+          {roleBindings.map((binding) => (
+            <article className="artifact-row rbac-binding-row" key={binding.id}>
+              <div>
+                <strong>{binding.principalId}</strong>
+                <span>
+                  {binding.principalType} · {binding.scope.type}:{binding.scope.id}
+                </span>
+              </div>
+              <div className="row-badges">
+                <Badge tone={binding.role === 'external_service' ? 'positive' : 'neutral'}>{binding.role}</Badge>
+                <Badge tone={(binding.status ?? 'active') === 'active' ? 'positive' : 'neutral'}>
+                  {binding.status ?? 'active'}
+                </Badge>
+              </div>
+              <div className="permission-chip-row" aria-label={`${binding.principalId} 绑定权限`}>
+                {(binding.allowedActions ?? []).map((action) => (
+                  <span className="allowed" key={action}>
+                    {action}
+                  </span>
+                ))}
+                {binding.allowedActions?.length ? null : <span>继承角色默认权限</span>}
+              </div>
+              <div className="package-actions">
+                <button
+                  aria-label={
+                    (binding.status ?? 'active') === 'active'
+                      ? `禁用 ${binding.principalId} 角色绑定`
+                      : `恢复 ${binding.principalId} 角色绑定`
+                  }
+                  className="secondary-action"
+                  onClick={() =>
+                    onToggleRoleBindingStatus(binding.id, (binding.status ?? 'active') === 'active' ? 'disabled' : 'active')
+                  }
+                  type="button"
+                >
+                  {(binding.status ?? 'active') === 'active' ? '禁用' : '恢复'}
+                </button>
+                <button
+                  aria-label={`删除 ${binding.principalId} 角色绑定`}
+                  className="ghost-action"
+                  onClick={() => onDeleteRoleBinding(binding.id)}
+                  type="button"
+                >
+                  删除
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Bot} title="AI Agent 模型配置" detail={`${agentModelProviderSummary.hostedCount} 个远程厂商 · ${agentModelProviderSummary.localCount} 个本地运行时`} />
+        <div className="agent-model-summary">
+          <span>OpenAI-compatible {agentModelProviderSummary.openAiCompatibleCount}</span>
+          <span>密钥只保存 secret ref，不在前端明文保存</span>
+          <span>敏感材料默认可切到本地模型</span>
+        </div>
+        <div className="agent-model-route-grid">
+          {agentModelRoutes.map((route) => {
+            const provider = agentModelProviderById.get(route.providerId) ?? agentModelProviders[0];
+            const fallbackProvider = route.fallbackProviderId
+              ? agentModelProviderById.get(route.fallbackProviderId)
+              : undefined;
+            const credential = agentModelCredentialByProviderId.get(route.providerId);
+            const dryRun = agentModelDryRunResults[route.id];
+
+            return (
+              <article className="agent-model-route-card" key={route.agentWorkload}>
+                <div className="agent-model-route-head">
+                  <div>
+                    <strong>{route.label}</strong>
+                    <span>{route.agentWorkload}</span>
+                  </div>
+                  <Badge tone={provider.kind === 'local' ? 'accent' : 'positive'}>
+                    {provider.kind === 'local' ? 'local' : 'hosted'}
+                  </Badge>
+                </div>
+                <div className="agent-model-controls">
+                  <label>
+                    <span>模型厂商</span>
+                    <select
+                      aria-label={`${route.label}模型厂商`}
+                      onChange={(event) => updateAgentModelRoute(route, event.target.value)}
+                      value={route.providerId}
+                    >
+                      <optgroup label="远程托管">
+                        {agentModelProviders
+                          .filter((item) => item.kind === 'hosted')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.displayName}
+                            </option>
+                          ))}
+                      </optgroup>
+                      <optgroup label="本地 / 开源运行时">
+                        {agentModelProviders
+                          .filter((item) => item.kind === 'local')
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.displayName}
+                            </option>
+                          ))}
+                      </optgroup>
+                    </select>
+                  </label>
+                  <label>
+                    <span>默认模型</span>
+                    <select
+                      aria-label={`${route.label}默认模型`}
+                      onChange={(event) => updateAgentModelRouteModel(route, event.target.value)}
+                      value={route.model}
+                    >
+                      {provider.defaultModels.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <StructuredList
+                  items={[
+                    ['协议', provider.protocol],
+                    ['Base URL', provider.defaultBaseUrl],
+                    ['Credential', credential?.secretRef ?? route.credentialRef],
+                    ['Credential 状态', credential?.status ?? 'missing'],
+                    ['Fallback', fallbackProvider ? `${fallbackProvider.displayName} · ${route.fallbackModel}` : '无，保留本地私有'],
+                    ['敏感审批', route.policy.requiresApprovalForSensitiveData ? '需要审批' : '本地私有免外发'],
+                    ['外发数据', route.policy.allowExternalData ? '允许，遵守权限与审批' : '禁止外发'],
+                    ['最近测试', dryRun ? `${dryRun.status} · ${dryRun.checkedAt}` : '未测试'],
+                  ]}
+                />
+                <p className="agent-model-note">{provider.deploymentNote}</p>
+                {dryRun?.errorMessage && <p className="notice-text">{dryRun.errorMessage}</p>}
+                <div className="package-actions">
+                  <button className="secondary-action" onClick={() => onAgentModelRouteDryRun(route.id)} type="button">
+                    测试路由
+                  </button>
+                  {dryRun && <Badge tone={dryRun.status === 'ready' ? 'positive' : dryRun.status === 'failed' ? 'warn' : 'neutral'}>{dryRun.status}</Badge>}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
 
@@ -7429,6 +10063,33 @@ function SettingsView({
             <strong>跨频道引用</strong>
             <span>允许 AI 发现关联，但推荐内容必须符合权限并经过当前频道管理员确认。</span>
           </article>
+        </div>
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={ShieldCheck}
+          title="企业权限矩阵"
+          detail={`${enterprisePermissionMatrix.length} 个角色 · 后端授权事实来源`}
+        />
+        <div className="enterprise-permission-grid">
+          {enterprisePermissionMatrix.map((entry) => (
+            <article className="enterprise-permission-card" key={entry.role}>
+              <div className="enterprise-permission-head">
+                <strong>{entry.role}</strong>
+                <Badge tone={entry.actions.includes('rbac.manage') ? 'warn' : 'neutral'}>
+                  {entry.actions.length} actions
+                </Badge>
+              </div>
+              <div className="permission-chip-row" aria-label={`${entry.role} 权限动作`}>
+                {entry.actions.map((action) => (
+                  <span className="allowed" key={action}>
+                    {action}
+                  </span>
+                ))}
+              </div>
+            </article>
+          ))}
         </div>
       </div>
     </section>
@@ -7701,11 +10362,15 @@ function ChannelManagementView({
   );
 }
 
+const workflowPayloadString = (value: unknown) =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
 function ConnectorJobsView({
   apiMode,
   agentRoleTemplates,
   agentRuntimeRuns,
   agentTraceProjection,
+  auditEvents,
   backendResourceCatalog,
   backendWorkerCycles,
   configs,
@@ -7717,18 +10382,21 @@ function ConnectorJobsView({
   records,
   statusFilter,
   summary,
+  connectorWorkerRuns,
   workflowOutboxItems,
   workflowOutboxSummary,
   workflowOutboxWorkerRuns,
   onDecideGovernanceApproval,
   onFailJob,
   onMarkConfigured,
+  onOpenProjectReview,
   onOpenPipeline,
   onOutboxTransition,
   onRetryJob,
   onRunBackendWorkerCycle,
   onRunJob,
   onRunOutboxWorkerBatch,
+  onResolveExternalSourcePolicy,
   onSetMode,
   onStatusFilterChange,
   onToggleEnabled,
@@ -7737,8 +10405,10 @@ function ConnectorJobsView({
   agentRoleTemplates: AgentRoleTemplate[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraceProjection: AgentTraceProjection;
+  auditEvents: AuditEvent[];
   backendResourceCatalog: BackendResourceDescriptor[];
   backendWorkerCycles: BackendWorkerCycleRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   definitions: ProjectManagementConnectorDefinition[];
   externalScannerOperations: ExternalScannerOperationsOverview;
@@ -7758,12 +10428,14 @@ function ConnectorJobsView({
   ) => void;
   onFailJob: (jobKey: string) => void;
   onMarkConfigured: (targetSystem: ProjectManagementTargetSystem) => void;
+  onOpenProjectReview: (ideaId: string) => void;
   onOpenPipeline: () => void;
   onOutboxTransition: (itemId: string, transition: WorkflowOutboxTransition, errorMessage?: string) => void;
   onRetryJob: (jobKey: string) => void;
   onRunBackendWorkerCycle: () => void;
   onRunJob: (jobKey: string) => void;
   onRunOutboxWorkerBatch: () => void;
+  onResolveExternalSourcePolicy: (sourceId: string, decision: 'approve' | 'keep_blocked') => void;
   onSetMode: (targetSystem: ProjectManagementTargetSystem, mode: ProjectManagementConnectorConfig['mode']) => void;
   onStatusFilterChange: (status: ProjectManagementConnectorJobStatus | 'all') => void;
   onToggleEnabled: (targetSystem: ProjectManagementTargetSystem) => void;
@@ -7792,6 +10464,28 @@ function ConnectorJobsView({
       ? selectedApprovalPayload.requestPayload
       : selectedApprovalPayload;
   const selectedApprovalIsClosed = Boolean(selectedApprovalHistory);
+  const selectedApprovalOntologyRefs = Array.isArray(selectedApprovalPayload.ontologyRefs)
+    ? selectedApprovalPayload.ontologyRefs.filter((ref): ref is string => typeof ref === 'string')
+    : [];
+  const selectedApprovalSourceRefs = Array.isArray(selectedApprovalPayload.sourceRefs)
+    ? selectedApprovalPayload.sourceRefs.filter((ref): ref is string => typeof ref === 'string')
+    : [];
+  const selectedApprovalSignalId =
+    typeof selectedApprovalPayload.signalId === 'string' ? selectedApprovalPayload.signalId : undefined;
+  const selectedApprovalOpportunityId =
+    typeof selectedApprovalPayload.opportunityId === 'string' ? selectedApprovalPayload.opportunityId : undefined;
+  const selectedApprovalKnowledgeBaseRef =
+    typeof selectedApprovalPayload.knowledgeBaseRef === 'string' ? selectedApprovalPayload.knowledgeBaseRef : undefined;
+  const externalSourceGovernanceAuditEvents = auditEvents
+    .filter((event) =>
+      [
+        'external_source.policy_approved',
+        'external_source.policy_blocked',
+        'external_scanner.source_blocked',
+        'external_scanner.legal_review_required',
+      ].includes(event.action),
+    )
+    .slice(0, 6);
 
   const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
     setSelectedApprovalId(approvalId);
@@ -7873,6 +10567,98 @@ function ConnectorJobsView({
             <span>最近 Cycle</span>
             <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
           </div>
+          <div>
+            <span>Outbox 队列深度</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.queueDepth}</strong>
+          </div>
+          <div>
+            <span>最新 Worker</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.latestWorkerId ?? '无'}</strong>
+          </div>
+          <div>
+            <span>Worker 心跳</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.latestHeartbeatAt ?? '无'}</strong>
+          </div>
+          <div>
+            <span>过期 Worker</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.staleWorkerCount}</strong>
+          </div>
+          <div>
+            <span>活跃 Lease</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.activeLeaseCount}</strong>
+          </div>
+          <div>
+            <span>Outbox 异常批次</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.failedRunCount}</strong>
+          </div>
+          <div>
+            <span>本轮重试安排</span>
+            <strong>{operationsOverview.workflowWorkerDeployment.retryScheduledCount}</strong>
+          </div>
+          <div>
+            <span>Connector Worker</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.latestWorkerId ?? '无'}</strong>
+          </div>
+          <div>
+            <span>Connector Lease</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.activeLeaseCount}</strong>
+          </div>
+          <div>
+            <span>Connector 异常批次</span>
+            <strong>{operationsOverview.connectorWorkerDeployment.failedRunCount}</strong>
+          </div>
+        </div>
+        <div className="connector-job-summary worker-summary validation-action-summary">
+          <div>
+            <span>验证实验行动</span>
+            <strong>总数 {operationsOverview.validationExperimentSummary.total}</strong>
+          </div>
+          <div>
+            <span>待处理</span>
+            <strong>待处理 {operationsOverview.validationExperimentSummary.suggested}</strong>
+          </div>
+          <div>
+            <span>待审批</span>
+            <strong>{operationsOverview.validationExperimentSummary.needsHuman}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{operationsOverview.validationExperimentSummary.running}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>阻塞 {operationsOverview.validationExperimentSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>{operationsOverview.validationExperimentSummary.completed}</strong>
+          </div>
+        </div>
+        <div className="connector-job-summary worker-summary validation-action-summary">
+          <div>
+            <span>Playbook 调研行动</span>
+            <strong>调研总数 {operationsOverview.researchPlaybookTaskSummary.total}</strong>
+          </div>
+          <div>
+            <span>调研待处理</span>
+            <strong>调研待处理 {operationsOverview.researchPlaybookTaskSummary.suggested}</strong>
+          </div>
+          <div>
+            <span>待审批</span>
+            <strong>{operationsOverview.researchPlaybookTaskSummary.needsHuman}</strong>
+          </div>
+          <div>
+            <span>运行中</span>
+            <strong>{operationsOverview.researchPlaybookTaskSummary.running}</strong>
+          </div>
+          <div>
+            <span>阻塞</span>
+            <strong>阻塞 {operationsOverview.researchPlaybookTaskSummary.blocked}</strong>
+          </div>
+          <div>
+            <span>完成</span>
+            <strong>调研完成 {operationsOverview.researchPlaybookTaskSummary.completed}</strong>
+          </div>
         </div>
       </div>
 
@@ -7920,6 +10706,14 @@ function ConnectorJobsView({
             <span>待派发</span>
             <strong>{externalScannerOperations.pendingJobCount}</strong>
           </div>
+          <div>
+            <span>合规阻断</span>
+            <strong>{externalScannerOperations.blockedSourceCount}</strong>
+          </div>
+          <div>
+            <span>需法务复核</span>
+            <strong>{externalScannerOperations.legalReviewSourceCount}</strong>
+          </div>
         </div>
         <div className="failure-signal-list">
           {externalScannerOperations.recommendedActions.map((action) => (
@@ -7929,6 +10723,51 @@ function ConnectorJobsView({
             </article>
           ))}
         </div>
+        {externalScannerOperations.governanceSources.length > 0 && (
+          <div className="scanner-governance-queue">
+            <div className="subsection-heading">
+              <h3>合规治理队列</h3>
+              <span>批准后才允许进入独立扫描服务执行，阻断源保留审计线索。</span>
+            </div>
+            <div className="failure-signal-list">
+              {externalScannerOperations.governanceSources.map((source) => {
+                const sourcePolicyGate = source.sourcePolicyGate ?? 'approved';
+                const isBlocked = sourcePolicyGate === 'blocked' || source.robotsStatus === 'disallowed';
+                const isApproved = sourcePolicyGate === 'approved' && source.enabled;
+
+                return (
+                  <article className="artifact-row scanner-governance-row" key={source.id}>
+                    <div>
+                      <strong>{source.name}</strong>
+                      <span>{source.name} · {sourcePolicyGate} · {source.enabled ? 'enabled' : 'disabled'}</span>
+                      <small>{source.sourcePolicyReason ?? source.robotsStatus ?? '等待合规确认'}</small>
+                    </div>
+                    <div className="package-actions">
+                      <button
+                        aria-label={`批准 ${source.name} 扫描`}
+                        className="secondary-action"
+                        disabled={isApproved}
+                        onClick={() => onResolveExternalSourcePolicy(source.id, 'approve')}
+                        type="button"
+                      >
+                        批准扫描
+                      </button>
+                      <button
+                        aria-label={`保持 ${source.name} 阻断`}
+                        className="ghost-action"
+                        disabled={isBlocked && !source.enabled}
+                        onClick={() => onResolveExternalSourcePolicy(source.id, 'keep_blocked')}
+                        type="button"
+                      >
+                        保持阻断
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {externalScannerOperations.staleSources.length > 0 && (
           <div className="connector-config-meta">
             {externalScannerOperations.staleSources.slice(0, 4).map((source) => (
@@ -7936,6 +10775,27 @@ function ConnectorJobsView({
                 {source.name} · {source.cadence} · {source.lastScannedAt ?? '未扫描'}
               </span>
             ))}
+          </div>
+        )}
+        {externalSourceGovernanceAuditEvents.length > 0 && (
+          <div className="scanner-governance-audit">
+            <div className="subsection-heading">
+              <h3>最近治理记录</h3>
+              <span>合规批准、阻断和 blocked 入队拦截都会写入审计。</span>
+            </div>
+            <div className="failure-signal-list">
+              {externalSourceGovernanceAuditEvents.map((event) => (
+                <article className="artifact-row" key={event.id}>
+                  <div>
+                    <strong>{event.action}</strong>
+                    <span>{event.summary}</span>
+                  </div>
+                  <Badge tone={event.action === 'external_source.policy_approved' ? 'positive' : 'warn'}>
+                    {event.actor}
+                  </Badge>
+                </article>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -7966,6 +10826,108 @@ function ConnectorJobsView({
                     <span>完成 {cycle.completedAt}</span>
                     <span>范围 {cycle.workspaceResults.map((item) => item.workspaceId).join(' / ') || '无'}</span>
                   </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader
+          icon={PackageCheck}
+          title="项目状态回写"
+          detail={`${operationsOverview.projectStatusSummary.callbacksReceived} 次回写`}
+        />
+        <div className="connector-job-summary">
+          <div>
+            <span>已同步项目</span>
+            <strong>{operationsOverview.projectStatusSummary.syncedProjects}</strong>
+          </div>
+          <div>
+            <span>复盘就绪</span>
+            <strong>{operationsOverview.projectStatusSummary.readyForReview}</strong>
+          </div>
+          <div>
+            <span>阻塞/失败</span>
+            <strong>{operationsOverview.projectStatusSummary.blockedOrFailed}</strong>
+          </div>
+          <div>
+            <span>等待回写</span>
+            <strong>{operationsOverview.projectStatusSummary.waitingForCallback}</strong>
+          </div>
+          <div>
+            <span>回写超时</span>
+            <strong>{operationsOverview.projectStatusSummary.callbackOverdue}</strong>
+          </div>
+          <div>
+            <span>工单完成</span>
+            <strong>
+              {operationsOverview.projectStatusSummary.completedWorkOrders}/
+              {operationsOverview.projectStatusSummary.totalWorkOrders}
+            </strong>
+          </div>
+          <div>
+            <span>文档同步</span>
+            <strong>{operationsOverview.projectStatusSummary.documentSyncRate}%</strong>
+          </div>
+          <div>
+            <span>最近回写</span>
+            <strong>{operationsOverview.projectStatusSummary.latestCallbackAt ?? '暂无'}</strong>
+          </div>
+          <div>
+            <span>轮询运行</span>
+            <strong>{operationsOverview.projectStatusSummary.pollingRuns}</strong>
+          </div>
+          <div>
+            <span>轮询失败</span>
+            <strong>{operationsOverview.projectStatusSummary.pollingFailures}</strong>
+          </div>
+          <div>
+            <span>最近轮询</span>
+            <strong>{operationsOverview.projectStatusSummary.latestPollingRunAt ?? '暂无'}</strong>
+          </div>
+        </div>
+        <div className="connector-job-meta">
+          <span>来源 Plane / Jira / 飞书 callback / Jira polling</span>
+          <span>就绪口径 外部项目 + 工单 + 文档</span>
+          <span>处理角色 项目交接管理员</span>
+        </div>
+        {operationsOverview.projectStatusProjects.length === 0 ? (
+          <p className="body-copy">暂无项目状态明细。外部项目完成同步或收到 callback 后会显示项目、工单、文档和下一步动作。</p>
+        ) : (
+          <div className="worker-cycle-list">
+            {operationsOverview.projectStatusProjects.map((project) => (
+              <article className="connector-job-row" key={project.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{project.externalProjectId ?? project.id}</h3>
+                      <p>
+                        {project.targetSystem} · {project.latestCallbackAt ?? '等待回写'}
+                      </p>
+                    </div>
+                    <Badge tone={projectStatusReadinessTone[project.readiness]}>{project.readiness}</Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>状态 {project.status}</span>
+                    <span>
+                      工单 {project.completedWorkOrders}/{project.totalWorkOrders}
+                    </span>
+                    <span>文档 {project.documentSyncRate}%</span>
+                    <span>{project.nextAction}</span>
+                    {project.blockedReason && <span>原因 {project.blockedReason}</span>}
+                  </div>
+                </div>
+                <div className="workflow-actions connector-job-actions">
+                  <button
+                    className="secondary-action"
+                    disabled={!project.ideaId}
+                    onClick={() => project.ideaId && onOpenProjectReview(project.ideaId)}
+                    type="button"
+                  >
+                    打开复盘
+                  </button>
                 </div>
               </article>
             ))}
@@ -8070,11 +11032,13 @@ function ConnectorJobsView({
                       <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
                       <span>输入 {run.inputRefs.length}</span>
                       <span>输出 {run.outputRefs.length}</span>
+                      {(run.researchArtifacts?.length ?? 0) > 0 && <span>产物 {run.researchArtifacts?.length}</span>}
                       <span>工具 {trace?.toolCalls.length ?? 0}</span>
                       <span>风险 {run.riskLevel}</span>
                       <span>审批 {trace?.policy.requiresApproval ? '需要' : run.approvalStatus}</span>
                       <span>{trace?.handoffMetadata.nextAction ?? '等待下一步'}</span>
                     </div>
+                    {run.outputSummary && <p className="body-copy compact">{run.outputSummary}</p>}
                   </div>
                 </article>
               );
@@ -8140,6 +11104,15 @@ function ConnectorJobsView({
                       <span>{entry.idempotencyKey}</span>
                     )}
                   </div>
+                  {entry.affectedResources.length > 0 && (
+                    <div className="resource-ref-list" aria-label="受影响资源">
+                      {entry.affectedResources.map((resourceRef) => (
+                        <span className="source-ref-chip" key={resourceRef}>
+                          {resourceRef}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </article>
             ))}
@@ -8332,6 +11305,10 @@ function ConnectorJobsView({
             <strong>{summary.blocked}</strong>
           </div>
           <div>
+            <span>死信</span>
+            <strong>{summary.deadLetter}</strong>
+          </div>
+          <div>
             <span>下次重试</span>
             <strong>{summary.nextRetryAt ?? '无'}</strong>
           </div>
@@ -8388,7 +11365,12 @@ function ConnectorJobsView({
           <p className="body-copy">暂无待执行自动化意图。批准知识素材、立项或生产工单后会进入这里。</p>
         ) : (
           <div className="connector-job-list">
-            {workflowOutboxItems.map((item) => (
+            {workflowOutboxItems.map((item) => {
+              const researchTaskId = workflowPayloadString(item.payload.researchTaskId);
+              const playbookId = workflowPayloadString(item.payload.playbookId);
+              const skillId = workflowPayloadString(item.payload.skillId);
+
+              return (
               <article className="connector-job-row" key={item.id}>
                 <div className="connector-job-main">
                   <div className="connector-job-heading">
@@ -8410,6 +11392,9 @@ function ConnectorJobsView({
                     <span>下次重试 {item.nextAttemptAt ?? '无'}</span>
                     <span>死信时间 {item.deadLetteredAt ?? '无'}</span>
                     <span>阻塞原因 {item.blockedReason?.message ?? item.lastErrorMessage ?? '无'}</span>
+                    {researchTaskId && <span>调研任务 {researchTaskId}</span>}
+                    {playbookId && <span>Playbook {playbookId}</span>}
+                    {skillId && <span>技能 {skillId}</span>}
                   </div>
                 </div>
                 <div className="workflow-actions connector-job-actions">
@@ -8447,7 +11432,8 @@ function ConnectorJobsView({
                   </button>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -8471,10 +11457,17 @@ function ConnectorJobsView({
                     </Badge>
                   </div>
                   <div className="connector-job-meta">
+                    <span>Claim {run.claimedCount ?? run.processedCount}</span>
                     <span>处理 {run.processedCount}</span>
                     <span>成功 {run.succeededCount}</span>
                     <span>失败 {run.failedCount}</span>
                     <span>阻塞 {run.blockedCount}</span>
+                    <span>死信 {run.deadLetterCount ?? 0}</span>
+                    <span>重试安排 {run.retryScheduledCount ?? 0}</span>
+                    <span>Worker {run.workerId ?? run.triggeredBy}</span>
+                    <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
+                    <span>Lease {run.leaseExpiresAt ?? '无'}</span>
+                    <span>队列 {run.queueDepthAtStart ?? 0} → {run.queueDepthAtEnd ?? 0}</span>
                     <span>完成 {run.completedAt}</span>
                   </div>
                   <div className="connector-job-list">
@@ -8495,6 +11488,52 @@ function ConnectorJobsView({
                           {event.eventType} · {event.message}
                         </span>
                         <Badge>{event.actor}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="panel wide">
+        <PanelHeader icon={Network} title="Connector Worker 运行记录" detail={`${connectorWorkerRuns.length} 个批次`} />
+        {connectorWorkerRuns.length === 0 ? (
+          <p className="body-copy">暂无 connector worker 批次记录。运行 Postgres connector worker 后会在这里保留项目管理连接器的批次回执。</p>
+        ) : (
+          <div className="connector-job-list">
+            {connectorWorkerRuns.slice(0, 4).map((run) => (
+              <article className="connector-job-row" key={run.id}>
+                <div className="connector-job-main">
+                  <div className="connector-job-heading">
+                    <div>
+                      <h3>{run.id}</h3>
+                      <p>{run.workerId} · {run.startedAt}</p>
+                    </div>
+                    <Badge tone={run.status === 'completed' ? 'positive' : run.status === 'idle' ? 'neutral' : 'warn'}>
+                      {run.status}
+                    </Badge>
+                  </div>
+                  <div className="connector-job-meta">
+                    <span>Claim {run.claimedCount}</span>
+                    <span>处理 {run.processedCount}</span>
+                    <span>成功 {run.succeededCount}</span>
+                    <span>失败 {run.failedCount}</span>
+                    <span>阻塞 {run.blockedCount}</span>
+                    <span>死信 {run.deadLetterCount}</span>
+                    <span>心跳 {run.heartbeatAt ?? run.completedAt}</span>
+                    <span>Lease {run.leaseExpiresAt ?? '无'}</span>
+                  </div>
+                  <div className="connector-job-list">
+                    {run.jobResults.slice(0, 5).map((item) => (
+                      <div className="artifact-row" key={`${run.id}-${item.jobId}`}>
+                        <span>
+                          {item.targetSystem} · {item.requestId}
+                          {item.errorCode ? ` · ${item.errorCode}` : ''}
+                        </span>
+                        <Badge tone={item.status === 'succeeded' ? 'positive' : item.status === 'queued' || item.status === 'running' ? 'accent' : 'warn'}>{item.status}</Badge>
                       </div>
                     ))}
                   </div>
@@ -8702,6 +11741,21 @@ function ConnectorJobsView({
           </section>
         )}
 
+        {selectedApproval.sourceType === 'KnowledgeInteractionRecord' && (
+          <section className="rail-section">
+            <h2>知识回调上下文</h2>
+            <StructuredList
+              items={[
+                ['知识库引用', selectedApprovalKnowledgeBaseRef ?? 'Knowledge OS'],
+                ['关联机会', selectedApprovalOpportunityId ?? '未绑定'],
+                ['生成信号', selectedApprovalSignalId ?? '未生成'],
+                ['本体引用', selectedApprovalOntologyRefs.join('、') || '无'],
+                ['来源引用', selectedApprovalSourceRefs.join('、') || '无'],
+              ]}
+            />
+          </section>
+        )}
+
         {!selectedApprovalIsClosed && (
           <section className="rail-section">
             <h2>{approvalReviewMode === 'reject' ? '拒绝审批' : '审批处理'}</h2>
@@ -8839,13 +11893,30 @@ function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquare
   );
 }
 
-function ChannelMessageBubble({ message, onOpenSummary }: { message: ChannelMessage; onOpenSummary: () => void }) {
+function ChannelMessageBubble({
+  isSignalMarked = false,
+  message,
+  onMarkSignal,
+  onOpenSummary,
+  onReply,
+}: {
+  isSignalMarked?: boolean;
+  message: ChannelMessage;
+  onMarkSignal?: () => void;
+  onOpenSummary: () => void;
+  onReply?: () => void;
+}) {
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const hasActions = canOpenSummary || Boolean(onMarkSignal) || Boolean(onReply);
 
   return (
-    <article className={message.authorKind === 'ai' ? 'message ai' : 'message'}>
+    <article
+      aria-label={`频道消息：${message.content}`}
+      className={message.authorKind === 'ai' ? 'message ai' : 'message'}
+      role="article"
+    >
       <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
       <div className="message-body">
         <div className="message-meta">
@@ -8853,12 +11924,48 @@ function ChannelMessageBubble({ message, onOpenSummary }: { message: ChannelMess
           <span>{message.authorRole} · {timeLabel}</span>
           {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
         </div>
+        {message.replyToMessageId && (
+          <div className="message-reply-preview" aria-label="引用消息">
+            <strong>引用 {message.replyToAuthorName ?? '原消息'}</strong>
+            {message.replyToContentPreview && <span>{message.replyToContentPreview}</span>}
+          </div>
+        )}
+        {message.sharedPost && (
+          <div className="message-shared-post" aria-label="分享帖子">
+            <div>
+              <Badge tone="accent">{message.sharedPost.sourceLabel ?? '分享'}</Badge>
+              <strong>{message.sharedPost.title}</strong>
+            </div>
+            {message.sharedPost.url && (
+              <a href={message.sharedPost.url} rel="noreferrer" target="_blank">
+                {message.sharedPost.url}
+              </a>
+            )}
+          </div>
+        )}
         <p>{message.content}</p>
-        {canOpenSummary && (
+        {hasActions && (
           <div className="message-actions">
-            <button className="ghost-action" onClick={onOpenSummary} type="button">
-              打开每日洞察
-            </button>
+            {canOpenSummary && (
+              <button className="ghost-action" onClick={onOpenSummary} type="button">
+                打开每日洞察
+              </button>
+            )}
+            {onReply && (
+              <button className="ghost-action" onClick={onReply} type="button">
+                引用
+              </button>
+            )}
+            {onMarkSignal && (
+              <button
+                className={isSignalMarked ? 'ghost-action extracted' : 'ghost-action'}
+                disabled={isSignalMarked}
+                onClick={onMarkSignal}
+                type="button"
+              >
+                {isSignalMarked ? '已标记信号' : '标记为信号'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -8879,22 +11986,46 @@ function StructuredList({ items }: { items: Array<[string, string]> }) {
   );
 }
 
-function DiffRows({ compact = false, diffs }: { compact?: boolean; diffs: CognitiveDiff[] }) {
+function DiffRows({
+  compact = false,
+  diffs,
+  onPromoteAction,
+  promotedActionIds = new Set<string>(),
+}: {
+  compact?: boolean;
+  diffs: CognitiveDiff[];
+  onPromoteAction?: (diffId: string) => void;
+  promotedActionIds?: Set<string>;
+}) {
   return (
     <div className={compact ? 'data-list compact-list' : 'data-list'}>
-      {diffs.map((diff) => (
-        <article className="data-row" key={diff.id}>
-          <div>
-            <Badge tone="accent">{diff.type}</Badge>
-            <h3>{diff.title}</h3>
-            <p>{diff.suggestedAction}</p>
-          </div>
-          <div className="confidence">
-            <strong>{Math.round(diff.confidence * 100)}%</strong>
-            <span>{diff.evidenceCount} 证据</span>
-          </div>
-        </article>
-      ))}
+      {diffs.map((diff) => {
+        const promoted = promotedActionIds.has(`action-${diff.id}`);
+
+        return (
+          <article className="data-row" key={diff.id}>
+            <div>
+              <Badge tone="accent">{diff.type}</Badge>
+              <h3>{diff.title}</h3>
+              <p>{diff.suggestedAction}</p>
+            </div>
+            <div className="confidence">
+              <strong>{Math.round(diff.confidence * 100)}%</strong>
+              <span>{diff.evidenceCount} 证据</span>
+              {onPromoteAction && (
+                <button
+                  className="secondary-action"
+                  disabled={promoted}
+                  onClick={() => onPromoteAction(diff.id)}
+                  type="button"
+                >
+                  {promoted ? '已进入行动队列' : '转入行动队列'}
+                </button>
+              )}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

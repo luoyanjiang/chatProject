@@ -53,7 +53,7 @@ export interface HypothesisLedgerViewModel {
 export interface EvidenceGraphNode {
   id: string;
   label: string;
-  type: 'evidence' | 'hypothesis' | 'knowledge' | 'risk' | 'metric';
+  type: 'evidence' | 'counter_evidence' | 'hypothesis' | 'knowledge' | 'risk' | 'metric';
 }
 
 export interface EvidenceGraphViewModel extends EvidenceGraph {
@@ -113,6 +113,7 @@ const average = (values: number[]) => {
 };
 
 const clampScore = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+const getCounterEvidence = (idea: IdeaRecord) => idea.counterEvidence ?? [];
 
 const assumptionStatusToHypothesisStatus: Record<IdeaRecord['assumptions'][number]['status'], HypothesisStatus> = {
   contradicted: 'contradicted',
@@ -128,8 +129,15 @@ const buildMaturityAssessment = (
   researchDossier: IdeaResearchDossier,
 ): IdeaMaturityAssessment => {
   const readiness = calculateReadinessScore(idea);
+  const counterEvidence = getCounterEvidence(idea);
   const problemClarity = clampScore(50 + idea.evidence.length * 12 + idea.relatedTopicIds.length * 8);
-  const counterEvidenceCoverage = clampScore(idea.risks.length > 0 ? 72 + idea.risks.length * 4 : 42);
+  const counterEvidenceCoverage = clampScore(
+    counterEvidence.length > 0
+      ? 72 + counterEvidence.length * 6 + idea.risks.length * 2
+      : idea.risks.length > 0
+        ? 60 + idea.risks.length * 4
+        : 42,
+  );
   const experimentFeasibility = clampScore(
     researchDossier.suggestedExperiments.length > 0 ? 72 + researchDossier.suggestedExperiments.length * 5 : 45,
   );
@@ -160,7 +168,10 @@ const buildMaturityAssessment = (
       key: 'counter_evidence_coverage',
       label: '反证覆盖',
       score: counterEvidenceCoverage,
-      rationale: idea.risks.length > 0 ? `已登记 ${idea.risks.length} 个风险作为反证入口。` : '缺少明确反证或风险入口。',
+      rationale:
+        counterEvidence.length > 0 || idea.risks.length > 0
+          ? `已登记 ${counterEvidence.length} 条反证与 ${idea.risks.length} 个风险入口。`
+          : '缺少明确反证或风险入口。',
     },
     {
       key: 'experiment_feasibility',
@@ -184,7 +195,9 @@ const buildMaturityAssessment = (
 
 const buildHypothesisLedger = (idea: IdeaRecord, now: string): HypothesisLedgerViewModel => {
   const evidenceRefs = idea.evidence.map((evidence) => evidence.id);
+  const counterEvidenceRefs = getCounterEvidence(idea).map((counterEvidence) => `counter_evidence:${counterEvidence.id}`);
   const riskRefs = idea.risks.map((_, index) => `risk:${idea.id}:${index + 1}`);
+  const contradictionRefs = [...counterEvidenceRefs, ...riskRefs];
   const hypotheses = idea.assumptions.map((assumption) => {
     const status = assumptionStatusToHypothesisStatus[assumption.status];
     const supported = status === 'supported' || status === 'validated';
@@ -201,11 +214,13 @@ const buildHypothesisLedger = (idea: IdeaRecord, now: string): HypothesisLedgerV
       ownerRole: idea.ownerName,
       createdAt: now,
       updatedAt: now,
-      counterEvidenceRefs: contradicted || unresolved ? riskRefs : [],
+      counterEvidenceRefs: contradicted || unresolved ? contradictionRefs : counterEvidenceRefs,
       reactionSummary: {
         support: supported ? Math.max(1, idea.evidence.length) : 0,
         questions: unresolved ? Math.max(1, idea.risks.length) : 0,
-        counterEvidence: contradicted ? Math.max(1, idea.risks.length) : idea.risks.length,
+        counterEvidence: contradicted
+          ? Math.max(1, contradictionRefs.length)
+          : contradictionRefs.length,
       },
     };
   });
@@ -230,6 +245,11 @@ const buildEvidenceGraph = (
     id: `evidence:${evidence.id}`,
     label: evidence.label,
     type: 'evidence' as const,
+  }));
+  const counterEvidenceNodes = getCounterEvidence(idea).map((counterEvidence) => ({
+    id: `counter_evidence:${counterEvidence.id}`,
+    label: counterEvidence.label,
+    type: 'counter_evidence' as const,
   }));
   const hypothesisNodes = hypotheses.map((hypothesis) => ({
     id: `hypothesis:${hypothesis.id}`,
@@ -264,7 +284,7 @@ const buildEvidenceGraph = (
       confidence: 0.58,
     })),
   );
-  const nodes = [...evidenceNodes, ...hypothesisNodes, ...knowledgeNodes, ...riskNodes];
+  const nodes = [...evidenceNodes, ...counterEvidenceNodes, ...hypothesisNodes, ...knowledgeNodes, ...riskNodes];
 
   return {
     id: `evidence-graph-${idea.id}`,

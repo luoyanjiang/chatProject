@@ -37,6 +37,7 @@ describe('workspace navigation model', () => {
       'Idea 池',
       '立项包',
       '项目交接',
+      '生产工单',
       '复盘学习',
       '知识资产',
       '频道治理',
@@ -48,6 +49,7 @@ describe('workspace navigation model', () => {
       'ideas',
       'package',
       'pipeline',
+      'workOrders',
       'review',
       'knowledge',
       'channels',
@@ -55,6 +57,7 @@ describe('workspace navigation model', () => {
 
     expect(resolveWorkspaceViewForChannelTab('package')).toBe('package');
     expect(resolveWorkspaceViewForChannelTab('handoff')).toBe('pipeline');
+    expect(resolveWorkspaceViewForChannelTab('workOrders')).toBe('workOrders');
   });
 
   it('maps legacy channel views and smart links into the channel workspace tab strip', () => {
@@ -63,6 +66,7 @@ describe('workspace navigation model', () => {
     expect(isChannelWorkspaceView('knowledge')).toBe(false);
     expect(resolveChannelTabFromView('package')).toBe('package');
     expect(resolveChannelTabFromView('pipeline')).toBe('handoff');
+    expect(resolveChannelTabFromView('workOrders')).toBe('workOrders');
     expect(resolveChannelTabFromSmartLink('governance')).toBe('governance');
     expect(resolveSmartLinkForChannelTab('ideas')).toBeUndefined();
     expect(resolveSmartLinkForChannelTab('knowledge')).toBe('knowledge');

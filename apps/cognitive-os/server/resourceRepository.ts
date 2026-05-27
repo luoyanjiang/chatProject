@@ -2,11 +2,13 @@ import { buildChannelObjectIndexes } from '../src/domain/channelObjects';
 import { projectBackendResources } from '../src/domain/backendResources';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type { BackendResourceMutationBatchReceipt } from '../src/domain/backendResourceMutations';
+import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 import {
   buildChannelKnowledgePacket,
   buildChannelSummarySnapshot,
   buildChannelWorkspace,
   buildAgentTraceProjection,
+  buildIdeaResearchDossier,
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from '../src/domain/selectors';
@@ -20,10 +22,13 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -39,14 +44,21 @@ import type {
 } from '../src/domain/types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 import type { WorkspaceStore } from './workspaceStore';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from '../src/domain/agentModelSettings';
 
 export const resourceTableNames = [
   'channels',
   'channel_members',
   'channel_messages',
+  'cognitive_diffs',
   'signals',
   'opportunities',
   'ideas',
+  'idea_research_dossiers',
   'project_initiation_packages',
   'project_handoff_payloads',
   'post_launch_review_sessions',
@@ -61,10 +73,15 @@ export const resourceTableNames = [
   'work_order_learning_entries',
   'workflow_outbox_items',
   'workflow_outbox_worker_runs',
+  'connector_worker_runs',
   'backend_worker_cycles',
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
   'agent_traces',
+  'agent_model_providers',
+  'agent_model_routes',
+  'service_credentials',
+  'role_bindings',
   'connector_configs',
   'connector_requests',
   'connector_jobs',
@@ -77,9 +94,11 @@ export type ResourceRowByTable = {
   channels: Channel;
   channel_members: ChannelMember;
   channel_messages: ChannelMessage;
+  cognitive_diffs: CognitiveDiff;
   signals: Signal;
   opportunities: Opportunity;
   ideas: IdeaRecord;
+  idea_research_dossiers: IdeaResearchDossier;
   project_initiation_packages: ProjectInitiationPackage;
   project_handoff_payloads: ProjectHandoffPayload;
   post_launch_review_sessions: PostLaunchReviewSession;
@@ -94,10 +113,15 @@ export type ResourceRowByTable = {
   work_order_learning_entries: WorkOrderLearningEntry;
   workflow_outbox_items: WorkflowOutboxItem;
   workflow_outbox_worker_runs: WorkflowOutboxWorkerRun;
+  connector_worker_runs: ConnectorWorkerRun;
   backend_worker_cycles: BackendWorkerCycleRun;
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
   agent_traces: AgentTrace;
+  agent_model_providers: AgentModelProviderCatalogItem;
+  agent_model_routes: AgentModelRoute;
+  service_credentials: AgentModelServiceCredential;
+  role_bindings: EnterpriseRoleBinding;
   connector_configs: ProjectManagementConnectorConfig;
   connector_requests: ProjectManagementConnectorRequest;
   connector_jobs: ProjectManagementConnectorJob;
@@ -272,6 +296,19 @@ const buildProjectInitiationPackagesFromSnapshot = (snapshot: CognitiveOsSnapsho
     };
   });
 
+const buildIdeaResearchDossiersFromSnapshot = (
+  snapshot: CognitiveOsSnapshot,
+  now: string,
+): IdeaResearchDossier[] =>
+  snapshot.ideas.map((idea) => {
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates, now);
+
+    return {
+      ...dossier,
+      status: snapshot.ideaResearchDossierStatuses[dossier.id] ?? dossier.status,
+    };
+  });
+
 export function buildResourceDatabaseFromSnapshot({
   now,
   snapshot,
@@ -302,12 +339,14 @@ export function buildResourceDatabaseFromSnapshot({
       ),
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
+      cognitive_diffs: toTable('cognitive_diffs', resources.cognitiveDiffs),
       channels: toTable('channels', resources.channels),
       signals: toTable('signals', resources.signals),
       opportunities: toTable('opportunities', resources.opportunities),
       connector_configs: toTable('connector_configs', Object.values(snapshot.connectorConfigs), 'targetSystem'),
       connector_jobs: toTable('connector_jobs', Object.values(snapshot.connectorJobs)),
       connector_requests: toTable('connector_requests', Object.values(snapshot.connectorRequests)),
+      connector_worker_runs: toTable('connector_worker_runs', resources.connectorWorkerRuns),
       external_information_scan_runs: toTable(
         'external_information_scan_runs',
         resources.externalInformationScanRuns,
@@ -315,6 +354,7 @@ export function buildResourceDatabaseFromSnapshot({
       external_information_sources: toTable('external_information_sources', resources.externalInformationSources),
       external_scanner_jobs: toTable('external_scanner_jobs', resources.externalScannerJobs),
       ideas: toTable('ideas', resources.ideas),
+      idea_research_dossiers: toTable('idea_research_dossiers', buildIdeaResearchDossiersFromSnapshot(snapshot, now)),
       knowledge_interaction_records: toTable(
         'knowledge_interaction_records',
         resources.knowledgeInteractionRecords,
@@ -334,6 +374,10 @@ export function buildResourceDatabaseFromSnapshot({
       workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
       agent_runtime_runs: toTable('agent_runtime_runs', resources.agentRuntimeRuns),
       agent_traces: toTable('agent_traces', resources.agentTraces),
+      agent_model_providers: toTable('agent_model_providers', resources.agentModelProviders),
+      agent_model_routes: toTable('agent_model_routes', resources.agentModelRoutes),
+      service_credentials: toTable('service_credentials', resources.serviceCredentials),
+      role_bindings: toTable('role_bindings', resources.roleBindings),
     },
   };
 }
@@ -368,6 +412,34 @@ const nativeCollectionAccessors = {
       agentRuntimeRuns: rows,
     }),
   },
+  agent_model_providers: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentModelProviders,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelProviderCatalogItem[]) => ({
+      ...snapshot,
+      agentModelProviders: rows,
+    }),
+  },
+  agent_model_routes: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentModelRoutes,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelRoute[]) => ({
+      ...snapshot,
+      agentModelRoutes: rows,
+    }),
+  },
+  service_credentials: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.serviceCredentials,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentModelServiceCredential[]) => ({
+      ...snapshot,
+      serviceCredentials: rows,
+    }),
+  },
+  role_bindings: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.roleBindings,
+    set: (snapshot: CognitiveOsSnapshot, rows: EnterpriseRoleBinding[]) => ({
+      ...snapshot,
+      roleBindings: rows,
+    }),
+  },
   channel_members: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMembers,
     set: (snapshot: CognitiveOsSnapshot, rows: ChannelMember[]) => ({ ...snapshot, channelMembers: rows }),
@@ -375,6 +447,10 @@ const nativeCollectionAccessors = {
   channel_messages: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMessages,
     set: (snapshot: CognitiveOsSnapshot, rows: ChannelMessage[]) => ({ ...snapshot, channelMessages: rows }),
+  },
+  cognitive_diffs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.cognitiveDiffs,
+    set: (snapshot: CognitiveOsSnapshot, rows: CognitiveDiff[]) => ({ ...snapshot, cognitiveDiffs: rows }),
   },
   channels: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channels,
@@ -491,6 +567,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: WorkflowOutboxWorkerRun[]) => ({
       ...snapshot,
       workflowOutboxWorkerRuns: rows,
+    }),
+  },
+  connector_worker_runs: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.connectorWorkerRuns,
+    set: (snapshot: CognitiveOsSnapshot, rows: ConnectorWorkerRun[]) => ({
+      ...snapshot,
+      connectorWorkerRuns: rows,
     }),
   },
 } as const;

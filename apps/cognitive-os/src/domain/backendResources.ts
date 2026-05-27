@@ -1,7 +1,8 @@
 import type { CognitiveOsSnapshot } from './mockApi';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { ChannelOpportunityObjectIndex } from './channelObjects';
-import { buildAgentTraceProjection } from './selectors';
+import type { EnterpriseRoleBinding } from './enterpriseAccess';
+import { buildAgentTraceProjection, buildIdeaResearchDossier } from './selectors';
 import type {
   ActionItem,
   AgentRuntimeRun,
@@ -12,10 +13,13 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  CognitiveDiff,
+  ConnectorWorkerRun,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
   IdeaRecord,
+  IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   Opportunity,
@@ -27,6 +31,11 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type {
+  AgentModelProviderCatalogItem,
+  AgentModelRoute,
+  AgentModelServiceCredential,
+} from './agentModelSettings';
 
 export type BackendResourceWriteModel =
   | 'read_model'
@@ -74,9 +83,11 @@ export interface BackendResourceProjection {
   channels: Channel[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
+  cognitiveDiffs: CognitiveDiff[];
   signals: Signal[];
   opportunities: Opportunity[];
   ideas: IdeaRecord[];
+  ideaResearchDossiers: IdeaResearchDossier[];
   projectInitiationPackages: ProjectInitiationPackage[];
   projectHandoffPayloads: ProjectHandoffPayload[];
   postLaunchReviewSessions: PostLaunchReviewSession[];
@@ -91,10 +102,15 @@ export interface BackendResourceProjection {
   workOrderLearningEntries: WorkOrderLearningEntry[];
   workflowOutboxItems: WorkflowOutboxItem[];
   workflowOutboxWorkerRuns: WorkflowOutboxWorkerRun[];
+  connectorWorkerRuns: ConnectorWorkerRun[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraces: AgentTrace[];
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
+  serviceCredentials: AgentModelServiceCredential[];
+  roleBindings: EnterpriseRoleBinding[];
   auditEvents: AuditEvent[];
 }
 
@@ -104,15 +120,31 @@ export function projectBackendResources(
 ): BackendResourceProjection {
   const channelObjectIndexes = derivatives.channelObjectIndexes ?? [];
   const ideas = channelObjectIndexes.flatMap((index) => index.ideas);
+  const projectedIdeas = ideas.length > 0 ? ideas : snapshot.ideas;
   const agentTraces = buildAgentTraceProjection(snapshot.agentRuntimeRuns, snapshot.channelMembers).traces;
+  const ideaResearchDossiers = projectedIdeas.map((idea) => {
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      snapshot.persistedAt,
+    );
+
+    return {
+      ...dossier,
+      status: snapshot.ideaResearchDossierStatuses[dossier.id] ?? dossier.status,
+    };
+  });
 
   return {
     channels: snapshot.channels,
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
+    cognitiveDiffs: snapshot.cognitiveDiffs,
     signals: snapshot.signals,
     opportunities: snapshot.opportunities,
-    ideas: ideas.length > 0 ? ideas : snapshot.ideas,
+    ideas: projectedIdeas,
+    ideaResearchDossiers,
     projectInitiationPackages: channelObjectIndexes.flatMap((index) => index.projectPackages),
     projectHandoffPayloads: channelObjectIndexes.flatMap((index) => index.handoffPayloads),
     postLaunchReviewSessions: channelObjectIndexes.flatMap((index) => index.reviewSessions),
@@ -127,10 +159,15 @@ export function projectBackendResources(
     workOrderLearningEntries: derivatives.workOrderLearningEntries ?? Object.values(snapshot.learningEntryOverrides),
     workflowOutboxItems: snapshot.workflowOutboxItems,
     workflowOutboxWorkerRuns: snapshot.workflowOutboxWorkerRuns,
+    connectorWorkerRuns: snapshot.connectorWorkerRuns,
     backendWorkerCycles: snapshot.backendWorkerCycles,
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     agentTraces,
+    agentModelProviders: snapshot.agentModelProviders,
+    agentModelRoutes: snapshot.agentModelRoutes,
+    serviceCredentials: snapshot.serviceCredentials,
+    roleBindings: snapshot.roleBindings,
     auditEvents: snapshot.auditEvents,
   };
 }
@@ -183,7 +220,21 @@ export function buildBackendResourceCatalog(
         create: '/api/workspaces/:workspaceId/channels/:channelId/messages',
       },
       writeModel: 'append_only_audit',
-      persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间和 AI 插话类型。',
+      persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间、AI 插话类型和可选引用消息上下文。',
+    },
+    {
+      key: 'cognitive_diffs',
+      aggregateRoot: 'CognitiveDiff',
+      collectionName: 'cognitive_diffs',
+      parentKey: 'channels',
+      count: resources.cognitiveDiffs.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+        detail: '/api/workspaces/:workspaceId/resources/cognitive_diffs/:diffId',
+        create: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'Daily Diff 是频道每日认知变化事实，保存主题变化、证据数量、置信度和建议动作。',
     },
     {
       key: 'signals',
@@ -229,6 +280,21 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'approval_required',
       persistenceNote: 'Idea 是频道内机会对象，保留来源频道、反馈表情、Owner、证据链和可行性研究状态。',
+    },
+    {
+      key: 'idea_research_dossiers',
+      aggregateRoot: 'IdeaResearchDossier',
+      collectionName: 'idea_research_dossiers',
+      parentKey: 'ideas',
+      count: resources.ideaResearchDossiers.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/idea-research-dossiers',
+        detail: '/api/workspaces/:workspaceId/idea-research-dossiers/:dossierId',
+        create: '/api/workspaces/:workspaceId/commands/research-playbook-task-action-queue',
+        update: '/api/workspaces/:workspaceId/commands/idea-research-complete',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '调研论证档案由 Idea、内外部信号和 Research Playbook 生成，按源频道继承读取权限。',
     },
     {
       key: 'project_initiation_packages',
@@ -424,6 +490,19 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'Worker run 是批次审计记录，由 backend worker cycle 扫描 workspace 后保存触发者、逐项回执、阻塞原因和统计。',
     },
     {
+      key: 'connector_worker_runs',
+      aggregateRoot: 'ConnectorWorkerRun',
+      collectionName: 'connector_worker_runs',
+      count: resources.connectorWorkerRuns.length,
+      endpoints: {
+        list: '/api/connector-workers/runs',
+        detail: '/api/connector-workers/runs/:runId',
+        create: '/api/connector-workers/run-batch',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: 'Connector worker run 是项目管理连接器的批次审计记录，保存 claim、lease、receipt、失败分类和死信统计。',
+    },
+    {
       key: 'backend_worker_cycles',
       aggregateRoot: 'BackendWorkerCycleRun',
       collectionName: 'backend_worker_cycles',
@@ -476,6 +555,58 @@ export function buildBackendResourceCatalog(
       persistenceNote: '资源批次写入 receipt 记录幂等键、每个资源步骤状态、部分失败和跳过步骤，供后台运营追踪。',
     },
     {
+      key: 'agent_model_providers',
+      aggregateRoot: 'AgentModelProvider',
+      collectionName: 'agent_model_providers',
+      count: resources.agentModelProviders.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_model_providers',
+        detail: '/api/workspaces/:workspaceId/resources/agent_model_providers/:providerId',
+      },
+      writeModel: 'read_model',
+      persistenceNote: '模型厂商 catalog 是平台级默认配置，管理员可在后端资源层覆盖 provider 元数据。',
+    },
+    {
+      key: 'agent_model_routes',
+      aggregateRoot: 'AgentModelRoute',
+      collectionName: 'agent_model_routes',
+      count: resources.agentModelRoutes.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_model_routes',
+        detail: '/api/workspaces/:workspaceId/resources/agent_model_routes/:routeId',
+        update: '/api/workspaces/:workspaceId/resources/agent_model_routes/:routeId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'Agent 工作负载到模型厂商、模型名、fallback 和敏感数据策略的路由表，写入必须经集成管理员权限校验。',
+    },
+    {
+      key: 'service_credentials',
+      aggregateRoot: 'ServiceCredential',
+      collectionName: 'service_credentials',
+      count: resources.serviceCredentials.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/service_credentials',
+        detail: '/api/workspaces/:workspaceId/resources/service_credentials/:credentialId',
+        update: '/api/workspaces/:workspaceId/resources/service_credentials/:credentialId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: '服务凭据只保存 secret ref、scope 和状态，不保存明文密钥。',
+    },
+    {
+      key: 'role_bindings',
+      aggregateRoot: 'EnterpriseRoleBinding',
+      collectionName: 'role_bindings',
+      count: resources.roleBindings.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/role_bindings',
+        detail: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+        create: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+        update: '/api/workspaces/:workspaceId/resources/role_bindings/:bindingId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'RBAC 角色绑定保存 principal、role、scope 和显式 allowedActions，写入必须经 rbac.manage 授权并审计。',
+    },
+    {
       key: 'audit_events',
       aggregateRoot: 'AuditEvent',
       collectionName: 'audit_events',
@@ -495,15 +626,17 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
   return [
     {
       capability: 'channels',
-      resources: ['channels', 'channel_members', 'channel_messages'],
+      resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+        'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],
-      notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、知识包和 Idea 候选。'],
+      notes: ['频道是权限与 AI 参与边界，消息追加写入后可触发总结、Daily Diff、知识包和 Idea 候选。'],
     },
     {
       capability: 'knowledge',
@@ -522,6 +655,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'signals',
         'opportunities',
         'ideas',
+        'idea_research_dossiers',
         'project_initiation_packages',
         'project_handoff_payloads',
         'post_launch_review_sessions',
@@ -530,6 +664,10 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
         'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
         'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+        'GET /api/workspaces/:workspaceId/idea-research-dossiers',
+        'POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
+        'POST /api/workspaces/:workspaceId/commands/idea-owner-assignment',
+        'POST /api/workspaces/:workspaceId/commands/idea-research-complete',
         'GET /api/workspaces/:workspaceId/channels/:channelId/project-packages',
         'POST /api/workspaces/:workspaceId/commands/project-submit',
         'POST /api/workspaces/:workspaceId/commands/project-approve',
@@ -543,8 +681,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
       capability: 'production',
       resources: ['actions', 'production_work_orders', 'work_order_learning_entries'],
       endpoints: [
-        'PATCH /api/workspaces/:workspaceId/actions/:actionId/decision',
-        'PATCH /api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition',
+        'POST /api/workspaces/:workspaceId/commands/action-decision',
+        'POST /api/workspaces/:workspaceId/commands/work-order-transition',
         'POST /api/workspaces/:workspaceId/commands/learning-sync',
       ],
       notes: ['高风险动作和生产工单通过 workflow command 写入，不允许 UI 直接改数据库状态。'],
@@ -563,17 +701,20 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'workflow-outbox',
-      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'backend_worker_cycles'],
+      resources: ['workflow_outbox_items', 'workflow_outbox_worker_runs', 'connector_worker_runs', 'backend_worker_cycles'],
       endpoints: [
         'GET /api/workflow-outbox',
         'POST /api/workflow-outbox/:itemId/retry',
         'POST /api/backend-worker/run-cycle',
         'GET /api/backend-worker/cycles',
         'GET /api/workspaces/:workspaceId/operations/innovation',
+        'GET /api/workspaces/:workspaceId/worker-health',
+        'GET /api/workspaces/:workspaceId/metrics',
         'POST /api/workflow-outbox/run-batch',
         'GET /api/workflow-outbox/worker-runs',
+        'GET /api/connector-workers/runs',
       ],
-      notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，并保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
+      notes: ['Backend worker cycle 统一扫描 workspace outbox 与 connector job，独立 outbox/connector worker 保留 dead-letter、阻塞原因、幂等结果和批次审计。'],
     },
     {
       capability: 'agent-runtime',
@@ -587,10 +728,10 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'governance',
-      resources: ['channel_members', 'actions', 'audit_events'],
+      resources: ['channel_members', 'actions', 'role_bindings', 'audit_events'],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
-        'POST /api/approvals/high-risk-actions',
+        'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         'GET /api/workspaces/:workspaceId/audit-events',
       ],
       notes: ['治理 API 负责频道管理员确认、AI 角色权限、跨频道推荐许可和高风险审批链。'],

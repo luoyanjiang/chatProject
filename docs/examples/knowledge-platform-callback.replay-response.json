@@ -1,0 +1,10 @@
+{
+  "idempotentReplay": true,
+  "receipt": {
+    "id": "resource-batch-knowledge-platform-callback-callback-conflict-budget-approval",
+    "idempotencyKey": "resource-batch:knowledge-platform-callback:ws-1:callback-conflict-budget-approval",
+    "status": "succeeded",
+    "replayCount": 1,
+    "lastReplayBatchId": "resource-batch-knowledge-platform-callback-callback-conflict-budget-approval-replay-2026-05-25T11-06-00-000Z"
+  }
+}

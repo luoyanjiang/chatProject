@@ -21,6 +21,7 @@ export type ChannelWorkspaceTabKey =
   | 'ideas'
   | 'package'
   | 'handoff'
+  | 'workOrders'
   | 'review'
   | 'knowledge'
   | 'governance';
@@ -108,6 +109,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     view: 'pipeline',
   },
   {
+    key: 'workOrders',
+    label: '生产工单',
+    description: '查看立项通过后拆解出的 AI 执行工单、人工批准和执行状态。',
+    view: 'workOrders',
+  },
+  {
     key: 'review',
     label: '复盘学习',
     description: '执行结果、学习信号和复盘动作。',
@@ -170,7 +177,7 @@ const channelViewToTab: Partial<Record<WorkspaceViewKey, ChannelWorkspaceTabKey>
   review: 'review',
   package: 'package',
   pipeline: 'handoff',
-  workOrders: 'handoff',
+  workOrders: 'workOrders',
 };
 
 const smartLinkToTab: Record<ChannelSmartLinkKey, ChannelWorkspaceTabKey> = {

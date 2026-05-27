@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "cognitive-os.contract-artifacts.v1",
+  "artifacts": [
+    {
+      "capability": "external-scanner-service",
+      "kind": "json_schema",
+      "path": "docs/contracts/external-scanner-result-v2.schema.json",
+      "ownerSystem": "external-service",
+      "contractVersion": "external-scanner.result.v2"
+    },
+    {
+      "capability": "external-scanner-service",
+      "kind": "example",
+      "path": "docs/examples/external-scanner-result-v2.succeeded.json",
+      "ownerSystem": "external-service",
+      "contractVersion": "external-scanner.result.v2"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "json_schema",
+      "path": "docs/contracts/knowledge-platform-request-v1.schema.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-platform.request.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "json_schema",
+      "path": "docs/contracts/knowledge-platform-callback-v2.schema.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-platform.callback.v2"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "json_schema",
+      "path": "docs/contracts/knowledge-interaction-record-v2.schema.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-interaction-record.v2"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-platform-sync-intake.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-platform.request.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-items.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.items.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-project-retrospective.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.project-retrospective.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-source.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.source.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-integration-query.request.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-integration.query.v1"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-platform-callback.ontology-conflict.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-platform.callback.v2"
+    },
+    {
+      "capability": "knowledge-platform-connector",
+      "kind": "example",
+      "path": "docs/examples/knowledge-interaction-record-v2.outbound-sync.json",
+      "ownerSystem": "knowledge-platform",
+      "contractVersion": "knowledge-interaction-record.v2"
+    },
+    {
+      "capability": "project-management-status-callback",
+      "kind": "json_schema",
+      "path": "docs/contracts/project-management-status-callback.schema.json",
+      "ownerSystem": "project-management-platform",
+      "contractVersion": "project-management-status-callback.v1"
+    },
+    {
+      "capability": "project-management-status-callback",
+      "kind": "example",
+      "path": "docs/examples/project-management-status-callback.jira.needs-review.json",
+      "ownerSystem": "project-management-platform",
+      "contractVersion": "project-management-status-callback.v1"
+    }
+  ]
+}

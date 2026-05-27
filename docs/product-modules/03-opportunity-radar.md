@@ -65,7 +65,11 @@ interface Opportunity {
 是否已有 Idea
 ```
 
-### 4.2 机会详情页
+### 4.2 待聚合 Signal 收件箱
+
+机会雷达顶部展示尚未进入任何 Opportunity 的 `new` Signal。频道管理员可以直接把单条 Signal 生成 Opportunity；生成后原 Signal 标记为 `promoted_to_opportunity`，新 Opportunity 保留 source refs、evidence refs、channel refs 和 ontology refs，并写入审计事件。
+
+### 4.3 机会详情页
 
 包括：
 
@@ -78,6 +82,8 @@ interface Opportunity {
 - 反证和风险
 - 候选 Idea
 - 下一步建议
+
+机会详情必须直接展示关联 Signal 摘要，包括信号类型、来源、置信度和证据数量，避免管理员只能看到计数而无法判断机会质量。
 
 ## 5. 交互
 

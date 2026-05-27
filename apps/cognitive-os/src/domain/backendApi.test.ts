@@ -11,6 +11,8 @@ import {
   createCognitiveOsClientApi,
   resolveCognitiveOsApiMode,
 } from './backendApi';
+import { buildIdeaResearchDossier } from './selectors';
+import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -203,6 +205,124 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('queues research playbook tasks through the backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-research-task',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          auditEvent: {
+            id: 'audit-research-task',
+            action: 'research_playbook_task.action_queued',
+            actor: 'AI 研究员',
+            targetId: `action-${task.id}`,
+            targetType: 'ActionItem',
+            summary: '加入调研队列',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [],
+          outboxItems: [],
+        });
+      },
+    });
+
+    await commandApi.runCommand({
+      type: 'research_playbook_task_action_queue',
+      ideaId: idea.id,
+      task,
+      actor: 'AI 研究员',
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-research-task/commands/research-playbook-task-action-queue',
+        method: 'POST',
+        body: {
+          ideaId: idea.id,
+          task,
+          actor: 'AI 研究员',
+        },
+      },
+    ]);
+  });
+
+  it('routes Agent research artifact acceptance through the backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const artifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: ['idea:idea-roi'],
+      findings: ['市场格局研究已形成结构化结论。'],
+      nextActions: ['人工复核调研结论。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-agent-artifact',
+      fetchFn: async (input, init) => {
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        });
+
+        return jsonResponse({
+          snapshot,
+          auditEvent: {
+            id: 'audit-agent-artifact',
+            action: 'agent_research_artifact.accepted',
+            actor: '产品负责人',
+            targetId: 'idea-roi',
+            targetType: 'IdeaRecord',
+            summary: '采纳 Agent 调研产物',
+            createdAt: '2026-05-21T12:00:00.000Z',
+          },
+          effects: [],
+          outboxItems: [],
+        });
+      },
+    });
+
+    await commandApi.runCommand({
+      type: 'agent_research_artifact_acceptance',
+      actor: '产品负责人',
+      artifact,
+      ideaId: 'idea-roi',
+      runId: 'agent-run-research-playbook-task-market',
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-agent-artifact/commands/agent-research-artifact-acceptance',
+        method: 'POST',
+        body: {
+          actor: '产品负责人',
+          artifact,
+          ideaId: 'idea-roi',
+          runId: 'agent-run-research-playbook-task-market',
+        },
+      },
+    ]);
+  });
+
   it('routes discussion and learning commands to their backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
@@ -234,9 +354,34 @@ describe('cognitive os backend api client', () => {
     });
 
     await commandApi.runCommand({
+      type: 'approved_action_idea_promotion',
+      actionId: 'action-diff-channel-sales-2026-05-24',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
+      type: 'idea_owner_assignment',
+      ideaId: 'idea-roi',
+      ownerMemberId: 'member-product',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
       type: 'channel_idea_candidate_review',
       channelId: 'channel-sales',
       decision: 'accept',
+      actor: '销售负责人',
+    });
+    await commandApi.runCommand({
+      type: 'validation_experiment_action_queue',
+      ideaId: 'idea-roi',
+      card: {
+        dossierId: 'validation-dossier-idea-roi',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        id: 'experiment-validation-dossier-idea-roi-1',
+        method: '围绕“预算审批阶段推进率”设计小范围试点。',
+        status: 'proposed',
+        successMetric: '预算审批阶段推进率',
+        title: '验证假设：销售能稳定记录审批结果',
+      },
       actor: '销售负责人',
     });
     await commandApi.runCommand({
@@ -269,14 +414,60 @@ describe('cognitive os backend api client', () => {
         occurredAt: '2026-05-23T10:12:00.000Z',
       },
     });
+    await commandApi.runCommand({
+      type: 'project_management_status_callback',
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-1',
+        targetSystem: 'plane',
+        projectPackageId: 'pip-idea-roi',
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:00:00.000Z',
+      },
+    });
 
     expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/approved-action-idea-promotion',
+        method: 'POST',
+        body: {
+          actionId: 'action-diff-channel-sales-2026-05-24',
+          actor: '销售负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/idea-owner-assignment',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          ownerMemberId: 'member-product',
+          actor: '销售负责人',
+        },
+      },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/channel-idea-candidate-review',
         method: 'POST',
         body: {
           channelId: 'channel-sales',
           decision: 'accept',
+          actor: '销售负责人',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/validation-experiment-action-queue',
+        method: 'POST',
+        body: {
+          ideaId: 'idea-roi',
+          card: {
+            dossierId: 'validation-dossier-idea-roi',
+            hypothesisId: 'hyp-idea-roi-asm-2',
+            id: 'experiment-validation-dossier-idea-roi-1',
+            method: '围绕“预算审批阶段推进率”设计小范围试点。',
+            status: 'proposed',
+            successMetric: '预算审批阶段推进率',
+            title: '验证假设：销售能稳定记录审批结果',
+          },
           actor: '销售负责人',
         },
       },
@@ -319,6 +510,21 @@ describe('cognitive os backend api client', () => {
             ontologyRefs: ['ontology:roi-proof'],
             sourceRefs: ['idea:idea-roi'],
             occurredAt: '2026-05-23T10:12:00.000Z',
+          },
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-loop/commands/project-management-status-callback',
+        method: 'POST',
+        body: {
+          actor: 'plane-webhook',
+          callback: {
+            id: 'pm-status-1',
+            targetSystem: 'plane',
+            projectPackageId: 'pip-idea-roi',
+            externalProjectId: 'plane-project-roi',
+            status: 'needs_review',
+            occurredAt: '2026-05-24T09:00:00.000Z',
           },
         },
       },
@@ -652,14 +858,16 @@ describe('cognitive os backend api client', () => {
 
   it('loads channel-scoped resources through resource-specific backend endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
-    const requests: Array<{ url: string; method: string }> = [];
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
       baseUrl: 'http://127.0.0.1:4180',
       workspaceId: 'ws-resources',
       fetchFn: async (input, init) => {
+        const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
         requests.push({
           url: String(input),
           method: init?.method ?? 'GET',
+          ...(requestBody ? { body: requestBody } : {}),
         });
 
         if (String(input).endsWith('/channels')) {
@@ -670,6 +878,42 @@ describe('cognitive os backend api client', () => {
         }
         if (String(input).endsWith('/channels/channel-sales/project-packages')) {
           return jsonResponse([{ packageId: 'pip-idea-roi', ideaId: 'idea-roi' }]);
+        }
+        if (String(input).endsWith('/channels/channel-sales/messages') && init?.method === 'POST') {
+          return jsonResponse({
+            auditEvent: {
+              action: 'channel.message_sent',
+              id: 'audit-message-resource-api',
+            },
+            message: {
+              authorId: 'member-sales-owner',
+              content: '把这条讨论写入频道资源边界。',
+              id: 'message-resource-api-posted',
+              kind: 'shared_post',
+              sharedPost: {
+                title: '预算审批场景案例',
+                url: 'https://example.com/budget-case',
+              },
+            },
+            snapshot,
+          });
+        }
+        if (String(input).endsWith('/channels/channel-sales/daily-diffs') && init?.method === 'GET') {
+          return jsonResponse(snapshot.cognitiveDiffs.filter((diff) => diff.channelId === 'channel-sales'));
+        }
+        if (String(input).endsWith('/channels/channel-sales/daily-diffs') && init?.method === 'POST') {
+          return jsonResponse({
+            auditEvent: {
+              action: 'cognitive_diff.created',
+              id: 'audit-daily-diff-resource-api',
+            },
+            diff: {
+              channelId: 'channel-sales',
+              id: 'diff-channel-sales-2026-05-21',
+              title: '频道判断更新',
+            },
+            snapshot,
+          });
         }
         if (String(input).endsWith('/worker-operations')) {
           return jsonResponse({
@@ -745,12 +989,38 @@ describe('cognitive os backend api client', () => {
     const channels = await resourceApi.listChannels();
     const ideas = await resourceApi.listIdeas('channel-sales');
     const projectPackages = await resourceApi.listProjectPackages('channel-sales');
+    const postedMessage = await resourceApi.createChannelMessage('channel-sales', {
+      actorId: 'member-sales-owner',
+      content: '把这条讨论写入频道资源边界。',
+      replyToMessageId: 'message-sales-1',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
+    });
+    const cognitiveDiffs = await resourceApi.listCognitiveDiffs('channel-sales');
+    const createdDiff = await resourceApi.createDailyCognitiveDiff('channel-sales', {
+      actorId: 'member-sales-owner',
+    });
     const workerOperations = await resourceApi.listWorkerOperations();
     const innovationOperations = await resourceApi.listInnovationOperations();
 
     expect(channels.map((channel) => channel.id)).toContain('channel-sales');
     expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
     expect(projectPackages).toEqual([expect.objectContaining({ packageId: 'pip-idea-roi' })]);
+    expect(postedMessage.message).toMatchObject({
+      authorId: 'member-sales-owner',
+      content: '把这条讨论写入频道资源边界。',
+      kind: 'shared_post',
+      sharedPost: {
+        title: '预算审批场景案例',
+      },
+    });
+    expect(cognitiveDiffs.every((diff) => diff.channelId === 'channel-sales')).toBe(true);
+    expect(createdDiff.diff).toMatchObject({
+      channelId: 'channel-sales',
+      id: 'diff-channel-sales-2026-05-21',
+    });
     expect(workerOperations).toEqual({
       backendWorkerCycles: [],
       connectorJobs: [],
@@ -789,6 +1059,30 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/project-packages',
         method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/messages',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          content: '把这条讨论写入频道资源边界。',
+          replyToMessageId: 'message-sales-1',
+          sharedPost: {
+            title: '预算审批场景案例',
+            url: 'https://example.com/budget-case',
+          },
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/channels/channel-sales/daily-diffs',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-resources/worker-operations',
@@ -851,6 +1145,17 @@ describe('cognitive os backend api client', () => {
             idempotentReplay: true,
           });
         }
+        if (url.endsWith('/agent-model-routes/discussion/dry-run')) {
+          return jsonResponse({
+            checkedAt: '2026-05-21T12:12:00.000Z',
+            credentialRef: 'secret://llm/openai-api-key',
+            missingFields: ['resolvedSecret'],
+            model: 'gpt-5.4-mini',
+            providerId: 'openai',
+            status: 'not_configured',
+            workload: 'discussion',
+          });
+        }
         if (url.endsWith('/resources/channel_members')) {
           return jsonResponse(snapshot.channelMembers);
         }
@@ -911,6 +1216,10 @@ describe('cognitive os backend api client', () => {
         },
       ],
     });
+    const agentModelDryRun = await resourceApi.dryRunAgentModelRoute({
+      actor: 'platform-admin',
+      workload: 'discussion',
+    });
 
     expect(channel).toMatchObject({ id: 'channel-sales' });
     expect(members.every((item) => item.channelId === 'channel-sales')).toBe(true);
@@ -930,6 +1239,11 @@ describe('cognitive os backend api client', () => {
       status: 'succeeded',
       succeededCount: 1,
       idempotentReplay: true,
+    });
+    expect(agentModelDryRun).toMatchObject({
+      providerId: 'openai',
+      status: 'not_configured',
+      workload: 'discussion',
     });
     expect(requests).toEqual([
       {
@@ -997,10 +1311,18 @@ describe('cognitive os backend api client', () => {
           ],
         },
       },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-generic-resources/agent-model-routes/discussion/dry-run',
+        method: 'POST',
+        body: {
+          actor: 'platform-admin',
+          workload: 'discussion',
+        },
+      },
     ]);
   });
 
-  it('loads all ideas and validates Plane connector configuration through backend admin endpoints', async () => {
+  it('loads all ideas and validates Plane/Jira connector configuration through backend admin endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
@@ -1025,6 +1347,17 @@ describe('cognitive os backend api client', () => {
             missingFields: [],
           });
         }
+        if (String(input).endsWith('/connectors/jira/validate')) {
+          return jsonResponse({
+            targetSystem: 'jira',
+            deploymentKind: 'cloud',
+            status: 'ready',
+            checkedAt: '2026-05-21T12:20:00.000Z',
+            validationUrl:
+              'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+            missingFields: [],
+          });
+        }
 
         return jsonResponse([]);
       },
@@ -1036,12 +1369,26 @@ describe('cognitive os backend api client', () => {
       baseUrl: 'https://api.plane.so',
       workspaceSlug: 'acme',
     });
+    const jiraValidation = await resourceApi.validateJiraConnector({
+      apiTokenRef: 'secret://jira/api-token',
+      authMode: 'api_token',
+      baseUrlRef: 'secret://jira/base-url',
+      deploymentKind: 'cloud',
+      emailRef: 'secret://jira/email',
+      projectKeyRef: 'secret://jira/project-key',
+    });
 
     expect(ideas.map((idea) => idea.id)).toContain('idea-roi');
     expect(validation).toMatchObject({
       targetSystem: 'plane',
       status: 'ready',
       checkedAt: '2026-05-21T12:10:00.000Z',
+    });
+    expect(jiraValidation).toMatchObject({
+      targetSystem: 'jira',
+      deploymentKind: 'cloud',
+      status: 'ready',
+      checkedAt: '2026-05-21T12:20:00.000Z',
     });
     expect(requests).toEqual([
       {
@@ -1057,10 +1404,22 @@ describe('cognitive os backend api client', () => {
           workspaceSlug: 'acme',
         },
       },
+      {
+        url: 'http://127.0.0.1:4180/api/connectors/jira/validate',
+        method: 'POST',
+        body: {
+          apiTokenRef: 'secret://jira/api-token',
+          authMode: 'api_token',
+          baseUrlRef: 'secret://jira/base-url',
+          deploymentKind: 'cloud',
+          emailRef: 'secret://jira/email',
+          projectKeyRef: 'secret://jira/project-key',
+        },
+      },
     ]);
   });
 
-  it('loads runtime health, API contract, external scanner resources, and post-launch review bundles', async () => {
+  it('loads runtime health, readiness, API contract, external scanner resources, and post-launch review bundles', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string }> = [];
     const resourceApi = createCognitiveOsBackendResourceApi({
@@ -1076,6 +1435,16 @@ describe('cognitive os backend api client', () => {
 
         if (url.endsWith('/api/health')) {
           return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+        }
+        if (url.endsWith('/api/readiness')) {
+          return jsonResponse({
+            ok: true,
+            service: 'cognitive-os-backend',
+            checks: [
+              { name: 'workspace_store', status: 'ready' },
+              { name: 'jira_project_management_connector', status: 'configured' },
+            ],
+          });
         }
         if (url.endsWith('/api/contracts/cognitive-os')) {
           return jsonResponse({
@@ -1126,6 +1495,7 @@ describe('cognitive os backend api client', () => {
     });
 
     const health = await resourceApi.getHealth();
+    const readiness = await resourceApi.getReadiness();
     const contract = await resourceApi.getApiContract();
     const sources = await resourceApi.listExternalInformationSources();
     const jobs = await resourceApi.listExternalScannerJobs();
@@ -1134,6 +1504,9 @@ describe('cognitive os backend api client', () => {
     const reviewBundle = await resourceApi.loadPostLaunchReview('idea-roi', 'plane');
 
     expect(health).toEqual({ ok: true, service: 'cognitive-os-backend' });
+    expect(readiness.checks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'jira_project_management_connector', status: 'configured' })]),
+    );
     expect(contract.endpointGroups.map((group) => group.group)).toContain('external-scanner');
     expect(sources).toHaveLength(snapshot.externalInformationSources.length);
     expect(jobs).toHaveLength(snapshot.externalScannerJobs.length);
@@ -1145,6 +1518,7 @@ describe('cognitive os backend api client', () => {
     expect(reviewBundle.projectPackage).toMatchObject({ packageId: 'pip-idea-roi' });
     expect(requests).toEqual([
       { url: 'http://127.0.0.1:4180/api/health', method: 'GET' },
+      { url: 'http://127.0.0.1:4180/api/readiness', method: 'GET' },
       { url: 'http://127.0.0.1:4180/api/contracts/cognitive-os', method: 'GET' },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/resources/external_information_sources',
@@ -1165,6 +1539,86 @@ describe('cognitive os backend api client', () => {
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-runtime/post-launch-reviews/idea-roi?targetSystem=plane',
         method: 'GET',
+      },
+    ]);
+  });
+
+  it('queries the knowledge integration gateway through the resource api facade', async () => {
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const resourceApi = createCognitiveOsBackendResourceApi({
+      baseUrl: 'http://127.0.0.1:4180/',
+      workspaceId: 'ws-knowledge-query',
+      fetchFn: async (input, init) => {
+        requests.push({
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          method: init?.method ?? 'GET',
+          url: String(input),
+        });
+
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-knowledge-query-channel-sales',
+            action: 'knowledge.query_requested',
+            actor: 'user-sales-member',
+            targetId: 'knowledge-query:channel-sales',
+            targetType: 'KnowledgeInteractionRecord',
+            summary: '查询知识平台',
+            createdAt: '2026-05-23T11:08:00.000Z',
+          },
+          interactionRecord: {
+            id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+            direction: 'cognitive_os_to_knowledge',
+            status: 'synced',
+            summary: 'Knowledge integration query',
+            channelId: 'channel-sales',
+            knowledgeBaseRef: 'external-knowledge-integration',
+            ontologyRefs: [],
+            sourceRefs: ['channel:channel-sales'],
+            createdAt: '2026-05-23T11:08:00.000Z',
+            updatedAt: '2026-05-23T11:08:00.000Z',
+          },
+          query: {
+            actorId: 'user-sales-member',
+            channelId: 'channel-sales',
+            maxItems: 8,
+            mode: 'both',
+            query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+          },
+          result: {
+            answer: {
+              citations: ['knowledge:item:crm-risk'],
+              text: '历史风险集中在字段口径漂移。',
+            },
+          },
+        });
+      },
+    });
+
+    const response = await resourceApi.queryKnowledgeIntegration({
+      actorId: 'user-sales-member',
+      channelId: 'channel-sales',
+      maxItems: 8,
+      mode: 'both',
+      query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+    });
+
+    expect(response.result.answer?.citations).toEqual(['knowledge:item:crm-risk']);
+    expect(response.auditEvent.action).toBe('knowledge.query_requested');
+    expect(response.interactionRecord).toMatchObject({
+      id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+      status: 'synced',
+    });
+    expect(requests).toEqual([
+      {
+        body: {
+          actorId: 'user-sales-member',
+          channelId: 'channel-sales',
+          maxItems: 8,
+          mode: 'both',
+          query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+        },
+        method: 'POST',
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-knowledge-query/knowledge-integration/query',
       },
     ]);
   });

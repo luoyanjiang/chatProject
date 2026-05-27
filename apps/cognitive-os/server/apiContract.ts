@@ -11,24 +11,95 @@ export interface CognitiveOsApiContractGroup {
   endpoints: CognitiveOsApiContractEndpoint[];
 }
 
+export type ProductionContractStatus =
+  | 'contract_ready'
+  | 'reference_adapter_ready'
+  | 'migration_skeleton_ready'
+  | 'migration_runner_ready'
+  | 'design_ready';
+
+export interface CognitiveOsProductionContract {
+  capability:
+    | 'external-scanner-service'
+    | 'knowledge-platform-connector'
+    | 'jira-project-management-adapter'
+    | 'enterprise-rbac-tenancy-audit'
+    | 'postgres-persistence';
+  status: ProductionContractStatus;
+  docPath: string;
+  ownerSystem: 'external-service' | 'cognitive-os' | 'knowledge-platform' | 'project-management-platform';
+  handoffSummary: string;
+}
+
 export interface CognitiveOsApiContract {
   schemaVersion: 'cognitive-os.api-contract.v1';
   generatedAt: string;
   capabilityContracts: ReturnType<typeof buildBackendApiContract>;
   endpointGroups: CognitiveOsApiContractGroup[];
+  productionContracts: CognitiveOsProductionContract[];
 }
+
+const productionContracts: CognitiveOsProductionContract[] = [
+  {
+    capability: 'external-scanner-service',
+    status: 'contract_ready',
+    docPath: 'docs/production-contracts-external-scanner.md',
+    ownerSystem: 'external-service',
+    handoffSummary: 'External scanner runs independently, reads source/job resources, and posts result packet v2.',
+  },
+  {
+    capability: 'knowledge-platform-connector',
+    status: 'contract_ready',
+    docPath: 'docs/production-contracts-knowledge-platform.md',
+    ownerSystem: 'knowledge-platform',
+    handoffSummary: 'Knowledge platform owns ontology and stable knowledge; Cognitive OS stores interactions and callbacks.',
+  },
+  {
+    capability: 'jira-project-management-adapter',
+    status: 'reference_adapter_ready',
+    docPath: 'docs/production-contracts-jira-adapter.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Jira Cloud/Data Center adapter validates config, creates issue hierarchy, and maps callbacks.',
+  },
+  {
+    capability: 'enterprise-rbac-tenancy-audit',
+    status: 'design_ready',
+    docPath: 'docs/production-rbac-tenancy-audit-design.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Enterprise roles, scopes, service accounts, permission decisions and audit events are modeled.',
+  },
+  {
+    capability: 'postgres-persistence',
+    status: 'migration_runner_ready',
+    docPath: 'docs/production-persistence-deployment-design.md',
+    ownerSystem: 'cognitive-os',
+    handoffSummary: 'Postgres resource row repository, migration runner, and queue claim/dead-letter SQL are defined.',
+  },
+];
 
 export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString()): CognitiveOsApiContract {
   return {
     schemaVersion: 'cognitive-os.api-contract.v1',
     generatedAt,
     capabilityContracts: buildBackendApiContract(),
+    productionContracts,
     endpointGroups: [
+      {
+        group: 'operations',
+        endpoints: [
+          { method: 'GET', path: '/api/health', summary: 'Liveness check with backend repository mode and migration catalog.' },
+          { method: 'GET', path: '/api/readiness', summary: 'Readiness check for workspace store, resource repository, RBAC, and project-management connector configuration without secret values.' },
+          { method: 'GET', path: '/api/contracts/cognitive-os', summary: 'Expose this generated Cognitive OS API and production contract catalog.' },
+        ],
+      },
       {
         group: 'resources',
         endpoints: [
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels', summary: 'List channels.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'List channel messages.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages', summary: 'Create an auditable channel message, optionally quoting an existing message or sharing a structured post in the same channel.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'List channel daily cognitive diffs.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/daily-diffs', summary: 'Create a channel daily cognitive diff.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/channels/:channelId/ideas', summary: 'List channel ideas.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/:tableName', summary: 'List normalized resource table rows.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_traces', summary: 'List generated AgentTrace read model rows.' },
@@ -37,20 +108,32 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'PATCH', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Patch a mutable normalized resource row.' },
           { method: 'DELETE', path: '/api/workspaces/:workspaceId/resources/:tableName/:resourceId', summary: 'Delete a mutable normalized resource row.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/resource-mutations/run-batch', summary: 'Run an auditable normalized resource mutation batch.' },
-          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation read model.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-operations', summary: 'Load worker operation resources plus the computed operations overview.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/operations/innovation', summary: 'Load innovation operations summary and drilldown signals.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/worker-health', summary: 'Expose a compact worker health probe with component status and failure signals.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/metrics', summary: 'Expose Prometheus text metrics for worker, outbox, connector and authorization health.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/audit/export', summary: 'Export audit events through the audit.export permission boundary.' },
         ],
       },
       {
         group: 'commands',
         endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/action-decision', summary: 'Approve or reject a governed ActionItem.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion', summary: 'Promote an approved Daily Diff action into an Idea candidate.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/validation-experiment-action-queue', summary: 'Queue a validation experiment card as a traceable ActionItem.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/research-playbook-task-action-queue', summary: 'Queue a research playbook task as a traceable ActionItem.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/agent-research-artifact-acceptance', summary: 'Accept an Agent research artifact into Idea evidence, risk signals, and audit history.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/idea-owner-assignment', summary: 'Assign a human channel member as Idea owner.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/channel-idea-candidate-review', summary: 'Review an AI-generated channel idea.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/idea-research-complete', summary: 'Complete idea research.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-submit', summary: 'Submit a project package.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-approve', summary: 'Approve a project package with approval governance.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/work-order-transition', summary: 'Transition production work orders.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/learning-sync', summary: 'Queue a production learning entry for knowledge platform sync.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/learning-impact', summary: 'Apply post-launch review impact back to ideas, opportunities, and signals.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/review-knowledge-intake-sync', summary: 'Queue a review knowledge intake package as an outgoing KnowledgeInteractionRecord and knowledge sync outbox item.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/knowledge-platform-callback', summary: 'Receive knowledge platform callbacks as auditable Signals and KnowledgeInteractionRecords.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-management-status-callback', summary: 'Receive project management platform status callbacks for handoff and post-launch review readiness.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },
@@ -65,9 +148,19 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         ],
       },
       {
+        group: 'knowledge-platform',
+        endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/knowledge-integration/query', summary: 'Proxy stable knowledge integration queries through Cognitive OS RBAC and audit before calling the external knowledge platform.' },
+        ],
+      },
+      {
         group: 'agent-runtime',
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-runtime/run', summary: 'Run a deterministic agent runtime task.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_model_providers', summary: 'List AI model provider catalog rows.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_model_routes', summary: 'List workload-to-model route rows.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/resources/service_credentials', summary: 'List service credential references without plaintext secrets.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run', summary: 'Validate an AI model route and credential reference without exposing secrets.' },
         ],
       },
       {
@@ -81,7 +174,13 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         group: 'connectors',
         endpoints: [
           { method: 'POST', path: '/api/connectors/plane/validate', summary: 'Validate Plane live connector configuration.' },
-          { method: 'POST', path: '/api/connector-jobs/:jobId/run', summary: 'Run a queued connector job.' },
+          { method: 'POST', path: '/api/connectors/jira/validate', summary: 'Validate Jira Cloud or Data Center connector configuration.' },
+          { method: 'POST', path: '/api/connectors/generic/projects', summary: 'Submit a direct generic project handoff and return a request-identity-stamped receipt.' },
+          { method: 'POST', path: '/api/connectors/plane/projects', summary: 'Submit a direct Plane project handoff and return a request-identity-stamped receipt.' },
+          { method: 'POST', path: '/api/connectors/jira/projects', summary: 'Create Jira Epic and child issue hierarchy with a request-identity-stamped receipt.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/connectors/jira/webhooks/issues', summary: 'Relay Jira issue webhook payloads into project status callbacks.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/connectors/jira/status-polling-runs', summary: 'Record Jira polling worker cursor, callback counts, and relay health as an auditable connector sync fact.' },
+          { method: 'POST', path: '/api/connector-jobs/:jobId/run', summary: 'Run a queued connector job and persist a request-identity-stamped receipt.' },
         ],
       },
       {

@@ -1063,6 +1063,59 @@ describe('composeChannelMessage', () => {
     expect(result.openSmartLink).toBeUndefined();
   });
 
+  it('preserves quoted message context when composing a reply', () => {
+    const quotedMessage = {
+      id: 'message-channel-sales-2',
+      channelId: channel.id,
+      authorId: 'member-product',
+      authorKind: 'human' as const,
+      authorName: '产品经理',
+      authorRole: '产品',
+      content: '客户希望 ROI 证明材料能被 champion 原样转发给预算委员会。',
+      createdAt: '2026-05-20T11:58:00.000Z',
+      kind: 'message' as const,
+    };
+
+    const result = composeChannelMessage({
+      channel,
+      content: '赞同，先围绕转发场景设计实验。',
+      currentMessageCount: 2,
+      humanActor: human,
+      now: '2026-05-20T12:00:00.000Z',
+      replyToMessage: quotedMessage,
+    });
+
+    expect(result.messages[0]).toMatchObject({
+      replyToAuthorName: '产品经理',
+      replyToContentPreview: '客户希望 ROI 证明材料能被 champion 原样转发给预算委员会。',
+      replyToMessageId: 'message-channel-sales-2',
+    });
+  });
+
+  it('composes shared posts as structured channel messages', () => {
+    const result = composeChannelMessage({
+      channel,
+      content: '外部文章里有一个很像我们当前问题的预算审批场景。',
+      currentMessageCount: 2,
+      humanActor: human,
+      now: '2026-05-20T12:02:00.000Z',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+        sourceLabel: '外部扫描',
+      },
+    });
+
+    expect(result.messages[0]).toMatchObject({
+      kind: 'shared_post',
+      sharedPost: {
+        sourceLabel: '外部扫描',
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
+    });
+  });
+
   it('adds an AI insight, audit event, and summary jump when the user mentions @AI', () => {
     const result = composeChannelMessage({
       channel,
@@ -1240,6 +1293,84 @@ describe('buildProjectInitiationPackage', () => {
     expect(projectPackage.assumptions).toHaveLength(1);
     expect(projectPackage.risks[0].description).toBe('客户不信任 ROI 假设');
     expect(projectPackage.knowledgeLinks[0].id).toBe('knowledge-budget-approval');
+  });
+
+  it('carries structured counter evidence into the project evidence graph', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [{ id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 }],
+      counterEvidence: [
+        {
+          id: 'ce-no-roi-material-needed',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          strength: 0.64,
+        },
+      ],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'unverified' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    expect(projectPackage.evidenceGraph.nodeRefs).toContain('counter_evidence:ce-no-roi-material-needed');
+    expect(projectPackage.evidenceGraph.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          confidence: 0.64,
+          fromRef: 'counter_evidence:ce-no-roi-material-needed',
+          relationship: 'contradicts',
+          toRef: 'hypothesis:asm-1',
+        }),
+      ]),
+    );
+  });
+
+  it('derives Agent research artifact provenance from accepted Idea evidence', () => {
+    const idea: IdeaRecord = {
+      id: 'idea-roi',
+      title: '行业化 ROI 证明材料',
+      status: 'Project Candidate',
+      summary: '帮助中型客户 champion 完成内部预算审批。',
+      sourceChannelId: 'channel-sales',
+      relatedTopicIds: ['topic-roi-proof'],
+      evidence: [
+        { id: 'ev-1', label: '3 个客户反馈审批材料不足', strength: 0.8 },
+        {
+          id: 'ev-agent-artifact-research-artifact-market',
+          label: '市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。',
+          strength: 0.82,
+        },
+      ],
+      assumptions: [{ id: 'asm-1', label: 'ROI 材料会提高阶段推进率', status: 'supported' }],
+      successMetrics: ['预算审批阶段推进率'],
+      risks: ['客户不信任 ROI 假设'],
+      knowledgeLinks: ['knowledge-budget-approval'],
+      productType: '运营实验型',
+    };
+
+    const projectPackage = buildProjectInitiationPackage(idea);
+
+    expect(projectPackage.traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(projectPackage.evidenceGraph.nodeRefs).toEqual(
+      expect.arrayContaining(['agent_research_artifact:research-artifact-market']),
+    );
+    expect(projectPackage.evidenceGraph.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromRef: 'agent_research_artifact:research-artifact-market',
+          relationship: 'derived_from',
+          toRef: 'evidence:ev-agent-artifact-research-artifact-market',
+        }),
+      ]),
+    );
   });
 
   it('keeps an auditable Signal -> Opportunity -> Idea -> Evidence -> Hypotheses traceability chain', () => {
@@ -1517,6 +1648,18 @@ describe('evaluateProjectQualityGate', () => {
     expect(conflictRefs).toEqual(['knowledge-interaction-conflict']);
     expect(gate.canCreateDraft).toBe(false);
     expect(gate.blockers).toContain('知识库冲突已清理');
+
+    expect(
+      resolveProjectKnowledgeConflictRefs({
+        idea,
+        interactions: interactions.map((interaction) =>
+          interaction.id === 'knowledge-interaction-conflict'
+            ? { ...interaction, status: 'approved' }
+            : interaction,
+        ),
+        opportunity,
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -2273,6 +2416,34 @@ describe('project handoff payload', () => {
         hypothesisIds: ['asm-1'],
       },
     });
+  });
+
+  it('carries accepted Agent research artifact provenance into handoff documents and adapter fields', () => {
+    const ideaWithAcceptedArtifact: IdeaRecord = {
+      ...idea,
+      evidence: [
+        ...idea.evidence,
+        {
+          id: 'ev-agent-artifact-research-artifact-market',
+          label: '市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。',
+          strength: 0.82,
+        },
+      ],
+    };
+    const projectPackage = {
+      ...buildProjectInitiationPackage(ideaWithAcceptedArtifact),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+
+    const adapterPayload = buildProjectManagementAdapterPayload(handoff, 'plane');
+
+    expect(handoff.documents[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(handoff.workItems[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(handoff.documents[0].body).toContain('Agent 调研产物：research-artifact-market');
+    expect(adapterPayload.project.fields.agentResearchArtifactIds).toEqual(['research-artifact-market']);
+    expect(adapterPayload.documents[0].traceability.agentResearchArtifactIds).toEqual(['research-artifact-market']);
   });
 
   it('blocks handoff before the project package is approved', () => {

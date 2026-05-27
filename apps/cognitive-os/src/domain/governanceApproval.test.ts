@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import { applyGovernanceApprovalDecision } from './governanceApproval';
-import { createGovernanceApprovalOutboxItem, createKnowledgeCallbackReviewOutboxItem } from './workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from './types';
+import {
+  createActionApprovalOutboxItem,
+  createGovernanceApprovalOutboxItem,
+  createKnowledgeCallbackReviewOutboxItem,
+} from './workflowOutbox';
+import type { ActionItem, KnowledgeInteractionRecord, Signal } from './types';
 
 describe('governance approval decisions', () => {
   it('executes a blocked channel invitation when a channel admin approves it', () => {
@@ -160,6 +164,7 @@ describe('governance approval decisions', () => {
       snapshot: {
         ...snapshot,
         knowledgeInteractionRecords: [interactionRecord],
+        signals: [signal],
         workflowOutboxItems: [approvalItem],
       },
     });
@@ -167,6 +172,11 @@ describe('governance approval decisions', () => {
     expect(result.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
       id: interactionRecord.id,
       status: 'approved',
+      updatedAt: '2026-05-22T10:05:00.000Z',
+    });
+    expect(result.snapshot.signals[0]).toMatchObject({
+      id: signal.id,
+      status: 'triaged',
       updatedAt: '2026-05-22T10:05:00.000Z',
     });
     expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
@@ -181,6 +191,101 @@ describe('governance approval decisions', () => {
       targetId: interactionRecord.id,
       targetType: 'KnowledgeInteractionRecord',
     });
+  });
+
+  it('approves a high-risk action approval request and marks the action approved', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-high-risk-2026-05-24',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      '销售负责人',
+      'approve',
+      '2026-05-22T10:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        actions: [action],
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    expect(result.snapshot.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Approved',
+    });
+    expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
+      status: 'succeeded',
+      payload: expect.objectContaining({
+        approvalDecision: 'approved',
+        reviewedBy: '销售负责人',
+      }),
+    });
+    expect(result.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_approved',
+      'action.approved',
+    ]);
+  });
+
+  it('rejects a high-risk action approval request and keeps the rejection reason in audit trail', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-high-risk-reject-2026-05-24',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      '销售负责人',
+      'approve',
+      '2026-05-22T10:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'reject',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+      snapshot: {
+        ...snapshot,
+        actions: [action],
+        workflowOutboxItems: [approvalItem],
+      },
+    });
+
+    expect(result.snapshot.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Rejected',
+    });
+    expect(result.snapshot.workflowOutboxItems[0]).toMatchObject({
+      status: 'succeeded',
+      payload: expect.objectContaining({
+        approvalDecision: 'rejected',
+        rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+        reviewedBy: '销售负责人',
+      }),
+    });
+    expect(result.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_rejected',
+      'action.rejected',
+    ]);
+    expect(result.auditEvents[1]?.summary).toContain('证据仍集中在单一客户群');
   });
 
   it('requires a rejection reason before closing a blocked governance request', () => {

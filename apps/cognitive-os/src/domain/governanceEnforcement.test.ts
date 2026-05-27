@@ -39,6 +39,17 @@ describe('governance enforcement', () => {
       allowed: false,
       actorRole: 'ai_expert_colleague',
     });
+    expect(
+      evaluateGovernanceEnforcement({
+        operation: 'idea_owner_assignment',
+        actor: '产品经理',
+        channelId: 'channel-sales',
+        channelMembers: snapshot.channelMembers,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      requiredRole: 'channel_admin',
+    });
   });
 
   it('requires an approval-capable actor for high-risk actions while allowing low-risk actions', () => {

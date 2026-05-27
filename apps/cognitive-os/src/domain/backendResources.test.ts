@@ -15,7 +15,7 @@ import {
   buildProjectInitiationPackage,
   buildWorkOrderLearningEntries,
 } from './selectors';
-import type { AgentRuntimeRun } from './types';
+import type { AgentRuntimeRun, ConnectorWorkerRun } from './types';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
 
 describe('backend resource boundary', () => {
@@ -69,11 +69,28 @@ describe('backend resource boundary', () => {
       status: 'succeeded',
       taskKind: 'daily_summary',
     };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-2026-05-21T08-06-00-000Z',
+      blockedCount: 0,
+      claimedCount: 1,
+      completedAt: '2026-05-21T08:06:00.000Z',
+      deadLetterCount: 0,
+      failedCount: 0,
+      heartbeatAt: '2026-05-21T08:06:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-21T08:11:00.000Z',
+      processedCount: 1,
+      startedAt: '2026-05-21T08:06:00.000Z',
+      status: 'completed',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
 
     return {
       snapshot: {
         ...snapshot,
         agentRuntimeRuns: [agentRuntimeRun],
+        connectorWorkerRuns: [connectorWorkerRun],
         backendWorkerCycles: [
           {
             id: 'backend-worker-cycle-2026-05-21T08-05-00-000Z',
@@ -145,6 +162,7 @@ describe('backend resource boundary', () => {
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
     expect(resources.postLaunchReviewSessions.map((item) => item.id)).toContain('review-session-pip-idea-roi');
     expect(resources.channelMessages).toHaveLength(snapshot.channelMessages.length);
+    expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.signals).toEqual(snapshot.signals);
     expect(resources.opportunities).toEqual(snapshot.opportunities);
     expect(resources.externalInformationSources).toHaveLength(snapshot.externalInformationSources.length);
@@ -162,6 +180,10 @@ describe('backend resource boundary', () => {
     expect(resources.workflowOutboxWorkerRuns[0]).toMatchObject({
       processedCount: 1,
       succeededCount: 1,
+    });
+    expect(resources.connectorWorkerRuns[0]).toMatchObject({
+      processedCount: 1,
+      workerId: 'connector-worker-pg',
     });
     expect(resources.backendWorkerCycles[0]).toMatchObject({
       triggeredBy: 'ops-scheduler',
@@ -209,6 +231,13 @@ describe('backend resource boundary', () => {
       collectionName: 'channel_messages',
       count: snapshot.channelMessages.length,
     });
+    expect(byKey.get('cognitive_diffs')).toMatchObject({
+      aggregateRoot: 'CognitiveDiff',
+      parentKey: 'channels',
+      collectionName: 'cognitive_diffs',
+      count: snapshot.cognitiveDiffs.length,
+      writeModel: 'command_controlled',
+    });
     expect(byKey.get('ideas')).toMatchObject({
       aggregateRoot: 'IdeaRecord',
       parentKey: 'channels',
@@ -233,6 +262,13 @@ describe('backend resource boundary', () => {
       aggregateRoot: 'ProjectInitiationPackage',
       parentKey: 'ideas',
       collectionName: 'project_initiation_packages',
+      writeModel: 'approval_required',
+    });
+    expect(byKey.get('idea_research_dossiers')).toMatchObject({
+      aggregateRoot: 'IdeaResearchDossier',
+      parentKey: 'ideas',
+      collectionName: 'idea_research_dossiers',
+      count: snapshot.ideas.length,
       writeModel: 'approval_required',
     });
     expect(byKey.get('project_handoff_payloads')).toMatchObject({
@@ -305,6 +341,12 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('connector_worker_runs')).toMatchObject({
+      aggregateRoot: 'ConnectorWorkerRun',
+      collectionName: 'connector_worker_runs',
+      count: 1,
+      writeModel: 'append_only_audit',
+    });
     expect(byKey.get('backend_worker_cycles')).toMatchObject({
       aggregateRoot: 'BackendWorkerCycleRun',
       collectionName: 'backend_worker_cycles',
@@ -330,6 +372,12 @@ describe('backend resource boundary', () => {
       count: 1,
       writeModel: 'append_only_audit',
     });
+    expect(byKey.get('role_bindings')).toMatchObject({
+      aggregateRoot: 'EnterpriseRoleBinding',
+      collectionName: 'role_bindings',
+      count: snapshot.roleBindings.length,
+      writeModel: 'approval_required',
+    });
   });
 
   it('groups backend API contract endpoints by product capability', () => {
@@ -339,9 +387,11 @@ describe('backend resource boundary', () => {
       expect.arrayContaining([
         expect.objectContaining({
           capability: 'channels',
+          resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels',
             'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),
         expect.objectContaining({
@@ -350,6 +400,7 @@ describe('backend resource boundary', () => {
             'signals',
             'opportunities',
             'ideas',
+            'idea_research_dossiers',
             'project_initiation_packages',
             'project_handoff_payloads',
             'post_launch_review_sessions',
@@ -358,6 +409,8 @@ describe('backend resource boundary', () => {
             'GET /api/workspaces/:workspaceId/channels/:channelId/signals',
             'GET /api/workspaces/:workspaceId/channels/:channelId/opportunities',
             'GET /api/workspaces/:workspaceId/channels/:channelId/ideas',
+            'POST /api/workspaces/:workspaceId/commands/approved-action-idea-promotion',
+            'POST /api/workspaces/:workspaceId/commands/idea-owner-assignment',
             'POST /api/workspaces/:workspaceId/commands/project-approve',
             'POST /api/workspaces/:workspaceId/commands/learning-impact',
           ]),
@@ -377,6 +430,8 @@ describe('backend resource boundary', () => {
             'POST /api/backend-worker/run-cycle',
             'GET /api/backend-worker/cycles',
             'GET /api/workspaces/:workspaceId/operations/innovation',
+            'GET /api/workspaces/:workspaceId/worker-health',
+            'GET /api/workspaces/:workspaceId/metrics',
             'POST /api/workflow-outbox/run-batch',
             'GET /api/workflow-outbox/worker-runs',
           ]),
@@ -392,9 +447,10 @@ describe('backend resource boundary', () => {
         }),
         expect.objectContaining({
           capability: 'governance',
+          resources: ['channel_members', 'actions', 'role_bindings', 'audit_events'],
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy',
-            'POST /api/approvals/high-risk-actions',
+            'POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
           ]),
         }),
       ]),

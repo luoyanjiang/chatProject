@@ -5,9 +5,11 @@ import type {
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
   ProductionWorkOrder,
+  ReviewKnowledgeIntakePackage,
   Signal,
   WorkOrderLearningEntry,
 } from './types';
+import type { ResearchPlaybookTask } from './researchPlaybooks';
 import type { GovernanceEnforcementDecision } from './governanceEnforcement';
 
 export type WorkflowOutboxKind = 'knowledge_sync' | 'project_handoff' | 'agent_run' | 'human_approval';
@@ -53,6 +55,9 @@ export interface WorkflowOutboxItem {
   maxAttempts: number;
   createdAt: string;
   updatedAt: string;
+  claimedAt?: string;
+  claimedBy?: string;
+  leaseExpiresAt?: string;
   nextAttemptAt?: string;
   completedAt?: string;
   deadLetteredAt?: string;
@@ -106,12 +111,20 @@ export interface WorkflowOutboxWorkerRun {
   id: string;
   status: WorkflowOutboxWorkerRunStatus;
   triggeredBy: string;
+  workerId?: string;
   startedAt: string;
+  heartbeatAt?: string;
+  leaseExpiresAt?: string;
   completedAt: string;
+  queueDepthAtStart?: number;
+  queueDepthAtEnd?: number;
+  claimedCount?: number;
   processedCount: number;
   succeededCount: number;
   failedCount: number;
   blockedCount: number;
+  deadLetterCount?: number;
+  retryScheduledCount?: number;
   itemResults: WorkflowOutboxWorkerItemResult[];
   auditTrail: WorkflowOutboxWorkerAuditEntry[];
 }
@@ -224,11 +237,38 @@ export function createLearningSyncOutboxItem(
   });
 }
 
+export function createReviewKnowledgeIntakeSyncOutboxItem(
+  interactionRecord: KnowledgeInteractionRecord,
+  intakePackage: ReviewKnowledgeIntakePackage,
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  return createOutboxItem({
+    idSuffix: interactionRecord.id,
+    kind: 'knowledge_sync',
+    sourceId: interactionRecord.id,
+    sourceType: 'KnowledgeInteractionRecord',
+    targetSystem: 'external-knowledge-base',
+    summary: `同步复盘知识包到知识库：${intakePackage.id}`,
+    idempotencyKey: `review_knowledge_intake_sync:${intakePackage.id}`,
+    now,
+    payload: {
+      artifactCount: intakePackage.artifacts.length,
+      interactionRecordId: interactionRecord.id,
+      knowledgeIntakePackageId: intakePackage.id,
+      methodologyUpdates: intakePackage.methodologyUpdates,
+      ontologyUpdates: intakePackage.ontologyUpdates,
+      sourceRefs: interactionRecord.sourceRefs,
+      targetKnowledgeBase: intakePackage.targetKnowledgeBase,
+    },
+  });
+}
+
 export function createActionApprovalOutboxItem(
   action: ActionItem,
   approver: string,
   decision: 'approve' | 'reject',
   now = new Date(0).toISOString(),
+  options: { channelId?: string } = {},
 ): WorkflowOutboxItem {
   return createOutboxItem({
     idSuffix: action.id,
@@ -243,9 +283,12 @@ export function createActionApprovalOutboxItem(
       actionId: action.id,
       actionTitle: action.title,
       approver,
+      ...(options.channelId ? { channelId: options.channelId } : {}),
       decision,
       riskLevel: action.riskLevel,
       priority: action.priority,
+      targetId: action.id,
+      targetType: 'ActionItem',
     },
   });
 }
@@ -369,6 +412,42 @@ export function createAgentRunOutboxItem(
       autonomyLevel: workOrder.autonomyLevel,
       requiresHumanApproval: workOrder.requiresHumanApproval,
       expectedArtifactIds: workOrder.expectedArtifacts.map((artifact) => artifact.id),
+    },
+  });
+}
+
+export function createResearchPlaybookTaskAgentRunOutboxItem(
+  action: ActionItem,
+  task: ResearchPlaybookTask,
+  now = new Date(0).toISOString(),
+): WorkflowOutboxItem {
+  return createOutboxItem({
+    idSuffix: `${action.id}-${task.id}`,
+    kind: 'agent_run',
+    sourceId: action.id,
+    sourceType: 'ActionItem',
+    targetSystem: 'agent-runtime',
+    summary: `排队执行 Playbook 调研任务：${task.title}`,
+    idempotencyKey: `agent_run:research_playbook_task:${action.id}:${task.id}`,
+    now,
+    payload: {
+      actionId: action.id,
+      actionTitle: action.title,
+      agentRole: task.ownerRole,
+      acceptanceCriteria: task.acceptanceCriteria,
+      channelId: action.origin?.channelId,
+      dossierId: action.origin?.dossierId,
+      ideaId: action.origin?.ideaId,
+      outputRefs: task.outputRefs,
+      playbookId: task.playbookId,
+      priority: task.priority,
+      requiresHumanApproval: task.requiresHumanApproval,
+      researchTaskId: task.id,
+      riskLevel: task.riskLevel,
+      skillId: task.skillId,
+      skillName: task.skillName,
+      sourceRefs: action.origin?.sourceRefs ?? task.inputRefs,
+      sourceRoutes: task.sourceRoutes,
     },
   });
 }
@@ -558,6 +637,8 @@ export function runWorkflowOutboxWorkerBatch(
   const itemResults: WorkflowOutboxWorkerItemResult[] = [];
   const auditTrail: WorkflowOutboxWorkerAuditEntry[] = [];
   const processedIdempotencyKeys = new Set<string>();
+  const claimedCount = items.filter((item) => item.status === 'queued').length;
+  const queueDepthAtStart = items.filter((item) => item.status !== 'succeeded' && item.status !== 'dead_letter').length;
   const appendAudit = (
     eventType: WorkflowOutboxWorkerAuditEventType,
     message: string,
@@ -642,6 +723,13 @@ export function runWorkflowOutboxWorkerBatch(
   const succeededCount = itemResults.filter((item) => item.status === 'succeeded').length;
   const failedCount = itemResults.filter((item) => item.status === 'failed').length;
   const blockedCount = itemResults.filter((item) => item.status === 'blocked').length;
+  const processedItemIds = new Set(itemResults.map((item) => item.outboxItemId));
+  const processedItems = nextItems.filter((item) => processedItemIds.has(item.id));
+  const deadLetterCount = processedItems.filter((item) => item.status === 'dead_letter').length;
+  const retryScheduledCount = processedItems.filter(
+    (item) => item.status === 'failed' && typeof item.nextAttemptAt === 'string',
+  ).length;
+  const queueDepthAtEnd = nextItems.filter((item) => item.status !== 'succeeded' && item.status !== 'dead_letter').length;
   const status: WorkflowOutboxWorkerRunStatus =
     itemResults.length === 0
       ? 'idle'
@@ -657,10 +745,15 @@ export function runWorkflowOutboxWorkerBatch(
     triggeredBy: actor,
     startedAt: now,
     completedAt: now,
+    claimedCount,
+    queueDepthAtStart,
+    queueDepthAtEnd,
     processedCount: itemResults.length,
     succeededCount,
     failedCount,
     blockedCount,
+    deadLetterCount,
+    retryScheduledCount,
     itemResults,
     auditTrail,
   };

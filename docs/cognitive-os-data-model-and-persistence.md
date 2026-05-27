@@ -14,14 +14,14 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | --- | --- | --- | --- |
 | 频道 | `Channel` | IM 工作空间、主题讨论、AI 参与规则入口 | 拥有成员、消息、主题、Daily Diff、行动建议 |
 | 频道成员 | `ChannelMember` | 人类成员、AI 角色、频道管理员 | 绑定频道；管理员控制知识同步与 AI 建议 |
-| 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可触发总结、知识包、Idea 候选 |
+| 频道消息 | `ChannelMessage` | 人类沟通记录和 AI 插话记录 | 绑定频道；可引用同频道消息；可触发总结、知识包、Idea 候选 |
 | 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
 | 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
-| 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束 |
+| 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束；通过 `origin` 追溯到 Idea、验证实验、Daily Diff 或复盘来源 |
 | 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
 | 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
-| Idea | `IdeaRecord` | 机会、假设、证据、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
-| Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议和实验建议 | 完成后允许创建立项草案 |
+| Idea | `IdeaRecord` | 机会、假设、证据、反证、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
+| Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议、实验建议和当次 Research Playbook 快照 | 完成后允许创建立项草案 |
 | 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
 | 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |
 | AI 工单 | `ProductionWorkOrder` | 可被 AI 执行或请求人类批准的生产任务 | 状态变化进入审计和复盘学习 |
@@ -56,6 +56,7 @@ interface CognitiveOsSnapshot {
   promotedReviewActionIds: Record<string, boolean>;
   channelKnowledgePacketStatuses: Record<string, ChannelKnowledgePacket['reviewStatus']>;
   channelIdeaCandidateStatuses: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+  channelIdeaCandidateFeedbackCounts: Record<string, IdeaCandidateFeedbackCounts>;
   ideaResearchDossierStatuses: Record<string, IdeaResearchDossier['status']>;
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorJobs: Record<string, ProjectManagementConnectorJob>;
@@ -69,7 +70,15 @@ interface CognitiveOsSnapshot {
 
 本地运行时使用 `localStorage`，key 为 `cognitive-os:workspace-snapshot:v1`。在非浏览器环境或测试环境中使用内存 storage。
 
+`ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和知识平台回链。
+
 `uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
+
+`ChannelMessage` 支持 IM 式引用回复：`replyToMessageId` 指向同频道内被引用消息，`replyToAuthorName` 和 `replyToContentPreview` 保存发送当时的轻量上下文快照。这样后续知识抽取、Idea 调研和复盘可以保留人类对话中的“针对哪句话回应”的默会结构，即使原消息后来被归档或迁移也能保留审计上下文。
+
+频道内分享帖子和链接同样落在 `ChannelMessage`，`kind=shared_post`，并通过 `sharedPost.title`、`sharedPost.url` 和可选 `sourceLabel` 保存结构化上下文。Signal 生成会同时读取消息正文和分享标题，并把 URL 写入 `shared-post:*` evidence ref；它和普通 IM 一起进入 Daily Diff、Signal 和知识包候选，使“分享了一篇文章/案例”成为 AI 可检索的证据，而不是埋在自然语言里。
+
+`channelIdeaCandidateFeedbackCounts` 保存频道成员对 AI 生成 Idea 候选的赞、踩、疑问、补充证据和请求调研计数。它不是审批状态，但会影响候选 Idea 的置信度提示和优先级标签，后续可作为 AI 调研、管理员判断和机会排序的轻量反馈信号。
 
 ## 持久化策略
 
@@ -82,6 +91,7 @@ interface CognitiveOsSnapshot {
 - Workflow Outbox：保留外部副作用意图，例如知识库同步、项目系统交接、Agent 运行和人工审批归档；AI 工单启动后会生成 agent runtime 作业，执行学习确认同步后会生成知识库同步作业，高风险行动审批后会生成 human approval 作业，避免刷新后丢失自动化任务。
 - Worker 执行记录：每次批量执行 outbox 都会生成 `WorkflowOutboxWorkerRun`，保留 processed/succeeded/failed/blocked 计数、每个 item 的回执和 `auditTrail`，方便之后接真实任务队列、重试和审计。
 - Dead-letter：`WorkflowOutboxItem` 支持 `dead_letter` 状态、`deadLetteredAt`、`blockedReason` 和 `nextAttemptAt`。失败未达上限时进入 `failed` 并计算下次重试时间，达到 `maxAttempts` 后进入 dead-letter，避免无限重试污染外部系统。
+- Worker lease：Postgres outbox worker 认领 item 时写入 `claimedBy`、`claimedAt`、`leaseExpiresAt`。认领查询按 `tenant_id/workspace_id` 限定，并通过 `FOR UPDATE SKIP LOCKED` 保护并发；`running` 且 lease 过期的 item 可以重新进入 claim，避免 worker 崩溃导致任务永久悬挂。
 - 幂等检查：`checkWorkflowOutboxIdempotency()` 以 `idempotencyKey` 检查重复意图；worker 批次内部也会阻塞旧数据中残留的重复 key，保证同一外部副作用不会被重复执行。
 
 真实后端落地时建议改为“事件日志 + 读模型”：
@@ -105,6 +115,9 @@ interface CognitiveOsSnapshot {
 - 规范化资源写入：`resources/:tableName/:resourceId` 支持对原生可变集合做 `PATCH`/`PUT`/`POST`，并拒绝直接写入由领域读模型生成的集合。
 - 频道邀请生命周期：邀请、接受、拒绝都由后端命令写入 `ChannelMember`、`ChannelMessage` 和 `AuditEvent`，前端后续应调用该边界而不是本地直接改 snapshot。
 - Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
+- Research Playbook 快照：`IdeaResearchDossier.researchPlaybook` 保存当次推荐的研究路径、技能快照、评估标准和来源引用。它借鉴外部 `scientific-agent-skills` 的方法结构，但作为内部元数据保存，不直接执行外部 skill。
+- Research Playbook 任务：Playbook 可以生成调研任务计划，每个任务可转成 `ActionItem`。此类行动的 `origin.type = ResearchPlaybookTask`，并保存 `researchTaskId`、`playbookId`、`skillId` 和来源 refs，供后台运营、审批和复盘回放。
+- 已采纳 Agent 调研产物：当 `AgentRuntimeResearchArtifact` 被人工采纳后，会进入 `IdeaRecord.evidence`，其 evidence id 使用 `ev-agent-artifact-${artifactId}`。立项包会从该约定派生 `traceability.agentResearchArtifactIds`，并继续写入项目交接文档、工作项 traceability 和项目管理 adapter custom fields。
 
 ## 知识库对接边界
 
@@ -154,8 +167,9 @@ POST /knowledge/intake
 - `connector_configs`, `connector_requests`, `connector_jobs`
 - `agent_runtime_runs`
 - `workflow_outbox_items`, `workflow_outbox_worker_runs`
+- `project_status_polling_runs`
 
-当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。
+当前前端同时提供 `backendResources.ts` 作为后端资源目录投影，已把 snapshot 映射为 `channels`、`channel_messages`、`ideas`、`idea_research_dossiers`、`project_initiation_packages`、`project_handoff_payloads`、`actions`、`channel_knowledge_packets`、`production_work_orders`、`workflow_outbox_items`、`workflow_outbox_worker_runs` 和 `audit_events` 等集合。真实后端可以先按这些集合建立 REST/API 边界，再逐步把读模型和事件日志拆开。
 
 第二阶段再引入图关系层：
 

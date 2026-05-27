@@ -3,6 +3,7 @@ import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   buildSignalsFromChannelMessages,
   buildSignalsFromExternalScanRuns,
+  createManualSignalFromChannelMessage,
   mergeSignalsIntoOpportunity,
   promoteSignalsToOpportunity,
   summarizeSignalForChannel,
@@ -36,6 +37,87 @@ describe('opportunity signal spine', () => {
       },
       status: 'new',
     });
+  });
+
+  it('turns shared post metadata into opportunity signal evidence', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T08:00:00.000Z');
+    const signals = buildSignalsFromChannelMessages({
+      channels: snapshot.channels,
+      messages: [
+        {
+          id: 'message-shared-post-1',
+          authorId: 'member-sales-owner',
+          authorKind: 'human',
+          authorName: '销售负责人',
+          authorRole: '频道创建者',
+          channelId: 'channel-sales',
+          content: '这篇外部文章值得进入今日判断。',
+          createdAt: '2026-05-23T07:50:00.000Z',
+          kind: 'shared_post',
+          sharedPost: {
+            title: '预算审批 ROI 证明案例',
+            url: 'https://example.com/budget-roi-case',
+          },
+        },
+      ],
+      topics: snapshot.topics,
+      now: '2026-05-23T08:00:00.000Z',
+    });
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({
+      evidenceRefs: ['message:message-shared-post-1', 'shared-post:https://example.com/budget-roi-case'],
+      ontologyRefs: expect.arrayContaining(['topic-budget-approval']),
+      summary: expect.stringContaining('预算审批 ROI 证明案例'),
+      tags: expect.arrayContaining(['shared_post']),
+    });
+  });
+
+  it('turns manually marked channel messages into signal records even without keywords', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T08:00:00.000Z');
+    const message = {
+      id: 'message-manual-quiet-note',
+      authorId: 'member-product',
+      authorKind: 'human' as const,
+      authorName: '产品负责人',
+      authorRole: '频道管理员',
+      channelId: 'channel-product',
+      content: '这个帖子先留意，和下个月自营履约流程调整有关。',
+      createdAt: '2026-05-23T07:45:00.000Z',
+      kind: 'shared_post' as const,
+      sharedPost: {
+        title: '自营履约体验观察',
+        url: 'https://example.com/fulfillment-observation',
+        sourceLabel: '外部帖子',
+      },
+    };
+
+    const signal = createManualSignalFromChannelMessage({
+      actor: '频道管理员',
+      channels: snapshot.channels,
+      message,
+      now: '2026-05-23T08:10:00.000Z',
+      topics: snapshot.topics,
+    });
+
+    expect(signal).toMatchObject({
+      id: 'signal-manual-channel-message-message-manual-quiet-note',
+      channelIds: ['channel-product'],
+      evidenceRefs: [
+        'message:message-manual-quiet-note',
+        'shared-post:https://example.com/fulfillment-observation',
+      ],
+      sourceRef: {
+        id: 'message-manual-quiet-note',
+        label: '频道管理员',
+        type: 'channel_message',
+      },
+      status: 'new',
+      summary: expect.stringContaining('自营履约体验观察'),
+      tags: expect.arrayContaining(['manual', 'shared_post']),
+    });
+    expect(signal.confidence).toBeGreaterThanOrEqual(0.78);
+    expect(signal.recommendedAction).toBe('promote_opportunity');
   });
 
   it('turns successful external scan run signals into deduplicated signal records', () => {

@@ -78,4 +78,67 @@ describe('idea detail view model', () => {
     expect(viewModel.analysis.metricSqlSnippets[0]).toContain('SELECT metric_date');
     expect(viewModel.review.knowledgeArtifactCount).toBe(intakePackage.artifacts.length);
   });
+
+  it('models counter evidence as its own evidence graph node instead of a risk entry', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const channel = snapshot.channels.find((item) => item.id === idea.sourceChannelId)!;
+    const ideaWithCounterEvidence = {
+      ...idea,
+      counterEvidence: [
+        {
+          id: 'ce-message-budget-committee',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          sourceMessageId: 'message-sales-1',
+          strength: 0.64,
+        },
+      ],
+    };
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const learningEntries = buildWorkOrderLearningEntries(workOrders);
+    const learningLoop = buildLearningLoopReview(projectPackage, pipeline, learningEntries);
+    const productionStatus = buildProductionSystemStatusRecord(projectPackage, pipeline, undefined, workOrders);
+    const analysis = buildPostLaunchAnalysisModel(projectPackage, pipeline, productionStatus);
+    const reviewSession = buildPostLaunchReviewSession(projectPackage, analysis, learningLoop);
+    const intakePackage = buildReviewKnowledgeIntakePackage(reviewSession, analysis, learningEntries);
+
+    const viewModel = buildIdeaDetailViewModel({
+      analysis,
+      channel,
+      handoff,
+      idea: ideaWithCounterEvidence,
+      messages: snapshot.channelMessages,
+      researchDossier: buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates),
+      reviewSession,
+      reviewKnowledgeIntakePackage: intakePackage,
+    });
+
+    expect(viewModel.evidenceGraph.nodes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'counter_evidence:ce-message-budget-committee',
+          label: '预算委员会样本中有客户明确表示无需 ROI 材料',
+          type: 'counter_evidence',
+        }),
+      ]),
+    );
+    expect(viewModel.evidenceGraph.links).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fromRef: 'counter_evidence:ce-message-budget-committee',
+          relationship: 'contradicts',
+        }),
+      ]),
+    );
+    expect(viewModel.hypothesisLedger.counterEvidenceCount).toBeGreaterThanOrEqual(1);
+    expect(viewModel.maturity.dimensions.find((dimension) => dimension.key === 'counter_evidence_coverage')).toMatchObject({
+      rationale: '已登记 1 条反证与 1 个风险入口。',
+    });
+  });
 });

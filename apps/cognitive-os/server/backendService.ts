@@ -1,5 +1,13 @@
 import { buildBackendResourceCatalog } from '../src/domain/backendResources';
 import {
+  authorizeEnterpriseAction,
+  buildAuditEventFromEnterpriseDecision,
+  type EnterpriseAuthorizationDecision,
+  type EnterprisePermissionAction,
+  type EnterpriseResourceRef,
+  type EnterpriseRoleBinding,
+} from '../src/domain/enterpriseAccess';
+import {
   buildWorkspaceUsersFromChannelMembers,
   createAdminApprovalToken,
   resolveChannelAccessContext,
@@ -15,11 +23,17 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type {
   AuditEvent,
+  AgentRuntimeResearchArtifact,
   Channel,
   ChannelKnowledgePacket,
+  ChannelMember,
+  ChannelMessage,
+  CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
+  ExternalScannerJob,
   ExternalScannerResultPacket,
+  KnowledgeInteractionRecord,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectInitiationPackage,
@@ -34,17 +48,29 @@ import {
 } from '../src/domain/workflowOutbox';
 import {
   applyActionDecision,
+  applyAgentResearchArtifactAcceptance,
+  applyApprovedActionIdeaPromotion,
   applyChannelIdeaCandidateReview,
   applyChannelKnowledgePacketReview,
   applyIdeaResearchCompletion,
+  applyIdeaOwnerAssignment,
   applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProductionWorkOrderTransition,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
+  applyReviewKnowledgeIntakeSync,
+  applyResearchPlaybookTaskActionQueue,
   applyWorkOrderLearningSync,
+  applyValidationExperimentActionQueue,
 } from '../src/domain/workflowCommands';
+import type { ExperimentCard } from '../src/domain/validationLab';
+import type { ResearchPlaybookTask } from '../src/domain/researchPlaybooks';
 import type { KnowledgePlatformCallback } from '../src/domain/knowledgePlatformContract';
+import {
+  dryRunAgentModelRoute,
+  type AgentModelDryRunRequest,
+} from '../src/domain/agentModelSettings';
 import {
   buildChannelIdeaCandidate,
   buildChannelKnowledgePacket,
@@ -59,8 +85,13 @@ import {
   buildWorkOrderLearningEntries,
   evaluateProjectQualityGate,
 } from '../src/domain/selectors';
-import { buildWorkerOperationsOverview } from '../src/domain/workerOperations';
+import { buildWorkerHealthProbe, buildWorkerOperationsOverview } from '../src/domain/workerOperations';
+import { buildWorkerOperationsPrometheusMetrics } from '../src/domain/productionMetrics';
 import { acceptExternalScannerResultPacket } from '../src/domain/channelInsights';
+import {
+  downgradeExternalScannerResultPacketV2,
+  isExternalScannerResultPacketV2,
+} from '../src/domain/externalScannerContract';
 import {
   addAiRoleToChannel,
   decideChannelMemberInvitation,
@@ -71,11 +102,39 @@ import {
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
+import { createBackendChannelMessage } from '../src/domain/channelMessages';
+import { createDailyCognitiveDiff } from '../src/domain/dailyCognitiveDiffs';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
+import {
+  applyProjectManagementStatusCallback,
+  type ProjectManagementStatusCallback,
+} from '../src/domain/projectManagementStatusCallback';
 import {
   runGenericProjectManagementAdapter,
   type GenericProjectManagementAdapterConfig,
 } from './connectors/genericProjectManagementAdapter';
+import {
+  mapJiraIssueWebhookToProjectManagementStatusCallback,
+  runJiraProjectManagementAdapter,
+  validateJiraProjectManagementAdapterConfig,
+  type JiraProjectManagementAdapterConfig,
+} from './connectors/jiraProjectManagementAdapter';
+import {
+  createKnowledgeIntegrationApiClient,
+  type KnowledgeIntegrationQueryMode,
+} from './knowledgeIntegrationApiClient';
+import type { KnowledgeIntegrationApiAuth } from './knowledgePlatformIntakeSyncService';
+import {
+  materializeAgentModelCredentials,
+  materializeJiraProjectManagementAdapterConfig,
+  type SecretResolver,
+} from './secretResolver';
+import {
+  isEnterprisePrincipalType,
+  readEnterpriseRequestIdentity,
+  RequestIdentityError,
+  type BackendRequestIdentity,
+} from './requestIdentity';
 import {
   runPlaneProjectManagementAdapter,
   validatePlaneProjectManagementAdapterConfig,
@@ -90,17 +149,38 @@ import { runCognitiveOsAgentRuntimeTask, type CognitiveOsAgentRuntimeTaskKind } 
 import { buildCognitiveOsApiContract } from './apiContract';
 import { buildPostLaunchReviewBundle } from './learningLoopService';
 import {
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+  verifyKnowledgeCallbackSignature,
+} from './knowledgeCallbackSecurity';
+import {
   SnapshotResourceRepository,
   resourceTableNames,
   type CognitiveOsResourceRepository,
+  type ResourceRowByTable,
   type ResourceTableName,
 } from './resourceRepository';
+import { buildPostgresProductionMigrations } from './postgresResourceRepository';
 import { MemoryWorkspaceStore, type WorkspaceStore } from './workspaceStore';
 
 export interface CognitiveOsBackendServiceOptions {
   store?: WorkspaceStore;
+  enterpriseAccess?: {
+    tenantId: string;
+    roleBindings: EnterpriseRoleBinding[];
+    defaultActorId?: string;
+  };
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
+  knowledgeIntegration?: {
+    auth?: KnowledgeIntegrationApiAuth;
+    baseUrl?: string;
+    fetchFn?: typeof fetch;
+  };
+  knowledgeCallbackSharedSecret?: string;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
+  projectManagementCallbackSharedSecret?: string;
+  secretResolver?: SecretResolver;
   now?: () => string;
   resourceRepository?: CognitiveOsResourceRepository;
 }
@@ -112,7 +192,21 @@ export interface CognitiveOsBackendService {
 const defaultWorkspaceId = 'default';
 
 const corsHeaders = {
-  'access-control-allow-headers': 'content-type, authorization, idempotency-key',
+  'access-control-allow-headers':
+    [
+      'content-type',
+      'authorization',
+      'idempotency-key',
+      'x-cognitive-os-actor',
+      'x-cognitive-os-actor-type',
+      'x-cognitive-os-service-account',
+      'x-cognitive-os-service-account-id',
+      'x-cognitive-os-signature',
+      'x-cognitive-os-tenant-id',
+      'x-cognitive-os-timestamp',
+      'x-cognitive-os-verified-jwt-claims',
+      'x-cognitive-os-workspace-id',
+    ].join(', '),
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-origin': '*',
 };
@@ -126,6 +220,15 @@ const jsonResponse = (body: unknown, status = 200) =>
     },
   });
 
+const textResponse = (body: string, status = 200, contentType = 'text/plain; charset=utf-8') =>
+  new Response(body, {
+    status,
+    headers: {
+      ...corsHeaders,
+      'content-type': contentType,
+    },
+  });
+
 const emptyResponse = (status = 204) =>
   new Response(null, {
     status,
@@ -134,6 +237,11 @@ const emptyResponse = (status = 204) =>
 
 const readJsonBody = async <T>(request: Request): Promise<T | undefined> => {
   const text = await request.text();
+
+  return parseJsonBodyText<T>(text);
+};
+
+const parseJsonBodyText = <T>(text: string): T | undefined => {
 
   if (!text.trim()) {
     return undefined;
@@ -148,12 +256,23 @@ const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string 
 const decisionValues = new Set(['approve', 'reject']);
 const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
 const targetSystemValues = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
+const projectManagementStatusCallbackStatuses = new Set<ProjectManagementStatusCallback['status']>([
+  'blocked',
+  'created',
+  'failed',
+  'in_progress',
+  'launched',
+  'measuring',
+  'needs_review',
+]);
+const projectManagementExternalItemStatuses = new Set(['todo', 'in_progress', 'done', 'blocked']);
 const workOrderTransitionValues = new Set<ProductionWorkOrderTransition>(['approve', 'start', 'complete']);
 const agentRuntimeTaskKindValues = new Set<CognitiveOsAgentRuntimeTaskKind>([
   'daily_summary',
   'discussion_intervention',
   'idea_research',
 ]);
+const knowledgeIntegrationQueryModeValues = new Set<KnowledgeIntegrationQueryMode>(['ask', 'both', 'search']);
 const resourceTableNameValues = new Set<ResourceTableName>(resourceTableNames);
 
 const isActionDecision = (value: unknown): value is 'approve' | 'reject' =>
@@ -164,6 +283,9 @@ const isIdeaCandidateDecision = (value: unknown): value is 'accept' | 'reject' =
 
 const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
   typeof value === 'string' && targetSystemValues.has(value as ProjectManagementTargetSystem);
+
+const isKnowledgeIntegrationQueryMode = (value: unknown): value is KnowledgeIntegrationQueryMode =>
+  typeof value === 'string' && knowledgeIntegrationQueryModeValues.has(value as KnowledgeIntegrationQueryMode);
 
 const isProductionWorkOrderTransition = (value: unknown): value is ProductionWorkOrderTransition =>
   typeof value === 'string' && workOrderTransitionValues.has(value as ProductionWorkOrderTransition);
@@ -200,9 +322,12 @@ const isExternalScannerResultPacket = (value: unknown): value is ExternalScanner
 };
 
 const knowledgePlatformCallbackKinds = new Set<KnowledgePlatformCallback['kind']>([
+  'intakeAccepted',
+  'intakeRejected',
   'knowledgeUpdated',
   'similarCaseFound',
   'ontologyConflictDetected',
+  'ontologyRefUpdated',
   'knowledgeGapConfirmed',
   'patternRecommended',
 ]);
@@ -224,6 +349,110 @@ const isKnowledgePlatformCallback = (value: unknown): value is KnowledgePlatform
     Array.isArray(callback.sourceRefs) &&
     callback.sourceRefs.every((ref) => typeof ref === 'string') &&
     typeof callback.occurredAt === 'string'
+  );
+};
+
+const isProjectManagementStatusCallback = (value: unknown): value is ProjectManagementStatusCallback => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const callback = value as Partial<ProjectManagementStatusCallback>;
+
+  return (
+    typeof callback.id === 'string' &&
+    isProjectManagementTargetSystem(callback.targetSystem) &&
+    typeof callback.projectPackageId === 'string' &&
+    typeof callback.status === 'string' &&
+    projectManagementStatusCallbackStatuses.has(callback.status as ProjectManagementStatusCallback['status']) &&
+    typeof callback.occurredAt === 'string' &&
+    (callback.externalItemStatuses === undefined ||
+      (Array.isArray(callback.externalItemStatuses) &&
+        callback.externalItemStatuses.every(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            typeof item.externalKey === 'string' &&
+            typeof item.status === 'string' &&
+            projectManagementExternalItemStatuses.has(item.status),
+        ))) &&
+    (callback.externalDocumentIds === undefined ||
+      (Array.isArray(callback.externalDocumentIds) &&
+        callback.externalDocumentIds.every(
+          (item) =>
+            item &&
+            typeof item === 'object' &&
+            typeof item.externalKey === 'string' &&
+            typeof item.externalId === 'string',
+        )))
+  );
+};
+
+const isValidationExperimentCard = (value: unknown): value is ExperimentCard => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const card = value as Partial<ExperimentCard>;
+
+  return (
+    typeof card.id === 'string' &&
+    typeof card.dossierId === 'string' &&
+    typeof card.title === 'string' &&
+    typeof card.method === 'string' &&
+    typeof card.successMetric === 'string' &&
+    typeof card.status === 'string' &&
+    (card.hypothesisId === undefined || typeof card.hypothesisId === 'string')
+  );
+};
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isResearchPlaybookTask = (value: unknown): value is ResearchPlaybookTask => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const task = value as Partial<ResearchPlaybookTask>;
+
+  return (
+    typeof task.id === 'string' &&
+    typeof task.playbookId === 'string' &&
+    typeof task.skillId === 'string' &&
+    typeof task.skillName === 'string' &&
+    typeof task.title === 'string' &&
+    typeof task.summary === 'string' &&
+    typeof task.ownerRole === 'string' &&
+    typeof task.priority === 'string' &&
+    typeof task.riskLevel === 'string' &&
+    Array.isArray(task.sourceRoutes) &&
+    Array.isArray(task.inputRefs) &&
+    Array.isArray(task.outputRefs) &&
+    Array.isArray(task.acceptanceCriteria) &&
+    typeof task.requiresHumanApproval === 'boolean'
+  );
+};
+
+const isAgentRuntimeResearchArtifact = (value: unknown): value is AgentRuntimeResearchArtifact => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const artifact = value as Partial<AgentRuntimeResearchArtifact>;
+
+  return (
+    typeof artifact.id === 'string' &&
+    typeof artifact.title === 'string' &&
+    typeof artifact.summary === 'string' &&
+    typeof artifact.confidence === 'number' &&
+    (artifact.taskId === undefined || typeof artifact.taskId === 'string') &&
+    (artifact.playbookId === undefined || typeof artifact.playbookId === 'string') &&
+    (artifact.skillId === undefined || typeof artifact.skillId === 'string') &&
+    isStringArray(artifact.findings) &&
+    isStringArray(artifact.evidenceRefs) &&
+    isStringArray(artifact.riskSignals) &&
+    isStringArray(artifact.nextActions)
   );
 };
 
@@ -270,6 +499,53 @@ const deleteResourceRow = (
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
+
+const parseAuditExportTime = (value: string | null) => {
+  if (!value) {
+    return undefined;
+  }
+
+  const timestamp = Date.parse(value);
+
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+};
+
+const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
+  const actor = url.searchParams.get('actor')?.trim().toLowerCase();
+  const action = url.searchParams.get('action')?.trim();
+  const targetType = url.searchParams.get('targetType')?.trim();
+  const from = parseAuditExportTime(url.searchParams.get('from'));
+  const to = parseAuditExportTime(url.searchParams.get('to'));
+
+  return events.filter((event) => {
+    if (actor && !event.actor.toLowerCase().includes(actor)) {
+      return false;
+    }
+
+    if (action && event.action !== action) {
+      return false;
+    }
+
+    if (targetType && event.targetType !== targetType) {
+      return false;
+    }
+
+    const createdAt = parseAuditExportTime(event.createdAt);
+    if (createdAt === undefined) {
+      return from === undefined && to === undefined;
+    }
+
+    if (from !== undefined && createdAt < from) {
+      return false;
+    }
+
+    if (to !== undefined && createdAt > to) {
+      return false;
+    }
+
+    return true;
+  });
+};
 
 const buildResourceMutationApi = (
   repository: CognitiveOsResourceRepository,
@@ -344,29 +620,35 @@ const loadGovernanceApprovalDecisionSnapshot = async (
 ): Promise<CognitiveOsSnapshot> => {
   const [
     snapshot,
+    actions,
     auditEvents,
     channelMembers,
     channelMessages,
     channels,
     knowledgeInteractionRecords,
+    signals,
     workflowOutboxItems,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
     repository.list(workspaceId, 'audit_events'),
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
     repository.list(workspaceId, 'knowledge_interaction_records'),
+    repository.list(workspaceId, 'signals'),
     repository.list(workspaceId, 'workflow_outbox_items'),
   ]);
 
   return {
     ...snapshot,
+    actions,
     auditEvents,
     channelMembers,
     channelMessages,
     channels,
     knowledgeInteractionRecords,
+    signals,
     workflowOutboxItems,
   };
 };
@@ -393,21 +675,57 @@ const loadChannelParticipantMutationSnapshot = async (
   };
 };
 
+const loadDailyCognitiveDiffSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'cognitive_diffs'),
+    repository.list(workspaceId, 'external_information_scan_runs'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    channelMessages,
+    channels,
+    cognitiveDiffs,
+    externalInformationScanRuns,
+  };
+};
+
 const loadExternalScannerResultSnapshot = async (
   repository: CognitiveOsResourceRepository,
   store: WorkspaceStore,
   workspaceId: string,
 ): Promise<CognitiveOsSnapshot> => {
-  const [snapshot, externalInformationScanRuns, externalInformationSources] = await Promise.all([
+  const [snapshot, externalInformationScanRuns, externalInformationSources, externalScannerJobs] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'external_information_scan_runs'),
     repository.list(workspaceId, 'external_information_sources'),
+    repository.list(workspaceId, 'external_scanner_jobs'),
   ]);
 
   return {
     ...snapshot,
     externalInformationScanRuns,
     externalInformationSources,
+    externalScannerJobs,
   };
 };
 
@@ -433,6 +751,72 @@ const loadActionDecisionSnapshot = async (
   };
 };
 
+const loadApprovedActionIdeaPromotionSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, cognitiveDiffs, ideas, knowledgeCandidates] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'cognitive_diffs'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'knowledge_candidates'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    cognitiveDiffs,
+    ideas,
+    knowledgeCandidates,
+  };
+};
+
+const loadValidationExperimentActionQueueSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, actions, auditEvents, ideas, workflowOutboxItems] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'actions'),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    actions,
+    auditEvents,
+    ideas,
+    workflowOutboxItems,
+  };
+};
+
+const loadIdeaOwnerAssignmentSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, channelMembers, ideas] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'ideas'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelMembers,
+    ideas,
+  };
+};
+
 const loadAgentRuntimeSnapshot = async (
   repository: CognitiveOsResourceRepository,
   store: WorkspaceStore,
@@ -446,6 +830,7 @@ const loadAgentRuntimeSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    cognitiveDiffs,
     externalInformationScanRuns,
     externalInformationSources,
     ideas,
@@ -458,6 +843,7 @@ const loadAgentRuntimeSnapshot = async (
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'cognitive_diffs'),
     repository.list(workspaceId, 'external_information_scan_runs'),
     repository.list(workspaceId, 'external_information_sources'),
     repository.list(workspaceId, 'ideas'),
@@ -472,6 +858,7 @@ const loadAgentRuntimeSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    cognitiveDiffs,
     externalInformationScanRuns,
     externalInformationSources,
     ideas,
@@ -700,6 +1087,52 @@ const loadLearningImpactSnapshot = async (
   };
 };
 
+const loadReviewKnowledgeIntakeSyncSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    connectorJobs,
+    knowledgeInteractionRecords,
+    learningEntries,
+    projectPackages,
+    productionWorkOrders,
+    workflowOutboxItems,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'connector_jobs'),
+    repository.list(workspaceId, 'knowledge_interaction_records'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'production_work_orders'),
+    repository.list(workspaceId, 'workflow_outbox_items'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    knowledgeInteractionRecords,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+    workflowOutboxItems,
+  };
+};
+
 const loadKnowledgePlatformCallbackSnapshot = async (
   repository: CognitiveOsResourceRepository,
   store: WorkspaceStore,
@@ -764,6 +1197,72 @@ const loadConnectorJobRunSnapshot = async (
   };
 };
 
+const loadProjectManagementStatusCallbackSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, auditEvents, connectorJobs, connectorRequests, ideas, projectPackages, productionWorkOrders] =
+    await Promise.all([
+      store.getSnapshot(workspaceId),
+      repository.list(workspaceId, 'audit_events'),
+      repository.list(workspaceId, 'connector_jobs'),
+      repository.list(workspaceId, 'connector_requests'),
+      repository.list(workspaceId, 'ideas'),
+      repository.list(workspaceId, 'project_initiation_packages'),
+      repository.list(workspaceId, 'production_work_orders'),
+    ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    connectorRequests: mergeRowsByExistingRecordId(snapshot.connectorRequests, connectorRequests),
+    ideas,
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+  };
+};
+
+const loadPostLaunchReviewSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [snapshot, connectorJobs, ideas, learningEntries, projectPackages, productionWorkOrders] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'connector_jobs'),
+    repository.list(workspaceId, 'ideas'),
+    repository.list(workspaceId, 'work_order_learning_entries'),
+    repository.list(workspaceId, 'project_initiation_packages'),
+    repository.list(workspaceId, 'production_work_orders'),
+  ]);
+
+  return {
+    ...snapshot,
+    connectorJobs: mergeRowsByExistingRecordId(snapshot.connectorJobs, connectorJobs),
+    ideas,
+    learningEntryOverrides: {
+      ...snapshot.learningEntryOverrides,
+      ...Object.fromEntries(learningEntries.map((entry) => [entry.id, entry])),
+    },
+    projectStatuses: {
+      ...snapshot.projectStatuses,
+      ...Object.fromEntries(projectPackages.map((projectPackage) => [projectPackage.ideaId, projectPackage.status])),
+    },
+    workOrderOverrides: {
+      ...snapshot.workOrderOverrides,
+      ...Object.fromEntries(productionWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    },
+  };
+};
+
 const persistChannelInvitationResources = async ({
   repository,
   result,
@@ -803,6 +1302,80 @@ const persistChannelInvitationResources = async ({
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message:${workspaceId}:${message.id}`,
+    operation: '发送频道消息',
+    startedAt: message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistDailyCognitiveDiffResources = async ({
+  auditEvent,
+  diff,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  diff: CognitiveDiff;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-daily-cognitive-diff-${diff.id}`,
+    idempotencyKey: `resource-batch:daily-cognitive-diff:${workspaceId}:${diff.id}`,
+    operation: '生成频道每日认知变化',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-daily-cognitive-diff-${diff.id}`,
+        'cognitive_diffs',
+        diff,
+        diff.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-daily-cognitive-diff-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
       ),
     ],
   });
@@ -1028,12 +1601,14 @@ const persistGovernanceApprovalRequestResources = async ({
 const persistExternalScannerResultResources = async ({
   scanRun,
   source,
+  updatedJob,
   updatedSource,
   repository,
   workspaceId,
 }: {
   scanRun: ExternalInformationScanRun;
   source: ExternalInformationSource;
+  updatedJob?: ExternalScannerJob;
   updatedSource: ExternalInformationSource;
   repository: CognitiveOsResourceRepository;
   workspaceId: string;
@@ -1056,6 +1631,16 @@ const persistExternalScannerResultResources = async ({
         scanRun,
         scanRun.id,
       ),
+      ...(updatedJob
+        ? [
+            createUpsertResourceMutationStep(
+              `upsert-external-scanner-job-${updatedJob.id}`,
+              'external_scanner_jobs',
+              updatedJob,
+              updatedJob.id,
+            ),
+          ]
+        : []),
     ],
   });
 
@@ -1105,6 +1690,211 @@ const persistActionDecisionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-action-decision-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistApprovedActionIdeaPromotionResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyApprovedActionIdeaPromotion>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+  const idea = result.patch.ideaRows.find((item) => item.id === result.auditEvent.targetId);
+  const knowledgeCandidate = idea
+    ? result.patch.knowledgeCandidates.find((item) => item.id === `kc-${idea.id}`)
+    : undefined;
+
+  if (!action || !idea || !knowledgeCandidate) {
+    throw new Error(`Approved action ${actionId} did not produce a complete Idea promotion result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-action-idea-promotion-${actionId}`,
+    idempotencyKey: `resource-batch:action-idea-promotion:${workspaceId}:${actionId}`,
+    operation: '将已批准行动升级为 Idea',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-knowledge-candidate-${knowledgeCandidate.id}`,
+        'knowledge_candidates',
+        knowledgeCandidate,
+        knowledgeCandidate.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-action-idea-promotion-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistValidationExperimentActionQueueResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyValidationExperimentActionQueue>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+
+  if (!action) {
+    throw new Error(`Validation experiment action ${actionId} was not found in queue result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-validation-experiment-action-${actionId}`,
+    idempotencyKey: toValidationExperimentActionResourceBatchIdempotencyKey(workspaceId, actionId),
+    operation: '推进验证实验到行动队列',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-validation-experiment-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-validation-experiment-action-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const toValidationExperimentActionResourceBatchIdempotencyKey = (workspaceId: string, actionId: string) =>
+  `resource-batch:validation-experiment-action:${workspaceId}:${actionId}`;
+
+const persistResearchPlaybookTaskActionQueueResources = async ({
+  actionId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  actionId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyResearchPlaybookTaskActionQueue>;
+  workspaceId: string;
+}) => {
+  const action = result.patch.actions.find((item) => item.id === actionId);
+
+  if (!action) {
+    throw new Error(`Research playbook task action ${actionId} was not found in queue result.`);
+  }
+
+  const taskId = action.origin?.researchTaskId ?? actionId.replace(/^action-/, '');
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-research-playbook-task-action-${taskId}`,
+    idempotencyKey: toResearchPlaybookTaskActionResourceBatchIdempotencyKey(workspaceId, actionId),
+    operation: '推进 Playbook 调研任务到行动队列',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-research-playbook-task-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-research-playbook-task-action-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-research-playbook-task-action-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const toResearchPlaybookTaskActionResourceBatchIdempotencyKey = (workspaceId: string, actionId: string) =>
+  `resource-batch:research-playbook-task-action:${workspaceId}:${actionId}`;
+
+const persistIdeaOwnerAssignmentResources = async ({
+  ideaId,
+  ownerMemberId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  ideaId: string;
+  ownerMemberId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyIdeaOwnerAssignment>;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in owner assignment result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-idea-owner-assignment-${ideaId}-${ownerMemberId}`,
+    idempotencyKey: `resource-batch:idea-owner-assignment:${workspaceId}:${ideaId}:${ownerMemberId}`,
+    operation: '指派 Idea Owner',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-idea-owner-assignment-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-idea-owner-assignment-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -1320,6 +2110,57 @@ const persistIdeaResearchCompletionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-idea-research-complete-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey = (
+  workspaceId: string,
+  ideaId: string,
+  artifactId: string,
+) => `resource-batch:agent-research-artifact-acceptance:${workspaceId}:${ideaId}:${artifactId}`;
+
+const persistAgentResearchArtifactAcceptanceResources = async ({
+  artifactId,
+  ideaId,
+  repository,
+  result,
+  workspaceId,
+}: {
+  artifactId: string;
+  ideaId: string;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyAgentResearchArtifactAcceptance>;
+  workspaceId: string;
+}) => {
+  const idea = result.patch.ideaRows.find((item) => item.id === ideaId);
+
+  if (!idea) {
+    throw new Error(`Idea ${ideaId} was not found in Agent research artifact acceptance result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-agent-research-artifact-acceptance-${artifactId}`,
+    idempotencyKey: toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey(workspaceId, ideaId, artifactId),
+    operation: '采纳 Agent 调研产物',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-agent-research-artifact-acceptance-idea-${idea.id}`,
+        'ideas',
+        idea,
+        idea.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-agent-research-artifact-acceptance-audit-${result.auditEvent.id}`,
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
@@ -1553,6 +2394,57 @@ const persistLearningImpactResources = async ({
   return receipt;
 };
 
+const persistReviewKnowledgeIntakeSyncResources = async ({
+  repository,
+  result,
+  workspaceId,
+}: {
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyReviewKnowledgeIntakeSync>;
+  workspaceId: string;
+}) => {
+  const interactionRecord = result.patch.knowledgeInteractionRecords.find(
+    (record) => record.id === result.auditEvent.targetId,
+  );
+
+  if (!interactionRecord) {
+    throw new Error(`Knowledge interaction ${result.auditEvent.targetId} was not found in sync result.`);
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-review-knowledge-intake-sync-${interactionRecord.id}`,
+    idempotencyKey: `resource-batch:review-knowledge-intake-sync:${workspaceId}:${interactionRecord.id}`,
+    operation: '同步复盘知识包到知识平台',
+    startedAt: result.auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-review-knowledge-intake-interaction-${interactionRecord.id}`,
+        'knowledge_interaction_records',
+        interactionRecord,
+        interactionRecord.id,
+      ),
+      ...result.outboxItems.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-review-knowledge-intake-outbox-${item.id}`,
+          'workflow_outbox_items',
+          item,
+          item.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-review-knowledge-intake-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
 const persistKnowledgePlatformCallbackResources = async ({
   callbackId,
   interactionId,
@@ -1576,9 +2468,26 @@ const persistKnowledgePlatformCallbackResources = async ({
     throw new Error(`Knowledge interaction ${interactionId} was not found in callback result.`);
   }
 
+  const batchId = `resource-batch-knowledge-platform-callback-${callbackId}`;
+  const idempotencyKey = `resource-batch:knowledge-platform-callback:${workspaceId}:${callbackId}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: result.auditEvent.createdAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+      idempotentReplay: true,
+    };
+  }
+
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
-    id: `resource-batch-knowledge-platform-callback-${callbackId}`,
-    idempotencyKey: `resource-batch:knowledge-platform-callback:${workspaceId}:${callbackId}`,
+    id: batchId,
+    idempotencyKey,
     operation: '接收知识平台回调',
     startedAt: result.auditEvent.createdAt,
     steps: [
@@ -1623,7 +2532,10 @@ const persistKnowledgePlatformCallbackResources = async ({
 
   await persistResourceMutationReceipt(repository, workspaceId, receipt);
 
-  return receipt;
+  return {
+    receipt,
+    idempotentReplay: false,
+  };
 };
 
 const persistConnectorJobRunResources = async ({
@@ -1686,6 +2598,90 @@ const persistConnectorJobRunResources = async ({
   return receipt;
 };
 
+const persistProjectManagementStatusCallbackResources = async ({
+  callback,
+  repository,
+  result,
+  snapshot,
+  workspaceId,
+}: {
+  callback: ProjectManagementStatusCallback;
+  repository: CognitiveOsResourceRepository;
+  result: ReturnType<typeof applyProjectManagementStatusCallback>;
+  snapshot: CognitiveOsSnapshot;
+  workspaceId: string;
+}) => {
+  const previousConnectorJobsById = new Map(Object.values(snapshot.connectorJobs).map((job) => [job.id, job]));
+  const previousIdeasById = new Map(snapshot.ideas.map((idea) => [idea.id, idea]));
+  const previousWorkOrdersById = new Map(Object.values(snapshot.workOrderOverrides).map((workOrder) => [workOrder.id, workOrder]));
+  const changedConnectorJobs = Object.values(result.patch.connectorJobs).filter((job) =>
+    hasResourceChanged(previousConnectorJobsById.get(job.id), job),
+  );
+  const changedIdeas = result.patch.ideaRows.filter((idea) =>
+    hasResourceChanged(previousIdeasById.get(idea.id), idea),
+  );
+  const changedWorkOrders = Object.values(result.patch.workOrderOverrides).filter((workOrder) =>
+    hasResourceChanged(previousWorkOrdersById.get(workOrder.id), workOrder),
+  );
+  const batchId = `resource-batch-project-management-status-${callback.id}`;
+  const idempotencyKey = `resource-batch:project-management-status:${workspaceId}:${callback.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: callback.occurredAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+      idempotentReplay: true,
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '接收项目管理平台状态回写',
+    startedAt: callback.occurredAt,
+    steps: [
+      ...changedConnectorJobs.map((job) =>
+        createUpsertResourceMutationStep(
+          `upsert-project-status-connector-job-${job.id}`,
+          'connector_jobs',
+          job,
+          job.id,
+        ),
+      ),
+      ...changedIdeas.map((idea) =>
+        createUpsertResourceMutationStep(`upsert-project-status-idea-${idea.id}`, 'ideas', idea, idea.id),
+      ),
+      ...changedWorkOrders.map((workOrder) =>
+        createUpsertResourceMutationStep(
+          `upsert-project-status-work-order-${workOrder.id}`,
+          'production_work_orders',
+          workOrder,
+          workOrder.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-project-status-audit-${result.auditEvent.id}`,
+        'audit_events',
+        result.auditEvent,
+        result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return {
+    receipt,
+    idempotentReplay: false,
+  };
+};
+
 const persistGovernanceApprovalDecisionResources = async ({
   repository,
   result,
@@ -1697,14 +2693,21 @@ const persistGovernanceApprovalDecisionResources = async ({
   snapshot: CognitiveOsSnapshot;
   workspaceId: string;
 }) => {
+  const previousActionsById = new Map(snapshot.actions.map((action) => [action.id, action]));
   const previousChannelsById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
   const previousKnowledgeInteractionsById = new Map(
     snapshot.knowledgeInteractionRecords.map((record) => [record.id, record]),
   );
   const previousMembersById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
+  const previousSignalsById = new Map(snapshot.signals.map((signal) => [signal.id, signal]));
   const channelId =
     typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
   const changedChannel = channelId ? result.snapshot.channels.find((channel) => channel.id === channelId) : undefined;
+  const changedActions = result.snapshot.actions.filter((action) => {
+    const previous = previousActionsById.get(action.id);
+
+    return !previous || hasResourceChanged(previous, action);
+  });
   const changedMembers = result.snapshot.channelMembers.filter((member) => {
     const previous = previousMembersById.get(member.id);
 
@@ -1714,6 +2717,11 @@ const persistGovernanceApprovalDecisionResources = async ({
     const previous = previousKnowledgeInteractionsById.get(record.id);
 
     return !previous || hasResourceChanged(previous, record);
+  });
+  const changedSignals = result.snapshot.signals.filter((signal) => {
+    const previous = previousSignalsById.get(signal.id);
+
+    return !previous || hasResourceChanged(previous, signal);
   });
   const batchId = `resource-batch-governance-approval-${result.outboxItem.id}`;
   const steps: BackendResourceMutationStep[] = [
@@ -1733,6 +2741,14 @@ const persistGovernanceApprovalDecisionResources = async ({
           ),
         ]
       : []),
+    ...changedActions.map((action) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-action-${action.id}`,
+        'actions',
+        action,
+        action.id,
+      ),
+    ),
     ...changedMembers.map((member) =>
       createUpsertResourceMutationStep(
         `upsert-governance-approval-member-${member.id}`,
@@ -1747,6 +2763,14 @@ const persistGovernanceApprovalDecisionResources = async ({
         'knowledge_interaction_records',
         record,
         record.id,
+      ),
+    ),
+    ...changedSignals.map((signal) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-signal-${signal.id}`,
+        'signals',
+        signal,
+        signal.id,
       ),
     ),
     ...(result.message
@@ -1910,7 +2934,7 @@ const parseResourceMutationBatchSteps = (
   return { steps };
 };
 
-const normalizeWorkflowPatchForSnapshot = <Patch extends Partial<CognitiveOsSnapshot>>(patch: Patch) => {
+const normalizeWorkflowPatchForSnapshot = <Patch extends Record<string, unknown>>(patch: Patch) => {
   const workflowPatch = patch as Partial<CognitiveOsSnapshot> & {
     ideaRows?: CognitiveOsSnapshot['ideas'];
     opportunityRows?: CognitiveOsSnapshot['opportunities'];
@@ -1985,6 +3009,7 @@ const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
   options: CognitiveOsBackendServiceOptions,
   now: () => string,
+  resumeReceipt?: ProjectManagementConnectorReceipt,
 ) => {
   if (request.targetSystem === 'generic') {
     return runGenericProjectManagementAdapter(request, {
@@ -2000,7 +3025,1754 @@ const runProjectManagementConnectorRequest = (
     });
   }
 
+  if (request.targetSystem === 'jira') {
+    return runJiraProjectManagementAdapter(request, {
+      ...options.jiraConnector,
+      now,
+      resumeReceipt,
+    });
+  }
+
   return undefined;
+};
+
+type EnterpriseBackendAuthorization =
+  | {
+      auditEvent: AuditEvent;
+      decision: EnterpriseAuthorizationDecision;
+      identity?: BackendRequestIdentity;
+      status?: number;
+    }
+  | undefined;
+
+type EnterpriseResourceReadTarget = {
+  action: EnterprisePermissionAction;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+};
+
+const resolveEnterpriseRoleBindings = async ({
+  options,
+  repository,
+  workspaceId,
+}: {
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return [];
+  }
+
+  const persistedRoleBindings = await repository.list(workspaceId, 'role_bindings');
+
+  return [...options.enterpriseAccess.roleBindings, ...persistedRoleBindings];
+};
+
+const authorizeEnterpriseBackendAction = async ({
+  action,
+  actor,
+  actorType,
+  idempotencyKey,
+  now,
+  options,
+  repository,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  actor?: string;
+  actorType?: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}): Promise<EnterpriseBackendAuthorization> => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const principalType = isEnterprisePrincipalType(actorType) ? actorType : 'user';
+  const roleBindings = await resolveEnterpriseRoleBindings({
+    options,
+    repository,
+    workspaceId,
+  });
+  const decision = authorizeEnterpriseAction(
+    {
+      actor: {
+        id: actor ?? options.enterpriseAccess.defaultActorId ?? 'anonymous',
+        serviceAccountId: principalType === 'service_account' ? actor : undefined,
+        type: principalType,
+      },
+      roleBindings,
+      tenantId: options.enterpriseAccess.tenantId,
+      workspaceId,
+    },
+    {
+      action,
+      idempotencyKey,
+      resource: {
+        ...resource,
+        tenantId: options.enterpriseAccess.tenantId,
+        workspaceId,
+      },
+      sourceRefs,
+    },
+  );
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+  };
+};
+
+const buildRequestIdentityErrorAuthorization = ({
+  action,
+  error,
+  idempotencyKey,
+  now,
+  options,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  error: RequestIdentityError;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const decision = {
+    action,
+    actorId: 'invalid-identity',
+    actorType: 'user' as const,
+    allowed: false,
+    idempotencyKey,
+    reason: error.message,
+    resource: {
+      ...resource,
+      tenantId: options.enterpriseAccess.tenantId,
+      workspaceId,
+    },
+    sourceRefs: sourceRefs ?? [],
+    tenantId: options.enterpriseAccess.tenantId,
+    workspaceId,
+  };
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+    status: error.status,
+  };
+};
+
+const buildRequestIdentityScopeAuthorization = ({
+  action,
+  identity,
+  idempotencyKey,
+  now,
+  options,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  if (!options.enterpriseAccess) {
+    return undefined;
+  }
+
+  const expectedTenantId = options.enterpriseAccess.tenantId;
+  const reason =
+    identity.tenantId && identity.tenantId !== expectedTenantId
+      ? `Identity tenant ${identity.tenantId} is outside configured tenant ${expectedTenantId}.`
+      : identity.workspaceId && identity.workspaceId !== workspaceId
+        ? `Identity workspace ${identity.workspaceId} is outside target workspace ${workspaceId}.`
+        : undefined;
+
+  if (!reason) {
+    return undefined;
+  }
+
+  const decision = {
+    action,
+    actorId: identity.actor ?? 'invalid-identity',
+    actorType: identity.actorType ?? ('user' as const),
+    allowed: false,
+    idempotencyKey,
+    reason,
+    resource: {
+      ...resource,
+      tenantId: expectedTenantId,
+      workspaceId,
+    },
+    sourceRefs: sourceRefs ?? [],
+    tenantId: expectedTenantId,
+    workspaceId,
+  };
+
+  return {
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+    status: 403,
+  };
+};
+
+const authorizeEnterpriseRequestAction = async ({
+  action,
+  body,
+  idempotencyKey,
+  now,
+  options,
+  repository,
+  request,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  body: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action,
+        error,
+        idempotencyKey,
+        now,
+        options,
+        resource,
+        sourceRefs,
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action,
+    identity,
+    idempotencyKey,
+    now,
+    options,
+    resource,
+    sourceRefs,
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
+  return authorizeEnterpriseBackendAction({
+    action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey,
+    now,
+    options,
+    repository,
+    resource,
+    sourceRefs,
+    workspaceId,
+  });
+};
+
+const authorizeConnectorEndpointRequest = async ({
+  action,
+  body,
+  idempotencyKey,
+  now,
+  options,
+  repository,
+  request,
+  sourceRefs,
+  targetSystem,
+}: {
+  action: 'connector.config_validate' | 'connector.run';
+  body: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  sourceRefs?: string[];
+  targetSystem: ProjectManagementTargetSystem;
+}) => {
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action,
+        error,
+        idempotencyKey,
+        now,
+        options,
+        resource: {
+          id: targetSystem,
+          type: 'connector',
+        },
+        sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+        workspaceId: getWorkspaceId(undefined, isRecord(body) ? body : {}),
+      });
+    }
+
+    throw error;
+  }
+
+  const workspaceId = getWorkspaceId(undefined, identity);
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action,
+    identity,
+    idempotencyKey,
+    now,
+    options,
+    resource: {
+      id: targetSystem,
+      type: 'connector',
+    },
+    sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
+  return authorizeEnterpriseBackendAction({
+    action,
+    actor: identity.actor,
+    actorType: identity.actorType,
+    idempotencyKey,
+    now,
+    options,
+    repository,
+    resource: {
+      id: targetSystem,
+      type: 'connector',
+    },
+    sourceRefs: sourceRefs ?? [`connector:${targetSystem}`],
+    workspaceId,
+  });
+};
+
+const readBodyActor = (body: unknown) => {
+  if (!isRecord(body)) {
+    return undefined;
+  }
+
+  return typeof body.actor === 'string'
+    ? body.actor
+    : typeof body.actorId === 'string'
+      ? body.actorId
+      : typeof body.triggeredBy === 'string'
+        ? body.triggeredBy
+        : undefined;
+};
+
+const resolveGovernanceActor = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+}) => {
+  const bodyActor = readBodyActor(body);
+
+  if (!options.enterpriseAccess) {
+    return bodyActor ?? fallback;
+  }
+
+  if (authorization?.decision.allowed && authorization.decision.matchedRole === 'channel_admin') {
+    return bodyActor ?? authorization.decision.actorId ?? fallback;
+  }
+
+  const identity = readEnterpriseRequestIdentity(request, body, {
+    enterpriseRequired: true,
+  });
+
+  return identity.actor ?? bodyActor ?? fallback;
+};
+
+const resolveCommandActor = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  request: Request;
+}) => {
+  const bodyActor = readBodyActor(body);
+
+  if (!options.enterpriseAccess) {
+    return bodyActor ?? fallback;
+  }
+
+  if (authorization?.decision.allowed) {
+    return authorization.decision.actorId;
+  }
+
+  const identity = readEnterpriseRequestIdentity(request, body, {
+    enterpriseRequired: true,
+  });
+
+  return identity.actor ?? bodyActor ?? fallback;
+};
+
+const traceConnectorReceiptRequestIdentity = ({
+  authorization,
+  body,
+  fallback,
+  options,
+  receipt,
+  request,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  body: unknown;
+  fallback: string;
+  options: CognitiveOsBackendServiceOptions;
+  receipt: ProjectManagementConnectorReceipt;
+  request: Request;
+}): ProjectManagementConnectorReceipt => {
+  const requestedBy = resolveCommandActor({
+    authorization,
+    body,
+    fallback,
+    options,
+    request,
+  });
+  const serviceAccountId =
+    options.enterpriseAccess &&
+    authorization?.decision.allowed &&
+    authorization.decision.actorType === 'service_account'
+      ? authorization.decision.actorId
+      : undefined;
+
+  return {
+    ...receipt,
+    requestedBy,
+    ...(serviceAccountId ? { serviceAccountId } : {}),
+  };
+};
+
+const enterpriseResourceWriteTarget = (
+  tableName: ResourceTableName,
+  resourceId: string,
+  body: unknown,
+): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  const record = isRecord(body) ? body : {};
+  const channelId = typeof record.channelId === 'string' ? record.channelId : resourceId;
+
+  if (tableName === 'channels') {
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: resourceId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_members') {
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_messages') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'cognitive_diffs') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'ideas') {
+    const sourceChannelId = typeof record.sourceChannelId === 'string' ? record.sourceChannelId : undefined;
+
+    return {
+      action: 'idea.write',
+      resource: {
+        channelId: sourceChannelId,
+        id: resourceId,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (tableName === 'signals' || tableName === 'opportunities') {
+    const scopedChannelId = Array.isArray(record.channelIds)
+      ? record.channelIds.find((item): item is string => typeof item === 'string')
+      : undefined;
+
+    return {
+      action: 'idea.write',
+      resource: {
+        channelId: scopedChannelId,
+        id: resourceId,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (tableName === 'project_initiation_packages') {
+    return {
+      action: 'project_package.write',
+      resource: {
+        id: resourceId,
+        type: 'project_package',
+      },
+    };
+  }
+
+  if (tableName === 'actions') {
+    return {
+      action: 'approval.decide',
+      resource: {
+        id: resourceId,
+        type: 'approval',
+      },
+    };
+  }
+
+  if (tableName === 'knowledge_interaction_records' || tableName === 'channel_knowledge_packets') {
+    return {
+      action: 'knowledge.sync',
+      resource: {
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    };
+  }
+
+  if (tableName === 'external_information_sources') {
+    return {
+      action: 'scanner.source_manage',
+      resource: {
+        id: resourceId,
+        type: 'scanner_source',
+      },
+    };
+  }
+
+  if (tableName === 'external_scanner_jobs' || tableName === 'external_information_scan_runs') {
+    return {
+      action: 'scanner.job_run',
+      resource: {
+        id: resourceId,
+        type: 'scanner_run',
+      },
+    };
+  }
+
+  if (
+    tableName === 'audit_events' ||
+    tableName === 'backend_resource_mutation_receipts'
+  ) {
+    return {
+      action: 'audit.write',
+      resource: {
+        id: resourceId,
+        type: 'audit',
+      },
+    };
+  }
+
+  if (
+    tableName === 'workflow_outbox_items' ||
+    tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'connector_worker_runs' ||
+    tableName === 'backend_worker_cycles' ||
+    tableName === 'agent_runtime_runs'
+  ) {
+    return {
+      action: 'operations.manage',
+      resource: {
+        id: resourceId,
+        type: 'operations',
+      },
+    };
+  }
+
+  if (tableName === 'connector_configs' || tableName === 'connector_requests' || tableName === 'connector_jobs') {
+    return {
+      action: tableName === 'connector_configs' ? 'connector.config_validate' : 'connector.run',
+      resource: {
+        id: resourceId,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (
+    tableName === 'agent_model_providers' ||
+    tableName === 'agent_model_routes' ||
+    tableName === 'service_credentials'
+  ) {
+    return {
+      action: 'connector.config_validate',
+      resource: {
+        id: `${tableName.replace(/_/g, '-').replace(/s$/, '')}:${resourceId}`,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (tableName === 'role_bindings') {
+    return {
+      action: 'rbac.manage',
+      resource: {
+        id: `role-binding:${resourceId}`,
+        type: 'enterprise_permission',
+      },
+    };
+  }
+
+  return undefined;
+};
+
+const getResourceForWriteAuthorization = async (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+  tableName: ResourceTableName,
+  resourceId: string,
+) => repository.get(workspaceId, tableName, resourceId);
+
+const mergeWriteAuthorizationBody = (method: string, body: unknown, existing: unknown) => {
+  if (isRecord(body) && isRecord(existing) && (method === 'PATCH' || method === 'BATCH:patch')) {
+    return {
+      ...existing,
+      ...body,
+    };
+  }
+
+  return body ?? existing;
+};
+
+const buildProjectPackageWriteTarget = async ({
+  action,
+  packageId,
+  repository,
+  workspaceId,
+}: {
+  action: EnterprisePermissionAction;
+  packageId?: string;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}): Promise<EnterpriseResourceReadTarget | undefined> => {
+  if (!packageId) {
+    return undefined;
+  }
+
+  const projectPackage = await repository.get(workspaceId, 'project_initiation_packages', packageId);
+  const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+  return {
+    action,
+    resource: {
+      channelId: idea?.sourceChannelId,
+      id: packageId,
+      type: 'project_package',
+    },
+  };
+};
+
+const enterpriseResourceWriteTargets = async ({
+  body,
+  repository,
+  resourceId,
+  tableName,
+  workspaceId,
+}: {
+  body: unknown;
+  repository: CognitiveOsResourceRepository;
+  resourceId: string;
+  tableName: ResourceTableName;
+  workspaceId: string;
+}): Promise<EnterpriseResourceReadTarget[]> => {
+  const record = isRecord(body) ? body : {};
+
+  if (tableName === 'knowledge_candidates' && typeof record.sourceChannelId === 'string') {
+    return [{
+      action: 'knowledge.sync',
+      resource: {
+        channelId: record.sourceChannelId,
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+  if (tableName === 'knowledge_candidates') {
+    return [{
+      action: 'knowledge.sync',
+      resource: {
+        id: resourceId,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+
+  if (tableName === 'project_initiation_packages' && typeof record.packageId === 'string') {
+    const target = await buildProjectPackageWriteTarget({
+      action: 'project_package.write',
+      packageId: record.packageId,
+      repository,
+      workspaceId,
+    });
+
+    return target ? [target] : [];
+  }
+
+  if (tableName === 'project_handoff_payloads') {
+    const ideaId = getProjectHandoffIdeaId(record);
+    const idea = ideaId ? await repository.get(workspaceId, 'ideas', ideaId) : undefined;
+    const packageId = isRecord(record.project) && typeof record.project.externalKey === 'string'
+      ? record.project.externalKey
+      : ideaId
+        ? `pip-${ideaId}`
+        : undefined;
+
+    return [{
+      action: 'project_package.handoff',
+      resource: {
+        channelId: idea?.sourceChannelId,
+        id: packageId ?? resourceId,
+        type: 'project_package',
+      },
+    }];
+  }
+
+  if (
+    tableName === 'post_launch_review_sessions' ||
+    tableName === 'production_work_orders' ||
+    tableName === 'work_order_learning_entries'
+  ) {
+    const target = await buildProjectPackageWriteTarget({
+      action: 'project_package.write',
+      packageId: getProjectPackageIdFromLifecycleRow(tableName, record),
+      repository,
+      workspaceId,
+    });
+
+    return target
+      ? [target]
+      : [{
+          action: 'project_package.write',
+          resource: {
+            id: resourceId,
+            type: 'project_package',
+          },
+        }];
+  }
+
+  const fallbackTarget = enterpriseResourceWriteTarget(tableName, resourceId, body);
+
+  return fallbackTarget ? [fallbackTarget] : [];
+};
+
+const enterpriseResourceReadTarget = (
+  tableName: ResourceTableName,
+  resourceId?: string,
+): { action: EnterprisePermissionAction; resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'> } | undefined => {
+  const id = resourceId ?? `${tableName}:list`;
+
+  if (
+    tableName === 'channels' ||
+    tableName === 'channel_members' ||
+    tableName === 'channel_messages' ||
+    tableName === 'channel_knowledge_packets' ||
+    tableName === 'cognitive_diffs'
+  ) {
+    return {
+      action: 'channel.read',
+      resource: {
+        id,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (
+    tableName === 'ideas' ||
+    tableName === 'idea_research_dossiers' ||
+    tableName === 'signals' ||
+    tableName === 'opportunities'
+  ) {
+    return {
+      action: 'idea.read',
+      resource: {
+        id,
+        type: 'idea',
+      },
+    };
+  }
+
+  if (
+    tableName === 'project_initiation_packages' ||
+    tableName === 'project_handoff_payloads' ||
+    tableName === 'post_launch_review_sessions' ||
+    tableName === 'production_work_orders' ||
+    tableName === 'work_order_learning_entries'
+  ) {
+    return {
+      action: 'project_package.read',
+      resource: {
+        id,
+        type: 'project_package',
+      },
+    };
+  }
+
+  if (tableName === 'knowledge_interaction_records' || tableName === 'knowledge_candidates') {
+    return {
+      action: 'knowledge.query',
+      resource: {
+        id,
+        type: 'knowledge_interaction',
+      },
+    };
+  }
+
+  if (tableName === 'external_information_sources') {
+    return {
+      action: 'scanner.source_manage',
+      resource: {
+        id,
+        type: 'scanner_source',
+      },
+    };
+  }
+
+  if (tableName === 'external_scanner_jobs' || tableName === 'external_information_scan_runs') {
+    return {
+      action: 'scanner.job_run',
+      resource: {
+        id,
+        type: 'scanner_run',
+      },
+    };
+  }
+
+  if (
+    tableName === 'connector_configs' ||
+    tableName === 'agent_model_providers' ||
+    tableName === 'agent_model_routes' ||
+    tableName === 'service_credentials'
+  ) {
+    return {
+      action: 'connector.config_validate',
+      resource: {
+        id,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (tableName === 'connector_requests' || tableName === 'connector_jobs') {
+    return {
+      action: 'connector.run',
+      resource: {
+        id,
+        type: 'connector',
+      },
+    };
+  }
+
+  if (
+    tableName === 'audit_events' ||
+    tableName === 'actions' ||
+    tableName === 'workflow_outbox_items' ||
+    tableName === 'workflow_outbox_worker_runs' ||
+    tableName === 'connector_worker_runs' ||
+    tableName === 'backend_worker_cycles' ||
+    tableName === 'backend_resource_mutation_receipts' ||
+    tableName === 'agent_runtime_runs' ||
+    tableName === 'agent_traces'
+  ) {
+    return {
+      action: 'audit.read',
+      resource: {
+        id,
+        type: 'audit',
+      },
+    };
+  }
+
+  if (tableName === 'role_bindings') {
+    return {
+      action: 'rbac.manage',
+      resource: {
+        id: `role-binding:${id}`,
+        type: 'enterprise_permission',
+      },
+    };
+  }
+
+  return undefined;
+};
+
+const authorizeResourceReadEndpointRequest = async ({
+  now,
+  options,
+  repository,
+  request,
+  resourceId,
+  tableName,
+  targetOverrides,
+  workspaceId,
+}: {
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resourceId?: string;
+  tableName: ResourceTableName;
+  targetOverrides?: EnterpriseResourceReadTarget[];
+  workspaceId: string;
+}) => {
+  const fallbackTarget = enterpriseResourceReadTarget(tableName, resourceId);
+  const targets = targetOverrides?.length ? targetOverrides : fallbackTarget ? [fallbackTarget] : [];
+
+  if (targets.length === 0) {
+    return undefined;
+  }
+  const firstTarget = targets[0];
+
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, undefined, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action: firstTarget.action,
+        error,
+        idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+        now,
+        options,
+        resource: firstTarget.resource,
+        sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action: firstTarget.action,
+    identity,
+    idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+    now,
+    options,
+    resource: firstTarget.resource,
+    sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
+  let deniedAuthorization: EnterpriseBackendAuthorization;
+
+  for (const target of targets) {
+    const authorization = await authorizeEnterpriseBackendAction({
+      action: target.action,
+      actor: identity.actor,
+      actorType: identity.actorType,
+      idempotencyKey: `resource:GET:${tableName}:${resourceId ?? '*'}`,
+      now,
+      options,
+      repository,
+      resource: target.resource,
+      sourceRefs: [`resource:${tableName}:${resourceId ?? '*'}`],
+      workspaceId,
+    });
+
+    if (authorization?.decision.allowed) {
+      return {
+        ...authorization,
+        identity,
+      };
+    }
+
+    deniedAuthorization = deniedAuthorization ?? authorization;
+  }
+
+  return deniedAuthorization
+    ? {
+        ...deniedAuthorization,
+        identity,
+      }
+    : undefined;
+};
+
+const getProjectHandoffIdeaId = (row: Record<string, unknown>) => {
+  const documents = row.documents;
+
+  if (Array.isArray(documents)) {
+    for (const document of documents) {
+      const traceability = isRecord(document) ? document.traceability : undefined;
+
+      if (isRecord(traceability) && typeof traceability.ideaId === 'string') {
+        return traceability.ideaId;
+      }
+    }
+  }
+
+  const project = row.project;
+  if (isRecord(project) && typeof project.externalKey === 'string') {
+    return project.externalKey.match(/pip-(.+)$/)?.[1];
+  }
+
+  return typeof row.id === 'string' ? row.id.match(/handoff-pipeline-pip-(.+)$/)?.[1] : undefined;
+};
+
+const getProjectPackageIdFromLifecycleRow = (tableName: ResourceTableName, row: Record<string, unknown>) => {
+  if (tableName === 'post_launch_review_sessions') {
+    if (typeof row.id === 'string') {
+      return row.id.match(/^review-session-(.+)$/)?.[1];
+    }
+
+    return typeof row.knowledgeIntakePackageId === 'string'
+      ? row.knowledgeIntakePackageId.match(/^knowledge-intake-(.+)$/)?.[1]
+      : undefined;
+  }
+
+  if (
+    (tableName === 'production_work_orders' || tableName === 'work_order_learning_entries') &&
+    typeof row.pipelineId === 'string'
+  ) {
+    return row.pipelineId.match(/^pipeline-(.+)$/)?.[1];
+  }
+
+  return undefined;
+};
+
+const buildProjectPackageReadTargetsForPackageId = async (
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+  packageId: string | undefined,
+  resourceId: string,
+): Promise<EnterpriseResourceReadTarget[]> => {
+  const projectPackage = packageId ? await repository.get(workspaceId, 'project_initiation_packages', packageId) : undefined;
+  const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+  return idea?.sourceChannelId
+    ? [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: resourceId,
+          type: 'project_package',
+        },
+      }]
+    : [];
+};
+
+const enterpriseResourceReadTargetsForRow = async (
+  tableName: ResourceTableName,
+  row: unknown,
+  repository: CognitiveOsResourceRepository,
+  workspaceId: string,
+): Promise<EnterpriseResourceReadTarget[]> => {
+  if (!isRecord(row)) {
+    return [];
+  }
+
+  if (tableName === 'channels' && typeof row.id === 'string') {
+    return [{
+      action: 'channel.read',
+      resource: {
+        id: row.id,
+        type: 'channel',
+      },
+    }];
+  }
+
+  if (tableName === 'actions' && typeof row.id === 'string') {
+    const origin = isRecord(row.origin) ? row.origin : undefined;
+    const channelId = typeof origin?.channelId === 'string' ? origin.channelId : undefined;
+
+    if (channelId) {
+      return [{
+        action: 'channel.read',
+        resource: {
+          id: channelId,
+          type: 'channel',
+        },
+      }];
+    }
+
+    if (typeof origin?.ideaId === 'string') {
+      const idea = await repository.get(workspaceId, 'ideas', origin.ideaId);
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'idea.read',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'idea',
+            },
+          }]
+        : [];
+    }
+
+    if (typeof origin?.dossierId === 'string') {
+      const dossier = await repository.get(workspaceId, 'idea_research_dossiers', origin.dossierId);
+
+      return dossier?.sourceChannelId
+        ? [{
+            action: 'idea.read',
+            resource: {
+              channelId: dossier.sourceChannelId,
+              id: row.id,
+              type: 'idea',
+            },
+          }]
+        : [];
+    }
+  }
+
+  if (
+    (tableName === 'channel_members' ||
+      tableName === 'channel_messages' ||
+      tableName === 'channel_knowledge_packets' ||
+      tableName === 'cognitive_diffs') &&
+    typeof row.channelId === 'string'
+  ) {
+    return [{
+      action: 'channel.read',
+      resource: {
+        id: row.channelId,
+        type: 'channel',
+      },
+    }];
+  }
+
+  if (tableName === 'ideas' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
+    return [{
+      action: 'idea.read',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'idea',
+      },
+    }];
+  }
+
+  if (tableName === 'knowledge_candidates' && typeof row.id === 'string' && typeof row.sourceChannelId === 'string') {
+    return [{
+      action: 'knowledge.query',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'knowledge_interaction',
+      },
+    }];
+  }
+
+  if (tableName === 'knowledge_interaction_records' && typeof row.id === 'string') {
+    const sourceRefs = Array.isArray(row.sourceRefs)
+      ? row.sourceRefs.filter((ref): ref is string => typeof ref === 'string')
+      : [];
+    const channelId =
+      (typeof row.channelId === 'string' ? row.channelId : undefined) ??
+      (typeof row.permissionScope === 'string' ? row.permissionScope.match(/^channel:(.+)$/)?.[1] : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^channel:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+
+    if (channelId) {
+      return [{
+        action: 'knowledge.query',
+        resource: {
+          channelId,
+          id: row.id,
+          type: 'knowledge_interaction',
+        },
+      }];
+    }
+
+    const ideaId =
+      (typeof row.ideaId === 'string' ? row.ideaId : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^idea:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+    if (ideaId) {
+      const idea = await repository.get(workspaceId, 'ideas', ideaId);
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'knowledge.query',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'knowledge_interaction',
+            },
+          }]
+        : [];
+    }
+
+    const projectPackageId =
+      (typeof row.projectPackageId === 'string' ? row.projectPackageId : undefined) ??
+      sourceRefs.map((ref) => ref.match(/^project_package:(.+)$/)?.[1]).find((ref): ref is string => typeof ref === 'string');
+    if (projectPackageId) {
+      const projectPackage = await repository.get(workspaceId, 'project_initiation_packages', projectPackageId);
+      const idea = projectPackage?.ideaId ? await repository.get(workspaceId, 'ideas', projectPackage.ideaId) : undefined;
+
+      return idea?.sourceChannelId
+        ? [{
+            action: 'knowledge.query',
+            resource: {
+              channelId: idea.sourceChannelId,
+              id: row.id,
+              type: 'knowledge_interaction',
+            },
+          }]
+        : [];
+    }
+  }
+
+  if (
+    tableName === 'idea_research_dossiers' &&
+    typeof row.id === 'string' &&
+    typeof row.sourceChannelId === 'string'
+  ) {
+    return [{
+      action: 'idea.read',
+      resource: {
+        channelId: row.sourceChannelId,
+        id: row.id,
+        type: 'idea',
+      },
+    }];
+  }
+
+  if (
+    (tableName === 'signals' || tableName === 'opportunities') &&
+    typeof row.id === 'string' &&
+    Array.isArray(row.channelIds)
+  ) {
+    return row.channelIds
+      .filter((channelId): channelId is string => typeof channelId === 'string')
+      .map((channelId) => ({
+        action: 'idea.read',
+        resource: {
+          channelId,
+          id: row.id as string,
+          type: 'idea',
+        },
+      }));
+  }
+
+  if (tableName === 'project_initiation_packages' && typeof row.ideaId === 'string' && typeof row.packageId === 'string') {
+    const idea = await repository.get(workspaceId, 'ideas', row.ideaId);
+
+    if (idea?.sourceChannelId) {
+      return [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: row.packageId,
+          type: 'project_package',
+        },
+      }];
+    }
+  }
+
+  if (tableName === 'project_handoff_payloads' && typeof row.id === 'string') {
+    const ideaId = getProjectHandoffIdeaId(row);
+    const idea = ideaId ? await repository.get(workspaceId, 'ideas', ideaId) : undefined;
+
+    if (idea?.sourceChannelId) {
+      return [{
+        action: 'project_package.read',
+        resource: {
+          channelId: idea.sourceChannelId,
+          id: row.id,
+          type: 'project_package',
+        },
+      }];
+    }
+  }
+
+  if (
+    (tableName === 'post_launch_review_sessions' ||
+      tableName === 'production_work_orders' ||
+      tableName === 'work_order_learning_entries') &&
+    typeof row.id === 'string'
+  ) {
+    return buildProjectPackageReadTargetsForPackageId(
+      repository,
+      workspaceId,
+      getProjectPackageIdFromLifecycleRow(tableName, row),
+      row.id,
+    );
+  }
+
+  return [];
+};
+
+const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName) =>
+  tableName === 'channels' ||
+  tableName === 'channel_members' ||
+  tableName === 'channel_messages' ||
+  tableName === 'channel_knowledge_packets' ||
+  tableName === 'cognitive_diffs' ||
+  tableName === 'actions' ||
+  tableName === 'ideas' ||
+  tableName === 'knowledge_interaction_records' ||
+  tableName === 'knowledge_candidates' ||
+  tableName === 'idea_research_dossiers' ||
+  tableName === 'signals' ||
+  tableName === 'opportunities' ||
+  tableName === 'project_handoff_payloads' ||
+  tableName === 'project_initiation_packages' ||
+  tableName === 'post_launch_review_sessions' ||
+  tableName === 'production_work_orders' ||
+  tableName === 'work_order_learning_entries';
+
+const buildFilteredResourceReadAuthorization = ({
+  authorization,
+  now,
+  tableName,
+  totalCount,
+  visibleCount,
+}: {
+  authorization: NonNullable<EnterpriseBackendAuthorization>;
+  now: string;
+  tableName: ResourceTableName;
+  totalCount: number;
+  visibleCount: number;
+}): NonNullable<EnterpriseBackendAuthorization> => {
+  const decision = {
+    ...authorization.decision,
+    allowed: true,
+    reason: `Filtered ${visibleCount} of ${totalCount} ${tableName} rows for ${authorization.decision.actorId}.`,
+  };
+
+  return {
+    ...authorization,
+    auditEvent: buildAuditEventFromEnterpriseDecision(decision, now),
+    decision,
+  };
+};
+
+const filterEnterpriseResourceListRows = async <TableName extends ResourceTableName>({
+  authorization,
+  now,
+  options,
+  repository,
+  rows,
+  tableName,
+  workspaceId,
+}: {
+  authorization: NonNullable<EnterpriseBackendAuthorization>;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  rows: ResourceRowByTable[TableName][];
+  tableName: TableName;
+  workspaceId: string;
+}) => {
+  if (
+    !options.enterpriseAccess ||
+    !enterpriseResourceListSupportsRowFiltering(tableName) ||
+    authorization.status ||
+    authorization.decision.allowed ||
+    !authorization.identity?.actor ||
+    authorization.decision.actorId === 'anonymous'
+  ) {
+    return undefined;
+  }
+
+  const visibleRows: ResourceRowByTable[TableName][] = [];
+  const identity = authorization.identity;
+
+  for (const row of rows) {
+    const targets = await enterpriseResourceReadTargetsForRow(tableName, row, repository, workspaceId);
+
+    if (targets.length === 0) {
+      if (tableName === 'actions' || tableName === 'knowledge_interaction_records') {
+        continue;
+      }
+
+      return undefined;
+    }
+
+    const rowAllowed = await (async () => {
+      for (const target of targets) {
+        const rowAuthorization = await authorizeEnterpriseBackendAction({
+          action: target.action,
+          actor: identity.actor,
+          actorType: identity.actorType,
+          idempotencyKey: `resource:GET:${tableName}:${getResourceLikeId(row) ?? '*'}`,
+          now,
+          options,
+          repository,
+          resource: target.resource,
+          sourceRefs: [`resource:${tableName}:${getResourceLikeId(row) ?? '*'}`],
+          workspaceId,
+        });
+
+        if (rowAuthorization?.decision.allowed) {
+          return true;
+        }
+      }
+
+      return false;
+    })();
+
+    if (rowAllowed) {
+      visibleRows.push(row);
+    }
+  }
+
+  return {
+    authorization: buildFilteredResourceReadAuthorization({
+      authorization,
+      now,
+      tableName,
+      totalCount: rows.length,
+      visibleCount: visibleRows.length,
+    }),
+    rows: visibleRows,
+  };
+};
+
+const authorizeResourceWriteEndpointRequest = async ({
+  body,
+  idempotencyKey,
+  method,
+  now,
+  options,
+  repository,
+  request,
+  resourceId,
+  sourceRefs,
+  tableName,
+  targetBody,
+  workspaceId,
+}: {
+  body: unknown;
+  idempotencyKey?: string;
+  method: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resourceId: string;
+  sourceRefs?: string[];
+  tableName: ResourceTableName;
+  targetBody?: unknown;
+  workspaceId: string;
+}) => {
+  const existing = await getResourceForWriteAuthorization(repository, workspaceId, tableName, resourceId);
+  const authorizationBody = mergeWriteAuthorizationBody(method, targetBody ?? body, existing);
+  const targets = await enterpriseResourceWriteTargets({
+    body: authorizationBody,
+    repository,
+    resourceId,
+    tableName,
+    workspaceId,
+  });
+
+  if (targets.length === 0) {
+    return undefined;
+  }
+  const firstTarget = targets[0];
+  const authorizationIdempotencyKey = idempotencyKey ?? `resource:${method}:${tableName}:${resourceId}`;
+  const authorizationSourceRefs = sourceRefs ?? [`resource:${tableName}:${resourceId}`];
+
+  let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
+
+  try {
+    identity = readEnterpriseRequestIdentity(request, body, {
+      enterpriseRequired: !!options.enterpriseAccess,
+    });
+  } catch (error) {
+    if (error instanceof RequestIdentityError) {
+      return buildRequestIdentityErrorAuthorization({
+        action: firstTarget.action,
+        error,
+        idempotencyKey: authorizationIdempotencyKey,
+        now,
+        options,
+        resource: firstTarget.resource,
+        sourceRefs: authorizationSourceRefs,
+        workspaceId,
+      });
+    }
+
+    throw error;
+  }
+
+  const scopeAuthorization = buildRequestIdentityScopeAuthorization({
+    action: firstTarget.action,
+    identity,
+    idempotencyKey: authorizationIdempotencyKey,
+    now,
+    options,
+    resource: firstTarget.resource,
+    sourceRefs: authorizationSourceRefs,
+    workspaceId,
+  });
+
+  if (scopeAuthorization) {
+    return scopeAuthorization;
+  }
+
+  let deniedAuthorization: EnterpriseBackendAuthorization;
+
+  for (const target of targets) {
+    const authorization = await authorizeEnterpriseBackendAction({
+      action: target.action,
+      actor: identity.actor,
+      actorType: identity.actorType,
+      idempotencyKey: authorizationIdempotencyKey,
+      now,
+      options,
+      repository,
+      resource: target.resource,
+      sourceRefs: authorizationSourceRefs,
+      workspaceId,
+    });
+
+    if (authorization?.decision.allowed) {
+      return authorization;
+    }
+
+    deniedAuthorization = deniedAuthorization ?? authorization;
+  }
+
+  return deniedAuthorization;
+};
+
+const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => {
+  if (step.operation === 'patch') {
+    return step.patch;
+  }
+
+  if (step.operation === 'upsert') {
+    return step.row;
+  }
+
+  return undefined;
+};
+
+const getResourceMutationStepResourceId = (step: BackendResourceMutationStep) =>
+  step.resourceId ?? (step.operation === 'upsert' ? getResourceLikeId(step.row) : undefined);
+
+interface ResourceMutationBatchAuthorization {
+  authorizations: Array<NonNullable<EnterpriseBackendAuthorization>>;
+  deniedAuthorization?: NonNullable<EnterpriseBackendAuthorization>;
+}
+
+const authorizeResourceMutationBatchRequest = async ({
+  body,
+  now,
+  options,
+  repository,
+  request,
+  steps,
+  workspaceId,
+}: {
+  body: unknown;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  steps: BackendResourceMutationStep[];
+  workspaceId: string;
+}): Promise<ResourceMutationBatchAuthorization | undefined> => {
+  const authorizations: Array<NonNullable<EnterpriseBackendAuthorization>> = [];
+  const batchIdempotencyKey =
+    isRecord(body) && typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+      ? body.idempotencyKey.trim()
+      : undefined;
+
+  for (const step of steps) {
+    const resourceId = getResourceMutationStepResourceId(step);
+
+    if (!resourceId) {
+      continue;
+    }
+
+    const authorization = await authorizeResourceWriteEndpointRequest({
+      body,
+      idempotencyKey: batchIdempotencyKey,
+      method: `BATCH:${step.operation}`,
+      now,
+      options,
+      repository,
+      request,
+      resourceId,
+      sourceRefs: [
+        ...(batchIdempotencyKey ? [batchIdempotencyKey] : []),
+        `resource:${step.tableName}:${resourceId}`,
+      ],
+      tableName: step.tableName as ResourceTableName,
+      targetBody: getResourceMutationStepWriteBody(step),
+      workspaceId,
+    });
+
+    if (authorization) {
+      authorizations.push(authorization);
+
+      if (!authorization.decision.allowed) {
+        return {
+          authorizations,
+          deniedAuthorization: authorization,
+        };
+      }
+    }
+  }
+
+  return authorizations.length > 0 ? { authorizations } : undefined;
+};
+
+const enterpriseForbiddenResponse = (authorization: NonNullable<EnterpriseBackendAuthorization>) =>
+  jsonResponse(
+    {
+      auditEvent: authorization.auditEvent,
+      authorizationDecision: authorization.decision,
+      error: authorization.decision.reason,
+    },
+    'status' in authorization && typeof authorization.status === 'number' ? authorization.status : 403,
+  );
+
+const persistEnterpriseAuthorizationAuditEvent = async ({
+  authorization,
+  repository,
+  workspaceId,
+}: {
+  authorization?: EnterpriseBackendAuthorization;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  if (!authorization) {
+    return;
+  }
+
+  await repository.upsert(workspaceId, 'audit_events', authorization.auditEvent);
+};
+
+const persistEnterpriseAuthorizationAuditEvents = async ({
+  authorizations,
+  repository,
+  workspaceId,
+}: {
+  authorizations: Array<NonNullable<EnterpriseBackendAuthorization>>;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  for (const authorization of authorizations) {
+    await persistEnterpriseAuthorizationAuditEvent({
+      authorization,
+      repository,
+      workspaceId,
+    });
+  }
+};
+
+const authorizeAuditReadEndpoint = async ({
+  now,
+  options,
+  repository,
+  request,
+  resourceId,
+  workspaceId,
+}: {
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resourceId: string;
+  workspaceId: string;
+}) => {
+  const authorization = await authorizeResourceReadEndpointRequest({
+    now,
+    options,
+    repository,
+    request,
+    resourceId,
+    tableName: 'audit_events',
+    workspaceId,
+  });
+
+  await persistEnterpriseAuthorizationAuditEvent({
+    authorization,
+    repository,
+    workspaceId,
+  });
+
+  return authorization && !authorization.decision.allowed ? enterpriseForbiddenResponse(authorization) : undefined;
 };
 
 const governanceForbiddenResponse = (governanceDecision: GovernanceEnforcementDecision) =>
@@ -2070,12 +4842,303 @@ const governanceForbiddenApprovalResponse = async ({
 
 const isPrivilegedProjectApprover = (actor: string) => actor === 'project-admin' || actor === 'platform-admin';
 
+type BackendReadinessCheckStatus = 'ready' | 'configured' | 'not_configured';
+
+interface BackendReadinessCheck {
+  name: string;
+  status: BackendReadinessCheckStatus;
+  detail?: Record<string, unknown>;
+}
+
+const hasConfiguredValue = (value?: string) => !!value?.trim();
+
+const buildGenericConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['genericConnector'],
+): BackendReadinessCheck => ({
+  name: 'generic_project_management_connector',
+  status: hasConfiguredValue(config?.endpointUrl) ? 'configured' : 'not_configured',
+  detail: hasConfiguredValue(config?.endpointUrl)
+    ? {
+        endpointConfigured: true,
+      }
+    : {
+        missingFields: ['endpointUrl'],
+      },
+});
+
+const buildPlaneConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['planeConnector'],
+): BackendReadinessCheck => {
+  const missingFields = ([
+    ['baseUrl', config?.baseUrl],
+    ['workspaceSlug', config?.workspaceSlug],
+    ['apiKey', config?.apiKey],
+  ] as const)
+    .filter(([, value]) => !hasConfiguredValue(value))
+    .map(([field]) => field);
+
+  return {
+    name: 'plane_project_management_connector',
+    status: missingFields.length > 0 ? 'not_configured' : 'configured',
+    detail:
+      missingFields.length > 0
+        ? { missingFields }
+        : {
+            baseUrl: config?.baseUrl,
+            workspaceSlug: config?.workspaceSlug,
+          },
+  };
+};
+
+const buildJiraConnectorReadiness = (
+  config?: CognitiveOsBackendServiceOptions['jiraConnector'],
+): BackendReadinessCheck => {
+  const deploymentKind = config?.deploymentKind ?? 'cloud';
+  const authMode = config?.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
+  const missingFields: string[] = [];
+  const cloudOauthGatewayConfigured =
+    deploymentKind === 'cloud' &&
+    authMode === 'oauth_app' &&
+    (hasConfiguredValue(config?.cloudId) || hasConfiguredValue(config?.cloudIdRef));
+
+  if (!hasConfiguredValue(config?.baseUrl) && !hasConfiguredValue(config?.baseUrlRef) && !cloudOauthGatewayConfigured) {
+    missingFields.push('baseUrl');
+  }
+  if (!hasConfiguredValue(config?.projectKey) && !hasConfiguredValue(config?.projectKeyRef)) {
+    missingFields.push('projectKey');
+  }
+  if (!hasConfiguredValue(config?.deploymentKind)) missingFields.push('deploymentKind');
+  if (!hasConfiguredValue(config?.authMode)) missingFields.push('authMode');
+
+  if (authMode === 'api_token') {
+    if (!hasConfiguredValue(config?.email) && !hasConfiguredValue(config?.emailRef)) missingFields.push('email');
+    if (!hasConfiguredValue(config?.apiToken) && !hasConfiguredValue(config?.apiTokenRef)) {
+      missingFields.push('apiToken');
+    }
+  }
+  if (
+    authMode === 'pat' &&
+    !hasConfiguredValue(config?.personalAccessToken) &&
+    !hasConfiguredValue(config?.personalAccessTokenRef)
+  ) {
+    missingFields.push('personalAccessToken');
+  }
+  if (authMode === 'oauth_app' && !hasConfiguredValue(config?.bearerToken) && !hasConfiguredValue(config?.bearerTokenRef)) {
+    missingFields.push('bearerToken');
+  }
+  if (
+    deploymentKind === 'cloud' &&
+    authMode === 'oauth_app' &&
+    !hasConfiguredValue(config?.cloudId) &&
+    !hasConfiguredValue(config?.cloudIdRef)
+  ) {
+    missingFields.push('cloudId');
+  }
+
+  return {
+    name: 'jira_project_management_connector',
+    status: missingFields.length > 0 ? 'not_configured' : 'configured',
+    detail:
+      missingFields.length > 0
+        ? { authMode, deploymentKind, missingFields }
+        : {
+            authMode,
+            baseUrl: config?.baseUrl,
+            cloudIdConfigured: cloudOauthGatewayConfigured,
+            deploymentKind,
+            projectKey: config?.projectKey,
+          },
+  };
+};
+
+const buildKnowledgeIntegrationReadiness = (
+  config?: CognitiveOsBackendServiceOptions['knowledgeIntegration'],
+): BackendReadinessCheck => ({
+  name: 'knowledge_integration_api',
+  status: hasConfiguredValue(config?.baseUrl) ? 'configured' : 'not_configured',
+  detail: hasConfiguredValue(config?.baseUrl)
+    ? {
+        baseUrl: config?.baseUrl,
+        authConfigured: !!config?.auth?.userId,
+      }
+    : {
+        missingFields: ['baseUrl'],
+      },
+});
+
+const buildBackendReadiness = (options: CognitiveOsBackendServiceOptions): { ok: boolean; service: string; checks: BackendReadinessCheck[] } => ({
+  ok: true,
+  service: 'cognitive-os-backend',
+  checks: [
+    {
+      name: 'workspace_store',
+      status: 'ready',
+    },
+    {
+      name: 'resource_repository',
+      status: options.resourceRepository ? 'configured' : 'not_configured',
+      detail: {
+        mode: options.resourceRepository ? 'resource_repository' : 'snapshot',
+      },
+    },
+    {
+      name: 'enterprise_rbac',
+      status: options.enterpriseAccess ? 'configured' : 'not_configured',
+      detail: options.enterpriseAccess
+        ? {
+            roleBindingCount: options.enterpriseAccess.roleBindings.length,
+            tenantId: options.enterpriseAccess.tenantId,
+          }
+        : undefined,
+    },
+    buildGenericConnectorReadiness(options.genericConnector),
+    buildJiraConnectorReadiness(options.jiraConnector),
+    buildKnowledgeIntegrationReadiness(options.knowledgeIntegration),
+    buildPlaneConnectorReadiness(options.planeConnector),
+  ],
+});
+
 export function createCognitiveOsBackendService(
   options: CognitiveOsBackendServiceOptions = {},
 ): CognitiveOsBackendService {
   const store = options.store ?? new MemoryWorkspaceStore({ now: options.now });
   const now = options.now ?? (() => new Date().toISOString());
   const resourceRepository = options.resourceRepository ?? new SnapshotResourceRepository(store, { now });
+  const knowledgeCallbackSharedSecret = options.knowledgeCallbackSharedSecret?.trim();
+  const projectManagementCallbackSharedSecret = options.projectManagementCallbackSharedSecret?.trim();
+  const resolveJiraWebhookSharedSecret = async (workspaceId: string) => {
+    if (projectManagementCallbackSharedSecret) {
+      return projectManagementCallbackSharedSecret;
+    }
+
+    const materialized = await materializeJiraProjectManagementAdapterConfig({
+      config: {
+        ...options.jiraConnector,
+        now,
+      },
+      context: {
+        purpose: 'jira_webhook',
+        tenantId: options.enterpriseAccess?.tenantId,
+        workspaceId,
+      },
+      resolver: options.secretResolver,
+    });
+
+    return materialized.config.webhookSecret?.trim();
+  };
+  const handleProjectManagementStatusCallback = async ({
+    body,
+    callback,
+    request,
+    workspaceId,
+  }: {
+    body: Record<string, unknown>;
+    callback: ProjectManagementStatusCallback;
+    request: Request;
+    workspaceId: string;
+  }) => {
+    const authorization = await authorizeEnterpriseRequestAction({
+      action: 'connector.sync_callback',
+      body,
+      idempotencyKey: callback.id,
+      now: now(),
+      options,
+      repository: resourceRepository,
+      request,
+      resource: {
+        id: callback.targetSystem,
+        type: 'connector',
+      },
+      sourceRefs: [`project-package:${callback.projectPackageId}`, `external-project:${callback.externalProjectId}`],
+      workspaceId,
+    });
+
+    if (authorization) {
+      await persistEnterpriseAuthorizationAuditEvent({
+        authorization,
+        repository: resourceRepository,
+        workspaceId: authorization.decision.workspaceId,
+      });
+      if (!authorization.decision.allowed) {
+        return enterpriseForbiddenResponse(authorization);
+      }
+    }
+
+    const snapshot = await loadProjectManagementStatusCallbackSnapshot(resourceRepository, store, workspaceId);
+    const idea = snapshot.ideas.find(
+      (item) => buildProjectInitiationPackage(item).packageId === callback.projectPackageId,
+    );
+
+    if (!idea) {
+      return jsonResponse({ error: `Project package ${callback.projectPackageId} was not found.` }, 404);
+    }
+
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: snapshot.projectStatuses[idea.id] ?? buildProjectInitiationPackage(idea).status,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const generatedWorkOrders = buildProductionWorkOrders(pipeline);
+    const productionWorkOrders = generatedWorkOrders.map(
+      (workOrder) => snapshot.workOrderOverrides[workOrder.id] ?? workOrder,
+    );
+    const result = applyProjectManagementStatusCallback({
+      actor: resolveCommandActor({
+        authorization,
+        body,
+        fallback: `${callback.targetSystem}-webhook`,
+        options,
+        request,
+      }),
+      callback,
+      connectorJobs: snapshot.connectorJobs,
+      connectorRequests: snapshot.connectorRequests,
+      handoffStatuses: snapshot.handoffStatuses,
+      ideaRows: snapshot.ideas,
+      productionWorkOrders,
+      projectPackage,
+      workOrderOverrides: snapshot.workOrderOverrides,
+    });
+
+    try {
+      const persistResult = await persistProjectManagementStatusCallbackResources({
+        callback,
+        repository: resourceRepository,
+        result,
+        snapshot,
+        workspaceId,
+      });
+      const updatedSnapshot =
+        persistResult.idempotentReplay
+          ? snapshot
+          : {
+              ...snapshot,
+              ...normalizeWorkflowPatchForSnapshot(result.patch),
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+            };
+
+      return jsonResponse({
+        snapshot: updatedSnapshot,
+        auditEvent: result.auditEvent,
+        callback,
+        effects: result.effects,
+        idempotentReplay: persistResult.idempotentReplay || undefined,
+        outboxItems: [],
+        receipt: persistResult.receipt,
+      });
+    } catch (error) {
+      if (error instanceof BackendResourceMutationBatchError) {
+        await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+        return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+      }
+
+      return jsonResponse(
+        { error: error instanceof Error ? error.message : 'Project management status callback failed.' },
+        400,
+      );
+    }
+  };
 
   return {
     handle: async (request) => {
@@ -2083,39 +5146,349 @@ export function createCognitiveOsBackendService(
       const { pathname } = url;
 
       if (request.method === 'GET' && pathname === '/api/health') {
-        return jsonResponse({ status: 'ok' });
+        return jsonResponse({
+          status: 'ok',
+          resourceRepository: {
+            mode: options.resourceRepository ? 'resource_repository' : 'snapshot',
+          },
+          productionMigrations: buildPostgresProductionMigrations().map(({ id, description }) => ({
+            id,
+            description,
+          })),
+        });
+      }
+
+      if (request.method === 'GET' && pathname === '/api/readiness') {
+        return jsonResponse(buildBackendReadiness(options));
       }
 
       if (request.method === 'GET' && pathname === '/api/contracts/cognitive-os') {
         return jsonResponse(buildCognitiveOsApiContract(now()));
       }
 
+      const auditExportMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/audit\/export$/);
+      if (auditExportMatch && request.method === 'GET') {
+        const workspaceId = auditExportMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'audit.export',
+          body: undefined,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `audit-export:${workspaceId}:${requestNow}`,
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `audit-export:${workspaceId}`,
+            type: 'audit',
+          },
+          sourceRefs: [`audit-export:${workspaceId}`],
+          workspaceId,
+        });
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        const identity = readEnterpriseRequestIdentity(request, undefined, {
+          enterpriseRequired: false,
+        });
+        const events = filterAuditEventsForExportRequest(
+          await resourceRepository.list(workspaceId, 'audit_events'),
+          url,
+        );
+
+        return jsonResponse({
+          schemaVersion: 'cognitive-os.audit-export.v1',
+          exportedAt: requestNow,
+          exportedBy: authorization?.decision.actorId ?? identity.actor ?? 'anonymous',
+          format: 'json',
+          tenantId: options.enterpriseAccess?.tenantId,
+          workspaceId,
+          authorizationDecision: authorization?.decision,
+          events,
+        });
+      }
+
+      const knowledgeIntegrationQueryMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/knowledge-integration\/query$/,
+      );
+      if (knowledgeIntegrationQueryMatch && request.method === 'POST') {
+        const workspaceId = knowledgeIntegrationQueryMatch[1];
+        const body = await readJsonBody<Record<string, unknown>>(request);
+
+        if (!isRecord(body) || typeof body.query !== 'string' || !body.query.trim()) {
+          return jsonResponse({ error: 'Knowledge integration query is required.' }, 400);
+        }
+
+        if (body.mode !== undefined && !isKnowledgeIntegrationQueryMode(body.mode)) {
+          return jsonResponse({ error: 'Knowledge integration query mode must be search, ask, or both.' }, 400);
+        }
+
+        if (
+          body.maxItems !== undefined &&
+          (typeof body.maxItems !== 'number' || !Number.isFinite(body.maxItems) || body.maxItems <= 0)
+        ) {
+          return jsonResponse({ error: 'Knowledge integration maxItems must be a positive number.' }, 400);
+        }
+
+        const channelId = typeof body.channelId === 'string' ? body.channelId : undefined;
+        const ideaId = typeof body.ideaId === 'string' ? body.ideaId : undefined;
+        const projectPackageId = typeof body.projectPackageId === 'string' ? body.projectPackageId : undefined;
+        const mode = body.mode ?? 'both';
+        const maxItems = body.maxItems;
+        const scopeId = channelId ?? ideaId ?? projectPackageId ?? workspaceId;
+        const sourceRefs = [
+          channelId ? `channel:${channelId}` : undefined,
+          ideaId ? `idea:${ideaId}` : undefined,
+          projectPackageId ? `project_package:${projectPackageId}` : undefined,
+          'knowledge-integration:query',
+        ].filter((ref): ref is string => typeof ref === 'string');
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `knowledge-query:${workspaceId}:${scopeId}:${compactResourceBatchId(body.query)}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.query',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            ...(channelId ? { channelId } : {}),
+            id: `knowledge-query:${scopeId}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const baseUrl = options.knowledgeIntegration?.baseUrl?.trim();
+        if (!baseUrl) {
+          return jsonResponse({ error: 'Knowledge integration base URL is not configured.' }, 503);
+        }
+
+        const client = createKnowledgeIntegrationApiClient({
+          auth: options.knowledgeIntegration?.auth,
+          baseUrl,
+          ...(options.knowledgeIntegration?.fetchFn ? { fetchFn: options.knowledgeIntegration.fetchFn } : {}),
+        });
+
+        try {
+          const result = await client.query({
+            ...(maxItems !== undefined ? { maxItems } : {}),
+            mode,
+            query: body.query,
+          });
+          const actor = resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-query-user',
+            options,
+            request,
+          });
+          const completedAt = now();
+          const queryRecordId = `knowledge-query-${compactResourceBatchId(scopeId)}-${compactResourceBatchId(completedAt)}`;
+          const queryAuditId = `audit-${queryRecordId}`;
+          const interactionRecord: KnowledgeInteractionRecord = {
+            channelId,
+            createdAt: completedAt,
+            direction: 'cognitive_os_to_knowledge',
+            id: queryRecordId,
+            knowledgeBaseRef: 'external-knowledge-integration',
+            ontologyRefs: [],
+            sourceRefs,
+            status: 'synced',
+            summary: `Knowledge integration query: ${body.query}`,
+            updatedAt: completedAt,
+          };
+          const auditEvent: AuditEvent = {
+            actor,
+            createdAt: completedAt,
+            id: queryAuditId,
+            metadata: {
+              ...(channelId ? { channelId } : {}),
+              ...(ideaId ? { ideaId } : {}),
+              ...(projectPackageId ? { projectPackageId } : {}),
+              interactionRecordId: interactionRecord.id,
+              idempotencyKey,
+              knowledgeQueryMode: mode,
+              ...(maxItems !== undefined ? { maxItems } : {}),
+              sourceRefs,
+            },
+            summary: `${actor} queried knowledge platform for "${body.query}".`,
+            targetId: interactionRecord.id,
+            targetType: 'KnowledgeInteractionRecord',
+            action: 'knowledge.query_requested',
+          };
+
+          await resourceRepository.upsert(workspaceId, 'knowledge_interaction_records', interactionRecord);
+          await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+          return jsonResponse({
+            auditEvent,
+            interactionRecord,
+            query: {
+              ...(channelId ? { channelId } : {}),
+              ...(ideaId ? { ideaId } : {}),
+              ...(projectPackageId ? { projectPackageId } : {}),
+              ...(maxItems !== undefined ? { maxItems } : {}),
+              mode,
+              query: body.query,
+            },
+            result,
+          });
+        } catch (error) {
+          return jsonResponse(
+            {
+              error: error instanceof Error ? error.message : 'Knowledge integration query failed.',
+            },
+            502,
+          );
+        }
+      }
+
       const snapshotMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/snapshot$/);
       if (snapshotMatch && request.method === 'GET') {
-        return jsonResponse(await store.getSnapshot(snapshotMatch[1]));
+        const workspaceId = snapshotMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'audit.read',
+          body: undefined,
+          idempotencyKey: `snapshot-read:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'audit',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.getSnapshot(workspaceId));
       }
       if (snapshotMatch && request.method === 'PUT') {
         const body = await readJsonBody<Parameters<WorkspaceStore['putSnapshot']>[1]>(request);
+        const workspaceId = snapshotMatch[1];
 
         if (!body) {
           return jsonResponse({ error: 'Snapshot body is required.' }, 400);
         }
 
-        return jsonResponse(await store.putSnapshot(snapshotMatch[1], body));
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `snapshot-put:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.putSnapshot(workspaceId, body));
       }
       if (snapshotMatch && request.method === 'PATCH') {
         const body = await readJsonBody<Parameters<WorkspaceStore['patchSnapshot']>[1]>(request);
+        const workspaceId = snapshotMatch[1];
 
         if (!body) {
           return jsonResponse({ error: 'Snapshot patch body is required.' }, 400);
         }
 
-        return jsonResponse(await store.patchSnapshot(snapshotMatch[1], body));
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `snapshot-patch:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `snapshot:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'snapshot'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return jsonResponse(await store.patchSnapshot(workspaceId, body));
       }
 
       const resourcesMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/backend-resources$/);
       if (resourcesMatch && request.method === 'GET') {
-        const snapshot = await store.getSnapshot(resourcesMatch[1]);
+        const workspaceId = resourcesMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `backend-resources:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
 
         return jsonResponse(buildBackendResourceCatalog(snapshot));
       }
@@ -2145,6 +5518,37 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Resource mutation batch startedAt must be a string.' }, 400);
         }
 
+        const parsedSteps = parseResourceMutationBatchSteps(body.steps);
+        if (parsedSteps.error || !parsedSteps.steps) {
+          return jsonResponse({ error: parsedSteps.error }, 400);
+        }
+        const steps = parsedSteps.steps;
+        const authorizationResult = await authorizeResourceMutationBatchRequest({
+          body,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          steps,
+          workspaceId,
+        });
+        const deniedAuthorization = authorizationResult?.deniedAuthorization;
+
+        if (deniedAuthorization) {
+          await persistEnterpriseAuthorizationAuditEvents({
+            authorizations: authorizationResult?.authorizations ?? [],
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(deniedAuthorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvents({
+          authorizations: authorizationResult?.authorizations ?? [],
+          repository: resourceRepository,
+          workspaceId,
+        });
+
         const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
           resourceRepository,
           workspaceId,
@@ -2161,12 +5565,6 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ receipt: replayedReceipt, idempotentReplay: true });
         }
-
-        const parsedSteps = parseResourceMutationBatchSteps(body.steps);
-        if (parsedSteps.error || !parsedSteps.steps) {
-          return jsonResponse({ error: parsedSteps.error }, 400);
-        }
-        const steps = parsedSteps.steps;
 
         try {
           const receipt = await runBackendResourceMutationBatch(
@@ -2195,19 +5593,76 @@ export function createCognitiveOsBackendService(
 
       const genericResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/resources\/([^/]+)(?:\/([^/]+))?$/);
       if (genericResourceMatch && request.method === 'GET') {
-        const [, workspaceId, tableName, resourceId] = genericResourceMatch;
+        const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
 
         if (!isResourceTableName(tableName)) {
           return jsonResponse({ error: `Resource table ${tableName} is not defined.` }, 404);
         }
 
+        const resourceId = rawResourceId ? decodeURIComponent(rawResourceId) : undefined;
+        const requestNow = now();
+        const resourceForRead = resourceId ? await resourceRepository.get(workspaceId, tableName, resourceId) : undefined;
+        const rowReadTargets = resourceForRead
+          ? await enterpriseResourceReadTargetsForRow(tableName, resourceForRead, resourceRepository, workspaceId)
+          : undefined;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId,
+          tableName,
+          targetOverrides: rowReadTargets,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          if (!resourceId) {
+            const rows = await resourceRepository.list(workspaceId, tableName);
+            const filtered = await filterEnterpriseResourceListRows({
+              authorization,
+              now: requestNow,
+              options,
+              repository: resourceRepository,
+              rows,
+              tableName,
+              workspaceId,
+            });
+
+            if (filtered) {
+              await persistEnterpriseAuthorizationAuditEvent({
+                authorization: filtered.authorization,
+                repository: resourceRepository,
+                workspaceId,
+              });
+
+              return jsonResponse(filtered.rows);
+            }
+          }
+
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
         if (resourceId) {
-          const resource = await resourceRepository.get(workspaceId, tableName, decodeURIComponent(resourceId));
+          const resource = resourceForRead;
 
           return resource ? jsonResponse(resource) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
         }
 
-        return jsonResponse(await resourceRepository.list(workspaceId, tableName));
+        const rows = await resourceRepository.list(workspaceId, tableName);
+
+        return jsonResponse(rows);
       }
       if (genericResourceMatch && request.method === 'DELETE') {
         const [, workspaceId, tableName, rawResourceId] = genericResourceMatch;
@@ -2221,8 +5676,34 @@ export function createCognitiveOsBackendService(
         }
 
         const resourceId = decodeURIComponent(rawResourceId);
+        const authorization = await authorizeResourceWriteEndpointRequest({
+          body: undefined,
+          method: request.method,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId,
+          tableName,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         try {
           const resource = await deleteResourceRow(resourceRepository, workspaceId, tableName, resourceId);
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
 
           return resource ? jsonResponse({ resource }) : jsonResponse({ error: `${resourceId} was not found.` }, 404);
         } catch (error) {
@@ -2248,6 +5729,27 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Resource id is required.' }, 400);
         }
 
+        const authorization = await authorizeResourceWriteEndpointRequest({
+          body,
+          method: request.method,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId,
+          tableName,
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
         const existing = await resourceRepository.get(workspaceId, tableName, resourceId);
         if (request.method === 'PATCH' && !existing) {
           return jsonResponse({ error: `${resourceId} was not found.` }, 404);
@@ -2264,6 +5766,11 @@ export function createCognitiveOsBackendService(
             ...row,
             ...(rawResourceId && !bodyResourceId ? { id: resourceId } : {}),
           });
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
 
           return jsonResponse({ resource });
         } catch (error) {
@@ -2273,16 +5780,380 @@ export function createCognitiveOsBackendService(
         }
       }
 
+      const agentModelDryRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/agent-model-routes\/([^/]+)\/dry-run$/,
+      );
+      if (agentModelDryRunMatch && request.method === 'POST') {
+        const workspaceId = agentModelDryRunMatch[1];
+        const routeId = decodeURIComponent(agentModelDryRunMatch[2]);
+        const body = (await readJsonBody<Partial<AgentModelDryRunRequest>>(request)) ?? {};
+        const identity = readEnterpriseRequestIdentity(request, body);
+        const authorization = await authorizeEnterpriseBackendAction({
+          action: 'connector.config_validate',
+          actor: identity.actor,
+          actorType: identity.actorType,
+          idempotencyKey: `agent-model:dry-run:${routeId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          resource: {
+            id: `agent-model-route:${routeId}`,
+            type: 'connector',
+          },
+          sourceRefs: [`agent-model-route:${routeId}`],
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        const [providers, routes, credentials] = await Promise.all([
+          resourceRepository.list(workspaceId, 'agent_model_providers'),
+          resourceRepository.list(workspaceId, 'agent_model_routes'),
+          resourceRepository.list(workspaceId, 'service_credentials'),
+        ]);
+        const materializedCredentials = await materializeAgentModelCredentials({
+          context: {
+            actor: identity.actor,
+            purpose: 'agent_model_dry_run',
+            tenantId: options.enterpriseAccess?.tenantId,
+            workspaceId,
+          },
+          credentials,
+          resolver: options.secretResolver,
+        });
+
+        const result = await dryRunAgentModelRoute({
+          credentials: materializedCredentials.credentials,
+          now: now(),
+          providers,
+          request: {
+            ...body,
+            actor: body.actor ?? identity.actor,
+            workload: routeId as AgentModelDryRunRequest['workload'],
+          },
+          routes,
+        });
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(result);
+      }
+
       const channelListMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels$/);
       if (channelListMatch && request.method === 'GET') {
-        return jsonResponse(await resourceRepository.list(channelListMatch[1], 'channels'));
+        const workspaceId = channelListMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          tableName: 'channels',
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          const rows = await resourceRepository.list(workspaceId, 'channels');
+          const filtered = await filterEnterpriseResourceListRows({
+            authorization,
+            now: requestNow,
+            options,
+            repository: resourceRepository,
+            rows,
+            tableName: 'channels',
+            workspaceId,
+          });
+
+          if (filtered) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization: filtered.authorization,
+              repository: resourceRepository,
+              workspaceId,
+            });
+
+            return jsonResponse(filtered.rows);
+          }
+
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'channels'));
       }
 
       const channelDetailMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/);
       if (channelDetailMatch && request.method === 'GET') {
-        const channel = await resourceRepository.get(channelDetailMatch[1], 'channels', channelDetailMatch[2]);
+        const workspaceId = channelDetailMatch[1];
+        const channelId = channelDetailMatch[2];
+        const requestNow = now();
+        const channel = await resourceRepository.get(workspaceId, 'channels', channelId);
+        const rowReadTargets = channel
+          ? await enterpriseResourceReadTargetsForRow('channels', channel, resourceRepository, workspaceId)
+          : undefined;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: channelId,
+          tableName: 'channels',
+          targetOverrides: rowReadTargets,
+          workspaceId,
+        });
 
-        return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelDetailMatch[2]} was not found.` }, 404);
+        if (authorization && !authorization.decision.allowed) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return channel ? jsonResponse(channel) : jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+      }
+
+      const dailyCognitiveDiffCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/daily-diffs$/,
+      );
+      if (dailyCognitiveDiffCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [dailyCognitiveDiffCreateMatch[1], dailyCognitiveDiffCreateMatch[2]];
+        const snapshot = await loadDailyCognitiveDiffSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `daily-diff:${channelId}:${body.actorId}:${now()}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const result = createDailyCognitiveDiff({
+            actor,
+            channel,
+            channelMessages: snapshot.channelMessages,
+            cognitiveDiffs: snapshot.cognitiveDiffs,
+            externalInformationScanRuns: snapshot.externalInformationScanRuns,
+            now: now(),
+          });
+          const receipt = await persistDailyCognitiveDiffResources({
+            auditEvent: result.auditEvent,
+            diff: result.diff,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            diff: result.diff,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              cognitiveDiffs: [
+                result.diff,
+                ...snapshot.cognitiveDiffs.filter((diff) => diff.id !== result.diff.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Daily cognitive diff failed.' }, 400);
+        }
+      }
+
+      const channelMessageCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages$/,
+      );
+      if (channelMessageCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          content?: string;
+          kind?: ChannelMessage['kind'];
+          replyToMessageId?: string;
+          sharedPost?: ChannelMessage['sharedPost'];
+        }>(request);
+
+        if (!body?.actorId || !body.content) {
+          return jsonResponse({ error: 'actorId and content are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelMessageCreateMatch[1], channelMessageCreateMatch[2]];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: `channel-message:${channelId}:${body.actorId}:${body.kind ?? 'text'}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [
+            `channel:${channelId}`,
+            `channel-member:${body.actorId}`,
+            ...(body.replyToMessageId ? [`channel-message:${body.replyToMessageId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const replyToMessage = body.replyToMessageId
+            ? snapshot.channelMessages.find(
+                (message) => message.id === body.replyToMessageId && message.channelId === channelId,
+              )
+            : undefined;
+
+          if (body.replyToMessageId && !replyToMessage) {
+            return jsonResponse({ error: `Reply target ${body.replyToMessageId} was not found in channel ${channelId}.` }, 404);
+          }
+
+          const result = createBackendChannelMessage({
+            actor,
+            channel,
+            content: body.content,
+            kind: body.kind,
+            now: now(),
+            replyToMessage,
+            sharedPost: body.sharedPost,
+          });
+          const receipt = await persistChannelMessageResources({
+            auditEvent: result.auditEvent,
+            message: result.message,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            message: result.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelMessages: [
+                result.message,
+                ...snapshot.channelMessages.filter((message) => message.id !== result.message.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
+        }
       }
 
       const channelInvitationCreateMatch = pathname.match(
@@ -2308,8 +6179,42 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.invite',
+          body,
+          idempotencyKey: `channel-invitation:${channelId}:${body.memberName}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: 'channel_member_invite',
@@ -2409,8 +6314,42 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.manage',
+          body,
+          idempotencyKey: `channel-ai-role:${channelId}:${body.aiName ?? 'ai-role'}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: 'channel_ai_role_manage',
@@ -2519,6 +6458,49 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
         }
 
+        const isSelfInvitationDecision =
+          body.actorId === member.id && (body.decision === 'accept' || body.decision === 'reject');
+
+        if (options.enterpriseAccess) {
+          const identity = readEnterpriseRequestIdentity(request, body, {
+            enterpriseRequired: true,
+          });
+
+          if (identity.actor !== body.actorId) {
+            return jsonResponse({ error: 'Enterprise invitation decisions must be made by the request actor.' }, 403);
+          }
+
+          if (!isSelfInvitationDecision) {
+            const authorization = await authorizeEnterpriseRequestAction({
+              action: 'channel.manage',
+              body,
+              idempotencyKey: `channel-invitation-decision:${channelId}:${memberId}:${body.decision}`,
+              now: now(),
+              options,
+              repository: resourceRepository,
+              request,
+              resource: {
+                channelId,
+                id: channelId,
+                type: 'channel',
+              },
+              sourceRefs: [`channel:${channelId}`, `channel-member:${memberId}`],
+              workspaceId,
+            });
+
+            if (authorization) {
+              await persistEnterpriseAuthorizationAuditEvent({
+                authorization,
+                repository: resourceRepository,
+                workspaceId: authorization.decision.workspaceId,
+              });
+              if (!authorization.decision.allowed) {
+                return enterpriseForbiddenResponse(authorization);
+              }
+            }
+          }
+        }
+
         if (!actor || (actor.id !== member.id && !actor.isAdmin)) {
           return jsonResponse({ error: 'Only the invited member or a channel admin can decide an invitation.' }, 403);
         }
@@ -2600,8 +6582,42 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel member ${memberId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.manage',
+          body,
+          idempotencyKey: `channel-member-management:${request.method}:${channelId}:${memberId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${memberId}`, `actor:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const governanceDecision = evaluateGovernanceEnforcement({
-          actor: body.actorId,
+          actor: resolveGovernanceActor({
+            authorization,
+            body,
+            fallback: body.actorId,
+            options,
+            request,
+          }),
           channelId,
           channelMembers: snapshot.channelMembers,
           operation: member.kind === 'ai' ? 'channel_ai_role_manage' : 'channel_member_manage',
@@ -2747,11 +6763,72 @@ export function createCognitiveOsBackendService(
           governanceApprovalDecisionMatch[1],
           decodeURIComponent(governanceApprovalDecisionMatch[2]),
         ];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.decide',
+          body,
+          idempotencyKey: `governance-approval:${outboxItemId}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: outboxItemId,
+            type: 'approval',
+          },
+          sourceRefs: [`workflow-outbox:${outboxItemId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadGovernanceApprovalDecisionSnapshot(resourceRepository, store, workspaceId);
+        const reviewerActorId =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actorId;
+        const approvalItem = snapshot.workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
+        const approvalChannelId =
+          typeof approvalItem?.payload.channelId === 'string'
+            ? approvalItem.payload.channelId
+            : approvalItem?.sourceType === 'ActionItem'
+              ? snapshot.uiState.selectedChannelId
+              : undefined;
+        const existingReviewer = approvalChannelId
+          ? snapshot.channelMembers.find(
+              (member) => member.id === reviewerActorId && member.channelId === approvalChannelId,
+            )
+          : undefined;
+        const reviewerOverride: ChannelMember | undefined =
+          options.enterpriseAccess && authorization?.decision.allowed && approvalChannelId
+            ? {
+                ...(existingReviewer ?? {
+                  channelId: approvalChannelId,
+                  id: reviewerActorId,
+                  kind: 'human' as const,
+                  name: reviewerActorId,
+                  presence: 'online' as const,
+                  role:
+                    'matchedRole' in authorization.decision
+                      ? (authorization.decision.matchedRole ?? 'enterprise_reviewer')
+                      : 'enterprise_reviewer',
+                }),
+                isAdmin: true,
+              }
+            : undefined;
 
         try {
           const result = applyGovernanceApprovalDecision({
-            actorId: body.actorId,
+            actorId: reviewerActorId,
+            actorOverride: reviewerOverride,
             decision: body.decision,
             now: now(),
             outboxItemId,
@@ -2789,6 +6866,33 @@ export function createCognitiveOsBackendService(
       const channelChildResourceMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/([^/]+)$/);
       if (channelChildResourceMatch && request.method === 'GET') {
         const [, workspaceId, channelId, resourceName] = channelChildResourceMatch;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body: undefined,
+          idempotencyKey: `channel-child-read:${channelId}:${resourceName}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-child:${resourceName}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
 
         if (resourceName === 'members') {
           return jsonResponse(
@@ -2799,6 +6903,12 @@ export function createCognitiveOsBackendService(
         if (resourceName === 'messages') {
           return jsonResponse(
             (await resourceRepository.list(workspaceId, 'channel_messages')).filter((item) => item.channelId === channelId),
+          );
+        }
+
+        if (resourceName === 'daily-diffs') {
+          return jsonResponse(
+            (await resourceRepository.list(workspaceId, 'cognitive_diffs')).filter((item) => item.channelId === channelId),
           );
         }
 
@@ -2845,7 +6955,54 @@ export function createCognitiveOsBackendService(
 
       const projectHandoffMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/project-handoffs$/);
       if (projectHandoffMatch && request.method === 'GET') {
-        return jsonResponse(await resourceRepository.list(projectHandoffMatch[1], 'project_handoff_payloads'));
+        const workspaceId = projectHandoffMatch[1];
+        const requestNow = now();
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          tableName: 'project_handoff_payloads',
+          workspaceId,
+        });
+
+        if (authorization && !authorization.decision.allowed) {
+          const rows = await resourceRepository.list(workspaceId, 'project_handoff_payloads');
+          const filtered = await filterEnterpriseResourceListRows({
+            authorization,
+            now: requestNow,
+            options,
+            repository: resourceRepository,
+            rows,
+            tableName: 'project_handoff_payloads',
+            workspaceId,
+          });
+
+          if (filtered) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization: filtered.authorization,
+              repository: resourceRepository,
+              workspaceId,
+            });
+
+            return jsonResponse(filtered.rows);
+          }
+
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          return enterpriseForbiddenResponse(authorization);
+        }
+
+        await persistEnterpriseAuthorizationAuditEvent({
+          authorization,
+          repository: resourceRepository,
+          workspaceId,
+        });
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'project_handoff_payloads'));
       }
 
       const postLaunchReviewMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/post-launch-reviews\/([^/]+)$/);
@@ -2858,11 +7015,41 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'targetSystem is invalid.' }, 400);
         }
 
+        const requestNow = now();
+        const packageId = `pip-${ideaId}`;
+        const authorization = await authorizeResourceReadEndpointRequest({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `review-session-${packageId}`,
+          tableName: 'post_launch_review_sessions',
+          targetOverrides: await buildProjectPackageReadTargetsForPackageId(
+            resourceRepository,
+            workspaceId,
+            packageId,
+            packageId,
+          ),
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           return jsonResponse(
             buildPostLaunchReviewBundle({
               ideaId,
-              snapshot: await store.getSnapshot(workspaceId),
+              snapshot: await loadPostLaunchReviewSnapshot(resourceRepository, store, workspaceId),
               targetSystem,
             }),
           );
@@ -2874,21 +7061,254 @@ export function createCognitiveOsBackendService(
       const workerOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-operations$/);
       if (workerOperationsMatch && request.method === 'GET') {
         const workspaceId = workerOperationsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `worker-operations:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const [
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          actions,
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          now: now(),
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
 
         return jsonResponse({
-          agentRuntimeRuns: await resourceRepository.list(workspaceId, 'agent_runtime_runs'),
-          backendResourceMutationReceipts: await resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
-          backendWorkerCycles: await resourceRepository.list(workspaceId, 'backend_worker_cycles'),
-          connectorJobs: await resourceRepository.list(workspaceId, 'connector_jobs'),
-          workflowOutboxItems: await resourceRepository.list(workspaceId, 'workflow_outbox_items'),
-          workflowOutboxWorkerRuns: await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          connectorWorkerRuns,
+          overview,
+          productionWorkOrders,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
         });
+      }
+
+      const workerHealthMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/worker-health$/);
+      if (workerHealthMatch && request.method === 'GET') {
+        const workspaceId = workerHealthMatch[1];
+        const requestNow = now();
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: requestNow,
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `worker-health:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const [
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          actions,
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          now: requestNow,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
+
+        return jsonResponse(
+          buildWorkerHealthProbe(overview, {
+            checkedAt: requestNow,
+            workspaceId,
+          }),
+        );
+      }
+
+      const workspaceMetricsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/metrics$/);
+      if (workspaceMetricsMatch && request.method === 'GET') {
+        const workspaceId = workspaceMetricsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `metrics:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
+        const [
+          actions,
+          agentRuntimeRuns,
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          channelMembers,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
+          resourceRepository.list(workspaceId, 'agent_runtime_runs'),
+          resourceRepository.list(workspaceId, 'audit_events'),
+          resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
+          resourceRepository.list(workspaceId, 'backend_worker_cycles'),
+          resourceRepository.list(workspaceId, 'channel_members'),
+          resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_worker_runs'),
+          resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
+          resourceRepository.list(workspaceId, 'opportunities'),
+          resourceRepository.list(workspaceId, 'production_work_orders'),
+          resourceRepository.list(workspaceId, 'signals'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_items'),
+          resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
+        ]);
+        const overview = buildWorkerOperationsOverview({
+          actions,
+          agentRuntimeRuns,
+          agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
+          auditEvents,
+          backendResourceMutationReceipts,
+          backendWorkerCycles,
+          connectorJobs,
+          connectorWorkerRuns,
+          knowledgeInteractions,
+          now: now(),
+          opportunities,
+          productionWorkOrders,
+          signals,
+          workflowOutboxItems,
+          workflowOutboxWorkerRuns,
+        });
+
+        return textResponse(
+          buildWorkerOperationsPrometheusMetrics({
+            auditEvents,
+            connectorJobs,
+            connectorWorkerRuns,
+            overview,
+            tenantId: options.enterpriseAccess?.tenantId,
+            workspaceId,
+          }),
+          200,
+          'text/plain; version=0.0.4; charset=utf-8',
+        );
       }
 
       const innovationOperationsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/operations\/innovation$/);
       if (innovationOperationsMatch && request.method === 'GET') {
         const workspaceId = innovationOperationsMatch[1];
+        const authorizationResponse = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `operations:innovation:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (authorizationResponse) {
+          return authorizationResponse;
+        }
+
         const [
+          actions,
           agentRuntimeRuns,
           auditEvents,
           backendResourceMutationReceipts,
@@ -2901,6 +7321,7 @@ export function createCognitiveOsBackendService(
           workflowOutboxItems,
           workflowOutboxWorkerRuns,
         ] = await Promise.all([
+          resourceRepository.list(workspaceId, 'actions'),
           resourceRepository.list(workspaceId, 'agent_runtime_runs'),
           resourceRepository.list(workspaceId, 'audit_events'),
           resourceRepository.list(workspaceId, 'backend_resource_mutation_receipts'),
@@ -2914,6 +7335,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
         ]);
         const overview = buildWorkerOperationsOverview({
+          actions,
           agentRuntimeRuns,
           agentTraceProjection: buildAgentTraceProjection(agentRuntimeRuns, channelMembers),
           auditEvents,
@@ -2945,7 +7367,43 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'userId and channelId are required.' }, 400);
         }
 
-        const snapshot = await store.getSnapshot(identityContextMatch[1]);
+        const workspaceId = identityContextMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body: undefined,
+          idempotencyKey: `identity-context:${workspaceId}:${channelId}:${userId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `user:${userId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        if (options.enterpriseAccess) {
+          const identity = readEnterpriseRequestIdentity(request, undefined, { enterpriseRequired: true });
+
+          if (identity.actor !== userId) {
+            return jsonResponse({ error: 'Identity context can only be read by the same enterprise actor.' }, 403);
+          }
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
         return jsonResponse(
           resolveChannelAccessContext({
             channelId,
@@ -2970,21 +7428,63 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = adminApprovalTokenMatch[1];
-        const snapshot = await store.getSnapshot(workspaceId);
-        const context = resolveChannelAccessContext({
-          channelId: body.channelId,
-          channelMembers: snapshot.channelMembers,
-          userId: body.userId,
-          users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.request',
+          body,
+          idempotencyKey: `admin-approval-token:${workspaceId}:${body.channelId}:${body.operation}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: `admin-token:${body.channelId}:${body.operation}`,
+            type: 'approval',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `operation:${body.operation}`],
+          workspaceId,
         });
 
-        if (!context.canApproveKnowledge && !context.canApproveHighRiskActions) {
-          return jsonResponse({ error: 'Only channel admins can mint approval tokens.', context }, 403);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const tokenActorId =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.userId;
+
+        if (options.enterpriseAccess && body.userId !== tokenActorId) {
+          return jsonResponse(
+            { error: 'Enterprise approval tokens can only be minted for the requesting actor.' },
+            403,
+          );
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        if (!options.enterpriseAccess) {
+          const context = resolveChannelAccessContext({
+            channelId: body.channelId,
+            channelMembers: snapshot.channelMembers,
+            userId: tokenActorId,
+            users: buildWorkspaceUsersFromChannelMembers(snapshot.channelMembers),
+          });
+
+          if (!context.canApproveKnowledge && !context.canApproveHighRiskActions) {
+            return jsonResponse({ error: 'Only channel admins can mint approval tokens.', context }, 403);
+          }
         }
 
         return jsonResponse(
           createAdminApprovalToken({
-            actorId: body.userId,
+            actorId: tokenActorId,
             channelId: body.channelId,
             issuedAt: now(),
             operation: body.operation,
@@ -2996,21 +7496,61 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/external-scanner/webhooks/results' && request.method === 'POST') {
         const body = await readJsonBody<{
+          actor?: string;
+          actorType?: unknown;
+          jobId?: string;
           workspaceId?: string;
-          packet?: ExternalScannerResultPacket;
+          packet?: unknown;
         }>(request);
-        const packet = body?.packet ?? (body as ExternalScannerResultPacket | undefined);
+        const packetCandidate = body?.packet ?? body;
+        const packet = isExternalScannerResultPacketV2(packetCandidate)
+          ? downgradeExternalScannerResultPacketV2(packetCandidate)
+          : (packetCandidate as ExternalScannerResultPacket | undefined);
 
         if (!isExternalScannerResultPacket(packet)) {
           return jsonResponse({ error: 'A valid external scanner result packet is required.' }, 400);
         }
 
         const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'scanner.result_ingest',
+          body,
+          idempotencyKey: packet.idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: packet.externalRunId,
+            type: 'scanner_run',
+          },
+          sourceRefs: [`external-source:${packet.sourceId}`, ...(body?.jobId ? [`external-scanner-job:${body.jobId}`] : [])],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadExternalScannerResultSnapshot(resourceRepository, store, workspaceId);
         const source = snapshot.externalInformationSources.find((item) => item.id === packet.sourceId);
+        const job = body?.jobId
+          ? snapshot.externalScannerJobs.find((item) => item.id === body.jobId)
+          : undefined;
 
         if (!source) {
           return jsonResponse({ error: `External information source ${packet.sourceId} was not found.` }, 404);
+        }
+
+        if (body?.jobId && !job) {
+          return jsonResponse({ error: `External scanner job ${body.jobId} was not found.` }, 404);
         }
 
         if (source.channelId !== packet.channelId) {
@@ -3034,17 +7574,33 @@ export function createCognitiveOsBackendService(
           });
         }
 
-        const scanRun = acceptExternalScannerResultPacket(source, packet, now());
+        const scanRun = {
+          ...acceptExternalScannerResultPacket(source, packet, now()),
+          receivedBy: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'external-scanner-service',
+            options,
+            request,
+          }),
+        };
         const updatedSource = {
           ...source,
           lastScannedAt: packet.fetchedAt,
         };
+        const updatedJob = job
+          ? {
+              ...job,
+              status: packet.status === 'succeeded' ? ('accepted' as const) : ('failed' as const),
+            }
+          : undefined;
 
         try {
           const receipt = await persistExternalScannerResultResources({
             repository: resourceRepository,
             scanRun,
             source,
+            updatedJob,
             updatedSource,
             workspaceId,
           });
@@ -3053,6 +7609,9 @@ export function createCognitiveOsBackendService(
             externalInformationSources: snapshot.externalInformationSources.map((item) =>
               item.id === source.id ? updatedSource : item,
             ),
+            externalScannerJobs: updatedJob
+              ? snapshot.externalScannerJobs.map((item) => (item.id === updatedJob.id ? updatedJob : item))
+              : snapshot.externalScannerJobs,
             externalInformationScanRuns: [scanRun, ...snapshot.externalInformationScanRuns].slice(0, 100),
           };
 
@@ -3073,23 +7632,185 @@ export function createCognitiveOsBackendService(
         }
       }
 
+      const reviewKnowledgeIntakeSyncMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/review-knowledge-intake-sync$/,
+      );
+      if (reviewKnowledgeIntakeSyncMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          ideaId?: string;
+          actor?: string;
+          targetSystem?: unknown;
+        }>(request);
+
+        if (!body?.ideaId) {
+          return jsonResponse({ error: 'ideaId is required.' }, 400);
+        }
+
+        const workspaceId = reviewKnowledgeIntakeSyncMatch[1];
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const snapshot = await loadReviewKnowledgeIntakeSyncSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+        const opportunity =
+          snapshot.opportunities.find((item) => item.relatedIdeaIds.includes(body.ideaId!)) ??
+          snapshot.opportunities.find((item) => item.channelIds.includes(idea?.sourceChannelId ?? ''));
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `review-knowledge-intake-sync:${body.ideaId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `review-knowledge-intake:${idea.id}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const bundle = buildPostLaunchReviewBundle({
+            ideaId: body.ideaId,
+            snapshot,
+            targetSystem,
+          });
+          const result = applyReviewKnowledgeIntakeSync({
+            actor: resolveCommandActor({
+              authorization,
+              body,
+              fallback: 'review-admin',
+              options,
+              request,
+            }),
+            channelId: idea.sourceChannelId,
+            knowledgeIntakePackage: bundle.knowledgeIntakePackage,
+            knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
+            now: now(),
+            opportunityId: opportunity?.id,
+          });
+          const receipt = await persistReviewKnowledgeIntakeSyncResources({
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const updatedSnapshot = {
+            ...snapshot,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+            knowledgeInteractionRecords: result.patch.knowledgeInteractionRecords,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Review knowledge intake sync failed.' },
+            400,
+          );
+        }
+      }
+
       const knowledgePlatformCallbackMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/commands\/knowledge-platform-callback$/,
       );
       if (knowledgePlatformCallbackMatch && request.method === 'POST') {
-        const body = await readJsonBody<{
+        const rawBody = await request.text();
+        if (knowledgeCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: knowledgeCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<{
           actor?: string;
+          actorType?: unknown;
           callback?: unknown;
-        }>(request);
+        }>(rawBody);
 
         if (!isKnowledgePlatformCallback(body?.callback)) {
           return jsonResponse({ error: 'A valid knowledge platform callback is required.' }, 400);
         }
 
         const workspaceId = knowledgePlatformCallbackMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.approve_callback',
+          body,
+          idempotencyKey: body.callback.id,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: body.callback.id,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: body.callback.sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadKnowledgePlatformCallbackSnapshot(resourceRepository, store, workspaceId);
         const result = applyKnowledgePlatformCallback({
-          actor: body.actor ?? 'knowledge-webhook',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-webhook',
+            options,
+            request,
+          }),
           callback: body.callback,
           knowledgeInteractionRecords: snapshot.knowledgeInteractionRecords,
           opportunityRows: snapshot.opportunities,
@@ -3099,7 +7820,7 @@ export function createCognitiveOsBackendService(
         const interactionId = result.auditEvent.targetId;
 
         try {
-          const receipt = await persistKnowledgePlatformCallbackResources({
+          const persistResult = await persistKnowledgePlatformCallbackResources({
             callbackId: body.callback.id,
             interactionId,
             repository: resourceRepository,
@@ -3107,19 +7828,24 @@ export function createCognitiveOsBackendService(
             workspaceId,
           });
           const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
-          const updatedSnapshot = {
-            ...snapshot,
-            ...snapshotPatch,
-            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
-          };
+          const replayedOutboxItems = snapshot.workflowOutboxItems.filter((item) => item.sourceId === interactionId);
+          const updatedSnapshot =
+            result.idempotentReplay || persistResult.idempotentReplay
+              ? snapshot
+              : {
+                  ...snapshot,
+                  ...snapshotPatch,
+                  workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+                  auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+                };
 
           return jsonResponse({
             snapshot: updatedSnapshot,
             auditEvent: result.auditEvent,
             effects: result.effects,
-            outboxItems: result.outboxItems,
-            receipt,
+            idempotentReplay: result.idempotentReplay || persistResult.idempotentReplay || undefined,
+            outboxItems: result.idempotentReplay ? replayedOutboxItems : result.outboxItems,
+            receipt: persistResult.receipt,
           });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
@@ -3135,11 +7861,243 @@ export function createCognitiveOsBackendService(
         }
       }
 
+      const jiraIssueWebhookMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/connectors\/jira\/webhooks\/issues$/,
+      );
+      if (jiraIssueWebhookMatch && request.method === 'POST') {
+        const rawBody = await request.text();
+        const jiraWebhookSharedSecret = await resolveJiraWebhookSharedSecret(jiraIssueWebhookMatch[1]);
+        if (jiraWebhookSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: jiraWebhookSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<Record<string, unknown>>(rawBody);
+        const projectPackageId = isRecord(body) && typeof body.projectPackageId === 'string'
+          ? body.projectPackageId
+          : undefined;
+
+        if (!projectPackageId) {
+          return jsonResponse({ error: 'Jira webhook relay requires projectPackageId.' }, 400);
+        }
+
+        const callback = mapJiraIssueWebhookToProjectManagementStatusCallback({
+          externalProjectId: isRecord(body) && typeof body.externalProjectId === 'string' ? body.externalProjectId : undefined,
+          occurredAt: now(),
+          payload: isRecord(body) && 'payload' in body ? body.payload : body,
+          projectPackageId,
+          sourceIdField: isRecord(body) && typeof body.sourceIdField === 'string' ? body.sourceIdField : undefined,
+        });
+
+        if (!callback) {
+          return jsonResponse({ error: 'A valid Jira issue webhook payload is required.' }, 400);
+        }
+
+        return handleProjectManagementStatusCallback({
+          body: {
+            ...(isRecord(body) ? body : {}),
+            callback,
+          },
+          callback,
+          request,
+          workspaceId: jiraIssueWebhookMatch[1],
+        });
+      }
+
+      const jiraStatusPollingRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/connectors\/jira\/status-polling-runs$/,
+      );
+      if (jiraStatusPollingRunMatch && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (projectManagementCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: projectManagementCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<Record<string, unknown>>(rawBody);
+        const projectPackageId = isRecord(body) && typeof body.projectPackageId === 'string'
+          ? body.projectPackageId
+          : undefined;
+        const lastSyncAt = isRecord(body) && typeof body.lastSyncAt === 'string' ? body.lastSyncAt : undefined;
+        const nextSyncAt = isRecord(body) && typeof body.nextSyncAt === 'string' ? body.nextSyncAt : undefined;
+        const callbackCount = isRecord(body) && typeof body.callbackCount === 'number' ? body.callbackCount : undefined;
+        const succeededCount = isRecord(body) && typeof body.succeededCount === 'number' ? body.succeededCount : undefined;
+        const failedCount = isRecord(body) && typeof body.failedCount === 'number' ? body.failedCount : undefined;
+
+        if (
+          !projectPackageId ||
+          !lastSyncAt ||
+          !nextSyncAt ||
+          callbackCount === undefined ||
+          succeededCount === undefined ||
+          failedCount === undefined
+        ) {
+          return jsonResponse(
+            {
+              error:
+                'Jira status polling run requires projectPackageId, lastSyncAt, nextSyncAt, callbackCount, succeededCount, and failedCount.',
+            },
+            400,
+          );
+        }
+
+        const workspaceId = jiraStatusPollingRunMatch[1];
+        const externalProjectId = isRecord(body) && typeof body.externalProjectId === 'string'
+          ? body.externalProjectId
+          : undefined;
+        const receivedAt = request.headers.get(knowledgeCallbackTimestampHeader) ?? now();
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `jira-status-polling:${workspaceId}:${projectPackageId}:${lastSyncAt}:${nextSyncAt}:${receivedAt}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'connector.sync_callback',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: 'jira-status-polling',
+            type: 'connector',
+          },
+          sourceRefs: [
+            `project-package:${projectPackageId}`,
+            ...(externalProjectId ? [`external-project:${externalProjectId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'jira-polling-worker',
+          options,
+          request,
+        });
+        const auditEvent: AuditEvent = {
+          action: 'project_management.status_polling_run',
+          actor,
+          createdAt: now(),
+          id: `audit-${compactResourceBatchId(idempotencyKey)}`,
+          metadata: {
+            callbackCount,
+            ...(externalProjectId ? { externalProjectId } : {}),
+            failedCount,
+            idempotencyKey,
+            lastSyncAt,
+            nextSyncAt,
+            projectPackageId,
+            succeededCount,
+          },
+          summary: `Jira status polling checked ${callbackCount} issue updates for ${projectPackageId}.`,
+          targetId: `jira-status-polling:${projectPackageId}`,
+          targetType: 'connector',
+        };
+
+        await resourceRepository.upsert(workspaceId, 'audit_events', auditEvent);
+
+        return jsonResponse({
+          auditEvent,
+        });
+      }
+
+      const projectManagementStatusCallbackMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/project-management-status-callback$/,
+      );
+      if (projectManagementStatusCallbackMatch && request.method === 'POST') {
+        const rawBody = await request.text();
+        if (projectManagementCallbackSharedSecret) {
+          const verification = verifyKnowledgeCallbackSignature({
+            body: rawBody,
+            now,
+            secret: projectManagementCallbackSharedSecret,
+            signatureHeader: request.headers.get(knowledgeCallbackSignatureHeader),
+            timestamp: request.headers.get(knowledgeCallbackTimestampHeader) ?? '',
+          });
+
+          if (!verification.ok) {
+            return jsonResponse(
+              {
+                error: verification.errorMessage,
+                errorCode: verification.errorCode,
+              },
+              401,
+            );
+          }
+        }
+
+        const body = parseJsonBodyText<{
+          actor?: string;
+          actorType?: unknown;
+          callback?: unknown;
+        }>(rawBody);
+
+        if (!isProjectManagementStatusCallback(body?.callback)) {
+          return jsonResponse({ error: 'A valid project management status callback is required.' }, 400);
+        }
+
+        const callback = body.callback;
+        const workspaceId = projectManagementStatusCallbackMatch[1];
+
+        return handleProjectManagementStatusCallback({
+          body: {
+            ...(isRecord(body) ? body : {}),
+            callback,
+          },
+          callback,
+          request,
+          workspaceId,
+        });
+      }
+
       const actionDecisionMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/commands\/action-decision$/);
       if (actionDecisionMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actionId?: string;
           actor?: string;
+          channelId?: string;
           decision?: unknown;
         }>(request);
 
@@ -3155,22 +8113,56 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Action ${body.actionId} was not found.` }, 404);
         }
 
-        const actor = body.actor ?? 'channel-admin';
-        const governanceDecision = evaluateGovernanceEnforcement({
-          operation: 'high_risk_action_decision',
-          actor,
-          riskLevel: action.riskLevel,
-          channelMembers: snapshot.channelMembers,
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'approval.decide',
+          body,
+          idempotencyKey: `action-decision:${body.actionId}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: action.id,
+            type: 'approval',
+          },
+          sourceRefs: [`action:${action.id}`, ...(body.channelId ? [`channel:${body.channelId}`] : [])],
+          workspaceId,
         });
 
-        if (!governanceDecision.allowed) {
-          return governanceForbiddenResponse(governanceDecision);
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actor ?? 'channel-admin';
+
+        if (!options.enterpriseAccess) {
+          const governanceDecision = evaluateGovernanceEnforcement({
+            operation: 'high_risk_action_decision',
+            actor,
+            riskLevel: action.riskLevel,
+            channelMembers: snapshot.channelMembers,
+          });
+
+          if (!governanceDecision.allowed) {
+            return governanceForbiddenResponse(governanceDecision);
+          }
         }
 
         const result = applyActionDecision({
           action,
           actions: snapshot.actions,
           actor,
+          channelId: body.channelId,
           decision: body.decision,
         });
 
@@ -3208,6 +8200,591 @@ export function createCognitiveOsBackendService(
         }
       }
 
+      const validationExperimentActionQueueMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/validation-experiment-action-queue$/,
+      );
+      if (validationExperimentActionQueueMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          card?: unknown;
+          ideaId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !isValidationExperimentCard(body.card)) {
+          return jsonResponse({ error: 'ideaId and a valid validation experiment card are required.' }, 400);
+        }
+
+        const workspaceId = validationExperimentActionQueueMatch[1];
+        const snapshot = await loadValidationExperimentActionQueueSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `validation-experiment-action-queue:${body.ideaId}:${body.card.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `validation-experiment:${body.card.id}`,
+            ...(body.card.dossierId ? [`validation-dossier:${body.card.dossierId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const commandNow = now();
+        const result = applyValidationExperimentActionQueue({
+          actions: snapshot.actions,
+          actor: body.actor ?? idea.ownerName ?? '产品负责人',
+          card: body.card,
+          idea,
+          now: commandNow,
+        });
+        const actionId = `action-${body.card.id}`;
+
+        if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toValidationExperimentActionResourceBatchIdempotencyKey(workspaceId, actionId),
+          );
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        }
+
+        try {
+          const receipt = await persistValidationExperimentActionQueueResources({
+            actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Validation experiment action queue failed.' }, 400);
+        }
+      }
+
+      const researchPlaybookTaskActionQueueMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/research-playbook-task-action-queue$/,
+      );
+      if (researchPlaybookTaskActionQueueMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          ideaId?: string;
+          task?: unknown;
+        }>(request);
+
+        if (!body?.ideaId || !isResearchPlaybookTask(body.task)) {
+          return jsonResponse({ error: 'ideaId and a valid research playbook task are required.' }, 400);
+        }
+
+        const workspaceId = researchPlaybookTaskActionQueueMatch[1];
+        const snapshot = await loadValidationExperimentActionQueueSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `research-playbook-task-action-queue:${body.ideaId}:${body.task.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `research-playbook-task:${body.task.id}`,
+            `research-playbook:${body.task.playbookId}`,
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const commandNow = now();
+        const result = applyResearchPlaybookTaskActionQueue({
+          actions: snapshot.actions,
+          actor: body.actor ?? body.task.ownerRole ?? idea.ownerName ?? 'AI 研究员',
+          idea,
+          now: commandNow,
+          task: body.task,
+        });
+        const actionId = `action-${body.task.id}`;
+
+        if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toResearchPlaybookTaskActionResourceBatchIdempotencyKey(workspaceId, actionId),
+          );
+          const replayedOutboxItems = snapshot.workflowOutboxItems.filter((item) => item.sourceId === actionId);
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: replayedOutboxItems,
+            receipt,
+          });
+        }
+
+        try {
+          const receipt = await persistResearchPlaybookTaskActionQueueResources({
+            actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Research playbook task action queue failed.' },
+            400,
+          );
+        }
+      }
+
+      const agentResearchArtifactAcceptanceMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/agent-research-artifact-acceptance$/,
+      );
+      if (agentResearchArtifactAcceptanceMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          artifact?: unknown;
+          ideaId?: string;
+          runId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.runId || !isAgentRuntimeResearchArtifact(body.artifact)) {
+          return jsonResponse({ error: 'ideaId, runId and a valid Agent research artifact are required.' }, 400);
+        }
+
+        const workspaceId = agentResearchArtifactAcceptanceMatch[1];
+        const snapshot = await loadIdeaResearchCompletionSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `agent-research-artifact-acceptance:${body.ideaId}:${body.artifact.id}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [
+            `idea:${idea.id}`,
+            `agent-runtime-run:${body.runId}`,
+            `agent-research-artifact:${body.artifact.id}`,
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = body.actor ?? idea.ownerName ?? '产品负责人';
+        const result = applyAgentResearchArtifactAcceptance({
+          actor,
+          artifact: body.artifact,
+          idea,
+          ideaRows: snapshot.ideas,
+          runId: body.runId,
+        });
+        const commandNow = now();
+
+        if (result.idempotentReplay) {
+          const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
+            resourceRepository,
+            workspaceId,
+            toAgentResearchArtifactAcceptanceResourceBatchIdempotencyKey(workspaceId, body.ideaId, body.artifact.id),
+          );
+          const receipt = existingReceipt
+            ? await recordResourceMutationReceiptReplay({
+                batchId: `${existingReceipt.id}-replay-${compactResourceBatchId(commandNow)}`,
+                now: commandNow,
+                receipt: existingReceipt,
+                repository: resourceRepository,
+                workspaceId,
+              })
+            : undefined;
+
+          return jsonResponse({
+            snapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: true,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        }
+
+        try {
+          const receipt = await persistAgentResearchArtifactAcceptanceResources({
+            artifactId: body.artifact.id,
+            ideaId: body.ideaId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse(
+            { error: error instanceof Error ? error.message : 'Agent research artifact acceptance failed.' },
+            400,
+          );
+        }
+      }
+
+      const approvedActionIdeaPromotionMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/approved-action-idea-promotion$/,
+      );
+      if (approvedActionIdeaPromotionMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actionId?: string;
+          actor?: string;
+        }>(request);
+
+        if (!body?.actionId) {
+          return jsonResponse({ error: 'actionId is required.' }, 400);
+        }
+
+        const workspaceId = approvedActionIdeaPromotionMatch[1];
+        const snapshot = await loadApprovedActionIdeaPromotionSnapshot(resourceRepository, store, workspaceId);
+        const action = snapshot.actions.find((item) => item.id === body.actionId);
+        const diffId = body.actionId.startsWith('action-') ? body.actionId.replace(/^action-/, '') : undefined;
+        const diff = diffId ? snapshot.cognitiveDiffs.find((item) => item.id === diffId) : undefined;
+
+        if (!action) {
+          return jsonResponse({ error: `Action ${body.actionId} was not found.` }, 404);
+        }
+
+        if (!diff) {
+          return jsonResponse({ error: `Daily Diff for ${body.actionId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.promote',
+          body,
+          idempotencyKey: `approved-action-idea-promotion:${body.actionId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: diff.channelId,
+            id: diff.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`action:${action.id}`, `cognitive-diff:${diff.id}`, `channel:${diff.channelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const result = applyApprovedActionIdeaPromotion({
+          action,
+          actions: snapshot.actions,
+          actor: body.actor ?? 'channel-admin',
+          diff,
+          ideaRows: snapshot.ideas,
+          knowledgeCandidates: snapshot.knowledgeCandidates,
+        });
+
+        try {
+          const receipt = await persistApprovedActionIdeaPromotionResources({
+            actionId: body.actionId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Action Idea promotion failed.' }, 400);
+        }
+      }
+
+      const ideaOwnerAssignmentMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/commands\/idea-owner-assignment$/,
+      );
+      if (ideaOwnerAssignmentMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actor?: string;
+          ideaId?: string;
+          ownerMemberId?: string;
+        }>(request);
+
+        if (!body?.ideaId || !body.ownerMemberId) {
+          return jsonResponse({ error: 'ideaId and ownerMemberId are required.' }, 400);
+        }
+
+        const workspaceId = ideaOwnerAssignmentMatch[1];
+        const snapshot = await loadIdeaOwnerAssignmentSnapshot(resourceRepository, store, workspaceId);
+        const idea = snapshot.ideas.find((item) => item.id === body.ideaId);
+
+        if (!idea) {
+          return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.assign_owner',
+          body,
+          idempotencyKey: `idea-owner-assignment:${body.ideaId}:${body.ownerMemberId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
+        const governanceDecision = evaluateGovernanceEnforcement({
+          operation: 'idea_owner_assignment',
+          actor,
+          channelId: idea.sourceChannelId,
+          channelMembers: snapshot.channelMembers,
+        });
+
+        if (!governanceDecision.allowed) {
+          return governanceForbiddenResponse(governanceDecision);
+        }
+
+        try {
+          const result = applyIdeaOwnerAssignment({
+            actor,
+            channelMembers: snapshot.channelMembers,
+            idea,
+            ideaRows: snapshot.ideas,
+            ownerMemberId: body.ownerMemberId,
+          });
+          const receipt = await persistIdeaOwnerAssignmentResources({
+            ideaId: body.ideaId,
+            ownerMemberId: body.ownerMemberId,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const updatedSnapshot = {
+            ...snapshot,
+            ...snapshotPatch,
+            auditEvents: pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+          };
+
+          return jsonResponse({
+            snapshot: updatedSnapshot,
+            auditEvent: result.auditEvent,
+            effects: result.effects,
+            idempotentReplay: result.idempotentReplay,
+            outboxItems: result.outboxItems,
+            receipt,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Idea owner assignment failed.' }, 400);
+        }
+      }
+
       const channelKnowledgeReviewMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/commands\/channel-knowledge-packet-review$/,
       );
@@ -3230,7 +8807,41 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
         }
 
-        const actor = body.actor ?? 'channel-admin';
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `channel-knowledge-packet-review:${context.packet.id}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: body.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `channel-knowledge-packet:${context.packet.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_knowledge_packet_review',
           actor,
@@ -3308,7 +8919,41 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Channel ${body.channelId} was not found.` }, 404);
         }
 
-        const actor = body.actor ?? 'channel-admin';
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.promote',
+          body,
+          idempotencyKey: `channel-idea-candidate-review:${context.candidate.id}:${body.decision}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: body.channelId,
+            id: body.channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${body.channelId}`, `channel-idea-candidate:${context.candidate.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveGovernanceActor({
+          authorization,
+          body,
+          fallback: 'channel-admin',
+          options,
+          request,
+        });
         const governanceDecision = evaluateGovernanceEnforcement({
           operation: 'channel_idea_candidate_review',
           actor,
@@ -3384,6 +9029,34 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'idea.write',
+          body,
+          idempotencyKey: `idea-research-complete:${body.ideaId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId: idea.sourceChannelId,
+            id: idea.id,
+            type: 'idea',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
         const result = applyIdeaResearchCompletion({
           actor: body.actor ?? '产品负责人',
@@ -3442,6 +9115,33 @@ export function createCognitiveOsBackendService(
 
         if (!idea || !projectPackage) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `project-submit:${projectPackage.packageId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
         }
 
         const result = applyProjectPackageSubmission({
@@ -3510,9 +9210,40 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
-        const actor = body.actor ?? 'project-admin';
+        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.approve',
+          body,
+          idempotencyKey: `project-approve:${projectPackage.packageId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor =
+          options.enterpriseAccess && authorization?.decision.allowed
+            ? authorization.decision.actorId
+            : body.actor ?? 'project-admin';
         const tokenVerification =
-          body.approvalToken && !isPrivilegedProjectApprover(actor)
+          !options.enterpriseAccess && body.approvalToken && !isPrivilegedProjectApprover(actor)
             ? verifyAdminApprovalToken(body.approvalToken, {
                 actorId: actor,
                 channelId: idea.sourceChannelId,
@@ -3522,7 +9253,7 @@ export function createCognitiveOsBackendService(
               })
             : undefined;
 
-        if (!isPrivilegedProjectApprover(actor) && !tokenVerification?.valid) {
+        if (!options.enterpriseAccess && !isPrivilegedProjectApprover(actor) && !tokenVerification?.valid) {
           return jsonResponse(
             {
               error: 'Project approval requires project-admin or a valid channel admin approval token.',
@@ -3532,7 +9263,6 @@ export function createCognitiveOsBackendService(
           );
         }
 
-        const targetSystem = isProjectManagementTargetSystem(body.targetSystem) ? body.targetSystem : 'generic';
         const result = applyProjectPackageApproval({
           actor,
           idea,
@@ -3594,8 +9324,9 @@ export function createCognitiveOsBackendService(
         const workspaceId = workOrderTransitionMatch[1];
         const snapshot = await loadProductionWorkOrderTransitionSnapshot(resourceRepository, store, workspaceId);
         const workOrders = buildProjectWorkOrders(snapshot, body.ideaId);
+        const projectPackage = findIdeaProjectPackage(snapshot, body.ideaId);
 
-        if (!workOrders) {
+        if (!workOrders || !projectPackage) {
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
@@ -3605,8 +9336,41 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Work order ${body.workOrderId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `work-order-transition:${body.workOrderId}:${body.transition}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: projectPackage.packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${body.ideaId}`, `production-work-order:${body.workOrderId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const result = applyProductionWorkOrderTransition({
-          actor: body.actor ?? 'ai-worker',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'ai-worker',
+            options,
+            request,
+          }),
           transition: body.transition,
           workOrder,
           workOrderOverrides: snapshot.workOrderOverrides,
@@ -3675,8 +9439,41 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Learning entry ${body.learningEntryId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'knowledge.sync',
+          body,
+          idempotencyKey: `learning-sync:${body.learningEntryId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `learning-sync:${learningEntry.id}`,
+            type: 'knowledge_interaction',
+          },
+          sourceRefs: [`idea:${body.ideaId}`, `work-order-learning-entry:${learningEntry.id}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const result = applyWorkOrderLearningSync({
-          actor: body.actor ?? 'knowledge-admin',
+          actor: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'knowledge-admin',
+            options,
+            request,
+          }),
           learningEntry,
           learningEntryOverrides: snapshot.learningEntryOverrides,
         });
@@ -3738,6 +9535,33 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Idea ${body.ideaId} was not found.` }, 404);
         }
 
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'project_package.write',
+          body,
+          idempotencyKey: `learning-impact:${body.ideaId}:${targetSystem}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: buildProjectInitiationPackage(idea).packageId,
+            type: 'project_package',
+          },
+          sourceRefs: [`idea:${idea.id}`, `channel:${idea.sourceChannelId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         try {
           const bundle = buildPostLaunchReviewBundle({
             ideaId: body.ideaId,
@@ -3746,7 +9570,13 @@ export function createCognitiveOsBackendService(
           });
           const review = buildLearningLoopReview(bundle.projectPackage, bundle.pipeline, bundle.learningEntries, bundle.analysis);
           const result = applyLearningLoopImpact({
-            actor: body.actor ?? 'review-admin',
+            actor: resolveCommandActor({
+              authorization,
+              body,
+              fallback: 'review-admin',
+              options,
+              request,
+            }),
             idea,
             ideaRows: snapshot.ideas,
             opportunity,
@@ -3788,23 +9618,98 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/workflow-outbox' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `workflow-outbox:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_items'));
       }
 
       if (pathname === '/api/workflow-outbox/worker-runs' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `workflow-outbox-worker-runs:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'));
+      }
+
+      if (pathname === '/api/connector-workers/runs' && request.method === 'GET') {
+        const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `connector-worker-runs:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
+
+        return jsonResponse(await resourceRepository.list(workspaceId, 'connector_worker_runs'));
       }
 
       if (pathname === '/api/workflow-outbox/run-batch' && request.method === 'POST') {
         const body = await readJsonBody<{ workspaceId?: string; triggeredBy?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `workflow-outbox-run-batch:${workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `workflow-outbox:${workspaceId}`,
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, 'workflow-outbox'],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const workflowOutboxItems = await resourceRepository.list(workspaceId, 'workflow_outbox_items');
         const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
           now: now(),
-          triggeredBy: body?.triggeredBy ?? 'backend-worker',
+          triggeredBy: resolveCommandActor({
+            authorization,
+            body,
+            fallback: 'backend-worker',
+            options,
+            request,
+          }),
         });
         const batchId = `resource-batch-workflow-outbox-${result.run.id}-${workspaceId}`;
 
@@ -3854,6 +9759,18 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/backend-worker/cycles' && request.method === 'GET') {
         const workspaceId = url.searchParams.get('workspaceId') ?? defaultWorkspaceId;
+        const forbidden = await authorizeAuditReadEndpoint({
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resourceId: `backend-worker-cycles:${workspaceId}`,
+          workspaceId,
+        });
+
+        if (forbidden) {
+          return forbidden;
+        }
 
         return jsonResponse(await resourceRepository.list(workspaceId, 'backend_worker_cycles'));
       }
@@ -3868,13 +9785,55 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'workspaceIds must be an array of workspace ids when provided.' }, 400);
         }
 
+        const targetWorkspaceIds = body?.workspaceIds?.length ? body.workspaceIds : [defaultWorkspaceId];
+        let runAuthorization: EnterpriseBackendAuthorization;
+
+        for (const workspaceId of targetWorkspaceIds) {
+          const authorization = await authorizeEnterpriseRequestAction({
+            action: 'operations.manage',
+            body,
+            idempotencyKey: `backend-worker-run-cycle:${workspaceId}`,
+            now: now(),
+            options,
+            repository: resourceRepository,
+            request,
+            resource: {
+              id: `backend-worker:${workspaceId}`,
+              type: 'operations',
+            },
+            sourceRefs: [`workspace:${workspaceId}`, 'backend-worker'],
+            workspaceId,
+          });
+
+          if (authorization) {
+            await persistEnterpriseAuthorizationAuditEvent({
+              authorization,
+              repository: resourceRepository,
+              workspaceId: authorization.decision.workspaceId,
+            });
+            if (!authorization.decision.allowed) {
+              return enterpriseForbiddenResponse(authorization);
+            }
+
+            runAuthorization = authorization;
+          }
+        }
+
         return jsonResponse(
           await runCognitiveOsBackendWorkerCycle({
             store,
             resourceRepository,
             genericConnector: options.genericConnector,
+            jiraConnector: options.jiraConnector,
+            planeConnector: options.planeConnector,
             now,
-            triggeredBy: body?.triggeredBy ?? 'backend-worker',
+            triggeredBy: resolveCommandActor({
+              authorization: runAuthorization,
+              body,
+              fallback: 'backend-worker',
+              options,
+              request,
+            }),
             workspaceIds: body?.workspaceIds,
           }),
         );
@@ -3894,6 +9853,36 @@ export function createCognitiveOsBackendService(
         }
 
         const workspaceId = agentRuntimeRunMatch[1];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body,
+          idempotencyKey: `agent-runtime:${body.kind}:${body.channelId ?? body.ideaId ?? workspaceId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: `agent-runtime:${body.kind}`,
+            type: 'operations',
+          },
+          sourceRefs: [
+            ...(body.channelId ? [`channel:${body.channelId}`] : []),
+            ...(body.ideaId ? [`idea:${body.ideaId}`] : []),
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
         const snapshot = await loadAgentRuntimeSnapshot(resourceRepository, store, workspaceId);
 
         try {
@@ -3903,6 +9892,15 @@ export function createCognitiveOsBackendService(
             ideaId: body?.ideaId,
             kind: body.kind,
             now: now(),
+            requestedBy: options.enterpriseAccess
+              ? resolveCommandActor({
+                  authorization,
+                  body,
+                  fallback: 'agent-runtime-requester',
+                  options,
+                  request,
+                })
+              : undefined,
             snapshot,
           });
           const receipt = await persistAgentRuntimeResources({
@@ -3932,6 +9930,26 @@ export function createCognitiveOsBackendService(
 
       if (pathname === '/api/connectors/plane/validate' && request.method === 'POST') {
         const body = await readJsonBody<Partial<PlaneProjectManagementAdapterConfig>>(request);
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.config_validate',
+          body,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          targetSystem: 'plane',
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
 
         return jsonResponse(
           await validatePlaneProjectManagementAdapterConfig({
@@ -3942,6 +9960,46 @@ export function createCognitiveOsBackendService(
         );
       }
 
+      if (pathname === '/api/connectors/jira/validate' && request.method === 'POST') {
+        const body = await readJsonBody<Partial<JiraProjectManagementAdapterConfig>>(request);
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.config_validate',
+          body,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          targetSystem: 'jira',
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const materializedConfig = await materializeJiraProjectManagementAdapterConfig({
+          config: {
+            ...options.jiraConnector,
+            ...body,
+            now,
+          },
+          context: {
+            actor: readEnterpriseRequestIdentity(request, body).actor,
+            purpose: 'jira_connector_validate',
+            tenantId: options.enterpriseAccess?.tenantId,
+          },
+          resolver: options.secretResolver,
+        });
+
+        return jsonResponse(await validateJiraProjectManagementAdapterConfig(materializedConfig.config));
+      }
+
       if (pathname === '/api/connectors/generic/projects' && request.method === 'POST') {
         const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
 
@@ -3949,10 +10007,42 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'generic',
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const receipt = await runGenericProjectManagementAdapter(body, {
+          ...options.genericConnector,
+          now,
+        });
+
         return jsonResponse(
-          await runGenericProjectManagementAdapter(body, {
-            ...options.genericConnector,
-            now,
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'generic-connector-runner',
+            options,
+            receipt,
+            request,
           }),
         );
       }
@@ -3964,10 +10054,99 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'Connector request body is required.' }, 400);
         }
 
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'plane',
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const receipt = await runPlaneProjectManagementAdapter(body, {
+          ...options.planeConnector,
+          now,
+        });
+
         return jsonResponse(
-          await runPlaneProjectManagementAdapter(body, {
-            ...options.planeConnector,
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'plane-connector-runner',
+            options,
+            receipt,
+            request,
+          }),
+        );
+      }
+
+      if (pathname === '/api/connectors/jira/projects' && request.method === 'POST') {
+        const body = await readJsonBody<ProjectManagementConnectorRequest>(request);
+
+        if (!body) {
+          return jsonResponse({ error: 'Connector request body is required.' }, 400);
+        }
+
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: body.idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          sourceRefs: [`connector-request:${body.id}`],
+          targetSystem: 'jira',
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const materializedConfig = await materializeJiraProjectManagementAdapterConfig({
+          config: {
+            ...options.jiraConnector,
             now,
+          },
+          context: {
+            actor: readEnterpriseRequestIdentity(request, body).actor,
+            purpose: 'jira_connector_run',
+            tenantId: options.enterpriseAccess?.tenantId,
+          },
+          resolver: options.secretResolver,
+        });
+
+        const receipt = await runJiraProjectManagementAdapter(body, materializedConfig.config);
+
+        return jsonResponse(
+          traceConnectorReceiptRequestIdentity({
+            authorization,
+            body,
+            fallback: 'jira-connector-runner',
+            options,
+            receipt,
+            request,
           }),
         );
       }
@@ -3976,7 +10155,6 @@ export function createCognitiveOsBackendService(
       if (connectorRunMatch && request.method === 'POST') {
         const body = await readJsonBody<{ workspaceId?: string; actor?: string }>(request);
         const workspaceId = getWorkspaceId(undefined, body);
-        const actor = body?.actor ?? 'backend-connector-worker';
         const snapshot = await loadConnectorJobRunSnapshot(resourceRepository, store, workspaceId);
         const jobEntry = findConnectorJobEntry(snapshot.connectorJobs, connectorRunMatch[1]);
 
@@ -3991,24 +10169,63 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Connector request for ${job.id} was not found.` }, 404);
         }
 
-        const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now);
+        const authorization = await authorizeConnectorEndpointRequest({
+          action: 'connector.run',
+          body,
+          idempotencyKey: connectorRequest.idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          sourceRefs: [`connector-job:${job.id}`, `connector-request:${connectorRequest.id}`],
+          targetSystem: connectorRequest.targetSystem,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'backend-connector-worker',
+          options,
+          request,
+        });
+        const receipt = await runProjectManagementConnectorRequest(connectorRequest, options, now, job.receipt);
 
         if (!receipt) {
           return jsonResponse({ error: `Connector ${connectorRequest.targetSystem} is not implemented yet.` }, 501);
         }
+
+        const tracedReceipt = traceConnectorReceiptRequestIdentity({
+          authorization,
+          body,
+          fallback: 'backend-connector-worker',
+          options,
+          receipt,
+          request,
+        });
 
         const result = applyConnectorJobResultToSnapshot({
           actor,
           job,
           jobKey,
           now: now(),
-          receipt,
+          receipt: tracedReceipt,
           snapshot,
         });
 
         try {
           const resourceReceipt = await persistConnectorJobRunResources({
-            connectorReceipt: receipt,
+            connectorReceipt: tracedReceipt,
             repository: resourceRepository,
             result,
             snapshot,
@@ -4018,7 +10235,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({
             snapshot: result.snapshot,
             job: result.job,
-            receipt,
+            receipt: tracedReceipt,
             auditEvent: result.auditEvent,
             resourceReceipt,
           });

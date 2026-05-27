@@ -80,8 +80,9 @@ interface CognitiveOsMockApi {
 | --- | --- | --- | --- |
 | `channels` | `Channel` | command controlled | `GET /api/workspaces/:workspaceId/channels` |
 | `channel_members` | `ChannelMember` | approval required | `POST /api/workspaces/:workspaceId/channels/:channelId/members` |
-| `channel_messages` | `ChannelMessage` | append-only audit | `POST /api/workspaces/:workspaceId/channels/:channelId/messages` |
-| `actions` | `ActionItem` | approval required | `PATCH /api/workspaces/:workspaceId/actions/:actionId/decision` |
+| `channel_messages` | `ChannelMessage` | append-only audit | `POST /api/workspaces/:workspaceId/channels/:channelId/messages`；支持同频道 `replyToMessageId` 引用回复 |
+| `cognitive_diffs` | `CognitiveDiff` | command controlled | `POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs` |
+| `actions` | `ActionItem` | approval required | `PATCH /api/workspaces/:workspaceId/actions/:actionId/decision`; action rows should preserve `origin.sourceRefs` for traceability |
 | `knowledge_candidates` | `KnowledgeCandidate` | approval required | `GET /api/workspaces/:workspaceId/knowledge-candidates` |
 | `channel_knowledge_packets` | `ChannelKnowledgePacket` | approval required | `POST /api/workspaces/:workspaceId/channels/:channelId/knowledge-packets/:packetId/review` |
 | `production_work_orders` | `ProductionWorkOrder` | command controlled | `PATCH /api/workspaces/:workspaceId/production-work-orders/:workOrderId/transition` |
@@ -109,6 +110,8 @@ interface CognitiveOsMockApi {
 
 ```ts
 POST /api/workspaces/:workspaceId/commands/action-decision
+POST /api/workspaces/:workspaceId/commands/validation-experiment-action-queue
+POST /api/workspaces/:workspaceId/commands/research-playbook-task-action-queue
 POST /api/workspaces/:workspaceId/commands/channel-knowledge-packet-review
 POST /api/workspaces/:workspaceId/commands/channel-idea-candidate-review
 POST /api/workspaces/:workspaceId/commands/idea-research-complete
@@ -131,8 +134,9 @@ GET /api/workflow-outbox/worker-runs
 POST /api/agent-runs
 POST /api/human-approval-records
 GET /api/workspaces/:workspaceId/channels/:channelId/governance-policy
-POST /api/approvals/high-risk-actions
+POST /api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision
 GET /api/health
+GET /api/readiness
 GET /api/workspaces/:workspaceId/backend-resources
 POST /api/connectors/generic/projects
 POST /api/connector-jobs/:jobId/run

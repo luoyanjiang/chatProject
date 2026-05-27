@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 import {
   buildAgentTraceProjection,
@@ -8,6 +9,8 @@ import {
   buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
+  buildProductionWorkOrders,
+  runProjectManagementConnectorJob,
 } from './selectors';
 import {
   createActionApprovalOutboxItem,
@@ -15,8 +18,13 @@ import {
   createKnowledgeCallbackReviewOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from './types';
-import { buildWorkerOperationsOverview, mergeInnovationOperationsReadModel } from './workerOperations';
+import type { ActionItem, ConnectorWorkerRun, KnowledgeInteractionRecord, Signal } from './types';
+import {
+  buildWorkerHealthProbe,
+  buildWorkerOperationsOverview,
+  mergeInnovationOperationsReadModel,
+  resolveEffectiveWorkerOperationsOverview,
+} from './workerOperations';
 
 describe('worker operations overview', () => {
   it('summarizes backend cycles, connector jobs, retryable outbox failures, and dead letters', () => {
@@ -62,6 +70,40 @@ describe('worker operations overview', () => {
       nextRunAt: '2026-05-21T12:10:00.000Z',
       lastErrorMessage: 'HTTP 503',
     };
+    const deadLetterConnectorJob = {
+      ...connectorJob,
+      id: `${connectorJob.id}-dead`,
+      status: 'dead_letter' as const,
+      retryable: false,
+      nextRunAt: undefined,
+      lastErrorCode: 'FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      deadLetteredAt: '2026-05-21T12:05:00.000Z',
+    };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-failed',
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-21T12:05:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-21T12:05:00.000Z',
+      jobResults: [
+        {
+          errorCode: 'FIELD_MAPPING_INVALID',
+          jobId: deadLetterConnectorJob.id,
+          requestId: deadLetterConnectorJob.requestId,
+          status: 'dead_letter',
+          targetSystem: deadLetterConnectorJob.targetSystem,
+        },
+      ],
+      leaseExpiresAt: '2026-05-21T12:10:00.000Z',
+      processedCount: 2,
+      startedAt: '2026-05-21T12:05:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
 
     const overview = buildWorkerOperationsOverview({
       backendWorkerCycles: [
@@ -86,10 +128,30 @@ describe('worker operations overview', () => {
           ],
         },
       ],
-      connectorJobs: [connectorJob],
+      connectorJobs: [connectorJob, deadLetterConnectorJob],
+      connectorWorkerRuns: [connectorWorkerRun],
       now: '2026-05-21T12:08:00.000Z',
       workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
-      workflowOutboxWorkerRuns: [],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-stale',
+          auditTrail: [],
+          blockedCount: 0,
+          completedAt: '2026-05-21T11:50:00.000Z',
+          failedCount: 0,
+          heartbeatAt: '2026-05-21T11:50:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-21T11:55:00.000Z',
+          processedCount: 0,
+          queueDepthAtEnd: 3,
+          queueDepthAtStart: 4,
+          startedAt: '2026-05-21T11:50:00.000Z',
+          status: 'idle',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
       agentRuntimeRuns: [
         {
           id: 'agent-run-daily-summary',
@@ -143,12 +205,63 @@ describe('worker operations overview', () => {
     });
 
     expect(overview.health).toBe('critical');
-    expect(overview.deadLetterCount).toBe(1);
+    expect(overview.deadLetterCount).toBe(2);
     expect(overview.dueRetryCount).toBe(1);
     expect(overview.pendingAutomationCount).toBe(1);
     expect(overview.connectorSummary.retryable).toBe(1);
+    expect(overview.connectorSummary.deadLetter).toBe(1);
     expect(overview.nextRetryAt).toBe('2026-05-21T12:07:00.000Z');
     expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
+    expect(overview.workflowWorkerDeployment).toMatchObject({
+      deadLetterCount: 1,
+      failedRunCount: 0,
+      health: 'critical',
+      latestHeartbeatAt: '2026-05-21T11:50:00.000Z',
+      latestWorkerId: 'outbox-worker-a',
+      queueDepth: 3,
+      retryCount: 1,
+      retryScheduledCount: 0,
+      staleWorkerCount: 1,
+    });
+    expect(overview.connectorWorkerDeployment).toMatchObject({
+      activeLeaseCount: 1,
+      deadLetterCount: 1,
+      failedRunCount: 1,
+      latestHeartbeatAt: '2026-05-21T12:05:00.000Z',
+      latestWorkerId: 'connector-worker-pg',
+      queueDepth: 1,
+      retryCount: 0,
+      staleWorkerCount: 0,
+    });
+    const healthProbe = buildWorkerHealthProbe(overview, {
+      checkedAt: '2026-05-21T12:08:00.000Z',
+      workspaceId: 'default',
+    });
+    expect(healthProbe).toMatchObject({
+      checkedAt: '2026-05-21T12:08:00.000Z',
+      ok: false,
+      status: 'unhealthy',
+      workspaceId: 'default',
+      components: {
+        connectorWorker: {
+          status: 'unhealthy',
+          deadLetterCount: 1,
+          failedRunCount: 1,
+        },
+        workflowOutbox: {
+          status: 'unhealthy',
+          deadLetterCount: 1,
+          staleWorkerCount: 1,
+        },
+      },
+      summary: {
+        deadLetterCount: 2,
+        dueRetryCount: 1,
+        manualInterventionCount: 2,
+        pendingAutomationCount: 1,
+      },
+    });
+    expect(healthProbe.failureSignals.map((signal) => signal.label)).toContain('generic · dead_letter');
     expect(overview.agentRuntimeSummary).toMatchObject({
       total: 2,
       succeeded: 1,
@@ -160,6 +273,7 @@ describe('worker operations overview', () => {
         'human_approval · dead_letter',
         'human_approval · failed',
         'generic · failed',
+        'generic · dead_letter',
         'idea_research · failed',
       ]),
     );
@@ -274,6 +388,193 @@ describe('worker operations overview', () => {
     ]);
   });
 
+  it('keeps concrete affected resource ids in the resource mutation audit trail', () => {
+    const validationActionReceipt: BackendResourceMutationBatchReceipt = {
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      idempotencyKey:
+        'resource-batch:validation-experiment-action:default:action-experiment-validation-dossier-idea-roi-1',
+      operation: '推进验证实验到行动队列',
+      status: 'succeeded',
+      startedAt: '2026-05-24T08:30:00.000Z',
+      completedAt: '2026-05-24T08:30:00.000Z',
+      replayCount: 1,
+      lastReplayBatchId:
+        'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+      succeededCount: 2,
+      failedCount: 0,
+      skippedCount: 0,
+      steps: [
+        {
+          id: 'upsert-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+          operation: 'upsert',
+          resourceId: 'action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'actions',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+        {
+          id: 'upsert-validation-experiment-action-audit-audit-validation-experiment-action-queued',
+          operation: 'upsert',
+          resourceId: 'audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+          tableName: 'audit_events',
+          status: 'succeeded',
+          completedAt: '2026-05-24T08:30:00.000Z',
+        },
+      ],
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      backendResourceMutationReceipts: [validationActionReceipt],
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.resourceMutationAuditTrail[0]).toMatchObject({
+      affectedResources: [
+        'actions:action-experiment-validation-dossier-idea-roi-1',
+        'audit_events:audit-validation-experiment-action-queued-action-experiment-validation-dossier-idea-roi-1',
+      ],
+      replayCount: 1,
+      replayLabel:
+        '重复命中 1 次，最近 resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+    });
+  });
+
+  it('summarizes validation experiment actions for operations follow-up', () => {
+    const validationActions: ActionItem[] = [
+      {
+        id: 'action-experiment-validation-dossier-idea-roi-1',
+        origin: {
+          channelId: 'channel-sales',
+          dossierId: 'validation-dossier-idea-roi',
+          experimentId: 'experiment-validation-dossier-idea-roi-1',
+          ideaId: 'idea-roi',
+          label: '验证实验 · 行业化 ROI 证明材料',
+          sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Suggested',
+        title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+      },
+      {
+        id: 'action-experiment-validation-dossier-idea-retention-1',
+        origin: {
+          channelId: 'channel-c2b',
+          dossierId: 'validation-dossier-idea-retention',
+          experimentId: 'experiment-validation-dossier-idea-retention-1',
+          ideaId: 'idea-retention',
+          label: '验证实验 · 留存提醒',
+          sourceRefs: ['idea:idea-retention'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P0',
+        riskLevel: 'L2',
+        status: 'Blocked',
+        title: '运行验证实验：留存提醒',
+      },
+      {
+        id: 'action-manual-channel-cleanup',
+        priority: 'P2',
+        riskLevel: 'L0',
+        status: 'Running',
+        title: '手动整理频道材料',
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      actions: validationActions,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.validationExperimentSummary).toEqual({
+      blocked: 1,
+      completed: 0,
+      needsHuman: 0,
+      running: 0,
+      suggested: 1,
+      total: 2,
+    });
+  });
+
+  it('summarizes research playbook task actions for operations follow-up', () => {
+    const researchActions: ActionItem[] = [
+      {
+        id: 'action-research-task-market',
+        origin: {
+          channelId: 'channel-sales',
+          dossierId: 'ird-idea-roi-1970-01-01',
+          ideaId: 'idea-roi',
+          label: 'Playbook 调研 · 行业化 ROI 证明材料',
+          playbookId: 'business-feasibility-deep-dive',
+          researchTaskId: 'research-task-market',
+          skillId: 'market-landscape-research',
+          sourceRefs: ['idea:idea-roi', 'research-playbook:business-feasibility-deep-dive'],
+          type: 'ResearchPlaybookTask',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Suggested',
+        title: '执行调研任务：市场格局研究',
+      },
+      {
+        id: 'action-research-task-evidence',
+        origin: {
+          channelId: 'channel-sales',
+          ideaId: 'idea-roi',
+          label: 'Playbook 调研 · 行业化 ROI 证明材料',
+          playbookId: 'business-feasibility-deep-dive',
+          researchTaskId: 'research-task-evidence',
+          skillId: 'evidence-review',
+          sourceRefs: ['idea:idea-roi'],
+          type: 'ResearchPlaybookTask',
+        },
+        priority: 'P1',
+        riskLevel: 'L1',
+        status: 'Completed',
+        title: '执行调研任务：证据综述',
+      },
+      {
+        id: 'action-validation-control',
+        origin: {
+          label: '验证实验 · 控制组',
+          sourceRefs: ['idea:idea-roi'],
+          type: 'ValidationExperiment',
+        },
+        priority: 'P2',
+        riskLevel: 'L1',
+        status: 'Completed',
+        title: '运行验证实验：控制组',
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      actions: researchActions,
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T08:32:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.researchPlaybookTaskSummary).toEqual({
+      blocked: 0,
+      completed: 1,
+      needsHuman: 0,
+      running: 0,
+      suggested: 1,
+      total: 2,
+    });
+  });
+
   it('summarizes innovation objects and folds knowledge failures into the unified failure list', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const restrictedSignal = {
@@ -361,6 +662,334 @@ describe('worker operations overview', () => {
         }),
       ]),
     );
+  });
+
+  it('summarizes project status callbacks and review readiness for operations', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const completedWorkOrders = workOrders.map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const planeRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(handoff, 'plane'),
+    );
+    const planeJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(planeRequest),
+      planeRequest,
+      'connector-worker',
+    ).item;
+    const jiraRequest = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const blockedJiraJob = {
+      ...buildProjectManagementConnectorJob(jiraRequest),
+      id: 'connector-job-status-callback-blocked-jira',
+      status: 'blocked' as const,
+      updatedAt: '2026-05-24T09:05:00.000Z',
+      retryable: false,
+      receipt: {
+        id: 'receipt-status-callback-blocked-jira',
+        requestId: jiraRequest.id,
+        adapterPayloadId: jiraRequest.adapterPayloadId,
+        targetSystem: 'jira' as const,
+        status: 'blocked' as const,
+        idempotencyKey: jiraRequest.idempotencyKey,
+        attempt: 1,
+        submittedAt: '2026-05-24T09:05:00.000Z',
+        externalProjectId: 'jira-pip-idea-roi',
+        externalItemIds: [],
+        externalDocumentIds: [],
+        errorCode: 'PROJECT_STATUS_BLOCKED',
+        errorMessage: 'Jira 回写显示上线验收被阻塞。',
+      },
+      lastErrorCode: 'PROJECT_STATUS_BLOCKED',
+      lastErrorMessage: 'Jira 回写显示上线验收被阻塞。',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [
+        {
+          id: 'audit-project-management-status-plane',
+          action: 'project_management.status_callback_received',
+          actor: 'plane-webhook',
+          targetId: planeJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'plane-webhook接收 plane 项目状态回写：needs_review',
+          createdAt: '2026-05-24T09:00:00.000Z',
+        },
+        {
+          id: 'audit-project-management-status-jira',
+          action: 'project_management.status_callback_received',
+          actor: 'jira-webhook',
+          targetId: blockedJiraJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'jira-webhook接收 jira 项目状态回写：blocked',
+          createdAt: '2026-05-24T09:05:00.000Z',
+        },
+        {
+          id: 'audit-project-management-polling-jira',
+          action: 'project_management.status_polling_run',
+          actor: 'svc-jira-poller',
+          targetId: 'jira-status-polling:pip-idea-roi',
+          targetType: 'connector',
+          summary: 'Jira polling checked project status updates.',
+          createdAt: '2026-05-24T09:06:00.000Z',
+          metadata: {
+            failedCount: 1,
+            nextSyncAt: '2026-05-24T09:05:00.000Z',
+            projectPackageId: 'pip-idea-roi',
+          },
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [planeJob, blockedJiraJob],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: completedWorkOrders,
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary).toEqual({
+      blockedOrFailed: 1,
+      callbackOverdue: 0,
+      callbacksReceived: 2,
+      completedWorkOrders: completedWorkOrders.length,
+      documentSyncRate: 100,
+      latestCallbackAt: '2026-05-24T09:05:00.000Z',
+      latestPollingRunAt: '2026-05-24T09:06:00.000Z',
+      pollingFailures: 1,
+      pollingRuns: 1,
+      readyForReview: 1,
+      syncedProjects: 1,
+      totalWorkOrders: completedWorkOrders.length,
+      waitingForCallback: 0,
+    });
+    expect(overview.projectStatusProjects).toEqual([
+      expect.objectContaining({
+        blockedReason: 'Jira 回写显示上线验收被阻塞。',
+        completedWorkOrders: completedWorkOrders.length,
+        documentSyncRate: 0,
+        externalProjectId: 'jira-pip-idea-roi',
+        id: blockedJiraJob.id,
+        latestCallbackAt: '2026-05-24T09:05:00.000Z',
+        nextAction: '排查外部项目阻塞原因',
+        readiness: 'blocked',
+        status: 'blocked',
+        targetSystem: 'jira',
+        totalWorkOrders: completedWorkOrders.length,
+      }),
+      expect.objectContaining({
+        completedWorkOrders: completedWorkOrders.length,
+        documentSyncRate: 100,
+        externalProjectId: planeJob.receipt?.externalProjectId,
+        id: planeJob.id,
+        ideaId: projectPackage.ideaId,
+        latestCallbackAt: '2026-05-24T09:00:00.000Z',
+        nextAction: '生成复盘分析并邀请项目成员',
+        pipelineId: pipeline.id,
+        projectPackageId: projectPackage.packageId,
+        readiness: 'ready_for_review',
+        status: 'accepted',
+        targetSystem: 'plane',
+        totalWorkOrders: completedWorkOrders.length,
+      }),
+    ]);
+    expect(overview.failureSignals).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          affectedObjectLabel: 'jira-pip-idea-roi',
+          id: 'project-status-connector-job-status-callback-blocked-jira',
+          label: 'project status · blocked',
+          ownerRole: '项目交接管理员',
+          retryable: false,
+          severity: 'critical',
+          source: 'project_status',
+          reason: 'Jira 回写显示上线验收被阻塞。',
+        }),
+      ]),
+    );
+  });
+
+  it('counts review readiness per synced project instead of requiring every workspace work order to be complete', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const firstIdea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const secondIdea =
+      snapshot.ideas.find((item) => item.id !== firstIdea.id) ??
+      ({
+        ...firstIdea,
+        id: 'idea-second-project',
+        title: '第二个未完成项目',
+      });
+    const firstPackage = {
+      ...buildProjectInitiationPackage(firstIdea),
+      status: 'approved' as const,
+    };
+    const secondPackage = {
+      ...buildProjectInitiationPackage(secondIdea),
+      status: 'approved' as const,
+    };
+    const firstPipeline = buildProductionPipeline(firstPackage);
+    const secondPipeline = buildProductionPipeline(secondPackage);
+    const firstWorkOrders = buildProductionWorkOrders(firstPipeline).map((workOrder) => ({
+      ...workOrder,
+      status: 'completed' as const,
+    }));
+    const secondWorkOrders = buildProductionWorkOrders(secondPipeline);
+    const firstRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(firstPackage, firstPipeline), 'plane'),
+    );
+    const secondRequest = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(secondPackage, secondPipeline), 'jira'),
+    );
+    const firstJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(firstRequest),
+      firstRequest,
+      'connector-worker',
+    ).item;
+    const secondJob = runProjectManagementConnectorJob(
+      buildProjectManagementConnectorJob(secondRequest),
+      secondRequest,
+      'connector-worker',
+    ).item;
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [
+        {
+          id: 'audit-project-management-status-ready-project',
+          action: 'project_management.status_callback_received',
+          actor: 'plane-webhook',
+          targetId: firstJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'plane-webhook接收 plane 项目状态回写：needs_review',
+          createdAt: '2026-05-24T09:00:00.000Z',
+        },
+        {
+          id: 'audit-project-management-status-incomplete-project',
+          action: 'project_management.status_callback_received',
+          actor: 'jira-webhook',
+          targetId: secondJob.id,
+          targetType: 'ProjectManagementConnectorJob',
+          summary: 'jira-webhook接收 jira 项目状态回写：launched',
+          createdAt: '2026-05-24T09:05:00.000Z',
+        },
+      ],
+      backendWorkerCycles: [],
+      connectorJobs: [firstJob, secondJob],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: [...firstWorkOrders, ...secondWorkOrders],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary.readyForReview).toBe(1);
+    expect(overview.projectStatusSummary.syncedProjects).toBe(2);
+    expect(overview.projectStatusSummary.completedWorkOrders).toBe(firstWorkOrders.length);
+    expect(overview.projectStatusSummary.totalWorkOrders).toBe(firstWorkOrders.length + secondWorkOrders.length);
+  });
+
+  it('surfaces accepted external projects that have not sent a status callback within the SLA', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'plane'),
+    );
+    const job = {
+      ...runProjectManagementConnectorJob(
+        buildProjectManagementConnectorJob(request),
+        request,
+        'connector-worker',
+      ).item,
+      updatedAt: '2026-05-22T08:00:00.000Z',
+    };
+
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [],
+      backendWorkerCycles: [],
+      connectorJobs: [job],
+      now: '2026-05-24T09:10:00.000Z',
+      productionWorkOrders: workOrders,
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.projectStatusSummary).toMatchObject({
+      callbackOverdue: 1,
+      callbacksReceived: 0,
+      readyForReview: 0,
+      syncedProjects: 1,
+      waitingForCallback: 1,
+    });
+    expect(overview.projectStatusProjects).toEqual([
+      expect.objectContaining({
+        externalProjectId: 'plane-pip-idea-roi',
+        ideaId: projectPackage.ideaId,
+        latestCallbackAt: undefined,
+        nextAction: '催办项目管理系统状态回写',
+        readiness: 'waiting_for_callback',
+        status: 'accepted',
+      }),
+    ]);
+    expect(overview.health).toBe('attention');
+    expect(overview.failureSignals).toEqual([
+      expect.objectContaining({
+        affectedObjectLabel: 'plane-pip-idea-roi',
+        id: `project-status-overdue-${job.id}`,
+        label: 'project status · callback overdue',
+        ownerRole: '项目交接管理员',
+        retryable: false,
+        severity: 'attention',
+        source: 'project_status',
+        reason: '外部项目已同步超过 24 小时但未收到状态回写',
+      }),
+    ]);
+  });
+
+  it('surfaces stale knowledge callbacks that have not been reviewed', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      knowledgeInteractions: [
+        {
+          id: 'knowledge-interaction-stale',
+          direction: 'knowledge_to_cognitive_os',
+          status: 'received',
+          summary: '知识平台发现本体冲突，等待频道管理员确认。',
+          ontologyRefs: ['ontology:budget-approval'],
+          opportunityId: snapshot.opportunities[0].id,
+          sourceRefs: ['opportunity:opp-budget-roi'],
+          createdAt: '2026-05-21T08:00:00.000Z',
+          updatedAt: '2026-05-21T08:00:00.000Z',
+        },
+      ],
+      now: '2026-05-22T09:00:00.000Z',
+      opportunities: snapshot.opportunities,
+      signals: [],
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.failureSignals).toEqual([
+      expect.objectContaining({
+        id: 'stale-knowledge-interaction-stale',
+        label: 'knowledge platform · pending review overdue',
+        ownerRole: '频道管理员',
+        source: 'knowledge_platform',
+        severity: 'critical',
+      }),
+    ]);
   });
 
   it('overlays backend innovation operations without dropping infrastructure failures', () => {
@@ -455,6 +1084,101 @@ describe('worker operations overview', () => {
     );
     expect(merged.failureSignals.some((signal) => signal.id === 'local-knowledge-failure')).toBe(false);
     expect(merged.failureSignals.some((signal) => signal.id === 'local-restricted-signal')).toBe(false);
+  });
+
+  it('prefers backend-computed worker operations overview before overlaying backend innovation operations', () => {
+    const localOverview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      now: '2026-05-24T10:00:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+    const backendOverview = {
+      ...localOverview,
+      health: 'attention' as const,
+      projectStatusSummary: {
+        ...localOverview.projectStatusSummary,
+        callbackOverdue: 1,
+        syncedProjects: 1,
+        waitingForCallback: 1,
+      },
+      failureSignals: [
+        {
+          affectedObjectLabel: 'plane-pip-idea-roi',
+          id: 'project-status-overdue-connector-job-plane',
+          label: 'project status · callback overdue',
+          ownerRole: '项目交接管理员',
+          reason: '外部项目已同步超过 24 小时但未收到状态回写',
+          retryable: false,
+          severity: 'attention' as const,
+          source: 'project_status' as const,
+        },
+      ],
+    };
+
+    const effective = resolveEffectiveWorkerOperationsOverview({
+      backendInnovationOperations: {
+        failureSignals: [
+          {
+            affectedObjectLabel: '知识冲突',
+            id: 'backend-knowledge-failure',
+            label: 'knowledge platform · failed',
+            ownerRole: '知识库联络人',
+            reason: '知识平台本体冲突回调处理失败',
+            retryable: true,
+            severity: 'critical',
+            source: 'knowledge_platform',
+          },
+        ],
+        summary: {
+          agentTraces: {
+            approvalRequired: 0,
+            highRisk: 0,
+            total: 0,
+          },
+          knowledgeInteractions: {
+            failed: 1,
+            pending: 0,
+            synced: 0,
+            total: 1,
+          },
+          opportunities: {
+            archivedOrDismissed: 0,
+            inProject: 0,
+            readyForProject: 0,
+            reviewing: 1,
+            total: 1,
+          },
+          signals: {
+            highHeat: 0,
+            pendingHumanReview: 0,
+            restricted: 0,
+            total: 0,
+          },
+        },
+      },
+      backendWorkerOperationsOverview: backendOverview,
+      localOverview,
+    });
+
+    expect(effective.health).toBe('attention');
+    expect(effective.projectStatusSummary).toMatchObject({
+      callbackOverdue: 1,
+      syncedProjects: 1,
+      waitingForCallback: 1,
+    });
+    expect(effective.failureSignals).toEqual([
+      expect.objectContaining({
+        id: 'project-status-overdue-connector-job-plane',
+        source: 'project_status',
+      }),
+      expect.objectContaining({
+        id: 'backend-knowledge-failure',
+        source: 'knowledge_platform',
+      }),
+    ]);
+    expect(effective.innovationSummary.knowledgeInteractions.failed).toBe(1);
   });
 
   it('surfaces closed governance approvals as a review history', () => {

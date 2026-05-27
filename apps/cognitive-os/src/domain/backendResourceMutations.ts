@@ -13,11 +13,13 @@ import type {
   QueueExternalScanJobResult,
 } from './externalSourceGovernance';
 import type {
+  ActionItem,
   AuditEvent,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
 } from './types';
+import type { WorkflowOutboxItem } from './workflowOutbox';
 
 export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'deleteResource' | 'patchResource' | 'upsertResource'> &
   Partial<Pick<CognitiveOsBackendResourceApi, 'runResourceMutationBatch'>>;
@@ -362,6 +364,18 @@ export async function persistExternalScanJobResources(
   result: QueueExternalScanJobResult,
   options: BackendResourceMutationOptions = {},
 ) {
+  if (!result.job) {
+    const operation = result.wasLegalReviewRequired ? '暂停外部扫描任务等待法务复核' : '阻止外部扫描任务';
+
+    return runBackendResourceMutationBatch(api, {
+      id: `resource-batch-external-scan-job-blocked-${result.auditEvent.targetId}`,
+      idempotencyKey: `resource-batch:external-scan-job-blocked:${result.auditEvent.id}`,
+      operation,
+      startedAt: options.startedAt,
+      steps: [createAuditEventStep(result.auditEvent)],
+    });
+  }
+
   return runBackendResourceMutationBatch(api, {
     id: `resource-batch-external-scan-job-${result.job.id}`,
     idempotencyKey: `resource-batch:external-scan-job:${result.job.idempotencyKey}`,
@@ -373,6 +387,30 @@ export async function persistExternalScanJobResources(
         'external_scanner_jobs',
         result.job,
         result.job.id,
+      ),
+      createAuditEventStep(result.auditEvent),
+    ],
+  });
+}
+
+export async function persistActionPromotionResources(
+  api: BackendResourceMutationApi,
+  result: {
+    action: ActionItem;
+    auditEvent: AuditEvent;
+    outboxItems?: WorkflowOutboxItem[];
+  },
+  options: BackendResourceMutationOptions = {},
+) {
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-action-promotion-${result.action.id}`,
+    idempotencyKey: `resource-batch:action-promotion:${result.action.id}`,
+    operation: '推进建议到行动队列',
+    startedAt: options.startedAt,
+    steps: [
+      createUpsertResourceStep(`upsert-action-${result.action.id}`, 'actions', result.action, result.action.id),
+      ...(result.outboxItems ?? []).map((item) =>
+        createUpsertResourceStep(`upsert-outbox-item-${item.id}`, 'workflow_outbox_items', item, item.id),
       ),
       createAuditEventStep(result.auditEvent),
     ],

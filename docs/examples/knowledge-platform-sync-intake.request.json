@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "knowledge-platform.request.v1",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "operation": "syncKnowledgeIntake",
+  "actor": "review-owner",
+  "serviceAccount": "svc-cognitive-os-knowledge",
+  "purpose": "Sync post-launch review knowledge intake package.",
+  "permissionScope": "channel:channel-sales",
+  "sensitivity": "internal",
+  "idempotencyKey": "knowledge-sync:tenant-acme:ws-1:review:idea-roi",
+  "occurredAt": "2026-05-25T11:00:00.000Z",
+  "payload": {
+    "channelId": "channel-sales",
+    "interactionRecordRef": "knowledge-interaction-sync-review-idea-roi",
+    "evidencePackageRefs": ["project-package:pip-idea-roi", "review:review-idea-roi"],
+    "sourceRefs": ["review:idea-roi"],
+    "ontologyRefs": ["ontology:roi-proof"],
+    "summary": "The ROI evidence assistant review produced a reusable validation pattern."
+  }
+}

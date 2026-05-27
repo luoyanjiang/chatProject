@@ -15,16 +15,36 @@ import {
   buildProductionPipeline,
   buildProductionWorkOrders,
   buildWorkOrderLearningEntries,
+  runProjectManagementConnectorJob,
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
 import {
   createActionApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
 } from '../src/domain/workflowOutbox';
-import type { KnowledgeInteractionRecord, Signal } from '../src/domain/types';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
+import type {
+  ActionItem,
+  AgentRuntimeResearchArtifact,
+  AuditEvent,
+  ChannelMember,
+  ChannelMessage,
+  CognitiveDiff,
+  KnowledgeInteractionRecord,
+  Opportunity,
+  ProjectInitiationPackage,
+  Signal,
+} from '../src/domain/types';
 import { createCognitiveOsBackendService } from './backendService';
+import {
+  createKnowledgeCallbackSignature,
+  knowledgeCallbackSignatureHeader,
+  knowledgeCallbackTimestampHeader,
+} from './knowledgeCallbackSecurity';
+import { buildEnvSecretResolver } from './secretResolver';
 import {
   SnapshotResourceRepository,
   type CognitiveOsResourceRepository,
@@ -201,6 +221,9 @@ describe('cognitive os backend service', () => {
     expect(options.status).toBe(204);
     expect(options.headers.get('access-control-allow-origin')).toBe('*');
     expect(options.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-actor');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-service-account-id');
+    expect(options.headers.get('access-control-allow-headers')).toContain('x-cognitive-os-verified-jwt-claims');
     expect(health.headers.get('access-control-allow-origin')).toBe('*');
   });
 
@@ -228,7 +251,27 @@ describe('cognitive os backend service', () => {
     const catalog = await service.handle(jsonRequest('/api/workspaces/ws-1/backend-resources'));
 
     expect(health.status).toBe(200);
-    expect(await readJson<{ status: string }>(health)).toEqual({ status: 'ok' });
+    expect(await readJson<{
+      status: string;
+      resourceRepository: { mode: string };
+      productionMigrations: Array<{ id: string; description: string }>;
+    }>(health)).toMatchObject({
+      status: 'ok',
+      resourceRepository: { mode: 'snapshot' },
+      productionMigrations: [
+        { id: '001_resource_rows' },
+        { id: '002_operational_tables' },
+        { id: '003_rbac_and_credentials' },
+        { id: '004_runtime_fact_tables' },
+        { id: '005_outbox_claim_indexes' },
+        { id: '006_tenant_workspace_rls_policies' },
+        { id: '007_project_status_polling_runs' },
+        { id: '008_role_binding_status' },
+        { id: '009_connector_job_claim_indexes' },
+        { id: '010_connector_worker_runs' },
+        { id: '011_workflow_outbox_worker_run_operational_counts' },
+      ],
+    });
     expect(saved.status).toBe(200);
     expect((await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(saved)).projectStatuses).toEqual({
       'idea-roi': 'approved',
@@ -236,6 +279,757 @@ describe('cognitive os backend service', () => {
     expect((await readJson<Array<{ collectionName: string }>>(catalog)).map((resource) => resource.collectionName)).toContain(
       'workflow_outbox_items',
     );
+  });
+
+  it('serves deployment readiness checks without leaking connector secrets', async () => {
+    const store = new MemoryWorkspaceStore({
+      now: () => '2026-05-21T12:00:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-readiness-admin',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: { id: 'ws-1', type: 'workspace' },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-1',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: 'https://pm.example.test/handoff',
+        authToken: 'generic-secret-token',
+      },
+      jiraConnector: {
+        apiToken: 'jira-secret-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.test',
+        projectKey: 'ACME',
+      },
+      knowledgeIntegration: {
+        auth: {
+          roles: ['viewer'],
+          userId: 'knowledge-query-service',
+        },
+        baseUrl: 'https://knowledge.example.test',
+      },
+      planeConnector: {
+        apiKey: 'plane-secret-key',
+        baseUrl: 'https://plane.example.test',
+        workspaceSlug: 'acme',
+      },
+      resourceRepository: new SnapshotResourceRepository(store),
+    });
+
+    const readiness = await service.handle(jsonRequest('/api/readiness'));
+    const body = await readJson<{
+      ok: boolean;
+      service: string;
+      checks: Array<{ name: string; status: string; detail?: Record<string, unknown> }>;
+    }>(readiness);
+    const serialized = JSON.stringify(body);
+
+    expect(readiness.status).toBe(200);
+    expect(body).toMatchObject({
+      ok: true,
+      service: 'cognitive-os-backend',
+      checks: expect.arrayContaining([
+        expect.objectContaining({ name: 'workspace_store', status: 'ready' }),
+        expect.objectContaining({ name: 'resource_repository', status: 'configured' }),
+        expect.objectContaining({ name: 'enterprise_rbac', status: 'configured' }),
+        expect.objectContaining({ name: 'generic_project_management_connector', status: 'configured' }),
+        expect.objectContaining({ name: 'jira_project_management_connector', status: 'configured' }),
+        expect.objectContaining({ name: 'knowledge_integration_api', status: 'configured' }),
+        expect.objectContaining({ name: 'plane_project_management_connector', status: 'configured' }),
+      ]),
+    });
+    expect(serialized).not.toContain('generic-secret-token');
+    expect(serialized).not.toContain('jira-secret-token');
+    expect(serialized).not.toContain('plane-secret-key');
+  });
+
+  it('treats Jira Cloud OAuth cloudId configuration as readiness-ready without baseUrl', async () => {
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        authMode: 'oauth_app',
+        bearerToken: 'oauth-secret-token',
+        cloudId: 'cloud-123',
+        deploymentKind: 'cloud',
+        projectKey: 'COPS',
+      },
+    });
+
+    const readiness = await service.handle(jsonRequest('/api/readiness'));
+    const body = await readJson<{
+      checks: Array<{ name: string; status: string; detail?: Record<string, unknown> }>;
+    }>(readiness);
+
+    expect(body.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          detail: expect.objectContaining({
+            authMode: 'oauth_app',
+            cloudIdConfigured: true,
+            deploymentKind: 'cloud',
+          }),
+          name: 'jira_project_management_connector',
+          status: 'configured',
+        }),
+      ]),
+    );
+    expect(JSON.stringify(body)).not.toContain('oauth-secret-token');
+  });
+
+  it('guards backend resource catalog as an audit endpoint in enterprise mode', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-resource-catalog-channel-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-catalog-rbac',
+          },
+          {
+            id: 'rb-resource-catalog-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-resource-catalog-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-catalog-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-catalog-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:25:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:25:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-catalog-rbac/backend-resources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-resource-catalog-rbac/backend-resources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const catalog = await readJson<Array<{ collectionName: string }>>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(catalog.map((resource) => resource.collectionName)).toContain('audit_events');
+  });
+
+  it('enforces enterprise RBAC on compatibility snapshot reads and writes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-snapshot-channel-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+          {
+            id: 'rb-snapshot-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-snapshot-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+          {
+            id: 'rb-snapshot-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-snapshot-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-snapshot-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-snapshot-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:10:00.000Z',
+    });
+
+    const deniedRead = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedRead = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedWrite = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', {
+        projectStatuses: {
+          'idea-roi': 'approved',
+        },
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowedWrite = await service.handle(
+      jsonRequest('/api/workspaces/ws-snapshot-rbac/snapshot', {
+        projectStatuses: {
+          'idea-roi': 'approved',
+        },
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedReadPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedRead);
+    const deniedWritePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedWrite);
+    const allowedReadPayload = await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(allowedRead);
+    const allowedWritePayload = await readJson<ReturnType<typeof createInitialCognitiveOsSnapshot>>(allowedWrite);
+
+    expect(deniedRead.status).toBe(403);
+    expect(deniedReadPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:snapshot:ws-snapshot-rbac.',
+    );
+    expect(allowedRead.status).toBe(200);
+    expect(allowedReadPayload.schemaVersion).toBeDefined();
+    expect(deniedWrite.status).toBe(403);
+    expect(deniedWritePayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:snapshot:ws-snapshot-rbac.',
+    );
+    expect(allowedWrite.status).toBe(200);
+    expect(allowedWritePayload.projectStatuses['idea-roi']).toBe('approved');
+  });
+
+  it('serves Prometheus metrics for workspace worker operations', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+    const queuedOutbox = {
+      id: 'outbox-project-handoff-metrics',
+      attempts: 0,
+      createdAt: '2026-05-25T12:00:00.000Z',
+      idempotencyKey: 'project-handoff:pip-idea-roi:jira',
+      kind: 'project_handoff' as const,
+      maxAttempts: 3,
+      payload: {},
+      sourceId: 'pip-idea-roi',
+      sourceType: 'ProjectInitiationPackage' as const,
+      status: 'queued' as const,
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system' as const,
+      updatedAt: '2026-05-25T12:00:00.000Z',
+    };
+    const deadLetterOutbox = {
+      ...queuedOutbox,
+      id: 'outbox-agent-run-dead',
+      deadLetteredAt: '2026-05-25T12:03:00.000Z',
+      idempotencyKey: 'agent-run:idea-roi',
+      kind: 'agent_run' as const,
+      sourceId: 'idea-roi',
+      sourceType: 'ActionItem' as const,
+      status: 'dead_letter' as const,
+      summary: 'AI 调研执行',
+      targetSystem: 'agent-runtime' as const,
+    };
+    await resourceRepository.seedWorkspace('ws-metrics', {
+      ...snapshot,
+      auditEvents: [
+        {
+          id: 'audit-permission-denied',
+          action: 'enterprise.permission_denied',
+          actor: 'svc-scanner',
+          targetId: 'scanner-result',
+          targetType: 'enterprise_permission',
+          summary: 'scanner service denied',
+          createdAt: '2026-05-25T12:02:00.000Z',
+        },
+        {
+          id: 'audit-jira-status-polling-pip-idea-roi',
+          action: 'project_management.status_polling_run',
+          actor: 'svc-jira-poller',
+          targetId: 'jira-status-polling:pip-idea-roi',
+          targetType: 'connector',
+          summary: 'Jira polling checked project status updates.',
+          createdAt: '2026-05-25T12:03:00.000Z',
+          metadata: {
+            failedCount: 1,
+            projectPackageId: 'pip-idea-roi',
+          },
+        },
+      ],
+      workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-stale',
+          auditTrail: [],
+          blockedCount: 0,
+          completedAt: '2026-05-25T11:40:00.000Z',
+          failedCount: 0,
+          heartbeatAt: '2026-05-25T11:40:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-25T11:45:00.000Z',
+          processedCount: 0,
+          queueDepthAtEnd: 2,
+          queueDepthAtStart: 3,
+          startedAt: '2026-05-25T11:40:00.000Z',
+          status: 'idle',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-metrics-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-metrics',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-metrics',
+          },
+        ],
+      },
+      resourceRepository,
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-metrics/metrics', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-metrics/metrics', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const metrics = await response.text();
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:metrics:ws-metrics.',
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/plain');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="queued"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-metrics",status="dead_letter"} 1');
+    expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-metrics"} 1');
+    expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-metrics"} 2');
+  });
+
+  it('serves worker health probe summaries with enterprise audit.read enforcement', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-worker-health', {
+      ...snapshot,
+      workflowOutboxItems: [
+        {
+          id: 'outbox-project-handoff-health',
+          attempts: 2,
+          createdAt: '2026-05-25T12:00:00.000Z',
+          deadLetteredAt: '2026-05-25T12:03:00.000Z',
+          idempotencyKey: 'project-handoff:pip-idea-roi:jira',
+          kind: 'project_handoff',
+          maxAttempts: 3,
+          payload: {},
+          sourceId: 'pip-idea-roi',
+          sourceType: 'ProjectInitiationPackage',
+          status: 'dead_letter',
+          summary: '推送 Jira 立项包',
+          targetSystem: 'project-management-system',
+          updatedAt: '2026-05-25T12:03:00.000Z',
+        },
+      ],
+      workflowOutboxWorkerRuns: [
+        {
+          id: 'worker-run-health',
+          auditTrail: [],
+          blockedCount: 0,
+          claimedCount: 1,
+          completedAt: '2026-05-25T11:40:00.000Z',
+          deadLetterCount: 1,
+          failedCount: 1,
+          heartbeatAt: '2026-05-25T11:40:00.000Z',
+          itemResults: [],
+          leaseExpiresAt: '2026-05-25T11:45:00.000Z',
+          processedCount: 1,
+          queueDepthAtEnd: 1,
+          queueDepthAtStart: 1,
+          retryScheduledCount: 0,
+          startedAt: '2026-05-25T11:40:00.000Z',
+          status: 'completed_with_errors',
+          succeededCount: 0,
+          triggeredBy: 'outbox-worker-a',
+          workerId: 'outbox-worker-a',
+        },
+      ],
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-worker-health-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-worker-health',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-worker-health',
+          },
+        ],
+      },
+      resourceRepository,
+      now: () => '2026-05-25T12:06:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-health/worker-health', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-health/worker-health', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const health = await readJson<{
+      ok: boolean;
+      status: string;
+      workspaceId: string;
+      components: {
+        workflowOutbox: {
+          status: string;
+          deadLetterCount: number;
+          failedRunCount: number;
+        };
+      };
+      summary: {
+        deadLetterCount: number;
+      };
+    }>(response);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:worker-health:ws-worker-health.',
+    );
+    expect(response.status).toBe(200);
+    expect(health).toMatchObject({
+      ok: false,
+      status: 'unhealthy',
+      workspaceId: 'ws-worker-health',
+      components: {
+        workflowOutbox: {
+          deadLetterCount: 1,
+          failedRunCount: 1,
+          status: 'unhealthy',
+        },
+      },
+      summary: {
+        deadLetterCount: 1,
+      },
+    });
+  });
+
+  it('requires audit.read for worker and innovation operations endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-ops-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-ops-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-ops-rbac': createInitialCognitiveOsSnapshot('2026-05-25T12:10:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const deniedWorkerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/worker-operations', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowedWorkerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/worker-operations', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedInnovationOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/operations/innovation', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowedInnovationOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-ops-rbac/operations/innovation', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const workerDeniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedWorkerOperations,
+    );
+    const innovationDeniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedInnovationOperations,
+    );
+
+    expect(deniedWorkerOperations.status).toBe(403);
+    expect(workerDeniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:worker-operations:ws-ops-rbac.',
+    );
+    expect(allowedWorkerOperations.status).toBe(200);
+    expect(await readJson<{ overview: unknown }>(allowedWorkerOperations)).toHaveProperty('overview');
+    expect(deniedInnovationOperations.status).toBe(403);
+    expect(innovationDeniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:operations:innovation:ws-ops-rbac.',
+    );
+    expect(allowedInnovationOperations.status).toBe(200);
+    expect(await readJson<{ summary: unknown }>(allowedInnovationOperations)).toHaveProperty('summary');
+  });
+
+  it('guards raw operational outbox and backend worker endpoints with enterprise RBAC', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-raw-ops-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-raw-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-raw-ops-rbac',
+          },
+          {
+            id: 'rb-raw-ops-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-raw-ops-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-raw-ops-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-raw-ops-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:10:00.000Z',
+    });
+
+    const deniedOutbox = await service.handle(
+      jsonRequest('/api/workflow-outbox?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedOutbox = await service.handle(
+      jsonRequest('/api/workflow-outbox?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedWorkerRuns = await service.handle(
+      jsonRequest('/api/workflow-outbox/worker-runs?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedWorkerCycles = await service.handle(
+      jsonRequest('/api/backend-worker/cycles?workspaceId=ws-raw-ops-rbac', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const deniedOutboxRun = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        triggeredBy: 'audit-reader',
+        workspaceId: 'ws-raw-ops-rbac',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const allowedOutboxRun = await service.handle(
+      jsonRequest('/api/workflow-outbox/run-batch', {
+        triggeredBy: 'spoofed-ops-runner',
+        workspaceId: 'ws-raw-ops-rbac',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedWorkerCycleRun = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        triggeredBy: 'audit-reader',
+        workspaceIds: ['ws-raw-ops-rbac'],
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const allowedWorkerCycleRun = await service.handle(
+      jsonRequest('/api/backend-worker/run-cycle', {
+        triggeredBy: 'spoofed-ops-runner',
+        workspaceIds: ['ws-raw-ops-rbac'],
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedOutboxPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutbox);
+    const deniedWorkerRunsPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedWorkerRuns);
+    const deniedOutboxRunPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutboxRun);
+    const deniedWorkerCyclePayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedWorkerCycleRun,
+    );
+    const allowedOutboxRunPayload = await readJson<{ run: { triggeredBy: string } }>(allowedOutboxRun);
+    const allowedWorkerCyclePayload = await readJson<{ triggeredBy: string; workspaceResults: unknown }>(
+      allowedWorkerCycleRun,
+    );
+
+    expect(deniedOutbox.status).toBe(403);
+    expect(deniedOutboxPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:workflow-outbox:ws-raw-ops-rbac.',
+    );
+    expect(allowedOutbox.status).toBe(200);
+    expect(await readJson<unknown[]>(allowedOutbox)).toBeInstanceOf(Array);
+    expect(deniedWorkerRuns.status).toBe(403);
+    expect(deniedWorkerRunsPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.read on audit:workflow-outbox-worker-runs:ws-raw-ops-rbac.',
+    );
+    expect(allowedWorkerCycles.status).toBe(200);
+    expect(await readJson<unknown[]>(allowedWorkerCycles)).toBeInstanceOf(Array);
+    expect(deniedOutboxRun.status).toBe(403);
+    expect(deniedOutboxRunPayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:workflow-outbox:ws-raw-ops-rbac.',
+    );
+    expect(allowedOutboxRun.status).toBe(200);
+    expect(allowedOutboxRunPayload.run.triggeredBy).toBe('workspace-admin');
+    expect(deniedWorkerCycleRun.status).toBe(403);
+    expect(deniedWorkerCyclePayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:backend-worker:ws-raw-ops-rbac.',
+    );
+    expect(allowedWorkerCycleRun.status).toBe(200);
+    expect(allowedWorkerCyclePayload.triggeredBy).toBe('workspace-admin');
+    expect(allowedWorkerCyclePayload).toHaveProperty('workspaceResults');
   });
 
   it('serves resource-specific backend endpoints without requiring a full snapshot fetch', async () => {
@@ -451,6 +1245,2280 @@ describe('cognitive os backend service', () => {
     expect(reloaded.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
     expect(blocked.status).toBe(409);
     expect(blockedPayload.error).toContain('read-only');
+  });
+
+  it('enforces enterprise RBAC before writing normalized resource rows when configured', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-rbac',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:12:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:12:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-rbac/resources/channels/channel-sales',
+        {
+          summary: '普通成员不应绕过频道管理权限直接改频道。',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-member',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-rbac/resources/channels/channel-sales',
+        {
+          summary: '频道管理员可以通过资源接口维护频道。',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { summary: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
+  });
+
+  it('accepts upstream verified JWT claims as the enterprise actor for resource writes', async () => {
+    const claims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-channel-admin',
+        tenant_id: 'tenant-acme',
+        workspace_id: 'ws-resource-jwt',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin-jwt',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-jwt',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-jwt': createInitialCognitiveOsSnapshot('2026-05-25T19:20:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-jwt/resources/channels/channel-sales',
+        {
+          summary: 'OIDC claims can authorize channel administration.',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': claims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const payload = await readJson<{ resource: { summary: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.resource.summary).toBe('OIDC claims can authorize channel administration.');
+  });
+
+  it('rejects upstream verified JWT claims when tenant or workspace claims do not match the target scope', async () => {
+    const tenantMismatchClaims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-admin',
+        tenant_id: 'tenant-other',
+        workspace_id: 'ws-resource-claims-scope',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const workspaceMismatchClaims = Buffer.from(
+      JSON.stringify({
+        actor_type: 'user',
+        sub: 'user-admin',
+        tenant_id: 'tenant-acme',
+        workspace_id: 'ws-other',
+      }),
+      'utf8',
+    )
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner-claims',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-resource-claims-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-resource-claims-scope': createInitialCognitiveOsSnapshot('2026-05-25T19:22:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:22:00.000Z',
+    });
+
+    const tenantMismatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-claims-scope/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': tenantMismatchClaims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const workspaceMismatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-resource-claims-scope/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-verified-jwt-claims': workspaceMismatchClaims,
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const tenantPayload = await readJson<{ authorizationDecision: { reason: string } }>(tenantMismatch);
+    const workspacePayload = await readJson<{ authorizationDecision: { reason: string } }>(workspaceMismatch);
+
+    expect(tenantMismatch.status).toBe(403);
+    expect(tenantPayload.authorizationDecision.reason).toBe(
+      'Identity tenant tenant-other is outside configured tenant tenant-acme.',
+    );
+    expect(workspaceMismatch.status).toBe(403);
+    expect(workspacePayload.authorizationDecision.reason).toBe(
+      'Identity workspace ws-other is outside target workspace ws-resource-claims-scope.',
+    );
+  });
+
+  it('rejects malformed enterprise identity headers before authorization', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-bad-identity': createInitialCognitiveOsSnapshot('2026-05-25T19:25:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-bad-identity/resources/channels/channel-sales',
+        {
+          summary: 'should not be written',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-1',
+            'x-cognitive-os-actor-type': 'robot',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(400);
+    expect(payload.error).toBe('Unsupported enterprise actor type robot.');
+  });
+
+  it('enforces source channel context for idea resource writes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-write-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-idea-write-scope': createInitialCognitiveOsSnapshot('2026-05-25T20:20:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:20:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-channel-admin',
+    };
+
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-idea-write-scope/resources/ideas/idea-roi',
+        {
+          owner: '增长产品负责人',
+        },
+        {
+          headers,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-idea-write-scope/resources/ideas/idea-channel-diff',
+        {
+          owner: '越权负责人',
+        },
+        {
+          headers,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedPayload = await readJson<{ resource: { owner: string } }>(allowed);
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource.owner).toBe('增长产品负责人');
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits idea.write on idea:idea-channel-diff.',
+    );
+  });
+
+  it('requires project package write permission for production work order resource writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:25:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const [workOrder] = buildProductionWorkOrders(buildProductionPipeline(projectPackage));
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-write-scope',
+          },
+          {
+            id: 'rb-project-owner',
+            principalId: 'user-project-owner',
+            principalType: 'user',
+            role: 'project_owner',
+            scope: {
+              id: projectPackage.packageId,
+              type: 'project_package',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-write-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-work-order-write-scope': {
+            ...snapshot,
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              [idea.id]: 'approved',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:25:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-work-order-write-scope/resources/production_work_orders/${workOrder.id}`,
+        workOrder,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-member',
+          },
+          method: 'PUT',
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-work-order-write-scope/resources/production_work_orders/${workOrder.id}`,
+        {
+          ...workOrder,
+          status: 'running',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-project-owner',
+          },
+          method: 'PUT',
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { status: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource.status).toBe('running');
+  });
+
+  it('requires approval decision permission for action resource writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:30:00.000Z');
+    const action = snapshot.actions[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-write-scope',
+          },
+          {
+            id: 'rb-workspace-admin',
+            principalId: 'user-workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-action-write-scope',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-write-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-action-write-scope': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T20:30:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-action-write-scope/resources/actions/${action.id}`,
+        {
+          status: 'Approved',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-action-write-scope/resources/actions/${action.id}`,
+        {
+          status: 'Approved',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-workspace-admin',
+          },
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { status: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits approval.decide on approval:${action.id}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource.status).toBe('Approved');
+  });
+
+  it('requires elevated operations permissions for audit and outbox resource writes', async () => {
+    const queuedOutbox: WorkflowOutboxItem = {
+      attempts: 0,
+      createdAt: '2026-05-25T20:35:00.000Z',
+      id: 'outbox-protected-write',
+      idempotencyKey: 'outbox:protected-write',
+      kind: 'human_approval',
+      maxAttempts: 1,
+      payload: {},
+      sourceId: 'action-protected-write',
+      sourceType: 'ActionItem',
+      status: 'queued',
+      summary: 'Protected outbox write.',
+      targetSystem: 'human-approval',
+      updatedAt: '2026-05-25T20:35:00.000Z',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-operations-write-scope',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-operations-write-scope',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-operations-write-scope',
+          },
+          {
+            id: 'rb-workspace-admin',
+            principalId: 'user-workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-operations-write-scope',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-operations-write-scope',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-operations-write-scope': createInitialCognitiveOsSnapshot('2026-05-25T20:35:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:35:00.000Z',
+    });
+    const auditEvent = {
+      action: 'enterprise_permission' as const,
+      createdAt: '2026-05-25T20:35:00.000Z',
+      id: 'audit-protected-write',
+      summary: 'Protected audit write.',
+    };
+
+    const deniedAudit = await service.handle(
+      jsonRequest('/api/workspaces/ws-operations-write-scope/resources/audit_events/audit-protected-write', auditEvent, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+        method: 'PUT',
+      }),
+    );
+    const deniedOutbox = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-operations-write-scope/resources/workflow_outbox_items/outbox-protected-write',
+        queuedOutbox,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+          method: 'PUT',
+        },
+      ),
+    );
+    const allowedAudit = await service.handle(
+      jsonRequest('/api/workspaces/ws-operations-write-scope/resources/audit_events/audit-protected-write', auditEvent, {
+        headers: {
+          'x-cognitive-os-actor': 'user-workspace-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const allowedOutbox = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-operations-write-scope/resources/workflow_outbox_items/outbox-protected-write',
+        queuedOutbox,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-workspace-admin',
+          },
+          method: 'PUT',
+        },
+      ),
+    );
+    const deniedAuditPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedAudit);
+    const deniedOutboxPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedOutbox);
+
+    expect(deniedAudit.status).toBe(403);
+    expect(deniedAuditPayload.authorizationDecision.reason).toBe(
+      'No role binding permits audit.write on audit:audit-protected-write.',
+    );
+    expect(deniedOutbox.status).toBe(403);
+    expect(deniedOutboxPayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:outbox-protected-write.',
+    );
+    expect(allowedAudit.status).toBe(200);
+    expect(allowedOutbox.status).toBe(200);
+  });
+
+  it('requires rbac.manage for role binding resource writes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac-resource',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac-resource',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-rbac-resource': createInitialCognitiveOsSnapshot('2026-05-25T19:35:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:35:00.000Z',
+    });
+    const roleBinding = {
+      id: 'rb-integration-admin',
+      allowedActions: ['connector.config_validate'],
+      principalId: 'user-integration',
+      principalType: 'user',
+      role: 'integration_admin',
+      scope: {
+        id: 'ws-rbac-resource',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-rbac-resource',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-rbac-resource/resources/role_bindings/rb-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-channel-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-rbac-resource/resources/role_bindings/rb-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { principalId: string; role: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits rbac.manage on enterprise_permission:role-binding:rb-integration-admin.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource).toMatchObject({
+      principalId: 'user-integration',
+      role: 'integration_admin',
+    });
+  });
+
+  it('uses persisted role binding resources for subsequent enterprise authorization decisions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-tenant-owner',
+            principalId: 'user-admin',
+            principalType: 'user',
+            role: 'tenant_owner',
+            scope: {
+              id: 'tenant-acme',
+              type: 'tenant',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-runtime-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-runtime-rbac': createInitialCognitiveOsSnapshot('2026-05-25T19:40:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:40:00.000Z',
+    });
+    const roleBinding = {
+      id: 'rb-runtime-integration-admin',
+      allowedActions: ['connector.config_validate'],
+      principalId: 'user-integration',
+      principalType: 'user',
+      role: 'integration_admin',
+      scope: {
+        id: 'ws-runtime-rbac',
+        type: 'workspace',
+      },
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-runtime-rbac',
+    };
+
+    const created = await service.handle(
+      jsonRequest('/api/workspaces/ws-runtime-rbac/resources/role_bindings/rb-runtime-integration-admin', roleBinding, {
+        headers: {
+          'x-cognitive-os-actor': 'user-admin',
+        },
+        method: 'PUT',
+      }),
+    );
+    const validate = await service.handle(
+      jsonRequest(
+        '/api/connectors/jira/validate',
+        {
+          workspaceId: 'ws-runtime-rbac',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-integration',
+          },
+        },
+      ),
+    );
+    const validatePayload = await readJson<{ status: string; missingFields: string[] }>(validate);
+
+    expect(created.status).toBe(200);
+    expect(validate.status).toBe(200);
+    expect(validatePayload).toMatchObject({
+      status: 'not_configured',
+      missingFields: expect.arrayContaining(['baseUrl', 'projectKey']),
+    });
+  });
+
+  it('requires audit.export for audit export and records the permission decision', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:10:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-audit-export',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-audit-export',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-audit-export': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T20:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-audit-export/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { action: string; reason: string } }>(denied);
+    const allowedPayload = await readJson<{
+      events: AuditEvent[];
+      exportedAt: string;
+      exportedBy: string;
+      format: string;
+      schemaVersion: string;
+    }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      action: 'audit.export',
+      reason: 'No role binding permits audit.export on audit:audit-export:ws-audit-export.',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      exportedAt: '2026-05-25T20:10:00.000Z',
+      exportedBy: 'user-auditor',
+      format: 'json',
+      schemaVersion: 'cognitive-os.audit-export.v1',
+    });
+    expect(allowedPayload.events.map((event) => event.action)).toContain('enterprise.permission_allowed');
+    expect(allowedPayload.events.map((event) => event.action)).toContain('enterprise.permission_denied');
+  });
+
+  it('enforces enterprise read permissions for generic resource endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-rbac',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-read-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-rbac': createInitialCognitiveOsSnapshot('2026-05-25T19:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:45:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{
+      authorizationDecision: {
+        action: string;
+        resource: {
+          type: string;
+        };
+      };
+    }>(denied);
+    const allowedPayload = await readJson<Array<{ id: string }>>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      action: 'audit.read',
+      resource: {
+        type: 'audit',
+      },
+    });
+    expect(allowed.status).toBe(200);
+    expect(Array.isArray(allowedPayload)).toBe(true);
+  });
+
+  it('filters channel resource lists to rows visible to channel scoped members', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:50:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:50:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-filter/resources/channels', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const channels = await readJson<Array<{ id: string }>>(response);
+
+    expect(response.status).toBe(200);
+    expect(channels.map((channel) => channel.id)).toEqual(['channel-sales']);
+  });
+
+  it('filters direct channel endpoints by channel scoped permissions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-direct-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-channel-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-channel-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:52:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:52:00.000Z',
+    });
+
+    const list = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels/channel-sales', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-channel-filter/channels/channel-customer-insight', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const channels = await readJson<Array<{ id: string }>>(list);
+    const allowedChannel = await readJson<{ id: string }>(allowedDetail);
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDetail);
+
+    expect(list.status).toBe(200);
+    expect(channels.map((channel) => channel.id)).toEqual(['channel-sales']);
+    expect(allowedDetail.status).toBe(200);
+    expect(allowedChannel.id).toBe('channel-sales');
+    expect(deniedDetail.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-customer-insight.',
+    );
+  });
+
+  it('filters direct project handoff reads by source channel permissions', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T19:53:00.000Z');
+    const salesIdea = snapshot.ideas.find((idea) => idea.id === 'idea-roi')!;
+    const salesPackage = {
+      ...buildProjectInitiationPackage(salesIdea),
+      status: 'approved' as const,
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-direct-handoff-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-handoff-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-handoff-filter': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T19:53:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-handoff-filter/project-handoffs', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const handoffs = await readJson<Array<{ project: { externalKey: string } }>>(response);
+
+    expect(response.status).toBe(200);
+    expect(handoffs.map((handoff) => handoff.project.externalKey)).toEqual([salesPackage.packageId]);
+  });
+
+  it('filters channel child resource lists to rows visible to channel scoped members', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-child-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-child-filter': createInitialCognitiveOsSnapshot('2026-05-25T19:55:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T19:55:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-child-filter/resources/channel_messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const messages = await readJson<Array<{ channelId: string; id: string }>>(response);
+    const detail = await service.handle(
+      jsonRequest(`/api/workspaces/ws-read-child-filter/resources/channel_messages/${messages[0]?.id}`, undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const detailPayload = await readJson<{ channelId: string }>(detail);
+
+    expect(response.status).toBe(200);
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.every((message) => message.channelId === 'channel-sales')).toBe(true);
+    expect(detail.status).toBe(200);
+    expect(detailPayload.channelId).toBe('channel-sales');
+  });
+
+  it('enforces enterprise RBAC on channel scoped child read endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-child-read-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-child-read-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-child-read-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:00:00.000Z',
+    });
+
+    const deniedMessages = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedMessages = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/messages', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedExternalSources = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/external-sources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedExternalSources = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-child-read-rbac/channels/channel-sales/external-sources', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedMessages);
+    const deniedSourcesPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedExternalSources);
+    const messages = await readJson<Array<{ channelId: string }>>(allowedMessages);
+    const sources = await readJson<Array<{ channelId: string }>>(allowedExternalSources);
+
+    expect(deniedMessages.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-sales.',
+    );
+    expect(allowedMessages.status).toBe(200);
+    expect(messages.every((message) => message.channelId === 'channel-sales')).toBe(true);
+    expect(deniedExternalSources.status).toBe(403);
+    expect(deniedSourcesPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-sales.',
+    );
+    expect(allowedExternalSources.status).toBe(200);
+    expect(sources.every((source) => source.channelId === 'channel-sales')).toBe(true);
+  });
+
+  it('filters idea resource reads by source channel permissions', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-idea-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-idea-filter': createInitialCognitiveOsSnapshot('2026-05-25T20:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:00:00.000Z',
+    });
+
+    const list = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const ideas = await readJson<Array<{ id: string; sourceChannelId: string }>>(list);
+    const allowedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas/idea-roi', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const deniedDetail = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-idea-filter/resources/ideas/idea-channel-diff', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-sales-member',
+        },
+      }),
+    );
+    const allowedDetailPayload = await readJson<{ sourceChannelId: string }>(allowedDetail);
+
+    expect(list.status).toBe(200);
+    expect(ideas.map((idea) => idea.id)).toEqual(['idea-roi']);
+    expect(ideas.every((idea) => idea.sourceChannelId === 'channel-sales')).toBe(true);
+    expect(allowedDetail.status).toBe(200);
+    expect(allowedDetailPayload.sourceChannelId).toBe('channel-sales');
+    expect(deniedDetail.status).toBe(403);
+  });
+
+  it('filters opportunity signal and project package reads by channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:05:00.000Z');
+    const reviewSignal: Signal = {
+      ...snapshot.signals[0],
+      id: 'signal-review-only',
+      channelIds: ['channel-review'],
+      permission: {
+        ...snapshot.signals[0].permission,
+        sourceChannelId: 'channel-review',
+      },
+      relatedIdeaIds: ['idea-channel-diff'],
+      title: '复盘频道专属信号',
+    };
+    const reviewOpportunity: Opportunity = {
+      ...snapshot.opportunities[0],
+      id: 'opp-review-only',
+      channelIds: ['channel-review'],
+      relatedIdeaIds: ['idea-channel-diff'],
+      signalIds: [reviewSignal.id],
+      title: '复盘频道专属机会',
+    };
+    const reviewProjectPackage: ProjectInitiationPackage = {
+      ...buildProjectInitiationPackage(snapshot.ideas.find((idea) => idea.id === 'idea-channel-diff')!),
+      packageId: 'pip-idea-channel-diff',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-opportunity-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-opportunity-filter': {
+            ...snapshot,
+            opportunities: [...snapshot.opportunities, reviewOpportunity],
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              'idea-channel-diff': 'draft',
+            },
+            signals: [...snapshot.signals, reviewSignal],
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:05:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const signals = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/signals', undefined, { headers }),
+    );
+    const opportunities = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/opportunities', undefined, { headers }),
+    );
+    const packages = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-opportunity-filter/resources/project_initiation_packages', undefined, {
+        headers,
+      }),
+    );
+    const deniedPackage = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-read-opportunity-filter/resources/project_initiation_packages/${reviewProjectPackage.packageId}`,
+        undefined,
+        { headers },
+      ),
+    );
+    const signalPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(signals);
+    const opportunityPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(opportunities);
+    const packagePayload = await readJson<Array<{ ideaId: string; packageId: string }>>(packages);
+
+    expect(signals.status).toBe(200);
+    expect(signalPayload.some((signal) => signal.id === reviewSignal.id)).toBe(false);
+    expect(signalPayload.every((signal) => signal.channelIds.includes('channel-sales'))).toBe(true);
+    expect(opportunities.status).toBe(200);
+    expect(opportunityPayload.map((opportunity) => opportunity.id)).toEqual(['opp-budget-roi']);
+    expect(packages.status).toBe(200);
+    expect(packagePayload.map((projectPackage) => projectPackage.ideaId)).toEqual(['idea-roi']);
+    expect(deniedPackage.status).toBe(403);
+  });
+
+  it('filters knowledge research and handoff reads by source channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:10:00.000Z');
+    const salesIdea = snapshot.ideas.find((idea) => idea.id === 'idea-roi')!;
+    const reviewIdea = snapshot.ideas.find((idea) => idea.id === 'idea-channel-diff')!;
+    const salesDossier = buildIdeaResearchDossier(
+      salesIdea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      '2026-05-25T20:10:00.000Z',
+    );
+    const reviewDossier = buildIdeaResearchDossier(
+      reviewIdea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      '2026-05-25T20:10:00.000Z',
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-knowledge-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-knowledge-filter': {
+            ...snapshot,
+            ideaResearchDossierStatuses: {
+              [salesDossier.id]: 'ready_for_human_review',
+              [reviewDossier.id]: 'ready_for_human_review',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:10:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const knowledgeCandidates = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-knowledge-filter/resources/knowledge_candidates', undefined, { headers }),
+    );
+    const researchDossiers = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-knowledge-filter/resources/idea_research_dossiers', undefined, { headers }),
+    );
+    const handoffs = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-knowledge-filter/resources/project_handoff_payloads', undefined, { headers }),
+    );
+    const deniedHandoff = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-read-knowledge-filter/resources/project_handoff_payloads/handoff-pipeline-pip-idea-channel-diff',
+        undefined,
+        { headers },
+      ),
+    );
+    const knowledgePayload = await readJson<Array<{ sourceChannelId: string }>>(knowledgeCandidates);
+    const dossierPayload = await readJson<Array<{ id: string; sourceChannelId: string }>>(researchDossiers);
+    const handoffPayload = await readJson<Array<{ id: string }>>(handoffs);
+
+    expect(knowledgeCandidates.status).toBe(200);
+    expect(knowledgePayload.length).toBeGreaterThan(0);
+    expect(knowledgePayload.every((candidate) => candidate.sourceChannelId === 'channel-sales')).toBe(true);
+    expect(researchDossiers.status).toBe(200);
+    expect(dossierPayload.map((dossier) => dossier.id)).toEqual([salesDossier.id]);
+    expect(handoffs.status).toBe(200);
+    expect(handoffPayload.map((handoff) => handoff.id)).toEqual([
+      'handoff-pipeline-pip-idea-roi',
+    ]);
+    expect(deniedHandoff.status).toBe(403);
+  });
+
+  it('filters knowledge interaction reads by source channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:12:00.000Z');
+    const salesInteraction: KnowledgeInteractionRecord = {
+      channelId: 'channel-sales',
+      createdAt: '2026-05-25T20:12:00.000Z',
+      direction: 'cognitive_os_to_knowledge',
+      id: 'knowledge-interaction-sales',
+      ontologyRefs: ['ontology:roi-proof'],
+      sourceRefs: ['channel:channel-sales', 'idea:idea-roi'],
+      status: 'proposed',
+      summary: '同步中型客户 ROI 证明模式到知识平台。',
+      updatedAt: '2026-05-25T20:12:00.000Z',
+    };
+    const reviewInteraction: KnowledgeInteractionRecord = {
+      channelId: 'channel-review',
+      createdAt: '2026-05-25T20:12:00.000Z',
+      direction: 'cognitive_os_to_knowledge',
+      id: 'knowledge-interaction-review',
+      ontologyRefs: ['ontology:review-learning'],
+      sourceRefs: ['channel:channel-review', 'idea:idea-channel-diff'],
+      status: 'proposed',
+      summary: '同步复盘频道经验到知识平台。',
+      updatedAt: '2026-05-25T20:12:00.000Z',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-knowledge-interaction-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-knowledge-interaction-filter': {
+            ...snapshot,
+            knowledgeInteractionRecords: [salesInteraction, reviewInteraction],
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:12:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const interactions = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-knowledge-interaction-filter/resources/knowledge_interaction_records', undefined, {
+        headers,
+      }),
+    );
+    const deniedInteraction = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-read-knowledge-interaction-filter/resources/knowledge_interaction_records/knowledge-interaction-review',
+        undefined,
+        { headers },
+      ),
+    );
+    const interactionPayload = await readJson<Array<{ id: string }>>(interactions);
+
+    expect(interactions.status).toBe(200);
+    expect(interactionPayload.map((interaction) => interaction.id)).toEqual(['knowledge-interaction-sales']);
+    expect(deniedInteraction.status).toBe(403);
+  });
+
+  it('filters post-launch review production and learning reads by source channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:15:00.000Z');
+    const buildCompletedWorkOrder = (ideaId: string) => {
+      const idea = snapshot.ideas.find((item) => item.id === ideaId)!;
+      const projectPackage = {
+        ...buildProjectInitiationPackage(idea),
+        status: 'approved' as const,
+      };
+      const [workOrder] = buildProductionWorkOrders(buildProductionPipeline(projectPackage));
+
+      return {
+        ...workOrder,
+        status: 'completed' as const,
+        expectedArtifacts: workOrder.expectedArtifacts.map((artifact) => ({
+          ...artifact,
+          status: 'accepted' as const,
+        })),
+      };
+    };
+    const salesWorkOrder = buildCompletedWorkOrder('idea-roi');
+    const reviewWorkOrder = buildCompletedWorkOrder('idea-channel-diff');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-post-launch-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-post-launch-filter': {
+            ...snapshot,
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              'idea-channel-diff': 'approved',
+              'idea-roi': 'approved',
+            },
+            workOrderOverrides: {
+              [salesWorkOrder.id]: salesWorkOrder,
+              [reviewWorkOrder.id]: reviewWorkOrder,
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:15:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const reviewSessions = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-post-launch-filter/resources/post_launch_review_sessions', undefined, {
+        headers,
+      }),
+    );
+    const workOrders = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-post-launch-filter/resources/production_work_orders', undefined, {
+        headers,
+      }),
+    );
+    const learningEntries = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-post-launch-filter/resources/work_order_learning_entries', undefined, {
+        headers,
+      }),
+    );
+    const deniedReviewSession = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-read-post-launch-filter/resources/post_launch_review_sessions/review-session-pip-idea-channel-diff',
+        undefined,
+        { headers },
+      ),
+    );
+    const deniedWorkOrder = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-read-post-launch-filter/resources/production_work_orders/${reviewWorkOrder.id}`,
+        undefined,
+        { headers },
+      ),
+    );
+    const deniedLearningEntry = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-read-post-launch-filter/resources/work_order_learning_entries/learning-${reviewWorkOrder.id}`,
+        undefined,
+        { headers },
+      ),
+    );
+    const reviewPayload = await readJson<Array<{ id: string }>>(reviewSessions);
+    const workOrderPayload = await readJson<Array<{ id: string; pipelineId: string }>>(workOrders);
+    const learningPayload = await readJson<Array<{ id: string; pipelineId: string }>>(learningEntries);
+
+    expect(reviewSessions.status).toBe(200);
+    expect(reviewPayload.map((session) => session.id)).toContain('review-session-pip-idea-roi');
+    expect(reviewPayload.map((session) => session.id)).not.toContain('review-session-pip-idea-channel-diff');
+    expect(workOrders.status).toBe(200);
+    expect(workOrderPayload.map((workOrder) => workOrder.id)).toEqual([salesWorkOrder.id]);
+    expect(learningEntries.status).toBe(200);
+    expect(learningPayload.map((entry) => entry.id)).toEqual([`learning-${salesWorkOrder.id}`]);
+    expect(deniedReviewSession.status).toBe(403);
+    expect(deniedWorkOrder.status).toBe(403);
+    expect(deniedLearningEntry.status).toBe(403);
+  });
+
+  it('guards direct post-launch review bundles by source channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:18:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-post-launch-direct-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-post-launch-review',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-direct-post-launch-review': {
+            ...snapshot,
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              'idea-channel-diff': 'approved',
+              'idea-roi': 'approved',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:18:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-post-launch-review/post-launch-reviews/idea-roi', undefined, {
+        headers,
+      }),
+    );
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-direct-post-launch-review/post-launch-reviews/idea-channel-diff', undefined, {
+        headers,
+      }),
+    );
+    const allowedPayload = await readJson<{ projectPackage: { ideaId: string } }>(allowed);
+
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.projectPackage.ideaId).toBe('idea-roi');
+    expect(denied.status).toBe(403);
+  });
+
+  it('filters action reads by origin channel context', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:40:00.000Z');
+    const salesAction: ActionItem = {
+      id: 'action-sales-origin',
+      origin: {
+        channelId: 'channel-sales',
+        label: '中型客户转化频道待办',
+        sourceRefs: ['channel:channel-sales'],
+        type: 'Manual',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '确认 ROI 证明材料调研口径',
+    };
+    const reviewAction: ActionItem = {
+      id: 'action-review-origin',
+      origin: {
+        channelId: 'channel-review',
+        label: '复盘频道待办',
+        sourceRefs: ['channel:channel-review'],
+        type: 'Manual',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '复盘频道专属待办',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-sales-member',
+            principalId: 'user-sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-read-action-filter',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-read-action-filter': {
+            ...snapshot,
+            actions: [salesAction, reviewAction, ...snapshot.actions],
+          },
+        },
+      }),
+      now: () => '2026-05-25T20:40:00.000Z',
+    });
+    const headers = {
+      'x-cognitive-os-actor': 'user-sales-member',
+    };
+
+    const actions = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-action-filter/resources/actions', undefined, { headers }),
+    );
+    const deniedAction = await service.handle(
+      jsonRequest('/api/workspaces/ws-read-action-filter/resources/actions/action-review-origin', undefined, {
+        headers,
+      }),
+    );
+    const actionPayload = await readJson<Array<{ id: string }>>(actions);
+
+    expect(actions.status).toBe(200);
+    expect(actionPayload.map((action) => action.id)).toEqual(['action-sales-origin']);
+    expect(deniedAction.status).toBe(403);
+  });
+
+  it('allows service account headers to pass enterprise connector validation RBAC', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.config_validate'],
+            id: 'rb-jira-config-service',
+            principalId: 'svc-jira-config',
+            principalType: 'service_account',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-jira-service-account',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-service-account',
+          },
+          {
+            id: 'rb-jira-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-jira-service-account',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-service-account',
+          },
+        ],
+      },
+      now: () => '2026-05-25T19:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/connectors/jira/validate',
+        {
+          workspaceId: 'ws-jira-service-account',
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-jira-config',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ errorCode?: string; status: string }>(response);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-jira-service-account/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; actor: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      errorCode: 'MISSING_JIRA_CONFIG',
+      status: 'not_configured',
+    });
+    expect(auditPayload).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        actor: 'svc-jira-config',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('serves agent model settings resources and dry-runs a route without plaintext secrets', async () => {
+    const service = createCognitiveOsBackendService({
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-models': createInitialCognitiveOsSnapshot('2026-05-25T18:42:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:42:00.000Z',
+    });
+
+    const [providers, routes, credentials, dryRun] = await Promise.all([
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/agent_model_providers')),
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/agent_model_routes')),
+      service.handle(jsonRequest('/api/workspaces/ws-agent-models/resources/service_credentials')),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-agent-models/agent-model-routes/discussion/dry-run', {
+          actor: 'platform-admin',
+        }),
+      ),
+    ]);
+    const providerRows = await readJson<Array<{ id: string; kind: string }>>(providers);
+    const routeRows = await readJson<Array<{ id: string; credentialRef: string; providerId: string }>>(routes);
+    const credentialRows = await readJson<Array<{ id: string; secretRef: string; status: string }>>(credentials);
+    const dryRunPayload = await readJson<{
+      credentialRef: string;
+      missingFields: string[];
+      providerId: string;
+      status: string;
+    }>(dryRun);
+
+    expect(providerRows.map((provider) => provider.id)).toContain('openai');
+    expect(routeRows.find((route) => route.id === 'discussion')).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      providerId: 'openai',
+    });
+    expect(credentialRows.find((credential) => credential.id === 'llm-openai-api-key')).toMatchObject({
+      secretRef: 'secret://llm/openai-api-key',
+      status: 'reference_only',
+    });
+    expect(dryRunPayload).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: ['resolvedSecret'],
+      providerId: 'openai',
+      status: 'not_configured',
+    });
+    expect(JSON.stringify({ providerRows, routeRows, credentialRows, dryRunPayload })).not.toContain('sk-');
+  });
+
+  it('resolves agent model credential refs during backend dry-run without leaking plaintext secrets', async () => {
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-25T13:00:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          LLM_OPENAI_API_KEY: 'sk-live-secret',
+        },
+      }),
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/default/agent-model-routes/discussion/dry-run', {
+        actor: 'platform-admin',
+      }),
+    );
+    const text = await response.text();
+    const result = JSON.parse(text) as {
+      credentialRef?: string;
+      missingFields: string[];
+      status: string;
+    };
+
+    expect(response.status).toBe(200);
+    expect(result).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: [],
+      status: 'ready',
+    });
+    expect(text).not.toContain('sk-live-secret');
+  });
+
+  it('resolves Jira validation refs server-side and never returns plaintext connector secrets', async () => {
+    const requests: Array<{ headers?: HeadersInit; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        fetchFn: async (input, init) => {
+          requests.push({
+            headers: init?.headers,
+            url: String(input),
+          });
+
+          return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      },
+      now: () => '2026-05-25T13:05:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          JIRA_API_TOKEN: 'jira-live-token',
+          JIRA_BASE_URL: 'https://acme.atlassian.net',
+          JIRA_EMAIL: 'ops@example.com',
+          JIRA_PROJECT_KEY: 'COPS',
+        },
+      }),
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        apiTokenRef: 'secret://jira/api-token',
+        authMode: 'api_token',
+        baseUrlRef: 'secret://jira/base-url',
+        deploymentKind: 'cloud',
+        emailRef: 'secret://jira/email',
+        projectKeyRef: 'secret://jira/project-key',
+      }),
+    );
+    const text = await response.text();
+    const validation = JSON.parse(text) as { status: string; validationUrl?: string };
+
+    expect(validation).toMatchObject({
+      status: 'ready',
+      validationUrl:
+        'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect((requests[0].headers as Record<string, string>).authorization).toBe(
+      `Basic ${Buffer.from('ops@example.com:jira-live-token').toString('base64')}`,
+    );
+    expect(text).not.toContain('jira-live-token');
+  });
+
+  it('enforces enterprise RBAC before writing agent model settings resources', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-ordinary-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
+          {
+            id: 'rb-integration-admin',
+            principalId: 'integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-agent-model-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
+          {
+            id: 'rb-agent-model-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-agent-model-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-model-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:45:00.000Z',
+    });
+    const patch = {
+      model: 'gpt-5.5',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/agent_model_routes/discussion', patch, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/agent_model_routes/discussion', patch, {
+        headers: {
+          'x-cognitive-os-actor': 'integration-admin',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ resource: { id: string; model: string } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:agent-model-route:discussion.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.resource).toMatchObject({
+      id: 'discussion',
+      model: 'gpt-5.5',
+    });
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('enforces enterprise RBAC before dry-running agent model routes', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-agent-model-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-dry-run-rbac',
+          },
+          {
+            id: 'rb-agent-model-integration-admin',
+            principalId: 'integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-agent-model-dry-run-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-model-dry-run-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-model-dry-run-rbac': createInitialCognitiveOsSnapshot('2026-05-25T18:47:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T18:47:00.000Z',
+      secretResolver: buildEnvSecretResolver({
+        env: {
+          LLM_OPENAI_API_KEY: 'sk-live-secret',
+        },
+      }),
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-dry-run-rbac/agent-model-routes/discussion/dry-run', {}, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-model-dry-run-rbac/agent-model-routes/discussion/dry-run', {}, {
+        headers: {
+          'x-cognitive-os-actor': 'integration-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedText = await allowed.text();
+    const allowedPayload = JSON.parse(allowedText) as {
+      credentialRef: string;
+      missingFields: string[];
+      providerId: string;
+      status: string;
+    };
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:agent-model-route:discussion.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      credentialRef: 'secret://llm/openai-api-key',
+      missingFields: [],
+      providerId: 'openai',
+      status: 'ready',
+    });
+    expect(allowedText).not.toContain('sk-live-secret');
+  });
+
+  it('enforces enterprise RBAC before running normalized resource mutation batches when configured', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-batch-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-batch-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:18:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T17:18:00.000Z',
+    });
+    const batch = (actor: string, summary: string) => ({
+      actor,
+      id: `resource-batch-${actor}`,
+      idempotencyKey: `resource-batch:${actor}`,
+      operation: '批量更新频道摘要',
+      startedAt: '2026-05-25T17:18:00.000Z',
+      steps: [
+        {
+          id: 'patch-channel-summary',
+          operation: 'patch',
+          patch: { summary },
+          resourceId: 'channel-sales',
+          tableName: 'channels',
+        },
+      ],
+    });
+
+    const denied = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-batch-rbac/resource-mutations/run-batch',
+        batch('user-member', '普通成员不应通过批量接口绕过频道管理权限。'),
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-batch-rbac/resource-mutations/run-batch',
+        batch('user-channel-admin', '频道管理员可以通过批量接口维护频道。'),
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const reloaded = await service.handle(
+      jsonRequest('/api/workspaces/ws-batch-rbac/resources/channels/channel-sales', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-channel-admin',
+        },
+      }),
+    );
+    const auditExport = await service.handle(
+      jsonRequest('/api/workspaces/ws-batch-rbac/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
+    const reloadedPayload = await readJson<{ summary: string }>(reloaded);
+    const auditPayload = await readJson<{ events: AuditEvent[] }>(auditExport);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(reloadedPayload.summary).toBe('频道管理员可以通过批量接口维护频道。');
+    expect(auditPayload.events).toContainEqual(
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        actor: 'user-channel-admin',
+        metadata: expect.objectContaining({
+          idempotencyKey: 'resource-batch:user-channel-admin',
+          permissionAction: 'channel.manage',
+        }),
+        targetId: 'channel-sales',
+        targetType: 'channel',
+      }),
+    );
   });
 
   it('runs normalized resource mutation batches with auditable receipts', async () => {
@@ -790,6 +3858,399 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:08:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: { authorId: string; content: string; id: string; kind: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-channel-message-resource',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      authorId: 'member-sales-owner',
+      content: '预算委员会开始追问 ROI 证明链路，我们需要把这个场景沉淀成机会线索。',
+      kind: 'message',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_sent',
+      targetId: payload.message.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-${payload.message.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      content: payload.message.content,
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_sent');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-channel-message-${payload.message.id}`,
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.channelMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      content: payload.message.content,
+    });
+  });
+
+  it('persists quoted channel message replies through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const quotedMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-reply-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:09:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-message-reply-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '这条我接一下：先把审批转述场景拆成验证实验。',
+        replyToMessageId: quotedMessage.id,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { summary: string };
+      message: {
+        replyToAuthorName?: string;
+        replyToContentPreview?: string;
+        replyToMessageId?: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-reply-resource', 'channel_messages');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      replyToAuthorName: quotedMessage.authorName,
+      replyToContentPreview: quotedMessage.content,
+      replyToMessageId: quotedMessage.id,
+    });
+    expect(payload.auditEvent.summary).toContain(`引用 ${quotedMessage.authorName} 的消息`);
+    expect(resourceMessages.find((message) => message.id === payload.snapshot.channelMessages[0].id)).toMatchObject({
+      replyToMessageId: quotedMessage.id,
+    });
+  });
+
+  it('persists shared posts through the backend channel message boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-shared-post-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:11:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-shared-post-resource/channels/channel-sales/messages', {
+        actorId: 'member-sales-owner',
+        content: '这篇文章里的审批场景可以作为本频道 Daily Diff 的外部证据。',
+        sharedPost: {
+          title: '预算审批场景案例',
+          url: 'https://example.com/budget-case',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { summary: string };
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-shared-post-resource', 'channel_messages');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      kind: 'shared_post',
+      sharedPost: {
+        title: '预算审批场景案例',
+        url: 'https://example.com/budget-case',
+      },
+    });
+    expect(payload.auditEvent.summary).toContain('分享帖子「预算审批场景案例」');
+    expect(resourceMessages.find((message) => message.id === payload.message.id)).toMatchObject({
+      sharedPost: {
+        title: '预算审批场景案例',
+      },
+    });
+  });
+
+  it('enforces enterprise RBAC before channel write and management endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-entry-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-entry-rbac',
+          },
+          {
+            id: 'rb-channel-entry-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-entry-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-entry-rbac': createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:20:00.000Z',
+    });
+
+    const deniedMessage = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/messages', {
+        actorId: 'member-product',
+        content: '未授权身份不应能写入频道讨论。',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'unbound-user',
+        },
+      }),
+    );
+    const allowedMessage = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/messages', {
+        actorId: 'member-product',
+        content: '普通频道成员可以继续参与 IM 讨论。',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedDailyDiff = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/daily-diffs', {
+        actorId: 'member-product',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const deniedInvitation = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/invitations', {
+        actorId: 'member-product',
+        memberName: '增长分析师',
+        role: '增长分析',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedInvitation = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/invitations', {
+        actorId: 'member-sales-owner',
+        memberName: '增长分析师',
+        role: '增长分析',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+    const deniedAiRole = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/ai-roles', {
+        actorId: 'member-product',
+        aiName: 'AI 增长研究员',
+        role: '增长研究',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowedAiRole = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-entry-rbac/channels/channel-sales/ai-roles', {
+        actorId: 'member-sales-owner',
+        aiName: 'AI 增长研究员',
+        role: '增长研究',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+    const deniedMessagePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedMessage);
+    const deniedInvitationPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedInvitation);
+    const deniedAiRolePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedAiRole);
+    const allowedMessagePayload = await readJson<{ auditEvent: { action: string } }>(allowedMessage);
+    const allowedDailyDiffPayload = await readJson<{ auditEvent: { action: string } }>(allowedDailyDiff);
+    const allowedInvitationPayload = await readJson<{ auditEvent: { action: string } }>(allowedInvitation);
+    const allowedAiRolePayload = await readJson<{ auditEvent: { action: string } }>(allowedAiRole);
+
+    expect(deniedMessage.status).toBe(403);
+    expect(deniedMessagePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(allowedMessage.status).toBe(200);
+    expect(allowedMessagePayload.auditEvent.action).toBe('channel.message_sent');
+    expect(allowedDailyDiff.status).toBe(200);
+    expect(allowedDailyDiffPayload.auditEvent.action).toBe('cognitive_diff.created');
+    expect(deniedInvitation.status).toBe(403);
+    expect(deniedInvitationPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.invite on channel:channel-sales.',
+    );
+    expect(allowedInvitation.status).toBe(200);
+    expect(allowedInvitationPayload.auditEvent.action).toBe('channel.member_invited');
+    expect(deniedAiRole.status).toBe(403);
+    expect(deniedAiRolePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedAiRole.status).toBe(200);
+    expect(allowedAiRolePayload.auditEvent.action).toBe('channel.ai_role_added');
+  });
+
+  it('uses request identity for channel participant governance in enterprise mode', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-participant-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-participant-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-participant-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-participant-governance': createInitialCognitiveOsSnapshot('2026-05-25T15:30:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-participant-governance/channels/channel-sales/invitations',
+        {
+          actorId: 'member-sales-owner',
+          memberName: '增长分析师',
+          role: '增长分析',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。');
+  });
+
+  it('creates daily cognitive diffs through the backend resource boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T16:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-daily-diff-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T16:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-daily-diff-resource/channels/channel-sales/daily-diffs', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      diff: { channelId: string; evidenceCount: number; id: string; suggestedAction: string; type: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceDiffs = await resourceRepository.list('ws-daily-diff-resource', 'cognitive_diffs');
+    const resourceAuditEvents = await resourceRepository.list('ws-daily-diff-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-daily-diff-resource',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.diff).toMatchObject({
+      channelId: 'channel-sales',
+      id: 'diff-channel-sales-2026-05-21',
+      type: 'Shifted',
+    });
+    expect(payload.diff.evidenceCount).toBeGreaterThan(0);
+    expect(payload.diff.suggestedAction).toContain('频道管理员');
+    expect(payload.auditEvent).toMatchObject({
+      action: 'cognitive_diff.created',
+      targetId: payload.diff.id,
+      targetType: 'CognitiveDiff',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-daily-cognitive-diff-${payload.diff.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceDiffs.find((diff) => diff.id === payload.diff.id)).toMatchObject({
+      channelId: 'channel-sales',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.created');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-daily-cognitive-diff-${payload.diff.id}`,
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.cognitiveDiffs.find((diff) => diff.id === payload.diff.id)).toMatchObject({
+      channelId: 'channel-sales',
+    });
+  });
+
   it('persists direct channel invitations through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
@@ -1008,6 +4469,68 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channelMembers.some((member) => member.id === invitedPayload.member.id)).toBe(false);
   });
 
+  it('requires request identity to match invitation decision actor in enterprise mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:45:00.000Z');
+    const pendingMember: ChannelMember = {
+      id: 'member-growth-pending',
+      channelId: 'channel-sales',
+      name: '增长分析师',
+      kind: 'human',
+      role: '增长分析',
+      presence: 'offline',
+      invitationStatus: 'pending',
+      invitedAt: '2026-05-25T15:40:00.000Z',
+      invitedBy: 'member-sales-owner',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-invitation-decision-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-invitation-decision-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-invitation-decision-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-invitation-decision-rbac': {
+            ...snapshot,
+            channelMembers: [pendingMember, ...snapshot.channelMembers],
+          },
+        },
+      }),
+      now: () => '2026-05-25T15:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-invitation-decision-rbac/channels/channel-sales/invitations/${pendingMember.id}/decision`,
+        {
+          actorId: pendingMember.id,
+          decision: 'accept',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('Enterprise invitation decisions must be made by the request actor.');
+  });
+
   it('persists channel member role updates through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const originalMember = snapshot.channelMembers.find((member) => member.id === 'member-product');
@@ -1142,6 +4665,106 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(true);
     expect(legacySnapshot.channels.find((item) => item.id === 'channel-sales')?.members).toBe(channel.members);
+  });
+
+  it('enforces enterprise RBAC before channel member management endpoints', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-member-management-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-member-management-rbac',
+          },
+          {
+            id: 'rb-member-management-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-member-management-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-member-management-rbac': createInitialCognitiveOsSnapshot('2026-05-25T16:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+
+    const deniedPatch = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-product',
+        role: '客户增长协同',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const allowedPatch = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-sales-owner',
+        role: '客户增长协同',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+        method: 'PATCH',
+      }),
+    );
+    const deniedDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-product',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+        method: 'DELETE',
+      }),
+    );
+    const allowedDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-member-management-rbac/channels/channel-sales/members/member-cs', {
+        actorId: 'member-sales-owner',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+        method: 'DELETE',
+      }),
+    );
+    const deniedPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedPatch);
+    const deniedDeletePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDelete);
+    const allowedPatchPayload = await readJson<{ auditEvent: { action: string } }>(allowedPatch);
+    const allowedDeletePayload = await readJson<{ auditEvent: { action: string } }>(allowedDelete);
+
+    expect(deniedPatch.status).toBe(403);
+    expect(deniedPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedPatch.status).toBe(200);
+    expect(allowedPatchPayload.auditEvent.action).toBe('channel.member_role_updated');
+    expect(deniedDelete.status).toBe(403);
+    expect(deniedDeletePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedDelete.status).toBe(200);
+    expect(allowedDeletePayload.auditEvent.action).toBe('channel.member_removed');
   });
 
   it('revokes invitations, updates member roles, and removes channel members through backend endpoints', async () => {
@@ -1530,6 +5153,303 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.workflowOutboxItems).toEqual([]);
   });
 
+  it('enforces enterprise RBAC before deciding governance approvals', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-25T12:01:00.000Z',
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-approval-channel-admin',
+            principalId: 'channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+          {
+            id: 'rb-approval-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-governance-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+          {
+            id: 'rb-approval-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-governance-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-governance-rbac': {
+            ...snapshot,
+            workflowOutboxItems: [approvalItem],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const path = `/api/workspaces/ws-governance-rbac/governance-approvals/${encodeURIComponent(
+      approvalItem.id,
+    )}/decision`;
+    const body = {
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+    };
+
+    const denied = await service.handle(
+      jsonRequest(path, body, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-admin',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(path, body, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ outboxItem: { status: string } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits approval.decide on approval:${approvalItem.id}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.outboxItem.status).toBe('succeeded');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('uses request identity as the enterprise governance approval reviewer', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const approvalItem = createGovernanceApprovalOutboxItem(
+      {
+        actor: '产品经理',
+        actorRole: 'channel_member',
+        allowed: false,
+        operation: 'channel_member_invite',
+        reason: '频道成员邀请、移出、角色调整和 AI 角色管理必须由本频道管理员确认。',
+        requiredApproval: true,
+        requiredRole: 'channel_admin',
+      },
+      {
+        channelId: 'channel-sales',
+        requestPayload: {
+          memberName: '运营负责人',
+          role: '运营协同',
+        },
+        requestedActionLabel: '邀请运营负责人加入频道',
+        targetId: 'channel-sales',
+        targetType: 'ChannelMember',
+      },
+      '2026-05-25T12:21:00.000Z',
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-governance-reviewer-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-governance-reviewer-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-governance-reviewer-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-governance-reviewer-identity': {
+            ...snapshot,
+            workflowOutboxItems: [approvalItem],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-governance-reviewer-identity/governance-approvals/${encodeURIComponent(
+          approvalItem.id,
+        )}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ auditEvents: Array<{ actor: string }> }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvents[0].actor).toBe('workspace-admin');
+  });
+
+  it('persists action approval decisions through governance approval resource batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const action: ActionItem = {
+      id: 'action-diff-channel-sales-backend-reject',
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '确认 Daily Diff：预算委员会阻塞信号显著升温',
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      '销售负责人',
+      'approve',
+      '2026-05-21T12:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+    const seededSnapshot = {
+      ...snapshot,
+      actions: [action],
+      workflowOutboxItems: [approvalItem],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-action-approval-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-action-approval-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-action-approval-resource/governance-approvals/${encodeURIComponent(approvalItem.id)}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'reject',
+          rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: Array<{ action: string; summary: string }>;
+      outboxItem: { id: string; status: string; payload: Record<string, unknown> };
+      receipt?: { id: string; status: string };
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-action-approval-resource', 'actions');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-action-approval-resource',
+      'workflow_outbox_items',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-action-approval-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.outboxItem).toMatchObject({
+      id: approvalItem.id,
+      status: 'succeeded',
+      payload: {
+        approvalDecision: 'rejected',
+        rejectionReason: '证据仍集中在单一客户群，暂不升级跨部门专项。',
+        reviewedBy: '销售负责人',
+      },
+    });
+    expect(payload.auditEvents.map((event) => event.action)).toEqual([
+      'governance.approval_rejected',
+      'action.rejected',
+    ]);
+    expect(payload.auditEvents[1]?.summary).toContain('证据仍集中在单一客户群');
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-governance-approval-${approvalItem.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Rejected',
+    });
+    expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
+      status: 'succeeded',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['governance.approval_rejected', 'action.rejected']),
+    );
+  });
+
   it('persists knowledge callback approval decisions through resource mutation batches', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const interactionRecord: KnowledgeInteractionRecord = {
@@ -1583,6 +5503,7 @@ describe('cognitive os backend service', () => {
         'ws-knowledge-approval-resource': {
           ...snapshot,
           knowledgeInteractionRecords: [interactionRecord],
+          signals: [signal],
         },
       },
       now: () => '2026-05-21T12:10:00.000Z',
@@ -1593,6 +5514,7 @@ describe('cognitive os backend service', () => {
     await resourceRepository.seedWorkspace('ws-knowledge-approval-resource', {
       ...snapshot,
       knowledgeInteractionRecords: [interactionRecord],
+      signals: [signal],
     });
     await resourceRepository.upsert('ws-knowledge-approval-resource', 'workflow_outbox_items', approvalItem);
     const service = createCognitiveOsBackendService({
@@ -1625,6 +5547,7 @@ describe('cognitive os backend service', () => {
       'ws-knowledge-approval-resource',
       'workflow_outbox_items',
     );
+    const resourceSignals = await resourceRepository.list('ws-knowledge-approval-resource', 'signals');
 
     expect(response.status).toBe(200);
     expect(payload.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
@@ -1640,6 +5563,9 @@ describe('cognitive os backend service', () => {
     });
     expect(resourceOutboxItems.find((item) => item.id === approvalItem.id)).toMatchObject({
       status: 'succeeded',
+    });
+    expect(resourceSignals.find((item) => item.id === signal.id)).toMatchObject({
+      status: 'triaged',
     });
   });
 
@@ -2030,6 +5956,821 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
   });
 
+  it('receives project management status callbacks and persists production progress', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-status-callback': workspaceSnapshot,
+      },
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-status-callback', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-callback/commands/project-management-status-callback', {
+        actor: 'plane-webhook',
+        callback: {
+          id: 'pm-status-idea-roi-1',
+          targetSystem: 'plane',
+          projectPackageId: projectPackage.packageId,
+          externalProjectId: 'plane-project-roi',
+          status: 'needs_review',
+          summary: 'Plane 已完成上线任务，进入复盘。',
+          occurredAt: '2026-05-24T09:10:00.000Z',
+          externalItemStatuses: [
+            {
+              externalKey: workOrders[0].taskId,
+              externalId: 'plane-item-1',
+              status: 'done',
+            },
+          ],
+          externalDocumentIds: [
+            {
+              externalKey: handoff.documents[0].externalKey,
+              externalId: 'plane-page-1',
+            },
+          ],
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      idempotentReplay?: boolean;
+      receipt: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceConnectorJobs = await resourceRepository.list('ws-project-status-callback', 'connector_jobs');
+    const resourceWorkOrders = await resourceRepository.list('ws-project-status-callback', 'production_work_orders');
+    const resourceIdeas = await resourceRepository.list('ws-project-status-callback', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-project-status-callback', 'audit_events');
+    const workerOperations = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-callback/worker-operations'),
+    );
+    const workerOperationsPayload = await readJson<{
+      auditEvents: Array<{ action: string }>;
+      productionWorkOrders: Array<{ id: string; status: string }>;
+    }>(workerOperations);
+
+    expect(response.status).toBe(200);
+    expect(payload.idempotentReplay).toBeUndefined();
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_callback_received',
+      targetId: job.id,
+    });
+    expect(payload.snapshot.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'plane-project-roi',
+      },
+    });
+    expect(payload.snapshot.workOrderOverrides[workOrders[0].id]).toMatchObject({
+      status: 'completed',
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:plane']).toBe('sent');
+    expect(resourceConnectorJobs.find((item) => item.id === job.id)).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'plane-project-roi',
+      },
+    });
+    expect(resourceWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
+      status: 'completed',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      status: 'In Production',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain(
+      'project_management.status_callback_received',
+    );
+    expect(workerOperationsPayload.auditEvents.map((event) => event.action)).toContain(
+      'project_management.status_callback_received',
+    );
+    expect(workerOperationsPayload.productionWorkOrders.find((item) => item.id === workOrders[0].id)).toMatchObject({
+      status: 'completed',
+    });
+  });
+
+  it('receives Jira issue webhook relay payloads and persists production progress', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:jira': job,
+      },
+      connectorRequests: {
+        'idea-roi:jira': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-jira-webhook-relay', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-jira-webhook-relay/connectors/jira/webhooks/issues', {
+        actor: 'jira-webhook-relay',
+        externalProjectId: 'COPS-1',
+        payload: {
+          issue: {
+            fields: {
+              customfield_12000: workOrders[0].taskId,
+              status: {
+                statusCategory: {
+                  name: 'Done',
+                },
+              },
+              updated: '2026-05-24T09:19:30.000Z',
+            },
+            key: 'COPS-5',
+          },
+          timestamp: Date.parse('2026-05-24T09:20:00.000Z'),
+          webhookEvent: 'jira:issue_updated',
+        },
+        projectPackageId: projectPackage.packageId,
+        sourceIdField: 'customfield_12000',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string };
+      callback: { id: string; targetSystem: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.callback).toMatchObject({
+      id: 'jira-status-COPS-5-2026-05-24T09-19-30-000Z',
+      targetSystem: 'jira',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_callback_received',
+      actor: 'jira-webhook-relay',
+    });
+    expect(Object.values(payload.snapshot.connectorJobs).find((item) => item.id === job.id)).toMatchObject({
+      receipt: {
+        externalItemIds: [
+          {
+            externalId: 'COPS-5',
+            externalKey: workOrders[0].taskId,
+          },
+        ],
+      },
+      status: 'succeeded',
+    });
+    expect(payload.snapshot.workOrderOverrides[workOrders[0].id]).toMatchObject({
+      status: 'completed',
+    });
+  });
+
+  it('requires the configured Jira webhook secret for Jira issue webhook relay payloads', async () => {
+    const timestamp = '2026-05-24T09:20:00.000Z';
+    const body = JSON.stringify({
+      externalProjectId: 'COPS-1',
+      payload: {
+        issue: {
+          fields: {
+            status: {
+              statusCategory: {
+                name: 'Done',
+              },
+            },
+            updated: '2026-05-24T09:19:30.000Z',
+          },
+          key: 'COPS-5',
+        },
+      },
+      projectPackageId: 'pip-idea-roi',
+    });
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        webhookSecret: 'jira-webhook-secret',
+      },
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-signed/connectors/jira/webhooks/issues', {
+        body,
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        method: 'POST',
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-signed/connectors/jira/webhooks/issues', {
+        body,
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'jira-webhook-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        method: 'POST',
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
+  it('records Jira status polling runs as connector sync audit events', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T10:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T10:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-jira-polling-run', snapshot);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.sync_callback'],
+            id: 'rb-jira-polling-service',
+            principalId: 'svc-jira-poller',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-jira-polling-run',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-polling-run',
+          },
+        ],
+      },
+      projectManagementCallbackSharedSecret: 'pm-secret',
+      resourceRepository,
+      now: () => '2026-05-25T10:30:00.000Z',
+    });
+    const body = JSON.stringify({
+      actor: 'spoofed-user',
+      callbackCount: 1,
+      externalProjectId: 'COPS-1',
+      failedCount: 0,
+      lastSyncAt: '2026-05-25T09:00:00.000Z',
+      nextSyncAt: '2026-05-25T10:20:00.000Z',
+      projectPackageId: 'pip-idea-roi',
+      succeededCount: 1,
+    });
+    const timestamp = '2026-05-25T10:30:00.000Z';
+
+    const response = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-jira-polling-run/connectors/jira/status-polling-runs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-cognitive-os-service-account-id': 'svc-jira-poller',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'pm-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string; metadata: Record<string, unknown>; targetId: string };
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-jira-polling-run', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      metadata: {
+        callbackCount: 1,
+        failedCount: 0,
+        lastSyncAt: '2026-05-25T09:00:00.000Z',
+        nextSyncAt: '2026-05-25T10:20:00.000Z',
+        projectPackageId: 'pip-idea-roi',
+        succeededCount: 1,
+      },
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['enterprise.permission_allowed', 'project_management.status_polling_run']),
+    );
+  });
+
+  it('enforces enterprise service-account RBAC for project management status callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const callback = {
+      id: 'pm-status-rbac-idea-roi-1',
+      targetSystem: 'plane' as const,
+      projectPackageId: projectPackage.packageId,
+      externalProjectId: 'plane-project-roi',
+      status: 'needs_review' as const,
+      summary: 'Plane 已完成上线任务，进入复盘。',
+      occurredAt: '2026-05-24T09:10:00.000Z',
+      externalItemStatuses: [],
+      externalDocumentIds: [],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.sync_callback'],
+            id: 'rb-plane-service',
+            principalId: 'svc-plane',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-project-status-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-status-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-status-rbac': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:plane': job,
+            },
+            connectorRequests: {
+              'idea-roi:plane': request,
+            },
+            projectStatuses: {
+              ...snapshot.projectStatuses,
+              [idea.id]: 'approved',
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback', {
+        actor: 'user-not-plane-service',
+        actorType: 'user',
+        callback,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-project-status-rbac/commands/project-management-status-callback',
+        {
+          actor: 'spoofed-plane-actor',
+          callback,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-plane',
+          },
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      snapshot: { connectorJobs: Record<string, { status: string }> };
+    }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.sync_callback on connector:plane.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('svc-plane');
+    expect(allowedPayload.snapshot.connectorJobs['idea-roi:plane']).toMatchObject({
+      status: 'succeeded',
+    });
+  });
+
+  it('returns a computed worker operations overview for project status callback SLA', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'plane'),
+    );
+    const acceptedJob = {
+      ...runProjectManagementConnectorJob(
+        buildProjectManagementConnectorJob(request),
+        request,
+        'connector-worker',
+      ).item,
+      updatedAt: '2026-05-22T08:00:00.000Z',
+    };
+    const validationAction: ActionItem = {
+      id: 'action-experiment-validation-dossier-idea-roi-1',
+      origin: {
+        channelId: idea.sourceChannelId,
+        dossierId: 'validation-dossier-idea-roi',
+        experimentId: 'experiment-validation-dossier-idea-roi-1',
+        ideaId: idea.id,
+        label: `验证实验 · ${idea.title}`,
+        sourceRefs: ['idea:idea-roi', 'validation-experiment:experiment-validation-dossier-idea-roi-1'],
+        type: 'ValidationExperiment',
+      },
+      priority: 'P1',
+      riskLevel: 'L1',
+      status: 'Suggested',
+      title: '运行验证实验：验证假设：销售能稳定记录审批结果',
+    };
+    const queuedOutbox: WorkflowOutboxItem = {
+      id: 'outbox-project-handoff-worker-telemetry',
+      attempts: 1,
+      createdAt: '2026-05-24T08:50:00.000Z',
+      idempotencyKey: 'project-handoff:idea-roi',
+      kind: 'project_handoff',
+      maxAttempts: 3,
+      payload: {},
+      sourceId: projectPackage.packageId,
+      sourceType: 'ProjectInitiationPackage',
+      status: 'queued',
+      summary: '推送 Jira 立项包',
+      targetSystem: 'project-management-system',
+      updatedAt: '2026-05-24T08:50:00.000Z',
+    };
+    const deadLetterOutbox: WorkflowOutboxItem = {
+      ...queuedOutbox,
+      id: 'outbox-knowledge-sync-dead-letter',
+      deadLetteredAt: '2026-05-24T09:00:00.000Z',
+      idempotencyKey: 'knowledge-sync:idea-roi',
+      kind: 'knowledge_sync',
+      lastErrorMessage: '知识平台回调签名错误',
+      sourceType: 'KnowledgeInteractionRecord',
+      status: 'dead_letter',
+      summary: '同步知识交互记录',
+      targetSystem: 'external-knowledge-base',
+    };
+    const staleWorkerRun: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-stale',
+      auditTrail: [],
+      blockedCount: 0,
+      completedAt: '2026-05-24T08:55:00.000Z',
+      failedCount: 0,
+      heartbeatAt: '2026-05-24T08:55:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-24T09:00:00.000Z',
+      processedCount: 0,
+      queueDepthAtEnd: 2,
+      queueDepthAtStart: 3,
+      startedAt: '2026-05-24T08:55:00.000Z',
+      status: 'idle',
+      succeededCount: 0,
+      triggeredBy: 'manual-resource-outbox-worker',
+      workerId: 'outbox-worker-a',
+    };
+    const workspaceSnapshot = {
+      ...snapshot,
+      actions: [validationAction, ...snapshot.actions],
+      connectorJobs: {
+        'idea-roi:plane': acceptedJob,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+      workflowOutboxItems: [queuedOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [staleWorkerRun],
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-worker-operations-overview', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-worker-operations-overview/worker-operations'),
+    );
+    const payload = await readJson<{
+      overview?: {
+        failureSignals: Array<{ id: string; source: string }>;
+        health: string;
+        projectStatusSummary: {
+          callbackOverdue: number;
+          syncedProjects: number;
+          waitingForCallback: number;
+        };
+        validationExperimentSummary: {
+          suggested: number;
+          total: number;
+        };
+        workflowWorkerDeployment: {
+          deadLetterCount: number;
+          latestHeartbeatAt?: string;
+          latestWorkerId?: string;
+          queueDepth: number;
+          staleWorkerCount: number;
+        };
+      };
+    }>(response);
+
+    expect(payload.overview).toMatchObject({
+      health: 'critical',
+      projectStatusSummary: {
+        callbackOverdue: 1,
+        syncedProjects: 1,
+        waitingForCallback: 1,
+      },
+      validationExperimentSummary: {
+        suggested: 1,
+        total: 1,
+      },
+      workflowWorkerDeployment: {
+        deadLetterCount: 1,
+        latestHeartbeatAt: '2026-05-24T08:55:00.000Z',
+        latestWorkerId: 'outbox-worker-a',
+        queueDepth: 2,
+        staleWorkerCount: 1,
+      },
+    });
+    expect(payload.overview?.failureSignals).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: `project-status-overdue-${acceptedJob.id}`,
+        source: 'project_status',
+      }),
+      expect.objectContaining({
+        id: 'outbox-knowledge-sync-dead-letter',
+        source: 'workflow_outbox',
+      }),
+    ]));
+  });
+
+  it('requires valid signatures for project management status callbacks when configured', async () => {
+    const body = JSON.stringify({
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-signed-1',
+        targetSystem: 'plane',
+        projectPackageId: 'pip-idea-roi',
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:10:00.000Z',
+      },
+    });
+    const timestamp = '2026-05-24T09:10:00.000Z';
+    const service = createCognitiveOsBackendService({
+      projectManagementCallbackSharedSecret: 'project-secret',
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-project-signed/commands/project-management-status-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-project-signed/commands/project-management-status-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'project-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
+  it('replays duplicate project management status callbacks idempotently', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-project-status-replay', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+    const requestBody = {
+      actor: 'plane-webhook',
+      callback: {
+        id: 'pm-status-replay-1',
+        targetSystem: 'plane',
+        projectPackageId: projectPackage.packageId,
+        externalProjectId: 'plane-project-roi',
+        status: 'needs_review',
+        occurredAt: '2026-05-24T09:10:00.000Z',
+      },
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-replay/commands/project-management-status-callback', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-status-replay/commands/project-management-status-callback', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean }>(first);
+    const secondPayload = await readJson<{ idempotentReplay?: boolean }>(second);
+    const receipts = await resourceRepository.list(
+      'ws-project-status-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstPayload.idempotentReplay).toBeUndefined();
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(receipts[0]).toMatchObject({
+      idempotencyKey: 'resource-batch:project-management-status:ws-project-status-replay:pm-status-replay-1',
+      replayCount: 1,
+    });
+  });
+
+  it('builds post-launch review bundles from resourceized project status callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const workOrders = buildProductionWorkOrders(pipeline);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'plane'));
+    const job = buildProjectManagementConnectorJob(request);
+    const workspaceSnapshot = {
+      ...snapshot,
+      connectorJobs: {
+        'idea-roi:plane': job,
+      },
+      connectorRequests: {
+        'idea-roi:plane': request,
+      },
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-project-review-resource': workspaceSnapshot,
+      },
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter();
+    await resourceRepository.seedWorkspace('ws-project-review-resource', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:10:00.000Z',
+    });
+
+    await service.handle(
+      jsonRequest('/api/workspaces/ws-project-review-resource/commands/project-management-status-callback', {
+        actor: 'plane-webhook',
+        callback: {
+          id: 'pm-status-review-1',
+          targetSystem: 'plane',
+          projectPackageId: projectPackage.packageId,
+          externalProjectId: 'plane-project-roi',
+          status: 'needs_review',
+          occurredAt: '2026-05-24T09:10:00.000Z',
+          externalItemStatuses: workOrders.map((workOrder, index) => ({
+            externalKey: workOrder.taskId,
+            externalId: `plane-item-${index + 1}`,
+            status: 'done',
+          })),
+          externalDocumentIds: handoff.documents.map((document, index) => ({
+            externalKey: document.externalKey,
+            externalId: `plane-page-${index + 1}`,
+          })),
+        },
+      }),
+    );
+    const reviewResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-review-resource/post-launch-reviews/idea-roi?targetSystem=plane'),
+    );
+    const review = await readJson<{
+      analysis: { status: string; overallAchievementRate: number };
+      productionStatus: {
+        documentCompletionRate: number;
+        externalProjectId?: string;
+        status: string;
+        taskCompletionRate: number;
+      };
+    }>(reviewResponse);
+
+    expect(reviewResponse.status).toBe(200);
+    expect(review.productionStatus).toMatchObject({
+      documentCompletionRate: 100,
+      externalProjectId: 'plane-project-roi',
+      status: 'measuring',
+      taskCompletionRate: 100,
+    });
+    expect(review.analysis.status).toBe('ready_for_review');
+    expect(review.analysis.overallAchievementRate).toBeGreaterThan(0);
+  });
+
   it('runs a queued Plane connector job through the real Plane adapter and persists the receipt', async () => {
     const endpoint = await startPlaneEndpoint();
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
@@ -2090,6 +6831,469 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs a queued Jira connector job through the real Jira adapter and persists the receipt', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    let createdIndex = 0;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': job,
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          const url = String(input);
+          calls.push({
+            url,
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          });
+
+          if (url.includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-jira',
+      }),
+    );
+    const payload = await readJson<{
+      job: { status: string; receipt?: { externalProjectId?: string } };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const reloaded = await store.getSnapshot('ws-jira');
+
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.url)).toContain(
+      'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    );
+    expect(payload.job).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(payload.snapshot.handoffStatuses['idea-roi:jira']).toBe('sent');
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+  });
+
+  it('resumes a failed Jira connector job from its partial receipt', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const existingItem = request.body.items[0];
+    const partialReceipt = {
+      adapterPayloadId: request.adapterPayloadId,
+      attempt: 1,
+      externalDocumentIds: request.body.documents.map((document) => ({
+        externalId: `COPS-1:description:${document.externalKey}`,
+        externalKey: document.externalKey,
+      })),
+      externalItemIds: [
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ],
+      externalProjectId: 'COPS-1',
+      id: `receipt-${request.id}`,
+      idempotencyKey: request.idempotencyKey,
+      requestId: request.id,
+      status: 'failed' as const,
+      submittedAt: '2026-05-25T12:21:00.000Z',
+      targetSystem: 'jira' as const,
+    };
+    const calls: Array<{ body?: { fields?: { summary?: string } }; url: string }> = [];
+    let createdIndex = 20;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-resume': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': {
+              ...job,
+              attempt: 2,
+              receipt: partialReceipt,
+              retryable: true,
+              status: 'failed',
+            },
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => '2026-05-25T12:22:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          calls.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            url: String(input),
+          });
+
+          if (String(input).includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        workspaceId: 'ws-jira-resume',
+      }),
+    );
+    const payload = await readJson<{
+      job: {
+        receipt?: {
+          externalItemIds: Array<{ externalId: string; externalKey: string }>;
+          externalProjectId?: string;
+        };
+        status: string;
+      };
+    }>(response);
+    const issueCreateCalls = calls.filter((call) => call.url.endsWith('/issue'));
+
+    expect(response.status).toBe(200);
+    expect(payload.job.status).toBe('succeeded');
+    expect(payload.job.receipt).toMatchObject({
+      externalItemIds: expect.arrayContaining([
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ]),
+      externalProjectId: 'COPS-1',
+    });
+    expect(issueCreateCalls).toHaveLength(request.body.items.length - 1);
+    expect(issueCreateCalls.map((call) => call.body?.fields?.summary)).not.toContain(existingItem.title);
+  });
+
+  it('enforces enterprise RBAC before running connector jobs when configured', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              type: 'channel',
+              id: 'channel-sales',
+            },
+          },
+          {
+            id: 'rb-integration-admin',
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-rbac',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              type: 'workspace',
+              id: 'ws-rbac',
+            },
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-rbac': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:generic': job,
+            },
+            connectorRequests: {
+              'idea-roi:generic': request,
+            },
+          },
+        },
+      }),
+    });
+
+    const denied = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        actor: 'user-channel-admin',
+        workspaceId: 'ws-rbac',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(`/api/connector-jobs/${job.id}/run`, {
+        actor: 'user-integration-admin',
+        workspaceId: 'ws-rbac',
+      }),
+    );
+    const deniedPayload = await readJson<{
+      authorizationDecision: { allowed: boolean; reason: string };
+      auditEvent: { action: string; targetType: string };
+    }>(denied);
+    const allowedPayload = await readJson<{ job: { status: string } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      allowed: false,
+      reason: 'No role binding permits connector.run on connector:generic.',
+    });
+    expect(deniedPayload.auditEvent).toMatchObject({
+      action: 'enterprise.permission_denied',
+      targetType: 'connector',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.job.status).toBe('succeeded');
+  });
+
+  it('uses the request identity instead of body actor when authorizing connector job runs', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:20:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const handoff = buildProjectHandoffPayload(projectPackage, pipeline);
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'generic'));
+    const job = buildProjectManagementConnectorJob(request);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-connector-run-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-run-identity',
+          },
+          {
+            id: 'rb-connector-run-integration-admin',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-connector-run-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-run-identity',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-connector-run-identity': {
+            ...snapshot,
+            connectorJobs: {
+              'idea-roi:generic': job,
+            },
+            connectorRequests: {
+              'idea-roi:generic': request,
+            },
+          },
+        },
+      }),
+    });
+
+    const spoofed = await service.handle(
+      jsonRequest(
+        `/api/connector-jobs/${job.id}/run`,
+        {
+          actor: 'user-integration-admin',
+          workspaceId: 'ws-connector-run-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-channel-admin',
+          },
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        `/api/connector-jobs/${job.id}/run`,
+        {
+          actor: 'user-channel-admin',
+          workspaceId: 'ws-connector-run-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'user-integration-admin',
+          },
+        },
+      ),
+    );
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      job: { receipt: { requestedBy?: string }; status: string };
+      receipt: { requestedBy?: string };
+    }>(allowed);
+
+    expect(spoofed.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('user-integration-admin');
+    expect(allowedPayload.job.status).toBe('succeeded');
+    expect(allowedPayload.job.receipt.requestedBy).toBe('user-integration-admin');
+    expect(allowedPayload.receipt.requestedBy).toBe('user-integration-admin');
+    expect(endpoint.received).toHaveLength(1);
+  });
+
+  it('records request identity on direct connector run receipts', async () => {
+    const endpoint = await startProjectEndpoint();
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:40:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const request = buildProjectManagementConnectorRequest(
+      buildProjectManagementAdapterPayload(buildProjectHandoffPayload(projectPackage, pipeline), 'generic'),
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['connector.run'],
+            id: 'rb-direct-connector-service',
+            principalId: 'svc-generic-connector',
+            principalType: 'service_account',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-direct-connector-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-direct-connector-identity',
+          },
+        ],
+      },
+      genericConnector: {
+        endpointUrl: endpoint.endpointUrl,
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/connectors/generic/projects',
+        {
+          ...request,
+          actor: 'spoofed-connector-runner',
+          workspaceId: 'ws-direct-connector-identity',
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-generic-connector',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ requestedBy: string; serviceAccountId: string; status: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      requestedBy: 'svc-generic-connector',
+      serviceAccountId: 'svc-generic-connector',
+      status: 'accepted',
+    });
+  });
+
   it('validates Plane connector configuration through the backend boundary', async () => {
     const requests: Array<{ url?: string; method?: string }> = [];
     const fetchFn: typeof fetch = async (input, init) => {
@@ -2127,6 +7331,128 @@ describe('cognitive os backend service', () => {
         url: 'https://api.plane.so/api/v1/workspaces/acme/projects/',
       },
     ]);
+  });
+
+  it('validates Jira connector configuration through the backend boundary', async () => {
+    const requests: Array<{ url?: string; method?: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn,
+        projectKey: 'COPS',
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+
+    const response = await service.handle(jsonRequest('/api/connectors/jira/validate', {}));
+    const payload = await readJson<{ status: string; validationUrl: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      status: 'ready',
+      validationUrl:
+        'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    });
+    expect(requests).toEqual([
+      {
+        method: 'GET',
+        url: 'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+      },
+    ]);
+  });
+
+  it('enforces enterprise RBAC before validating connector configuration when configured', async () => {
+    const requests: Array<{ url?: string; method?: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      requests.push({
+        url: String(input),
+        method: init?.method ?? 'GET',
+      });
+
+      return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-admin',
+            principalId: 'user-channel-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-rbac',
+          },
+          {
+            id: 'rb-integration-admin',
+            principalId: 'user-integration-admin',
+            principalType: 'user',
+            role: 'integration_admin',
+            scope: {
+              id: 'ws-jira-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-jira-rbac',
+          },
+        ],
+      },
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn,
+        projectKey: 'COPS',
+      },
+      now: () => '2026-05-25T12:10:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        actor: 'user-channel-admin',
+        workspaceId: 'ws-jira-rbac',
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/connectors/jira/validate', {
+        actor: 'user-integration-admin',
+        workspaceId: 'ws-jira-rbac',
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ status: string }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits connector.config_validate on connector:jira.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.status).toBe('ready');
+    expect(requests).toHaveLength(1);
   });
 
   it('accepts external scanner webhook results idempotently and updates source health metadata', async () => {
@@ -2266,6 +7592,188 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('accepts external scanner result packet v2 through the same webhook boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+
+    expect(source).toBeDefined();
+
+    const packet = {
+      schemaVersion: 'external-scanner.result.v2',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-scanner-v2',
+      externalRunId: 'scanner-run-source-budget-report-v2',
+      sourceId: source!.id,
+      channelId: source!.channelId,
+      status: 'succeeded',
+      fetchedAt: '2026-05-25T14:00:00.000Z',
+      idempotencyKey: 'external-scan-result-v2:source-budget-report:2026-05-25',
+      sourcePolicy: {
+        gate: 'approved',
+        reason: '信息源符合授权、robots、许可和风险策略。',
+      },
+      legalBasis: 'rss',
+      robotsStatus: 'not_applicable',
+      contentLicense: 'open',
+      dedupeHashes: ['sha256:v2'],
+      digest: {
+        title: '预算审批摘要',
+        summary: '预算审批材料变化。',
+        keyChanges: ['ROI 证明更重要'],
+        candidateIdeas: ['ROI 证明助手'],
+      },
+      riskFlags: [],
+      rawContentRefs: ['s3://scanner/raw/source-budget-report/v2'],
+      signals: [
+        {
+          id: 'signal-source-budget-report-v2',
+          sourceId: source!.id,
+          channelId: source!.channelId,
+          title: 'ROI 证明变化',
+          summary: '预算审批材料更强调 ROI 证明。',
+          url: 'https://example.com/budget-report#roi',
+          publishedAt: '2026-05-25T14:00:00.000Z',
+          confidence: 0.86,
+          tags: ['ROI 证明'],
+          candidateIdeaTitle: 'ROI 证明助手',
+        },
+      ],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-scanner-v2': {
+          ...snapshot,
+          externalInformationScanRuns: [],
+        },
+      },
+      now: () => '2026-05-25T14:01:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({ store, now: () => '2026-05-25T14:01:00.000Z' });
+
+    const response = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        workspaceId: 'ws-scanner-v2',
+        packet,
+      }),
+    );
+    const payload = await readJson<{
+      scanRun: { externalRunId?: string; idempotencyKey?: string; signalCount: number };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.scanRun).toMatchObject({
+      externalRunId: 'scanner-run-source-budget-report-v2',
+      idempotencyKey: 'external-scan-result-v2:source-budget-report:2026-05-25',
+      signalCount: 1,
+    });
+  });
+
+  it('enforces enterprise service-account RBAC for external scanner result ingestion', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const source = snapshot.externalInformationSources.find((item) => item.id === 'source-budget-report');
+    const packet = buildMockExternalScannerResultPacket(source!, '2026-05-25T14:00:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['scanner.result_ingest'],
+            id: 'rb-scanner-service',
+            principalId: 'svc-scanner',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-scanner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-scanner-rbac',
+          },
+          {
+            id: 'rb-scanner-audit-reader',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-scanner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-scanner-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-scanner-rbac': {
+            ...snapshot,
+            externalInformationScanRuns: [],
+          },
+        },
+      }),
+      now: () => '2026-05-25T14:01:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/external-scanner/webhooks/results', {
+        actor: 'user-not-scanner',
+        actorType: 'user',
+        workspaceId: 'ws-scanner-rbac',
+        packet,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/external-scanner/webhooks/results',
+        {
+          actor: 'spoofed-scanner-actor',
+          workspaceId: 'ws-scanner-rbac',
+          packet,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-scanner',
+          },
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { allowed: boolean; reason: string } }>(denied);
+    const allowedPayload = await readJson<{ scanRun: { receivedBy: string; signalCount: number } }>(allowed);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-scanner-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision).toMatchObject({
+      allowed: false,
+      reason: 'No role binding permits scanner.result_ingest on scanner_run:scanner-run-source-budget-report-2026-05-25T14-00-00-000Z.',
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.scanRun.signalCount).toBe(packet.signals.length);
+    expect(allowedPayload.scanRun.receivedBy).toBe('svc-scanner');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('applies high-risk action decisions through a backend command endpoint with idempotent outbox enqueueing', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
@@ -2334,6 +7842,7 @@ describe('cognitive os backend service', () => {
     const response = await service.handle(
       jsonRequest('/api/workspaces/ws-action-decision-resource/commands/action-decision', {
         actionId: 'action-3',
+        channelId: 'channel-sales',
         decision: 'approve',
         actor: 'channel-admin',
       }),
@@ -2361,6 +7870,9 @@ describe('cognitive os backend service', () => {
       expect.objectContaining({
         id: 'outbox-human_approval-action-3',
         idempotencyKey: 'human_approval:action-3:approve',
+        payload: expect.objectContaining({
+          channelId: 'channel-sales',
+        }),
       }),
     ]);
     expect(payload.auditEvent).toMatchObject({
@@ -2384,6 +7896,952 @@ describe('cognitive os backend service', () => {
       status: 'NeedsHuman',
     });
     expect(legacySnapshot.workflowOutboxItems).toHaveLength(0);
+  });
+
+  it('persists approved Daily Diff action to Idea promotion through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-backend-idea-2026-05-24',
+      channelId: 'channel-sales',
+      confidence: 0.92,
+      evidenceCount: 11,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const action: ActionItem = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      actions: [action],
+      cognitiveDiffs: [diff],
+      ideas: snapshot.ideas.filter((idea) => idea.id !== `idea-${diff.id}`),
+      knowledgeCandidates: [],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-action-idea-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-action-idea-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-idea-resource/commands/approved-action-idea-promotion', {
+        actionId: action.id,
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-action-idea-resource', 'actions');
+    const resourceIdeas = await resourceRepository.list('ws-action-idea-resource', 'ideas');
+    const resourceKnowledgeCandidates = await resourceRepository.list(
+      'ws-action-idea-resource',
+      'knowledge_candidates',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-action-idea-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(payload.snapshot.ideas.find((idea) => idea.id === `idea-${diff.id}`)).toMatchObject({
+      sourceChannelId: 'channel-sales',
+      status: 'Raw Idea',
+      title: diff.title,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'cognitive_diff.idea_created',
+      targetId: `idea-${diff.id}`,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-action-idea-promotion-${action.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(resourceIdeas.find((idea) => idea.id === `idea-${diff.id}`)).toMatchObject({
+      title: diff.title,
+    });
+    expect(resourceKnowledgeCandidates.find((item) => item.id === `kc-idea-${diff.id}`)).toMatchObject({
+      type: 'IdeaRecord',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('cognitive_diff.idea_created');
+  });
+
+  it('persists validation experiment action queueing through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const seededSnapshot = {
+      ...snapshot,
+      actions: snapshot.actions.filter((action) => action.id !== 'action-experiment-validation-dossier-idea-roi-1'),
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-validation-experiment-action-resource': seededSnapshot,
+      },
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-validation-experiment-action-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T08:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-validation-experiment-action-resource/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        ideaId: idea.id,
+        card: {
+          dossierId: 'validation-dossier-idea-roi',
+          hypothesisId: 'hyp-idea-roi-asm-2',
+          id: 'experiment-validation-dossier-idea-roi-1',
+          method: '围绕“预算审批阶段推进率”设计小范围试点。',
+          status: 'proposed',
+          successMetric: '预算审批阶段推进率',
+          title: '验证假设：销售能稳定记录审批结果',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-validation-experiment-action-resource', 'actions');
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-validation-experiment-action-resource',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-validation-experiment-action-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-validation-experiment-action-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        sourceRefs: expect.arrayContaining(['idea:idea-roi', 'validation-dossier:validation-dossier-idea-roi']),
+        type: 'ValidationExperiment',
+      }),
+      status: 'Suggested',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'validation_experiment.action_queued',
+      targetId: 'action-experiment-validation-dossier-idea-roi-1',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        type: 'ValidationExperiment',
+      }),
+      status: 'Suggested',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('validation_experiment.action_queued');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.actions.find((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toBeUndefined();
+  });
+
+  it('replays validation experiment action queueing idempotently without duplicate writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const seededSnapshot = {
+      ...snapshot,
+      actions: snapshot.actions.filter((action) => action.id !== 'action-experiment-validation-dossier-idea-roi-1'),
+    };
+    let currentNow = '2026-05-24T08:30:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-validation-experiment-action-replay': seededSnapshot,
+      },
+      now: () => currentNow,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => currentNow,
+    });
+    await resourceRepository.seedWorkspace('ws-validation-experiment-action-replay', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => currentNow,
+    });
+    const endpoint =
+      '/api/workspaces/ws-validation-experiment-action-replay/commands/validation-experiment-action-queue';
+    const body = {
+      actor: '销售负责人',
+      ideaId: idea.id,
+      card: {
+        dossierId: 'validation-dossier-idea-roi',
+        hypothesisId: 'hyp-idea-roi-asm-2',
+        id: 'experiment-validation-dossier-idea-roi-1',
+        method: '围绕“预算审批阶段推进率”设计小范围试点。',
+        status: 'proposed',
+        successMetric: '预算审批阶段推进率',
+        title: '验证假设：销售能稳定记录审批结果',
+      },
+    };
+
+    const firstResponse = await service.handle(jsonRequest(endpoint, body));
+    currentNow = '2026-05-24T08:31:00.000Z';
+    const replayResponse = await service.handle(jsonRequest(endpoint, body));
+    const firstPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstResponse);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; lastReplayBatchId?: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceActions = await resourceRepository.list('ws-validation-experiment-action-replay', 'actions');
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-validation-experiment-action-replay',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-validation-experiment-action-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstResponse.status).toBe(200);
+    expect(replayResponse.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.actions.filter((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toHaveLength(1);
+    expect(replayPayload.receipt).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(replayPayload.receipt?.lastReplayBatchId).toContain(
+      'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1-replay-2026-05-24T08-31-00-000Z',
+    );
+    expect(resourceActions.filter((item) => item.id === 'action-experiment-validation-dossier-idea-roi-1')).toHaveLength(1);
+    expect(resourceAuditEvents.filter((event) => event.action === 'validation_experiment.action_queued')).toHaveLength(1);
+    expect(resourceMutationReceipts).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: 'resource-batch-validation-experiment-action-action-experiment-validation-dossier-idea-roi-1',
+      replayCount: 1,
+    });
+  });
+
+  it('persists research playbook task queueing through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-playbook-task-resource': snapshot,
+      },
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-research-playbook-task-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T08:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-playbook-task-resource/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      outboxItems: Array<{ id: string; kind: string; sourceId: string; sourceType: string }>;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceActions = await resourceRepository.list('ws-research-playbook-task-resource', 'actions');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'workflow_outbox_items',
+    );
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'audit_events',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-research-playbook-task-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-research-playbook-task-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.actions.find((item) => item.id === `action-${task.id}`)).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        playbookId: 'business-feasibility-deep-dive',
+        researchTaskId: task.id,
+        skillId: task.skillId,
+        sourceRefs: expect.arrayContaining([
+          `idea:${idea.id}`,
+          `idea-research-dossier:${dossier.id}`,
+          'research-playbook:business-feasibility-deep-dive',
+        ]),
+        type: 'ResearchPlaybookTask',
+      }),
+      status: 'Suggested',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'research_playbook_task.action_queued',
+      targetId: `action-${task.id}`,
+    });
+    expect(payload.snapshot.workflowOutboxItems.find((item) => item.sourceId === `action-${task.id}`)).toMatchObject({
+      kind: 'agent_run',
+      sourceType: 'ActionItem',
+      targetSystem: 'agent-runtime',
+      payload: expect.objectContaining({
+        ideaId: idea.id,
+        researchTaskId: task.id,
+        skillId: task.skillId,
+      }),
+    });
+    expect(payload.outboxItems).toHaveLength(1);
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: `action-${task.id}`,
+      sourceType: 'ActionItem',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceActions.find((item) => item.id === `action-${task.id}`)).toMatchObject({
+      origin: expect.objectContaining({
+        ideaId: idea.id,
+        type: 'ResearchPlaybookTask',
+      }),
+      status: 'Suggested',
+    });
+    expect(resourceOutboxItems.find((item) => item.sourceId === `action-${task.id}`)).toMatchObject({
+      kind: 'agent_run',
+      sourceType: 'ActionItem',
+      payload: expect.objectContaining({
+        researchTaskId: task.id,
+      }),
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('research_playbook_task.action_queued');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.actions.find((item) => item.id === `action-${task.id}`)).toBeUndefined();
+  });
+
+  it('enforces enterprise RBAC before action promotion and research task queue commands', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const diff: CognitiveDiff = {
+      id: 'diff-channel-sales-rbac-idea-2026-05-25',
+      channelId: 'channel-sales',
+      confidence: 0.9,
+      evidenceCount: 9,
+      suggestedAction: '围绕预算委员会阻塞发起专项 Idea 论证。',
+      title: '预算委员会阻塞信号显著升温',
+      type: 'Rising',
+    };
+    const promotionAction: ActionItem = {
+      id: `action-${diff.id}`,
+      priority: 'P1',
+      riskLevel: 'L2',
+      status: 'Approved',
+      title: `确认 Daily Diff：${diff.title}`,
+    };
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const validationCard = {
+      dossierId: 'validation-dossier-idea-roi',
+      hypothesisId: 'hyp-idea-roi-asm-2',
+      id: 'experiment-validation-dossier-idea-roi-rbac',
+      method: '围绕“预算审批阶段推进率”设计小范围试点。',
+      status: 'proposed',
+      successMetric: '预算审批阶段推进率',
+      title: '验证假设：销售能稳定记录审批结果',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-action-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+          {
+            id: 'rb-action-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-action-lifecycle-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+          {
+            id: 'rb-action-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-action-lifecycle-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-lifecycle-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-action-lifecycle-rbac': {
+            ...snapshot,
+            actions: [promotionAction, ...snapshot.actions],
+            cognitiveDiffs: [diff, ...snapshot.cognitiveDiffs],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:30:00.000Z',
+    });
+
+    const deniedDecision = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/action-decision', {
+        actionId: 'action-3',
+        actor: 'channel-admin',
+        channelId: 'channel-sales',
+        decision: 'approve',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedPromotion = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/approved-action-idea-promotion', {
+        actionId: promotionAction.id,
+        actor: '销售负责人',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedValidation = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        card: validationCard,
+        ideaId: idea.id,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedResearch = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedDecision = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/action-decision', {
+        actionId: 'action-3',
+        actor: 'channel-admin',
+        channelId: 'channel-sales',
+        decision: 'approve',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedPromotion = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/approved-action-idea-promotion', {
+        actionId: promotionAction.id,
+        actor: '销售负责人',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedValidation = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/validation-experiment-action-queue', {
+        actor: '销售负责人',
+        card: validationCard,
+        ideaId: idea.id,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedResearch = await service.handle(
+      jsonRequest('/api/workspaces/ws-action-lifecycle-rbac/commands/research-playbook-task-action-queue', {
+        actor: 'AI 研究员',
+        ideaId: idea.id,
+        task,
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedDecisionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedDecision);
+    const deniedPromotionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedPromotion);
+    const deniedValidationPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedValidation);
+    const deniedResearchPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedResearch);
+    const allowedDecisionPayload = await readJson<{ auditEvent: { action: string } }>(allowedDecision);
+    const allowedPromotionPayload = await readJson<{ auditEvent: { action: string } }>(allowedPromotion);
+    const allowedValidationPayload = await readJson<{ auditEvent: { action: string } }>(allowedValidation);
+    const allowedResearchPayload = await readJson<{ auditEvent: { action: string } }>(allowedResearch);
+
+    expect(deniedDecision.status).toBe(403);
+    expect(deniedDecisionPayload.authorizationDecision.reason).toBe(
+      'No role binding permits approval.decide on approval:action-3.',
+    );
+    expect(deniedPromotion.status).toBe(403);
+    expect(deniedPromotionPayload.authorizationDecision.reason).toBe(
+      'No role binding permits idea.promote on channel:channel-sales.',
+    );
+    expect(deniedValidation.status).toBe(403);
+    expect(deniedValidationPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(deniedResearch.status).toBe(403);
+    expect(deniedResearchPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(allowedDecision.status).toBe(200);
+    expect(allowedDecisionPayload.auditEvent.action).toBe('action.approved');
+    expect(allowedPromotion.status).toBe(200);
+    expect(allowedPromotionPayload.auditEvent.action).toBe('cognitive_diff.idea_created');
+    expect(allowedValidation.status).toBe(200);
+    expect(allowedValidationPayload.auditEvent.action).toBe('validation_experiment.action_queued');
+    expect(allowedResearch.status).toBe(200);
+    expect(allowedResearchPayload.auditEvent.action).toBe('research_playbook_task.action_queued');
+  });
+
+  it('uses request identity as the enterprise action decision actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:45:00.000Z');
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-action-decision-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-action-decision-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-action-decision-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-action-decision-identity': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T12:45:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-action-decision-identity/commands/action-decision',
+        {
+          actionId: 'action-3',
+          actor: 'channel-admin',
+          channelId: 'channel-sales',
+          decision: 'approve',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ auditEvent: { actor: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.actor).toBe('workspace-admin');
+  });
+
+  it('replays research playbook task queueing idempotently without duplicate writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi')!;
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    let currentNow = '2026-05-24T08:40:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-playbook-task-replay': snapshot,
+      },
+      now: () => currentNow,
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => currentNow,
+    });
+    await resourceRepository.seedWorkspace('ws-research-playbook-task-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => currentNow,
+    });
+    const endpoint = '/api/workspaces/ws-research-playbook-task-replay/commands/research-playbook-task-action-queue';
+    const body = {
+      actor: 'AI 研究员',
+      ideaId: idea.id,
+      task,
+    };
+
+    const firstResponse = await service.handle(jsonRequest(endpoint, body));
+    currentNow = '2026-05-24T08:41:00.000Z';
+    const replayResponse = await service.handle(jsonRequest(endpoint, body));
+    const firstPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { id: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstResponse);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      outboxItems: Array<{ sourceId: string }>;
+      receipt?: { id: string; lastReplayBatchId?: string; replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceActions = await resourceRepository.list('ws-research-playbook-task-replay', 'actions');
+    const resourceAuditEvents = await resourceRepository.list('ws-research-playbook-task-replay', 'audit_events');
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-research-playbook-task-replay',
+      'workflow_outbox_items',
+    );
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-research-playbook-task-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(firstResponse.status).toBe(200);
+    expect(replayResponse.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.actions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(replayPayload.outboxItems).toHaveLength(1);
+    expect(replayPayload.outboxItems[0]).toMatchObject({
+      sourceId: `action-${task.id}`,
+    });
+    expect(replayPayload.receipt).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(replayPayload.receipt?.lastReplayBatchId).toContain(
+      `resource-batch-research-playbook-task-action-${task.id}-replay-2026-05-24T08-41-00-000Z`,
+    );
+    expect(resourceActions.filter((item) => item.id === `action-${task.id}`)).toHaveLength(1);
+    expect(resourceOutboxItems.filter((item) => item.sourceId === `action-${task.id}`)).toHaveLength(1);
+    expect(resourceAuditEvents.filter((event) => event.action === 'research_playbook_task.action_queued')).toHaveLength(1);
+    expect(resourceMutationReceipts).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-research-playbook-task-action-${task.id}`,
+      replayCount: 1,
+    });
+  });
+
+  it('persists Idea owner assignment through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-idea-owner-resource': seededSnapshot,
+      },
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-idea-owner-resource', seededSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:35:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-resource/commands/idea-owner-assignment', {
+        ideaId: idea.id,
+        ownerMemberId: 'member-product',
+        actor: '销售负责人',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-idea-owner-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-idea-owner-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'idea.owner_assigned',
+      targetId: idea.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-idea-owner-assignment-${idea.id}-member-product`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('idea.owner_assigned');
+  });
+
+  it('enforces enterprise RBAC before assigning an Idea owner', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const seededSnapshot = {
+      ...snapshot,
+      ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-owner-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+          {
+            id: 'rb-owner-channel-admin',
+            principalId: 'sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+          {
+            id: 'rb-owner-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-idea-owner-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-idea-owner-rbac': seededSnapshot,
+        },
+      }),
+      now: () => '2026-05-25T12:35:00.000Z',
+    });
+    const body = {
+      actor: '销售负责人',
+      ideaId: idea.id,
+      ownerMemberId: 'member-product',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/commands/idea-owner-assignment', body, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/commands/idea-owner-assignment', body, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-owner',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      allowed,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-idea-owner-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits idea.assign_owner on idea:idea-roi.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.snapshot.ideas.find((item) => item.id === idea.id)).toMatchObject({
+      ownerName: '产品经理',
+      status: 'Researching',
+    });
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('uses request identity for Idea owner assignment governance in enterprise mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:50:00.000Z');
+    const idea = {
+      ...snapshot.ideas.find((item) => item.id === 'idea-roi')!,
+      ownerName: undefined,
+      status: 'Raw Idea' as const,
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-owner-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-idea-owner-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-idea-owner-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-idea-owner-governance': {
+            ...snapshot,
+            ideas: [idea, ...snapshot.ideas.filter((item) => item.id !== idea.id)],
+          },
+        },
+      }),
+      now: () => '2026-05-25T12:50:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-idea-owner-governance/commands/idea-owner-assignment',
+        {
+          actor: '销售负责人',
+          ideaId: idea.id,
+          ownerMemberId: 'member-product',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道级知识、Idea 推荐和 Owner 指派必须由本频道管理员确认。');
   });
 
   it('enforces admin approval for high-risk actions and channel recommendation reviews', async () => {
@@ -2412,11 +8870,21 @@ describe('cognitive os backend service', () => {
         actor: '产品经理',
       }),
     );
+    const ownerResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-governance-denied/commands/idea-owner-assignment', {
+        ideaId: 'idea-roi',
+        ownerMemberId: 'member-product',
+        actor: '产品经理',
+      }),
+    );
     const actionPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
       actionResponse,
     );
     const ideaPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
       ideaResponse,
+    );
+    const ownerPayload = await readJson<{ governanceDecision: { allowed: boolean; requiredRole: string } }>(
+      ownerResponse,
     );
     const reloaded = await store.getSnapshot('ws-governance-denied');
 
@@ -2427,6 +8895,11 @@ describe('cognitive os backend service', () => {
     });
     expect(ideaResponse.status).toBe(403);
     expect(ideaPayload.governanceDecision).toMatchObject({
+      allowed: false,
+      requiredRole: 'channel_admin',
+    });
+    expect(ownerResponse.status).toBe(403);
+    expect(ownerPayload.governanceDecision).toMatchObject({
       allowed: false,
       requiredRole: 'channel_admin',
     });
@@ -2528,6 +9001,165 @@ describe('cognitive os backend service', () => {
     expect(tokenResponse.status).toBe(200);
     expect(approved.status).toBe(200);
     expect(approvedPayload.snapshot.projectStatuses['idea-roi']).toBe('approved');
+  });
+
+  it('enforces enterprise RBAC before project submission and approval commands', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = buildProjectInitiationPackage(idea);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-project-command-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-command-rbac',
+          },
+          {
+            id: 'rb-project-command-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-project-command-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-command-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-command-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:15:00.000Z',
+    });
+    const submitBody = {
+      actor: 'project-owner',
+      ideaId: idea.id,
+    };
+    const approveBody = {
+      actor: 'project-admin',
+      ideaId: idea.id,
+      targetSystem: 'generic',
+    };
+
+    const deniedSubmit = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-submit', submitBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedSubmit = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-submit', submitBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedApprove = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-approve', approveBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedApprove = await service.handle(
+      jsonRequest('/api/workspaces/ws-project-command-rbac/commands/project-approve', approveBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedSubmitPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedSubmit);
+    const deniedApprovePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedApprove);
+    const allowedSubmitPayload = await readJson<{ auditEvent: { action: string } }>(allowedSubmit);
+    const allowedApprovePayload = await readJson<{ auditEvent: { action: string } }>(allowedApprove);
+
+    expect(deniedSubmit.status).toBe(403);
+    expect(deniedSubmitPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(deniedApprove.status).toBe(403);
+    expect(deniedApprovePayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.approve on project_package:${projectPackage.packageId}.`,
+    );
+    expect(allowedSubmit.status).toBe(200);
+    expect(allowedSubmitPayload.auditEvent.action).toBe('project.submitted_for_approval');
+    expect(allowedApprove.status).toBe(200);
+    expect(allowedApprovePayload.auditEvent.action).toBe('project.approved');
+  });
+
+  it('uses request identity as the enterprise project approval actor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:30:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-project-approve-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-project-approve-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-project-approve-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-project-approve-identity': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:30:00.000Z',
+    });
+    const requestOptions = {
+      headers: {
+        'x-cognitive-os-actor': 'workspace-admin',
+      },
+    };
+
+    await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-project-approve-identity/commands/project-submit',
+        {
+          actor: 'project-owner',
+          ideaId: idea.id,
+        },
+        requestOptions,
+      ),
+    );
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-project-approve-identity/commands/project-approve',
+        {
+          actor: 'project-admin',
+          ideaId: idea.id,
+          targetSystem: 'generic',
+        },
+        requestOptions,
+      ),
+    );
+    const payload = await readJson<{ auditEvent: { actor: string } }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.actor).toBe('workspace-admin');
   });
 
   it('persists project submission and approval through resource mutation batches when configured', async () => {
@@ -2814,6 +9446,196 @@ describe('cognitive os backend service', () => {
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
   });
 
+  it('enforces enterprise RBAC before reviewing channel knowledge packets and idea candidates', async () => {
+    const { candidate, channel, packet, snapshot } = buildChannelCommandFixtures(
+      createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z'),
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-review-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: channel.id,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-review-rbac',
+          },
+          {
+            id: 'rb-channel-review-admin',
+            principalId: 'sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: channel.id,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-review-rbac',
+          },
+          {
+            id: 'rb-channel-review-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-channel-review-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-review-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-review-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T13:00:00.000Z',
+    });
+    const knowledgeBody = {
+      actor: '销售负责人',
+      channelId: channel.id,
+      decision: 'approve',
+    };
+    const ideaBody = {
+      actor: '销售负责人',
+      channelId: channel.id,
+      decision: 'accept',
+    };
+
+    const deniedKnowledge = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-review-rbac/commands/channel-knowledge-packet-review', knowledgeBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedIdea = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-review-rbac/commands/channel-idea-candidate-review', ideaBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedKnowledge = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-review-rbac/commands/channel-knowledge-packet-review', knowledgeBody, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-owner',
+        },
+      }),
+    );
+    const allowedIdea = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-review-rbac/commands/channel-idea-candidate-review', ideaBody, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-owner',
+        },
+      }),
+    );
+    const deniedKnowledgePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedKnowledge);
+    const deniedIdeaPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedIdea);
+    const allowedKnowledgePayload = await readJson<{
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(allowedKnowledge);
+    const allowedIdeaPayload = await readJson<{ snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      allowedIdea,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-review-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(deniedKnowledge.status).toBe(403);
+    expect(deniedKnowledgePayload.authorizationDecision.reason).toBe(
+      `No role binding permits knowledge.sync on channel:${channel.id}.`,
+    );
+    expect(deniedIdea.status).toBe(403);
+    expect(deniedIdeaPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.promote on channel:${channel.id}.`,
+    );
+    expect(allowedKnowledge.status).toBe(200);
+    expect(allowedKnowledgePayload.snapshot.channelKnowledgePacketStatuses[packet.id]).toBe('approved_for_sync');
+    expect(allowedIdea.status).toBe(200);
+    expect(allowedIdeaPayload.snapshot.channelIdeaCandidateStatuses[candidate.id]).toBe('accepted_for_research');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('uses request identity for channel governance checks in enterprise review commands', async () => {
+    const { channel, snapshot } = buildChannelCommandFixtures(
+      createInitialCognitiveOsSnapshot('2026-05-25T13:30:00.000Z'),
+    );
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-review-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-review-governance',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-review-governance',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-review-governance': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T13:30:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-review-governance/commands/channel-idea-candidate-review',
+        {
+          actor: '销售负责人',
+          channelId: channel.id,
+          decision: 'accept',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(403);
+    expect(payload.error).toBe('频道级知识、Idea 推荐和 Owner 指派必须由本频道管理员确认。');
+  });
+
   it('applies knowledge platform callbacks through a backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
     const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
@@ -2869,6 +9691,430 @@ describe('cognitive os backend service', () => {
       kind: 'human_approval',
       sourceId: interactionId,
       sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
+
+  it('enforces enterprise service-account RBAC for knowledge platform callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const opportunity = snapshot.opportunities.find((item) => item.id === 'opp-budget-roi') ?? snapshot.opportunities[0];
+    const callback = {
+      id: 'callback-rbac-budget-approval',
+      kind: 'ontologyConflictDetected' as const,
+      channelId: 'channel-sales',
+      opportunityId: opportunity.id,
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: [`opportunity:${opportunity.id}`],
+      occurredAt: '2026-05-23T10:12:00.000Z',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            allowedActions: ['knowledge.approve_callback'],
+            id: 'rb-knowledge-service',
+            principalId: 'svc-knowledge',
+            principalType: 'service_account',
+            role: 'external_service',
+            scope: {
+              id: 'ws-knowledge-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-knowledge-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback', {
+        actor: 'user-not-knowledge-service',
+        actorType: 'user',
+        callback,
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-knowledge-rbac/commands/knowledge-platform-callback',
+        {
+          actor: 'spoofed-knowledge-actor',
+          callback,
+        },
+        {
+          headers: {
+            'x-cognitive-os-service-account-id': 'svc-knowledge',
+          },
+        },
+      ),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{
+      auditEvent: { actor: string };
+      snapshot: { knowledgeInteractionRecords: Array<{ id: string }> };
+    }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits knowledge.approve_callback on knowledge_interaction:callback-rbac-budget-approval.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('svc-knowledge');
+    expect(allowedPayload.snapshot.knowledgeInteractionRecords.map((record) => record.id)).toContain(
+      'knowledge-interaction-callback-rbac-budget-approval',
+    );
+  });
+
+  it('proxies stable knowledge integration queries through backend and persists audit trail', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-knowledge-query': snapshot,
+      },
+      now: () => '2026-05-23T11:08:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-23T11:08:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-query', snapshot);
+    const received: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      received.push({
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        headers: new Headers(init?.headers),
+        url: String(input),
+      });
+
+      return new Response(
+        JSON.stringify({
+          answer: {
+            citations: ['knowledge:item:crm-risk'],
+            text: '历史 CRM 改造复盘中，主风险集中在字段口径漂移和灰度迁移回滚窗口。',
+          },
+          search: {
+            items: [
+              {
+                id: 'knowledge:item:crm-risk',
+                summary: 'CRM 数据迁移风险复盘',
+                title: 'CRM Revamp 复盘',
+              },
+            ],
+          },
+        }),
+        {
+          headers: {
+            'content-type': 'application/json',
+          },
+          status: 200,
+        },
+      );
+    };
+    const service = createCognitiveOsBackendService({
+      knowledgeIntegration: {
+        auth: {
+          roles: ['viewer', 'analyst'],
+          userId: 'cognitive-os-query-service',
+        },
+        baseUrl: 'https://knowledge.example.com',
+        fetchFn,
+      },
+      now: () => '2026-05-23T11:08:00.000Z',
+      resourceRepository,
+      store,
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query/knowledge-integration/query', {
+        actorId: 'user-sales-member',
+        channelId: 'channel-sales',
+        maxItems: 8,
+        mode: 'both',
+        query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; actor: string; metadata: { channelId: string; knowledgeQueryMode: string } };
+      result: {
+        answer?: { citations?: string[]; text?: string };
+        search?: { items?: Array<{ id?: string; title?: string }> };
+      };
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-knowledge-query', 'audit_events');
+    const resourceInteractions = await resourceRepository.list(
+      'ws-knowledge-query',
+      'knowledge_interaction_records',
+    );
+
+    expect(response.status).toBe(200);
+    expect(received).toEqual([
+      expect.objectContaining({
+        body: {
+          maxItems: 8,
+          mode: 'both',
+          query: 'CRM Revamp 上次复盘有哪些数据迁移风险？',
+        },
+        url: 'https://knowledge.example.com/api/integrations/knowledge/query',
+      }),
+    ]);
+    expect(received[0]?.headers.get('x-user-id')).toBe('cognitive-os-query-service');
+    expect(received[0]?.headers.get('x-user-roles')).toBe('viewer,analyst');
+    expect(payload.result.answer?.citations).toEqual(['knowledge:item:crm-risk']);
+    expect(payload.result.search?.items?.[0]).toMatchObject({
+      id: 'knowledge:item:crm-risk',
+      title: 'CRM Revamp 复盘',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'knowledge.query_requested',
+      actor: 'user-sales-member',
+      metadata: {
+        channelId: 'channel-sales',
+        knowledgeQueryMode: 'both',
+      },
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('knowledge.query_requested');
+    expect(resourceInteractions[0]).toMatchObject({
+      direction: 'cognitive_os_to_knowledge',
+      id: 'knowledge-query-channel-sales-2026-05-23T11-08-00-000Z',
+      status: 'synced',
+      channelId: 'channel-sales',
+      sourceRefs: ['channel:channel-sales', 'knowledge-integration:query'],
+    });
+  });
+
+  it('enforces enterprise RBAC before proxying stable knowledge integration queries', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T11:00:00.000Z');
+    const fetchCalls: unknown[] = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      fetchCalls.push({ input, init });
+
+      return new Response(JSON.stringify({ answer: { text: 'ok' } }), {
+        headers: {
+          'content-type': 'application/json',
+        },
+      });
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-knowledge-query-channel-other',
+            principalId: 'member-other-channel',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-product',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-query-rbac',
+          },
+          {
+            id: 'rb-knowledge-query-channel-sales',
+            principalId: 'member-sales-channel',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-knowledge-query-rbac',
+          },
+        ],
+      },
+      knowledgeIntegration: {
+        baseUrl: 'https://knowledge.example.com',
+        fetchFn,
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-knowledge-query-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-23T11:09:00.000Z',
+    });
+    const body = {
+      actorId: 'spoofed-user',
+      channelId: 'channel-sales',
+      query: '销售频道有哪些可复用的预算审批经验？',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query-rbac/knowledge-integration/query', body, {
+        headers: {
+          'x-cognitive-os-actor': 'member-other-channel',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-query-rbac/knowledge-integration/query', body, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-channel',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ auditEvent: { actor: string; metadata: { channelId: string } } }>(allowed);
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits knowledge.query on knowledge_interaction:knowledge-query:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.actor).toBe('member-sales-channel');
+    expect(allowedPayload.auditEvent.metadata.channelId).toBe('channel-sales');
+    expect(fetchCalls).toHaveLength(1);
+  });
+
+  it('applies extended knowledge platform callback kinds through the backend command endpoint', async () => {
+    const service = createCognitiveOsBackendService();
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback/commands/knowledge-platform-callback', {
+        actor: 'Knowledge OS',
+        callback: {
+          id: 'callback-intake-accepted',
+          kind: 'intakeAccepted',
+          channelId: 'channel-sales',
+          knowledgeBaseRef: 'knowledge:roi-pattern',
+          summary: '知识平台已接收复盘知识包。',
+          ontologyRefs: ['ontology:roi-proof'],
+          sourceRefs: ['review:idea-roi'],
+          occurredAt: '2026-05-25T11:05:00.000Z',
+        },
+      }),
+    );
+    const payload = await readJson<{
+      snapshot: {
+        knowledgeInteractionRecords: Array<{ status: string }>;
+        signals: Array<{ signalType: string; recommendedAction: string }>;
+      };
+    }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.knowledgeInteractionRecords[0]).toMatchObject({
+      status: 'received',
+    });
+    expect(payload.snapshot.signals[0]).toMatchObject({
+      signalType: 'reuse_pattern',
+      recommendedAction: 'observe',
+    });
+  });
+
+  it('requires a valid knowledge platform callback signature when a shared secret is configured', async () => {
+    const body = JSON.stringify({
+      actor: 'knowledge-webhook',
+      callback: {
+        id: 'callback-gap-roi',
+        kind: 'knowledgeGapConfirmed',
+        channelId: 'channel-sales',
+        summary: '知识库确认 ROI 证明材料仍缺少行业样本。',
+        ontologyRefs: ['ontology:roi-proof'],
+        sourceRefs: ['idea:idea-roi'],
+        occurredAt: '2026-05-24T08:00:00.000Z',
+      },
+    });
+    const timestamp = '2026-05-24T08:01:00.000Z';
+    const service = createCognitiveOsBackendService({
+      knowledgeCallbackSharedSecret: 'shared-secret',
+      now: () => timestamp,
+    });
+
+    const rejected = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-knowledge-signed/commands/knowledge-platform-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: 'v1=invalid',
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const accepted = await service.handle(
+      new Request('http://localhost/api/workspaces/ws-knowledge-signed/commands/knowledge-platform-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [knowledgeCallbackSignatureHeader]: createKnowledgeCallbackSignature({
+            body,
+            secret: 'shared-secret',
+            timestamp,
+          }),
+          [knowledgeCallbackTimestampHeader]: timestamp,
+        },
+        body,
+      }),
+    );
+    const rejectedPayload = await readJson<{ errorCode: string }>(rejected);
+
+    expect(rejected.status).toBe(401);
+    expect(rejectedPayload.errorCode).toBe('SIGNATURE_INVALID');
+    expect(accepted.status).toBe(200);
+  });
+
+  it('returns an idempotent replay for duplicate knowledge platform callbacks', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T10:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-knowledge-callback-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-23T10:12:00.000Z',
+    });
+    const callback = {
+      id: 'callback-conflict-budget-approval',
+      kind: 'ontologyConflictDetected',
+      channelId: 'channel-sales',
+      opportunityId: 'opp-budget-roi',
+      knowledgeBaseRef: 'knowledge-budget-approval',
+      summary: '知识库发现预算委员会定义与当前 ROI 证明材料冲突。',
+      ontologyRefs: ['ontology:budget-approval'],
+      sourceRefs: ['opportunity:opp-budget-roi'],
+      occurredAt: '2026-05-23T10:12:00.000Z',
+    };
+    const requestBody = {
+      actor: 'knowledge-webhook',
+      callback,
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback-replay/commands/knowledge-platform-callback', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-knowledge-callback-replay/commands/knowledge-platform-callback', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean; outboxItems: unknown[] }>(first);
+    const secondPayload = await readJson<{ idempotentReplay?: boolean; outboxItems: unknown[] }>(second);
+    const interactions = await resourceRepository.list(
+      'ws-knowledge-callback-replay',
+      'knowledge_interaction_records',
+    );
+    const receipts = await resourceRepository.list(
+      'ws-knowledge-callback-replay',
+      'backend_resource_mutation_receipts',
+    );
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBeUndefined();
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.outboxItems).toHaveLength(1);
+    expect(interactions.filter((record) => record.id === 'knowledge-interaction-callback-conflict-budget-approval')).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      idempotencyKey:
+        'resource-batch:knowledge-platform-callback:ws-knowledge-callback-replay:callback-conflict-budget-approval',
+      replayCount: 1,
     });
   });
 
@@ -3128,6 +10374,115 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.channelMessages.some((message) => message.id === payload.createdMessages[0].id)).toBe(false);
   });
 
+  it('enforces enterprise RBAC before running agent runtime tasks', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-agent-runtime-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+          {
+            id: 'rb-agent-runtime-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-agent-runtime-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+          {
+            id: 'rb-agent-runtime-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-agent-runtime-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-runtime-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-runtime-rbac': createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T15:05:00.000Z',
+    });
+    const body = {
+      actor: 'AI 讨论主持',
+      channelId: 'channel-sales',
+      kind: 'daily_summary',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/agent-runtime/run', body, {
+        headers: {
+          'x-cognitive-os-actor': 'user-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/agent-runtime/run', body, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ agentRun: { actor: string; requestedBy: string; taskKind: string } }>(
+      allowed,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-runtime-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits operations.manage on operations:agent-runtime:daily_summary.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.agentRun.taskKind).toBe('daily_summary');
+    expect(allowedPayload.agentRun.actor).toBe('AI 讨论主持');
+    expect(allowedPayload.agentRun.requestedBy).toBe('workspace-admin');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
   it('serves identity access context and mints channel admin approval tokens', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
@@ -3164,6 +10519,196 @@ describe('cognitive os backend service', () => {
       expiresAt: '2026-05-21T15:15:00.000Z',
     });
     expect(deniedResponse.status).toBe(403);
+  });
+
+  it('requires enterprise approval permission before minting admin approval tokens', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-admin-token-channel-admin',
+            principalId: 'member-sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-rbac',
+          },
+          {
+            id: 'rb-admin-token-channel-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-admin-token-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:32:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:32:00.000Z',
+    });
+    const tokenBody = {
+      channelId: 'channel-sales',
+      operation: 'channel_idea_candidate_review',
+      userId: 'member-sales-owner',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-admin-token-rbac/approvals/admin-token', tokenBody, {
+        headers: {
+          'x-cognitive-os-actor': 'member-product',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-admin-token-rbac/approvals/admin-token', tokenBody, {
+        headers: {
+          'x-cognitive-os-actor': 'member-sales-owner',
+        },
+      }),
+    );
+
+    expect(denied.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(await readJson<{ token: string }>(allowed)).toMatchObject({
+      token: expect.stringContaining('approval:'),
+    });
+  });
+
+  it('uses request identity as the enterprise admin approval token actor', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-admin-token-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-admin-token-identity',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-admin-token-identity',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-admin-token-identity': createInitialCognitiveOsSnapshot('2026-05-25T20:45:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:45:00.000Z',
+    });
+
+    const mismatched = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-admin-token-identity/approvals/admin-token',
+        {
+          channelId: 'channel-sales',
+          operation: 'project_approve',
+          userId: 'member-sales-owner',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const allowed = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-admin-token-identity/approvals/admin-token',
+        {
+          channelId: 'channel-sales',
+          operation: 'project_approve',
+          userId: 'workspace-admin',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'workspace-admin',
+          },
+        },
+      ),
+    );
+    const allowedPayload = await readJson<{ actorId: string; token: string }>(allowed);
+
+    expect(mismatched.status).toBe(403);
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload).toMatchObject({
+      actorId: 'workspace-admin',
+      token: expect.stringContaining('approval:'),
+    });
+  });
+
+  it('requires enterprise channel read and self identity for identity context reads', async () => {
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-identity-context-member',
+            principalId: 'member-product',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-identity-context-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-identity-context-rbac': createInitialCognitiveOsSnapshot('2026-05-25T20:36:00.000Z'),
+        },
+      }),
+      now: () => '2026-05-25T20:36:00.000Z',
+    });
+
+    const ownContext = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-identity-context-rbac/identity/context?userId=member-product&channelId=channel-sales',
+        undefined,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'member-product',
+          },
+        },
+      ),
+    );
+    const impersonatedContext = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-identity-context-rbac/identity/context?userId=member-sales-owner&channelId=channel-sales',
+        undefined,
+        {
+          headers: {
+            'x-cognitive-os-actor': 'member-product',
+          },
+        },
+      ),
+    );
+
+    expect(ownContext.status).toBe(200);
+    expect(await readJson<{ userId: string }>(ownContext)).toMatchObject({
+      userId: 'member-product',
+    });
+    expect(impersonatedContext.status).toBe(403);
   });
 
   it('serves generated API contracts and post-launch review bundles', async () => {
@@ -3209,6 +10754,8 @@ describe('cognitive os backend service', () => {
         'GET /api/workspaces/:workspaceId/post-launch-reviews/:ideaId',
         'GET /api/workspaces/:workspaceId/resources/agent_traces',
         'GET /api/workspaces/:workspaceId/operations/innovation',
+        'GET /api/workspaces/:workspaceId/metrics',
+        'GET /api/workspaces/:workspaceId/audit/export',
         'POST /api/workspaces/:workspaceId/commands/learning-impact',
         'POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback',
       ]),
@@ -3314,6 +10861,471 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.status).toBe(idea.status);
     expect(legacySnapshot.ideaResearchDossierStatuses[dossier.id]).toBeUndefined();
+  });
+
+  it('enforces enterprise RBAC before completing Idea research', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-research-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-research-rbac',
+          },
+          {
+            id: 'rb-research-owner',
+            principalId: 'idea-owner',
+            principalType: 'user',
+            role: 'idea_owner',
+            scope: {
+              id: idea.id,
+              type: 'idea',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-research-rbac',
+          },
+          {
+            id: 'rb-research-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-research-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-research-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-research-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T13:10:00.000Z',
+    });
+    const body = {
+      actor: '产品负责人',
+      ideaId: idea.id,
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-rbac/commands/idea-research-complete', body, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-rbac/commands/idea-research-complete', body, {
+        headers: {
+          'x-cognitive-os-actor': 'idea-owner',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ auditEvent: { action: string }; snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      allowed,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-research-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.action).toBe('idea_research.completed');
+    expect(allowedPayload.snapshot.ideas.find((item) => item.id === idea.id)?.status).toBe('Needs Experiment');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('persists Agent research artifact acceptance through resource mutation batches when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-resource': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-resource/commands/agent-research-artifact-acceptance', {
+        actor: '产品负责人',
+        artifact,
+        ideaId: idea.id,
+        runId: 'agent-run-research-playbook-task-market',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceIdeas = await resourceRepository.list('ws-agent-artifact-resource', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-resource', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-agent-artifact-resource',
+      'backend_resource_mutation_receipts',
+    );
+    const legacySnapshot = await store.getSnapshot('ws-agent-artifact-resource');
+
+    expect(response.status).toBe(200);
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+          label: expect.stringContaining('市场格局研究'),
+        }),
+      ]),
+    );
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.risks).toEqual(
+      expect.arrayContaining(['风险等级 L1']),
+    );
+    expect(payload.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.accepted',
+      targetId: idea.id,
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-agent-research-artifact-acceptance-${artifact.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceIdeas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+          label: expect.stringContaining('市场格局研究'),
+        }),
+      ]),
+    );
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_research_artifact.accepted');
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      id: `resource-batch-agent-research-artifact-acceptance-${artifact.id}`,
+      status: 'succeeded',
+    });
+    expect(legacySnapshot.ideas.find((item) => item.id === idea.id)?.evidence).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `ev-agent-artifact-${artifact.id}`,
+        }),
+      ]),
+    );
+  });
+
+  it('enforces enterprise RBAC before accepting Agent research artifacts into an Idea', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market-rbac',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-agent-artifact-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-artifact-rbac',
+          },
+          {
+            id: 'rb-agent-artifact-owner',
+            principalId: 'idea-owner',
+            principalType: 'user',
+            role: 'idea_owner',
+            scope: {
+              id: idea.id,
+              type: 'idea',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-artifact-rbac',
+          },
+          {
+            id: 'rb-agent-artifact-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-agent-artifact-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-agent-artifact-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-agent-artifact-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T13:20:00.000Z',
+    });
+    const body = {
+      actor: '产品负责人',
+      artifact,
+      ideaId: idea.id,
+      runId: 'agent-run-research-playbook-task-market',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-rbac/commands/agent-research-artifact-acceptance', body, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-rbac/commands/agent-research-artifact-acceptance', body, {
+        headers: {
+          'x-cognitive-os-actor': 'idea-owner',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ auditEvent: { action: string }; snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> }>(
+      allowed,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      `No role binding permits idea.write on idea:${idea.id}.`,
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.auditEvent.action).toBe('agent_research_artifact.accepted');
+    expect(allowedPayload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: `ev-agent-artifact-${artifact.id}` })]),
+    );
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
+  });
+
+  it('replays Agent research artifact acceptance idempotently without duplicate evidence writes', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-market',
+      confidence: 0.82,
+      evidenceRefs: [`idea:${idea.id}`, 'external-scan-digest:channel-sales'],
+      findings: ['市场格局研究：行业化 ROI 证明材料已形成可复核的结构化结论。'],
+      nextActions: ['人工复核调研结论与证据引用。'],
+      playbookId: 'business-feasibility-deep-dive',
+      riskSignals: ['风险等级 L1'],
+      skillId: 'market-landscape-research',
+      summary: '已完成市场格局研究，形成可复核的商业机会判断。',
+      taskId: 'research-task-market',
+      title: '市场格局研究：行业化 ROI 证明材料',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-replay': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:22:00.000Z',
+    });
+    const requestBody = {
+      actor: '产品负责人',
+      artifact,
+      ideaId: idea.id,
+      runId: 'agent-run-research-playbook-task-market',
+    };
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-replay/commands/agent-research-artifact-acceptance', requestBody),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-replay/commands/agent-research-artifact-acceptance', requestBody),
+    );
+    const firstPayload = await readJson<{ idempotentReplay?: boolean }>(first);
+    const secondPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { idempotencyKey?: string; replayCount?: number; status?: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(second);
+    const resourceIdeas = await resourceRepository.list('ws-agent-artifact-replay', 'ideas');
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-replay', 'audit_events');
+    const resourceMutationReceipts = await resourceRepository.list(
+      'ws-agent-artifact-replay',
+      'backend_resource_mutation_receipts',
+    );
+    const evidenceId = `ev-agent-artifact-${artifact.id}`;
+    const savedIdea = resourceIdeas.find((item) => item.id === idea.id);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(firstPayload.idempotentReplay).toBe(false);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.receipt).toMatchObject({
+      idempotencyKey: `resource-batch:agent-research-artifact-acceptance:ws-agent-artifact-replay:${idea.id}:${artifact.id}`,
+      replayCount: 1,
+      status: 'succeeded',
+    });
+    expect(savedIdea?.evidence.filter((evidence) => evidence.id === evidenceId)).toHaveLength(1);
+    expect(secondPayload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: evidenceId })]),
+    );
+    expect(resourceAuditEvents.filter((event) => event.action === 'agent_research_artifact.accepted')).toHaveLength(1);
+    expect(resourceMutationReceipts[0]).toMatchObject({
+      idempotencyKey: `resource-batch:agent-research-artifact-acceptance:ws-agent-artifact-replay:${idea.id}:${artifact.id}`,
+      replayCount: 1,
+    });
+  });
+
+  it('blocks low-quality Agent research artifact acceptance at the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const artifact: AgentRuntimeResearchArtifact = {
+      id: 'research-artifact-thin',
+      confidence: 0.55,
+      evidenceRefs: [],
+      findings: ['客户可能需要新的 ROI 证明材料。'],
+      nextActions: [],
+      riskSignals: [],
+      summary: '结论仍然偏薄，需要补充证据。',
+      title: '薄弱调研结论',
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-agent-artifact-quality-gate': snapshot,
+      },
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-24T09:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-agent-artifact-quality-gate', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-24T09:24:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-agent-artifact-quality-gate/commands/agent-research-artifact-acceptance', {
+        actor: '产品负责人',
+        artifact,
+        ideaId: idea.id,
+        runId: 'agent-run-thin',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; summary: string; targetId: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceAuditEvents = await resourceRepository.list('ws-agent-artifact-quality-gate', 'audit_events');
+    const evidenceId = `ev-agent-artifact-${artifact.id}`;
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'agent_research_artifact.acceptance_blocked',
+      targetId: idea.id,
+    });
+    expect(payload.auditEvent.summary).toContain('需要补证');
+    expect(payload.snapshot.ideas.find((item) => item.id === idea.id)?.evidence).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: evidenceId })]),
+    );
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('agent_research_artifact.acceptance_blocked');
   });
 
   it('syncs completed work order learning through a backend command endpoint', async () => {
@@ -3464,6 +11476,162 @@ describe('cognitive os backend service', () => {
     expect(legacySnapshot.auditEvents.some((event) => event.id === payload.auditEvent.id)).toBe(false);
   });
 
+  it('enforces enterprise RBAC before production work order transitions and learning sync', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const readyWorkOrder = buildProductionWorkOrders(buildProductionPipeline(projectPackage)).find(
+      (item) => item.status === 'ready',
+    );
+
+    expect(readyWorkOrder).toBeDefined();
+
+    const runningWorkOrder = transitionProductionWorkOrder(readyWorkOrder!, 'start', 'ai-worker').item;
+    const completedWorkOrder = transitionProductionWorkOrder(runningWorkOrder, 'complete', 'ai-worker').item;
+    const learningEntry = buildWorkOrderLearningEntries([completedWorkOrder])[0];
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-production-member-work-order',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-rbac',
+          },
+          {
+            id: 'rb-production-admin-work-order',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-work-order-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-work-order-rbac',
+          },
+          {
+            id: 'rb-production-member-learning',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: idea.sourceChannelId,
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-learning-sync-rbac',
+          },
+          {
+            id: 'rb-production-admin-learning',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-learning-sync-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-learning-sync-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-work-order-rbac': {
+            ...snapshot,
+            projectStatuses: {
+              [idea.id]: 'approved',
+            },
+          },
+          'ws-learning-sync-rbac': {
+            ...snapshot,
+            projectStatuses: {
+              [idea.id]: 'approved',
+            },
+            workOrderOverrides: {
+              [completedWorkOrder.id]: completedWorkOrder,
+            },
+          },
+        },
+      }),
+      now: () => '2026-05-25T13:20:00.000Z',
+    });
+    const transitionBody = {
+      actor: 'ai-worker',
+      ideaId: idea.id,
+      transition: 'start',
+      workOrderId: readyWorkOrder!.id,
+    };
+    const learningBody = {
+      actor: 'knowledge-admin',
+      ideaId: idea.id,
+      learningEntryId: learningEntry.id,
+    };
+
+    const deniedTransition = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-order-rbac/commands/work-order-transition', transitionBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-sync-rbac/commands/learning-sync', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedTransition = await service.handle(
+      jsonRequest('/api/workspaces/ws-work-order-rbac/commands/work-order-transition', transitionBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-learning-sync-rbac/commands/learning-sync', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedTransitionPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedTransition);
+    const deniedLearningPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedLearning);
+    const allowedTransitionPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(
+      allowedTransition,
+    );
+    const allowedLearningPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(
+      allowedLearning,
+    );
+
+    expect(deniedTransition.status).toBe(403);
+    expect(deniedTransitionPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(deniedLearning.status).toBe(403);
+    expect(deniedLearningPayload.authorizationDecision.reason).toBe(
+      `No role binding permits knowledge.sync on knowledge_interaction:learning-sync:${learningEntry.id}.`,
+    );
+    expect(allowedTransition.status).toBe(200);
+    expect(allowedTransitionPayload.auditEvent.action).toBe('work_order.started');
+    expect(allowedTransitionPayload.auditEvent.actor).toBe('workspace-admin');
+    expect(allowedLearning.status).toBe(200);
+    expect(allowedLearningPayload.auditEvent.action).toBe('learning.synced');
+    expect(allowedLearningPayload.auditEvent.actor).toBe('workspace-admin');
+  });
+
   it('applies learning impact through backend command resources when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
@@ -3524,5 +11692,229 @@ describe('cognitive os backend service', () => {
     expect(payload.receipt).toMatchObject({ status: 'succeeded' });
     expect(resourceIdeas.find((item) => item.id === idea.id)?.status).toBe('Completed');
     expect(resourceSignals.some((signal) => signal.sourceRef.id.startsWith('learning-loop-'))).toBe(true);
+  });
+
+  it('queues review knowledge intake sync through backend command resources when configured', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const preparedSnapshot = {
+      ...snapshot,
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-review-intake-resource': preparedSnapshot,
+      },
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-review-intake-resource', preparedSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T14:40:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-intake-resource/commands/review-knowledge-intake-sync', {
+        actor: 'review-admin',
+        ideaId: idea.id,
+        targetSystem: 'generic',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string };
+      outboxItems: Array<{ kind: string; sourceType: string }>;
+      receipt: { status: string };
+    }>(response);
+    const resourceInteractions = await resourceRepository.list(
+      'ws-review-intake-resource',
+      'knowledge_interaction_records',
+    );
+    const resourceOutboxItems = await resourceRepository.list('ws-review-intake-resource', 'workflow_outbox_items');
+
+    expect(response.status).toBe(200);
+    expect(payload.auditEvent.action).toBe('review_knowledge_intake.sync_requested');
+    expect(payload.outboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceType: 'KnowledgeInteractionRecord',
+    });
+    expect(payload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(resourceInteractions[0]).toMatchObject({
+      direction: 'cognitive_os_to_knowledge',
+      knowledgeBaseRef: 'Knowledge OS',
+      status: 'proposed',
+    });
+    expect(resourceOutboxItems[0]).toMatchObject({
+      kind: 'knowledge_sync',
+      sourceType: 'KnowledgeInteractionRecord',
+    });
+  });
+
+  it('enforces enterprise RBAC before applying review learning impact and knowledge intake sync', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const pipeline = buildProductionPipeline(projectPackage);
+    const completedWorkOrders = buildProductionWorkOrders(pipeline)
+      .filter((workOrder) => workOrder.status === 'ready')
+      .map((workOrder) => {
+        const running = transitionProductionWorkOrder(workOrder, 'start', 'ai-worker').item;
+
+        return transitionProductionWorkOrder(running, 'complete', 'ai-worker').item;
+      });
+    const syncedLearningEntries = buildWorkOrderLearningEntries(completedWorkOrders).map((entry) => ({
+      ...entry,
+      syncStatus: 'synced' as const,
+      syncedAt: '2026-05-25T14:00:00.000Z',
+    }));
+    const preparedSnapshot = {
+      ...snapshot,
+      learningEntryOverrides: Object.fromEntries(syncedLearningEntries.map((entry) => [entry.id, entry])),
+      projectStatuses: {
+        ...snapshot.projectStatuses,
+        [idea.id]: 'approved' as const,
+      },
+      workOrderOverrides: Object.fromEntries(completedWorkOrders.map((workOrder) => [workOrder.id, workOrder])),
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-review-member',
+            principalId: 'channel-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-review-rbac',
+          },
+          {
+            id: 'rb-review-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-review-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-review-rbac',
+          },
+          {
+            id: 'rb-review-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-review-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-review-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-review-rbac': preparedSnapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:40:00.000Z',
+    });
+    const learningBody = {
+      actor: 'review-admin',
+      ideaId: idea.id,
+      targetSystem: 'generic',
+    };
+    const knowledgeBody = {
+      actor: 'review-admin',
+      ideaId: idea.id,
+      targetSystem: 'generic',
+    };
+
+    const deniedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-rbac/commands/learning-impact', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const deniedKnowledge = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-rbac/commands/review-knowledge-intake-sync', knowledgeBody, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-member',
+        },
+      }),
+    );
+    const allowedLearning = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-rbac/commands/learning-impact', learningBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const allowedKnowledge = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-rbac/commands/review-knowledge-intake-sync', knowledgeBody, {
+        headers: {
+          'x-cognitive-os-actor': 'workspace-admin',
+        },
+      }),
+    );
+    const deniedLearningPayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedLearning);
+    const deniedKnowledgePayload = await readJson<{ authorizationDecision: { reason: string } }>(deniedKnowledge);
+    const allowedLearningPayload = await readJson<{ auditEvent: { action: string; actor: string } }>(allowedLearning);
+    const allowedKnowledgePayload = await readJson<{ auditEvent: { action: string; actor: string } }>(allowedKnowledge);
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-review-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(deniedLearning.status).toBe(403);
+    expect(deniedLearningPayload.authorizationDecision.reason).toBe(
+      `No role binding permits project_package.write on project_package:${projectPackage.packageId}.`,
+    );
+    expect(deniedKnowledge.status).toBe(403);
+    expect(deniedKnowledgePayload.authorizationDecision.reason).toBe(
+      `No role binding permits knowledge.sync on knowledge_interaction:review-knowledge-intake:${idea.id}.`,
+    );
+    expect(allowedLearning.status).toBe(200);
+    expect(allowedLearningPayload.auditEvent.action).toBe('learning.impact_applied');
+    expect(allowedLearningPayload.auditEvent.actor).toBe('workspace-admin');
+    expect(allowedKnowledge.status).toBe(200);
+    expect(allowedKnowledgePayload.auditEvent.action).toBe('review_knowledge_intake.sync_requested');
+    expect(allowedKnowledgePayload.auditEvent.actor).toBe('workspace-admin');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
   });
 });

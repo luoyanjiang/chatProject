@@ -12,8 +12,13 @@ import {
 } from '../src/domain/backendResourceMutations';
 import type { CognitiveOsSnapshot } from '../src/domain/mockApi';
 import type {
+  ActionItem,
+  AgentRuntimeResearchArtifact,
+  AgentRuntimeRun,
+  AuditEvent,
   BackendWorkerCycleRun,
   BackendWorkerWorkspaceResult,
+  ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
 } from '../src/domain/types';
@@ -27,6 +32,10 @@ import {
   transitionProductionWorkOrder,
 } from '../src/domain/selectors';
 import { runGenericProjectManagementAdapter, type GenericProjectManagementAdapterConfig } from './connectors/genericProjectManagementAdapter';
+import {
+  runJiraProjectManagementAdapter,
+  type JiraProjectManagementAdapterConfig,
+} from './connectors/jiraProjectManagementAdapter';
 import { runPlaneProjectManagementAdapter, type PlaneProjectManagementAdapterConfig } from './connectors/planeProjectManagementAdapter';
 import {
   applyConnectorJobResultToSnapshot,
@@ -44,6 +53,7 @@ export interface CognitiveOsBackendWorkerCycleOptions {
   store: WorkspaceStore;
   resourceRepository?: CognitiveOsResourceRepository;
   genericConnector?: Omit<GenericProjectManagementAdapterConfig, 'now'>;
+  jiraConnector?: Omit<JiraProjectManagementAdapterConfig, 'now'>;
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   now?: () => string;
   triggeredBy?: string;
@@ -67,6 +77,138 @@ const hasDueWorkflowOutboxItems = (items: WorkflowOutboxItem[], now: string) =>
   items.some((item) => item.status === 'queued' || isRetryableWorkflowOutboxFailureDue(item, now));
 
 const projectManagementTargetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
+
+const payloadString = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+const payloadStringArray = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
+
+const boundedConfidence = (sourceRefs: string[], acceptanceCriteria: string[]) =>
+  Math.min(0.92, Math.max(0.48, 0.56 + sourceRefs.length * 0.035 + acceptanceCriteria.length * 0.025));
+
+const buildResearchPlaybookTaskArtifact = ({
+  now,
+  outboxItem,
+  researchTaskId,
+}: {
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  researchTaskId: string;
+}): AgentRuntimeResearchArtifact => {
+  const sourceRefs = uniqueStrings(payloadStringArray(outboxItem.payload.sourceRefs));
+  const acceptanceCriteria = payloadStringArray(outboxItem.payload.acceptanceCriteria);
+  const sourceRoutes = Array.isArray(outboxItem.payload.sourceRoutes) ? outboxItem.payload.sourceRoutes : [];
+  const playbookId = payloadString(outboxItem.payload.playbookId);
+  const skillId = payloadString(outboxItem.payload.skillId);
+  const skillName = payloadString(outboxItem.payload.skillName) ?? skillId ?? 'Playbook 调研任务';
+  const title = payloadString(outboxItem.payload.actionTitle)?.replace(/^执行调研任务：/, '') ?? skillName;
+  const riskLevel = payloadString(outboxItem.payload.riskLevel) ?? 'L1';
+  const requiresHumanApproval = outboxItem.payload.requiresHumanApproval === true;
+
+  return {
+    id: `research-artifact-${compactId(researchTaskId)}-${compactId(now)}`,
+    taskId: researchTaskId,
+    playbookId,
+    skillId,
+    title,
+    summary: `已完成${title}，整合 ${sourceRefs.length} 个来源引用与 ${acceptanceCriteria.length} 条验收标准。`,
+    findings: [
+      `${title}已形成可复核的结构化结论。`,
+      sourceRefs.length > 0
+        ? `证据覆盖：${sourceRefs.slice(0, 4).join('、')}${sourceRefs.length > 4 ? ' 等' : ''}。`
+        : '证据覆盖仍需补充来源引用。',
+      acceptanceCriteria.length > 0
+        ? `验收标准：${acceptanceCriteria.slice(0, 3).join('、')}。`
+        : '验收标准待频道管理员补充。',
+    ],
+    evidenceRefs: sourceRefs,
+    riskSignals: [
+      `风险等级 ${riskLevel}`,
+      requiresHumanApproval ? '该调研任务需要人工审批后继续推进。' : '该调研任务为低风险自动执行，仍建议抽样复核。',
+      sourceRoutes.length === 0 ? '尚未配置来源路由。' : `来源路由 ${sourceRoutes.length} 条。`,
+    ],
+    nextActions: [
+      '人工复核调研结论与证据引用。',
+      requiresHumanApproval ? '完成审批后再进入立项包判断。' : '如无异议，可合并到 Idea 可行性评估。',
+    ],
+    confidence: Number(boundedConfidence(sourceRefs, acceptanceCriteria).toFixed(2)),
+  };
+};
+
+const completeResearchPlaybookTaskAction = ({
+  action,
+  now,
+  outboxItem,
+  triggeredBy,
+}: {
+  action: ActionItem;
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  triggeredBy: string;
+}): { action: ActionItem; auditEvent: AuditEvent } => {
+  const researchTaskId = payloadString(outboxItem.payload.researchTaskId) ?? action.origin?.researchTaskId ?? action.id;
+  const skillName = payloadString(outboxItem.payload.skillName) ?? action.origin?.skillId ?? 'Playbook 调研任务';
+  const completedAction: ActionItem = {
+    ...action,
+    status: 'Completed',
+  };
+
+  return {
+    action: completedAction,
+    auditEvent: {
+      id: `audit-research-playbook-task-action-completed-${compactId(action.id)}-${compactId(now)}`,
+      action: 'research_playbook_task.action_completed',
+      actor: triggeredBy,
+      createdAt: now,
+      summary: `${triggeredBy} 完成 Playbook 调研任务：${skillName}（${researchTaskId}）`,
+      targetId: action.id,
+      targetType: 'ActionItem',
+    },
+  };
+};
+
+const buildResearchPlaybookTaskAgentRuntimeRun = ({
+  now,
+  outboxItem,
+  triggeredBy,
+}: {
+  now: string;
+  outboxItem: WorkflowOutboxItem;
+  triggeredBy: string;
+}): AgentRuntimeRun | undefined => {
+  const researchTaskId = payloadString(outboxItem.payload.researchTaskId);
+
+  if (outboxItem.sourceType !== 'ActionItem' || !researchTaskId) {
+    return undefined;
+  }
+
+  const sourceRefs = payloadStringArray(outboxItem.payload.sourceRefs);
+  const outputRefs = payloadStringArray(outboxItem.payload.outputRefs);
+  const riskLevel = payloadString(outboxItem.payload.riskLevel);
+  const artifact = buildResearchPlaybookTaskArtifact({ now, outboxItem, researchTaskId });
+
+  return {
+    id: `agent-run-research-playbook-task-${compactId(researchTaskId)}-${compactId(now)}`,
+    taskKind: 'idea_research',
+    actor: payloadString(outboxItem.payload.agentRole) ?? triggeredBy,
+    status: 'succeeded',
+    startedAt: now,
+    completedAt: now,
+    channelId: payloadString(outboxItem.payload.channelId),
+    ideaId: payloadString(outboxItem.payload.ideaId),
+    inputRefs: uniqueStrings([...sourceRefs, `research-task:${researchTaskId}`]),
+    outputRefs: outputRefs.length > 0 ? outputRefs : [`research-output:${researchTaskId}`],
+    outputSummary: artifact.summary,
+    researchArtifacts: [artifact],
+    riskLevel:
+      riskLevel === 'L0' || riskLevel === 'L1' || riskLevel === 'L2' || riskLevel === 'L3' || riskLevel === 'L4'
+        ? riskLevel
+        : 'L1',
+    approvalStatus: outboxItem.payload.requiresHumanApproval === true ? 'pending' : 'not_required',
+  };
+};
 
 const isProjectManagementTargetSystem = (value: unknown): value is ProjectManagementTargetSystem =>
   typeof value === 'string' && projectManagementTargetSystems.includes(value as ProjectManagementTargetSystem);
@@ -157,6 +299,8 @@ const applyAgentRunOutboxSideEffects = ({
 }): CognitiveOsSnapshot => {
   let workOrderOverrides = snapshot.workOrderOverrides;
   let auditEvents = snapshot.auditEvents;
+  let agentRuntimeRuns = snapshot.agentRuntimeRuns;
+  let actions = snapshot.actions;
 
   for (const itemResult of outboxResult.run.itemResults) {
     if (itemResult.kind !== 'agent_run' || itemResult.status !== 'succeeded') {
@@ -164,6 +308,39 @@ const applyAgentRunOutboxSideEffects = ({
     }
 
     const outboxItem = outboxResult.items.find((item) => item.id === itemResult.outboxItemId);
+    const researchRun = outboxItem
+      ? buildResearchPlaybookTaskAgentRuntimeRun({
+          now,
+          outboxItem,
+          triggeredBy,
+        })
+      : undefined;
+
+    if (researchRun && outboxItem) {
+      const action = actions.find((item) => item.id === outboxItem?.sourceId);
+      if (action) {
+        const completed = completeResearchPlaybookTaskAction({
+          action,
+          now,
+          outboxItem,
+          triggeredBy,
+        });
+        actions = [
+          completed.action,
+          ...actions.filter((item) => item.id !== completed.action.id),
+        ];
+        auditEvents = [
+          completed.auditEvent,
+          ...auditEvents.filter((event) => event.id !== completed.auditEvent.id),
+        ].slice(0, 50);
+      }
+      agentRuntimeRuns = [
+        researchRun,
+        ...agentRuntimeRuns.filter((run) => run.id !== researchRun.id),
+      ].slice(0, 100);
+      continue;
+    }
+
     const workOrderId = typeof outboxItem?.payload.workOrderId === 'string' ? outboxItem.payload.workOrderId : undefined;
     const workOrder = workOrderId ? workOrderOverrides[workOrderId] : undefined;
 
@@ -190,10 +367,14 @@ const applyAgentRunOutboxSideEffects = ({
     auditEvents = [auditEvent, ...auditEvents.filter((event) => event.id !== auditEvent.id)].slice(0, 50);
   }
 
-  return workOrderOverrides === snapshot.workOrderOverrides
+  return workOrderOverrides === snapshot.workOrderOverrides &&
+    agentRuntimeRuns === snapshot.agentRuntimeRuns &&
+    actions === snapshot.actions
     ? snapshot
     : {
         ...snapshot,
+        actions,
+        agentRuntimeRuns,
         auditEvents,
         workOrderOverrides,
       };
@@ -203,6 +384,7 @@ const runProjectManagementConnectorRequest = (
   request: ProjectManagementConnectorRequest,
   options: CognitiveOsBackendWorkerCycleOptions,
   now: string,
+  resumeReceipt?: ProjectManagementConnectorReceipt,
 ) => {
   if (request.targetSystem === 'generic') {
     return runGenericProjectManagementAdapter(request, {
@@ -218,8 +400,24 @@ const runProjectManagementConnectorRequest = (
     });
   }
 
+  if (request.targetSystem === 'jira') {
+    return runJiraProjectManagementAdapter(request, {
+      ...options.jiraConnector,
+      now: () => now,
+      resumeReceipt,
+    });
+  }
+
   return undefined;
 };
+
+const traceWorkerConnectorReceipt = (
+  receipt: ProjectManagementConnectorReceipt,
+  triggeredBy: string,
+): ProjectManagementConnectorReceipt => ({
+  ...receipt,
+  requestedBy: triggeredBy,
+});
 
 const loadWorkerSnapshot = async ({
   resourceRepository,
@@ -245,6 +443,7 @@ const loadWorkerSnapshot = async ({
     connectorRequests,
     ideas,
     knowledgeCandidates,
+    productionWorkOrders,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
     backendWorkerCycles,
@@ -261,6 +460,7 @@ const loadWorkerSnapshot = async ({
     resourceRepository.list(workspaceId, 'connector_requests'),
     resourceRepository.list(workspaceId, 'ideas'),
     resourceRepository.list(workspaceId, 'knowledge_candidates'),
+    resourceRepository.list(workspaceId, 'production_work_orders'),
     resourceRepository.list(workspaceId, 'workflow_outbox_items'),
     resourceRepository.list(workspaceId, 'workflow_outbox_worker_runs'),
     resourceRepository.list(workspaceId, 'backend_worker_cycles'),
@@ -281,9 +481,11 @@ const loadWorkerSnapshot = async ({
     backendResourceMutationReceipts,
     workerOperations: {
       agentRuntimeRuns,
+      auditEvents,
       backendResourceMutationReceipts,
       backendWorkerCycles,
       connectorJobs,
+      productionWorkOrders,
       workflowOutboxItems,
       workflowOutboxWorkerRuns,
     },
@@ -339,6 +541,12 @@ const buildWorkerResourceMutationSteps = (
   ),
   ...snapshot.workflowOutboxWorkerRuns.map((run) =>
     createWorkerUpsertStep(`upsert-workflow-outbox-worker-run-${run.id}`, 'workflow_outbox_worker_runs', run, run.id),
+  ),
+  ...snapshot.agentRuntimeRuns.map((run) =>
+    createWorkerUpsertStep(`upsert-agent-runtime-run-${run.id}`, 'agent_runtime_runs', run, run.id),
+  ),
+  ...snapshot.actions.map((action) =>
+    createWorkerUpsertStep(`upsert-action-${action.id}`, 'actions', action, action.id),
   ),
   ...Object.values(snapshot.connectorRequests).map((request) =>
     createWorkerUpsertStep(`upsert-connector-request-${request.id}`, 'connector_requests', request, request.id),
@@ -447,18 +655,20 @@ export async function runCognitiveOsBackendWorkerCycle(
         },
         options,
         now,
+        runnableJob.receipt,
       );
 
       if (!receipt) {
         continue;
       }
 
+      const tracedReceipt = traceWorkerConnectorReceipt(receipt, triggeredBy);
       const connectorResult = applyConnectorJobResultToSnapshot({
         actor: triggeredBy,
         job: runnableJob,
         jobKey,
         now,
-        receipt,
+        receipt: tracedReceipt,
         snapshot,
       });
 

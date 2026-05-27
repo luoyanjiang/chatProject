@@ -66,4 +66,42 @@ describe('external scanner operations overview', () => {
     expect(overview.healthySourceCount).toBe(0);
     expect(overview.recommendedActions[0]).toBe('所有启用信息源都缺少健康扫描结果，需要检查 External Scanner Service 是否运行。');
   });
+
+  it('surfaces compliance gate counts for blocked and legal-review sources', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const overview = buildExternalScannerOperationsOverview({
+      jobs: [],
+      now: '2026-05-21T13:00:00.000Z',
+      runs: snapshot.externalInformationScanRuns,
+      sources: [
+        ...snapshot.externalInformationSources,
+        {
+          ...snapshot.externalInformationSources[0],
+          id: 'source-legal-review',
+          name: '需要法务复核的信息源',
+          robotsStatus: 'unknown',
+          sourcePolicyGate: 'requires_legal_review',
+          sourcePolicyReason: '公开来源但存在个人信息风险',
+        },
+        {
+          ...snapshot.externalInformationSources[0],
+          id: 'source-blocked',
+          name: '禁止抓取的信息源',
+          robotsStatus: 'disallowed',
+          sourcePolicyGate: 'blocked',
+          sourcePolicyReason: 'robots disallowed',
+        },
+      ],
+    });
+
+    expect(overview.health).toBe('attention');
+    expect(overview.legalReviewSourceCount).toBe(1);
+    expect(overview.blockedSourceCount).toBe(1);
+    expect(overview.recommendedActions).toEqual(
+      expect.arrayContaining([
+        '处理 1 个 blocked 信息源，确认授权、robots 和内容许可后再启用扫描。',
+        '推进 1 个需要法务复核的信息源，复核前只允许 metadata-only 处理。',
+      ]),
+    );
+  });
 });

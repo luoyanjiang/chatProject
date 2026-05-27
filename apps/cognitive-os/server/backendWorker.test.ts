@@ -9,13 +9,16 @@ import {
   buildProjectManagementConnectorRequest,
   buildProductionPipeline,
   buildProductionWorkOrders,
+  buildIdeaResearchDossier,
 } from '../src/domain/selectors';
+import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
 import {
   createActionApprovalOutboxItem,
   createAgentRunOutboxItem,
   createProjectHandoffOutboxItem,
   transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
+import { applyResearchPlaybookTaskActionQueue } from '../src/domain/workflowCommands';
 import {
   MemoryResourceDatabaseAdapter,
   SnapshotSeededResourceDatabaseRepository,
@@ -331,6 +334,7 @@ describe('backend automation worker', () => {
       status: 'succeeded',
       receipt: {
         externalProjectId: 'worker-remote-project',
+        requestedBy: 'automation-worker',
       },
     });
     expect(connectorSnapshot.connectorJobs['idea-roi:generic:future']).toMatchObject({
@@ -482,6 +486,205 @@ describe('backend automation worker', () => {
     });
   });
 
+  it('processes due Jira connector jobs in backend worker cycles', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-25T10:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T09:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const jiraCalls: Array<{ url: string; body?: unknown }> = [];
+    let createdIndex = 0;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-worker': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': job,
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          const url = String(input);
+          jiraCalls.push({
+            url,
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+          });
+
+          if (url.includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-jira-worker');
+
+    expect(result).toMatchObject({
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(jiraCalls.map((item) => item.url)).toContain(
+      'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
+    );
+    expect(jiraCalls.some((item) => item.url === 'https://acme.atlassian.net/rest/api/3/issue')).toBe(true);
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(reloaded.handoffStatuses['idea-roi:jira']).toBe('sent');
+    expect(reloaded.ideas.find((item) => item.id === 'idea-roi')).toMatchObject({
+      status: 'In Production',
+    });
+  });
+
+  it('resumes failed Jira connector jobs from partial receipts in backend worker cycles', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-25T10:30:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T09:30:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const projectPackage = {
+      ...buildProjectInitiationPackage(idea),
+      status: 'approved' as const,
+    };
+    const handoff = buildProjectHandoffPayload(projectPackage, buildProductionPipeline(projectPackage));
+    const request = buildProjectManagementConnectorRequest(buildProjectManagementAdapterPayload(handoff, 'jira'));
+    const job = buildProjectManagementConnectorJob(request);
+    const existingItem = request.body.items[0];
+    const partialReceipt = {
+      adapterPayloadId: request.adapterPayloadId,
+      attempt: 1,
+      externalDocumentIds: request.body.documents.map((document) => ({
+        externalId: `COPS-1:description:${document.externalKey}`,
+        externalKey: document.externalKey,
+      })),
+      externalItemIds: [
+        {
+          externalId: 'COPS-2',
+          externalKey: existingItem.externalKey,
+        },
+      ],
+      externalProjectId: 'COPS-1',
+      id: `receipt-${request.id}`,
+      idempotencyKey: request.idempotencyKey,
+      requestId: request.id,
+      status: 'failed' as const,
+      submittedAt: '2026-05-25T10:25:00.000Z',
+      targetSystem: 'jira' as const,
+    };
+    const jiraCalls: Array<{ body?: { fields?: { summary?: string } }; url: string }> = [];
+    let createdIndex = 20;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-jira-worker-resume': {
+          ...snapshot,
+          connectorJobs: {
+            'idea-roi:jira': {
+              ...job,
+              attempt: 1,
+              nextRunAt: '2026-05-25T10:29:00.000Z',
+              receipt: partialReceipt,
+              retryable: true,
+              status: 'failed',
+            },
+          },
+          connectorRequests: {
+            'idea-roi:jira': request,
+          },
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      jiraConnector: {
+        apiToken: 'jira-token',
+        authMode: 'api_token',
+        baseUrl: 'https://acme.atlassian.net',
+        deploymentKind: 'cloud',
+        email: 'ops@example.com',
+        fetchFn: async (input, init) => {
+          jiraCalls.push({
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            url: String(input),
+          });
+
+          if (String(input).includes('/createmeta')) {
+            return new Response(JSON.stringify({ projects: [{ key: 'COPS' }] }), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+
+          createdIndex += 1;
+
+          return new Response(JSON.stringify({ id: `jira-${createdIndex}`, key: `COPS-${createdIndex}` }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+        projectKey: 'COPS',
+      },
+      now: () => now,
+      triggeredBy: 'automation-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-jira-worker-resume');
+    const issueCreateCalls = jiraCalls.filter((call) => call.url.endsWith('/issue'));
+
+    expect(result).toMatchObject({
+      connectorProcessedCount: 1,
+      connectorSucceededCount: 1,
+    });
+    expect(reloaded.connectorJobs['idea-roi:jira']).toMatchObject({
+      status: 'succeeded',
+      receipt: {
+        externalItemIds: expect.arrayContaining([
+          {
+            externalId: 'COPS-2',
+            externalKey: existingItem.externalKey,
+          },
+        ]),
+        externalProjectId: 'COPS-1',
+      },
+    });
+    expect(issueCreateCalls).toHaveLength(request.body.items.length - 1);
+    expect(issueCreateCalls.map((call) => call.body?.fields?.summary)).not.toContain(existingItem.title);
+  });
+
   it('applies agent runtime side effects for successful agent_run outbox items', async () => {
     const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
     const now = '2026-05-21T16:30:00.000Z';
@@ -538,6 +741,86 @@ describe('backend automation worker', () => {
       action: 'work_order.completed',
       actor: 'agent-runtime-worker',
       targetId: startedWorkOrder.id,
+    });
+  });
+
+  it('materializes agent runtime runs for successful research playbook task outbox items', async () => {
+    const { runCognitiveOsBackendWorkerCycle } = await import('./backendWorker');
+    const now = '2026-05-24T09:00:00.000Z';
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0];
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 研究员',
+      idea,
+      now: '2026-05-24T08:40:00.000Z',
+      task,
+    });
+    const action = queued.patch.actions.find((item) => item.id === `action-${task.id}`)!;
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-task-agent-run': {
+          ...snapshot,
+          actions: [action, ...snapshot.actions],
+          workflowOutboxItems: queued.outboxItems,
+        },
+      },
+      now: () => now,
+    });
+
+    const result = await runCognitiveOsBackendWorkerCycle({
+      store,
+      now: () => now,
+      triggeredBy: 'agent-runtime-worker',
+    });
+    const reloaded = await store.getSnapshot('ws-research-task-agent-run');
+
+    expect(result.outboxProcessedCount).toBe(1);
+    expect(reloaded.workflowOutboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceId: action.id,
+      sourceType: 'ActionItem',
+      status: 'succeeded',
+    });
+    expect(reloaded.agentRuntimeRuns[0]).toMatchObject({
+      actor: 'AI 研究员',
+      ideaId: idea.id,
+      inputRefs: expect.arrayContaining([
+        `idea:${idea.id}`,
+        `idea-research-dossier:${dossier.id}`,
+        `research-task:${task.id}`,
+        'research-playbook:business-feasibility-deep-dive',
+      ]),
+      outputRefs: task.outputRefs,
+      status: 'succeeded',
+      taskKind: 'idea_research',
+    });
+    expect(reloaded.agentRuntimeRuns[0].id).toContain(`agent-run-research-playbook-task-${task.id}`);
+    expect(reloaded.agentRuntimeRuns[0]).toMatchObject({
+      outputSummary: expect.stringContaining(task.title),
+      researchArtifacts: [
+        expect.objectContaining({
+          confidence: expect.any(Number),
+          evidenceRefs: expect.arrayContaining([`idea:${idea.id}`]),
+          findings: expect.arrayContaining([expect.stringContaining(task.title)]),
+          nextActions: expect.arrayContaining([expect.stringContaining('人工')]),
+          playbookId: 'business-feasibility-deep-dive',
+          skillId: task.skillId,
+          taskId: task.id,
+          title: task.title,
+        }),
+      ],
+    });
+    expect(reloaded.actions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Completed',
+    });
+    expect(reloaded.auditEvents[0]).toMatchObject({
+      action: 'research_playbook_task.action_completed',
+      actor: 'agent-runtime-worker',
+      targetId: action.id,
+      targetType: 'ActionItem',
     });
   });
 });

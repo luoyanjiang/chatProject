@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "external-scanner.blocked-source-audit.v1",
+  "id": "external-scanner-blocked-source-source-paid-report-2026-05-25T10-00-01-000Z",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "sourceId": "source-paid-report",
+  "channelId": "channel-sales",
+  "action": "external_scanner.source_blocked",
+  "actor": "external-scanner-service",
+  "decisionId": "external-scanner-preflight-source-paid-report-2026-05-25T10-00-00-000Z",
+  "reason": "robots disallowed and paid content",
+  "riskFlags": ["paid_content"],
+  "permissionScope": "channel:channel-sales",
+  "createdAt": "2026-05-25T10:00:01.000Z",
+  "idempotencyKey": "external-scanner-blocked-source:tenant-acme:ws-1:source-paid-report:2026-05-25"
+}

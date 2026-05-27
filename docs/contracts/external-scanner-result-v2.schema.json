@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cognitive-os.local/contracts/external-scanner-result-v2.schema.json",
+  "title": "External Scanner Result Packet V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "tenantId",
+    "workspaceId",
+    "externalRunId",
+    "sourceId",
+    "channelId",
+    "status",
+    "fetchedAt",
+    "idempotencyKey",
+    "sourcePolicy",
+    "legalBasis",
+    "robotsStatus",
+    "contentLicense",
+    "dedupeHashes",
+    "signals",
+    "digest",
+    "rawContentRefs",
+    "riskFlags"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "external-scanner.result.v2" },
+    "tenantId": { "type": "string", "minLength": 1 },
+    "workspaceId": { "type": "string", "minLength": 1 },
+    "jobId": { "type": "string", "minLength": 1 },
+    "externalRunId": { "type": "string", "minLength": 1 },
+    "sourceId": { "type": "string", "minLength": 1 },
+    "channelId": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "enum": ["succeeded", "failed", "blocked"] },
+    "fetchedAt": { "type": "string", "format": "date-time" },
+    "idempotencyKey": { "type": "string", "minLength": 1 },
+    "sourcePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "reason"],
+      "properties": {
+        "gate": { "type": "string", "enum": ["approved", "requires_legal_review", "blocked"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "reviewedBy": { "type": "string", "minLength": 1 }
+      }
+    },
+    "legalBasis": {
+      "type": "string",
+      "enum": ["authorized_source", "official_api", "rss", "public_low_risk", "manual_upload"]
+    },
+    "robotsStatus": { "type": "string", "enum": ["allowed", "disallowed", "unknown", "not_applicable"] },
+    "contentLicense": { "type": "string", "enum": ["open", "unknown", "restricted", "internal"] },
+    "dedupeHashes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sourceId", "channelId", "title", "summary", "url", "publishedAt", "confidence", "tags"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "sourceId": { "type": "string", "minLength": 1 },
+          "channelId": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "minLength": 1 },
+          "publishedAt": { "type": "string", "format": "date-time" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "candidateIdeaTitle": { "type": "string" }
+        }
+      }
+    },
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "summary", "keyChanges", "candidateIdeas"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "keyChanges": { "type": "array", "items": { "type": "string" } },
+        "candidateIdeas": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "rawContentRefs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "riskFlags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["personal_data", "copyright", "anti_crawl", "login_required", "paid_content", "competitive_sensitive"]
+      }
+    },
+    "errorMessage": { "type": "string" }
+  }
+}

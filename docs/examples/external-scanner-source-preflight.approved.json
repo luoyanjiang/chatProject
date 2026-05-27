@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "external-scanner.source-preflight.v1",
+  "id": "external-scanner-preflight-source-market-report-2026-05-25T10-00-00-000Z",
+  "tenantId": "tenant-acme",
+  "workspaceId": "ws-1",
+  "sourceId": "source-market-report",
+  "channelId": "channel-sales",
+  "sourceUrl": "https://example.com/report",
+  "evaluatedAt": "2026-05-25T10:00:00.000Z",
+  "gate": "approved",
+  "reason": "Source is authorized, robots-allowed, and low risk.",
+  "legalBasis": "official_api",
+  "robotsStatus": "allowed",
+  "contentLicense": "open",
+  "riskFlags": [],
+  "permissionScope": "channel:channel-sales",
+  "allowedOperations": ["scan"],
+  "idempotencyKey": "external-scanner-preflight:tenant-acme:ws-1:source-market-report:2026-05-25"
+}

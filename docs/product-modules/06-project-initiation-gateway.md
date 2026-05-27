@@ -52,6 +52,7 @@ Do Not Proceed
 - EvidenceGraph 节点和关系
 - HypothesisLedger 假设台账
 - KnowledgeInteraction refs 和 ontology refs
+- 已采纳 Agent 调研产物 refs，用于追溯哪些 AI Playbook 研究结论进入了立项判断
 
 ## 4. 页面设计
 
@@ -94,6 +95,7 @@ traceability.signalIds -> Project custom fields / page refs
 traceability.opportunityId -> Project custom fields / project page
 traceability.hypothesisIds -> Assumption log / requirement doc
 traceability.ontologyRefs -> Design constraints / knowledge refs
+traceability.agentResearchArtifactIds -> AI research provenance custom fields / project page
 ```
 
 ## 6. Pipeline Adapter 行为

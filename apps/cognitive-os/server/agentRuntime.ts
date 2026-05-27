@@ -7,6 +7,8 @@ import {
   buildChannelWorkspace,
   buildIdeaResearchDossier,
 } from '../src/domain/selectors';
+import { recommendResearchPlaybookForIdea } from '../src/domain/researchPlaybooks';
+import { buildLocalIdeaResearchArtifact } from '../src/domain/localAgentResearchArtifacts';
 import type {
   AgentRuntimeRun,
   AgentRuntimeTaskKind,
@@ -23,6 +25,7 @@ export interface CognitiveOsAgentRuntimeTaskInput {
   snapshot: CognitiveOsSnapshot;
   kind: CognitiveOsAgentRuntimeTaskKind;
   actor?: string;
+  requestedBy?: string;
   channelId?: string;
   ideaId?: string;
   now: string;
@@ -260,16 +263,33 @@ const buildAgentRuntimeRun = (
 ): AgentRuntimeRun => {
   const messageChannelId = result.createdMessages[0]?.channelId;
   const channelId = input.channelId ?? messageChannelId;
-  const inputRefs = input.ideaId ? [`idea:${input.ideaId}`] : channelId ? [`channel:${channelId}`] : [];
+  const sourceIdea = input.ideaId ? input.snapshot.ideas.find((item) => item.id === input.ideaId) : undefined;
+  const idea = input.ideaId ? result.snapshot.ideas.find((item) => item.id === input.ideaId) : undefined;
+  const playbookRefs =
+    input.kind === 'idea_research' && idea ? [`research-playbook:${recommendResearchPlaybookForIdea(idea).id}`] : [];
+  const inputRefs = input.ideaId ? [`idea:${input.ideaId}`, ...playbookRefs] : channelId ? [`channel:${channelId}`] : [];
   const outputRefs =
     result.createdMessages.length > 0
       ? result.createdMessages.map((message) => message.id)
       : [result.auditEvent.targetId];
+  const researchDossier =
+    input.kind === 'idea_research' && sourceIdea
+      ? buildIdeaResearchDossier(sourceIdea, input.snapshot.cognitiveDiffs, input.snapshot.knowledgeCandidates, input.now)
+      : undefined;
+  const researchArtifact =
+    sourceIdea && researchDossier
+      ? buildLocalIdeaResearchArtifact({
+          dossier: researchDossier,
+          idea: sourceIdea,
+          now: input.now,
+        })
+      : undefined;
 
   return {
     id: `agent-run-${input.kind}-${input.ideaId ?? channelId ?? 'workspace'}-${compactTimestamp(input.now)}`,
     taskKind: input.kind,
     actor: result.auditEvent.actor,
+    requestedBy: input.requestedBy,
     status: 'succeeded',
     startedAt: input.now,
     completedAt: input.now,
@@ -277,6 +297,8 @@ const buildAgentRuntimeRun = (
     ideaId: input.ideaId,
     inputRefs,
     outputRefs,
+    outputSummary: researchArtifact?.summary,
+    researchArtifacts: researchArtifact ? [researchArtifact] : undefined,
     auditEventId: result.auditEvent.id,
     riskLevel: input.kind === 'idea_research' ? 'L2' : 'L1',
     approvalStatus: 'not_required',

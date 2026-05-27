@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import { buildWorkerOperationsOverview } from './workerOperations';
+import { buildWorkerOperationsPrometheusMetrics } from './productionMetrics';
+import type { AuditEvent, ConnectorWorkerRun, ProjectManagementConnectorJob } from './types';
+import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+
+const baseOutbox: WorkflowOutboxItem = {
+  id: 'outbox-project-handoff',
+  attempts: 0,
+  createdAt: '2026-05-25T12:00:00.000Z',
+  idempotencyKey: 'project-handoff:pip-idea-roi:jira',
+  kind: 'project_handoff',
+  maxAttempts: 3,
+  payload: {},
+  sourceId: 'pip-idea-roi',
+  sourceType: 'ProjectInitiationPackage',
+  status: 'queued',
+  summary: '推送 Jira 立项包',
+  targetSystem: 'project-management-system',
+  updatedAt: '2026-05-25T12:00:00.000Z',
+};
+
+describe('production metrics', () => {
+  it('renders worker operations as Prometheus text metrics with tenant and workspace labels', () => {
+    const dueRetryOutbox: WorkflowOutboxItem = {
+      ...baseOutbox,
+      id: 'outbox-knowledge-sync-retry',
+      attempts: 1,
+      idempotencyKey: 'knowledge-sync:review-idea-roi',
+      kind: 'knowledge_sync',
+      nextAttemptAt: '2026-05-25T12:04:00.000Z',
+      sourceId: 'knowledge-interaction-sync-review-idea-roi',
+      sourceType: 'KnowledgeInteractionRecord',
+      status: 'failed',
+      summary: '同步复盘知识包',
+      targetSystem: 'external-knowledge-base',
+    };
+    const deadLetterOutbox: WorkflowOutboxItem = {
+      ...baseOutbox,
+      id: 'outbox-agent-run-dead',
+      deadLetteredAt: '2026-05-25T12:03:00.000Z',
+      idempotencyKey: 'agent-run:idea-roi',
+      kind: 'agent_run',
+      sourceId: 'idea-roi',
+      sourceType: 'ActionItem',
+      status: 'dead_letter',
+      summary: 'AI 调研执行',
+      targetSystem: 'agent-runtime',
+    };
+    const staleWorkerRun: WorkflowOutboxWorkerRun = {
+      id: 'worker-run-stale',
+      auditTrail: [],
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-25T11:40:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-25T11:40:00.000Z',
+      itemResults: [],
+      leaseExpiresAt: '2026-05-25T11:45:00.000Z',
+      processedCount: 0,
+      queueDepthAtEnd: 2,
+      queueDepthAtStart: 3,
+      retryScheduledCount: 1,
+      startedAt: '2026-05-25T11:40:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 0,
+      triggeredBy: 'outbox-worker-a',
+      workerId: 'outbox-worker-a',
+    };
+    const failedJiraJob: ProjectManagementConnectorJob = {
+      id: 'connector-job-jira-failed',
+      adapterPayloadId: 'adapter-payload-jira',
+      attempt: 1,
+      idempotencyKey: 'project_handoff:pip-idea-roi:jira',
+      maxAttempts: 3,
+      queuedAt: '2026-05-25T12:00:00.000Z',
+      requestId: 'connector-request-jira',
+      retryable: true,
+      status: 'failed',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-25T12:01:00.000Z',
+      nextRunAt: '2026-05-25T12:05:00.000Z',
+    };
+    const deadLetterJiraJob: ProjectManagementConnectorJob = {
+      ...failedJiraJob,
+      id: 'connector-job-jira-dead',
+      retryable: false,
+      status: 'dead_letter',
+      deadLetteredAt: '2026-05-25T12:04:00.000Z',
+      lastErrorCode: 'FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      nextRunAt: undefined,
+    };
+    const connectorWorkerRun: ConnectorWorkerRun = {
+      id: 'connector-worker-run-jira',
+      blockedCount: 0,
+      claimedCount: 2,
+      completedAt: '2026-05-25T12:04:00.000Z',
+      deadLetterCount: 1,
+      failedCount: 1,
+      heartbeatAt: '2026-05-25T12:04:00.000Z',
+      jobResults: [],
+      leaseExpiresAt: '2026-05-25T12:09:00.000Z',
+      processedCount: 2,
+      startedAt: '2026-05-25T12:04:00.000Z',
+      status: 'completed_with_errors',
+      succeededCount: 1,
+      workerId: 'connector-worker-pg',
+    };
+    const deniedAudit: AuditEvent = {
+      id: 'audit-permission-denied',
+      action: 'enterprise.permission_denied',
+      actor: 'svc-scanner',
+      targetId: 'scanner-result',
+      targetType: 'enterprise_permission',
+      summary: 'scanner service denied',
+      createdAt: '2026-05-25T12:02:00.000Z',
+    };
+    const jiraPollingAudit: AuditEvent = {
+      id: 'audit-jira-status-polling-pip-idea-roi',
+      action: 'project_management.status_polling_run',
+      actor: 'svc-jira-poller',
+      targetId: 'jira-status-polling:pip-idea-roi',
+      targetType: 'connector',
+      summary: 'Jira polling checked project status updates.',
+      createdAt: '2026-05-25T12:03:00.000Z',
+      metadata: {
+        failedCount: 1,
+        projectPackageId: 'pip-idea-roi',
+      },
+    };
+    const overview = buildWorkerOperationsOverview({
+      auditEvents: [deniedAudit, jiraPollingAudit],
+      backendWorkerCycles: [],
+      connectorJobs: [failedJiraJob, deadLetterJiraJob],
+      connectorWorkerRuns: [connectorWorkerRun],
+      now: '2026-05-25T12:06:00.000Z',
+      workflowOutboxItems: [baseOutbox, dueRetryOutbox, deadLetterOutbox],
+      workflowOutboxWorkerRuns: [staleWorkerRun],
+    });
+
+    const metrics = buildWorkerOperationsPrometheusMetrics({
+      auditEvents: [deniedAudit, jiraPollingAudit],
+      connectorJobs: [failedJiraJob, deadLetterJiraJob],
+      connectorWorkerRuns: [connectorWorkerRun],
+      overview,
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-prod',
+    });
+
+    expect(metrics).toContain('# HELP cognitive_os_workflow_outbox_items Workflow outbox item count by status.');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-prod",status="queued"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-prod",status="dead_letter"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_outbox_retry_due{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="failed"} 1');
+    expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="dead_letter"} 1');
+    expect(metrics).toContain('cognitive_os_connector_job_dead_letters{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_worker_active_leases{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_retry_scheduled{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_workflow_worker_latest_queue_depth{tenant_id="tenant-acme",workspace_id="ws-prod"} 2');
+    expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain(
+      `cognitive_os_project_status_latest_polling_run_timestamp_seconds{tenant_id="tenant-acme",workspace_id="ws-prod"} ${Math.trunc(Date.parse('2026-05-25T12:03:00.000Z') / 1000)}`,
+    );
+    expect(metrics).toContain('cognitive_os_authorization_denied_total{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+  });
+});
