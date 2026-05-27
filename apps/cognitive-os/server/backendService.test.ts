@@ -267,6 +267,7 @@ describe('cognitive os backend service', () => {
         { id: '006_tenant_workspace_rls_policies' },
         { id: '007_project_status_polling_runs' },
         { id: '008_role_binding_status' },
+        { id: '009_connector_job_claim_indexes' },
       ],
     });
     expect(saved.status).toBe(200);

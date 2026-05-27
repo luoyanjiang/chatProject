@@ -69,6 +69,16 @@ describe('worker operations overview', () => {
       nextRunAt: '2026-05-21T12:10:00.000Z',
       lastErrorMessage: 'HTTP 503',
     };
+    const deadLetterConnectorJob = {
+      ...connectorJob,
+      id: `${connectorJob.id}-dead`,
+      status: 'dead_letter' as const,
+      retryable: false,
+      nextRunAt: undefined,
+      lastErrorCode: 'FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      deadLetteredAt: '2026-05-21T12:05:00.000Z',
+    };
 
     const overview = buildWorkerOperationsOverview({
       backendWorkerCycles: [
@@ -93,7 +103,7 @@ describe('worker operations overview', () => {
           ],
         },
       ],
-      connectorJobs: [connectorJob],
+      connectorJobs: [connectorJob, deadLetterConnectorJob],
       now: '2026-05-21T12:08:00.000Z',
       workflowOutboxItems: [queuedOutbox, failedOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [
@@ -169,10 +179,11 @@ describe('worker operations overview', () => {
     });
 
     expect(overview.health).toBe('critical');
-    expect(overview.deadLetterCount).toBe(1);
+    expect(overview.deadLetterCount).toBe(2);
     expect(overview.dueRetryCount).toBe(1);
     expect(overview.pendingAutomationCount).toBe(1);
     expect(overview.connectorSummary.retryable).toBe(1);
+    expect(overview.connectorSummary.deadLetter).toBe(1);
     expect(overview.nextRetryAt).toBe('2026-05-21T12:07:00.000Z');
     expect(overview.latestBackendCycle?.id).toBe('backend-worker-cycle-1');
     expect(overview.workflowWorkerDeployment).toMatchObject({
@@ -195,6 +206,7 @@ describe('worker operations overview', () => {
         'human_approval · dead_letter',
         'human_approval · failed',
         'generic · failed',
+        'generic · dead_letter',
         'idea_research · failed',
       ]),
     );

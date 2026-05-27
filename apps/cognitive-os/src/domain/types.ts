@@ -1850,7 +1850,13 @@ export interface ProjectManagementConnectorReceipt {
   retryAfterSeconds?: number;
 }
 
-export type ProjectManagementConnectorJobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked';
+export type ProjectManagementConnectorJobStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'blocked'
+  | 'dead_letter';
 
 export interface ProjectManagementConnectorJob {
   id: string;
@@ -1863,11 +1869,19 @@ export interface ProjectManagementConnectorJob {
   idempotencyKey: string;
   queuedAt: string;
   updatedAt: string;
+  claimedAt?: string;
+  claimedBy?: string;
+  leaseExpiresAt?: string;
   nextRunAt?: string;
+  deadLetteredAt?: string;
   retryable: boolean;
   receipt?: ProjectManagementConnectorReceipt;
   lastErrorCode?: string;
   lastErrorMessage?: string;
+  blockedReason?: {
+    code: string;
+    message: string;
+  };
 }
 
 export interface ProjectManagementConnectorJobSummary {
@@ -1877,6 +1891,7 @@ export interface ProjectManagementConnectorJobSummary {
   succeeded: number;
   failed: number;
   blocked: number;
+  deadLetter: number;
   retryable: number;
   nextRetryAt?: string;
 }

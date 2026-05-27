@@ -71,6 +71,7 @@ describe('Postgres migration node service', () => {
         '006_tenant_workspace_rls_policies',
         '007_project_status_polling_runs',
         '008_role_binding_status',
+        '009_connector_job_claim_indexes',
       ],
       mode: 'apply',
       skippedIds: [],
@@ -101,6 +102,7 @@ describe('Postgres migration node service', () => {
       '006_tenant_workspace_rls_policies',
       '007_project_status_polling_runs',
       '008_role_binding_status',
+      '009_connector_job_claim_indexes',
     ]);
     expect(result.seedResult?.tableCount).toBeGreaterThan(0);
     expect(result.seedResult?.rowCount).toBeGreaterThan(0);

@@ -3320,6 +3320,7 @@ export function summarizeProjectManagementConnectorJobs(
     succeeded: 0,
     failed: 0,
     blocked: 0,
+    deadLetter: 0,
     retryable: 0,
   };
 
@@ -3331,7 +3332,8 @@ export function summarizeProjectManagementConnectorJobs(
 
     return {
       ...summary,
-      [job.status]: summary[job.status] + 1,
+      [job.status === 'dead_letter' ? 'deadLetter' : job.status]:
+        summary[job.status === 'dead_letter' ? 'deadLetter' : job.status] + 1,
       retryable: summary.retryable + (job.retryable ? 1 : 0),
       nextRetryAt,
     };

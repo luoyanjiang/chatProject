@@ -10,6 +10,9 @@ npm run backend  # Node backend service, default http://127.0.0.1:4180
 npm run external-scanner  # Reference external scanner worker
 npm run jira-status-poll  # Jira JQL polling fallback worker
 npm run knowledge-intake-sync  # Outbound knowledge platform intake sync relay
+npm run worker:outbox:postgres  # Durable Postgres workflow outbox worker
+npm run worker:connector:postgres  # Durable Postgres project-management connector worker
+npm run db:migrate  # Apply Postgres production migrations
 npm test
 npm run lint
 npm run build
@@ -42,5 +45,7 @@ GENERIC_PM_CONNECTOR_TOKEN=optional-token
 ```
 
 设置 `WORKSPACE_STORE_FILE` 后，后端会使用文件型 workspace store，服务重启后仍能恢复工作区 snapshot。设置 `BACKEND_WORKER_INTERVAL_MS` 后，Node 服务会周期性调用 backend worker cycle，自动扫描 outbox 与 connector jobs；也可在后台运营页手动触发 `POST /api/backend-worker/run-cycle`，并通过 `GET /api/backend-worker/cycles` 查看 cycle history。连接器作业在 backend mode 下会调用 `POST /api/connector-jobs/:jobId/run`，成功后同步更新项目交接状态。
+
+Postgres production mode 已拆出两个可独立部署的 durable worker：`worker:outbox:postgres` 负责 workflow outbox 的 claim/lease/retry/dead-letter，`worker:connector:postgres` 负责 connector jobs 的 claim/lease、Jira/Plane/Generic adapter 执行、receipt 回写、失败重试、dead-letter 与审计事件。二者都使用 `DATABASE_URL`、`TENANT_ID`、`WORKSPACE_ID` 和各自的 `*_WORKER_ID`/`*_WORKER_LIMIT`/`*_LEASE_SECONDS` 环境变量。
 
 更多细节见 `../../docs/cognitive-os-backend-service.md`。

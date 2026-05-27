@@ -79,6 +79,16 @@ describe('production metrics', () => {
       updatedAt: '2026-05-25T12:01:00.000Z',
       nextRunAt: '2026-05-25T12:05:00.000Z',
     };
+    const deadLetterJiraJob: ProjectManagementConnectorJob = {
+      ...failedJiraJob,
+      id: 'connector-job-jira-dead',
+      retryable: false,
+      status: 'dead_letter',
+      deadLetteredAt: '2026-05-25T12:04:00.000Z',
+      lastErrorCode: 'FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      nextRunAt: undefined,
+    };
     const deniedAudit: AuditEvent = {
       id: 'audit-permission-denied',
       action: 'enterprise.permission_denied',
@@ -104,7 +114,7 @@ describe('production metrics', () => {
     const overview = buildWorkerOperationsOverview({
       auditEvents: [deniedAudit, jiraPollingAudit],
       backendWorkerCycles: [],
-      connectorJobs: [failedJiraJob],
+      connectorJobs: [failedJiraJob, deadLetterJiraJob],
       now: '2026-05-25T12:06:00.000Z',
       workflowOutboxItems: [baseOutbox, dueRetryOutbox, deadLetterOutbox],
       workflowOutboxWorkerRuns: [staleWorkerRun],
@@ -112,7 +122,7 @@ describe('production metrics', () => {
 
     const metrics = buildWorkerOperationsPrometheusMetrics({
       auditEvents: [deniedAudit, jiraPollingAudit],
-      connectorJobs: [failedJiraJob],
+      connectorJobs: [failedJiraJob, deadLetterJiraJob],
       overview,
       tenantId: 'tenant-acme',
       workspaceId: 'ws-prod',
@@ -123,6 +133,8 @@ describe('production metrics', () => {
     expect(metrics).toContain('cognitive_os_workflow_outbox_items{tenant_id="tenant-acme",workspace_id="ws-prod",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_workflow_outbox_retry_due{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="failed"} 1');
+    expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="dead_letter"} 1');
+    expect(metrics).toContain('cognitive_os_connector_job_dead_letters{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_worker_stale_count{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_project_status_polling_failures{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');

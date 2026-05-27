@@ -557,6 +557,7 @@ const connectorJobStatusOptions: Array<{ key: ProjectManagementConnectorJobStatu
   { key: 'failed', label: '失败' },
   { key: 'succeeded', label: '完成' },
   { key: 'blocked', label: '阻塞' },
+  { key: 'dead_letter', label: '死信' },
 ];
 const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
   queued: 'accent',
@@ -564,6 +565,7 @@ const connectorJobTone: Record<ProjectManagementConnectorJobStatus, 'neutral' | 
   succeeded: 'positive',
   failed: 'warn',
   blocked: 'warn',
+  dead_letter: 'warn',
 };
 const externalScannerHealthTone: Record<ExternalScannerOperationsOverview['health'], 'positive' | 'accent' | 'warn'> = {
   attention: 'accent',
@@ -11269,6 +11271,10 @@ function ConnectorJobsView({
           <div>
             <span>阻塞</span>
             <strong>{summary.blocked}</strong>
+          </div>
+          <div>
+            <span>死信</span>
+            <strong>{summary.deadLetter}</strong>
           </div>
           <div>
             <span>下次重试</span>

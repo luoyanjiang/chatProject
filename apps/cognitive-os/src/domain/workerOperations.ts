@@ -480,16 +480,16 @@ const buildFailureSignals = (
       nextRetryAt: item.nextAttemptAt,
     }));
   const connectorSignals = connectorJobs
-    .filter((job) => job.status === 'failed' || job.status === 'blocked')
+    .filter((job) => job.status === 'failed' || job.status === 'blocked' || job.status === 'dead_letter')
     .map((job) => ({
       id: job.id,
       label: `${job.targetSystem} · ${job.status}`,
       affectedObjectLabel: job.adapterPayloadId,
       ownerRole: '项目交接管理员',
       retryable: job.status === 'failed' && job.retryable,
-      severity: job.status === 'blocked' ? 'critical' as const : 'attention' as const,
+      severity: job.status === 'blocked' || job.status === 'dead_letter' ? 'critical' as const : 'attention' as const,
       source: 'connector_job' as const,
-      reason: job.lastErrorMessage ?? job.lastErrorCode ?? '等待 connector 回执',
+      reason: job.blockedReason?.message ?? job.lastErrorMessage ?? job.lastErrorCode ?? '等待 connector 回执',
       nextRetryAt: job.nextRunAt,
     }));
   const projectStatusJobIds = new Set(projectStatusCallbackEvents(auditEvents).map((event) => event.targetId));
@@ -953,7 +953,8 @@ export function buildWorkerOperationsOverview({
   const dueConnectorRetryCount = connectorJobs.filter((job) => isConnectorRetryDue(job, now)).length;
   const backendResourceFailureCount = auditEvents.filter((event) => event.action === 'backend_resource.mutation_failed').length;
   const failedResourceMutationReceiptCount = resourceMutationSummary.partial + resourceMutationSummary.failed;
-  const manualInterventionCount = outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked;
+  const manualInterventionCount =
+    outboxSummary.blocked + outboxSummary.deadLetter + connectorSummary.blocked + connectorSummary.deadLetter;
   const dueRetryCount = dueOutboxRetryCount + dueConnectorRetryCount;
   const hasFailedWork =
     outboxSummary.failed > 0 ||
@@ -974,7 +975,7 @@ export function buildWorkerOperationsOverview({
     health,
     pendingAutomationCount: outboxSummary.queued + connectorSummary.queued,
     dueRetryCount,
-    deadLetterCount: outboxSummary.deadLetter,
+    deadLetterCount: outboxSummary.deadLetter + connectorSummary.deadLetter,
     manualInterventionCount,
     nextRetryAt: minIso([
       ...workflowOutboxItems.map((item) => item.nextAttemptAt),

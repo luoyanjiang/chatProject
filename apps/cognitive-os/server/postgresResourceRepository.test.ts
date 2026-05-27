@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   PostgresResourceRepository,
   buildPostgresProductionMigrations,
+  claimPostgresConnectorJobs,
   claimPostgresWorkflowOutboxItems,
+  markPostgresConnectorJobDeadLetter,
+  markPostgresConnectorJobFailure,
   markPostgresWorkflowOutboxDeadLetter,
   markPostgresWorkflowOutboxFailure,
   runPostgresProductionMigrations,
@@ -49,6 +52,7 @@ describe('Postgres resource repository', () => {
       '006_tenant_workspace_rls_policies',
       '007_project_status_polling_runs',
       '008_role_binding_status',
+      '009_connector_job_claim_indexes',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -69,6 +73,8 @@ describe('Postgres resource repository', () => {
     expect(migrations[6].sql).toContain('project_status_polling_runs_workspace_latest_idx');
     expect(migrations[7].sql).toContain('ALTER TABLE role_bindings');
     expect(migrations[7].sql).toContain('ADD COLUMN IF NOT EXISTS status text');
+    expect(migrations[8].sql).toContain('resource_rows_connector_job_claim_idx');
+    expect(migrations[8].sql).toContain("row_data->>'nextRunAt'");
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -89,13 +95,14 @@ describe('Postgres resource repository', () => {
         '006_tenant_workspace_rls_policies',
         '007_project_status_polling_runs',
         '008_role_binding_status',
+        '009_connector_job_claim_indexes',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(7);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(7);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(8);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(8);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -103,7 +110,8 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('resource_rows_tenant_workspace_isolation'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS project_status_polling_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS status text'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(7);
+    expect(client.calls.some((call) => call.sql.includes('resource_rows_connector_job_claim_idx'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(8);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
@@ -691,5 +699,219 @@ describe('Postgres resource repository', () => {
     ]);
     expect(client.calls[1].sql).toContain('INSERT INTO workflow_outbox_items');
     expect(client.calls[3].sql).toContain('INSERT INTO workflow_outbox_items');
+  });
+
+  it('claims connector jobs with tenant scope, retry schedule, and skip-locked leases', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'connector-job-jira',
+            requestId: 'connector-request-jira',
+            adapterPayloadId: 'handoff-payload-jira',
+            targetSystem: 'jira',
+            status: 'running',
+            attempt: 1,
+            maxAttempts: 3,
+            idempotencyKey: 'jira:handoff-payload-jira',
+            queuedAt: '2026-05-25T12:00:00.000Z',
+            updatedAt: '2026-05-25T12:00:00.000Z',
+            retryable: false,
+          },
+        },
+      ],
+      [],
+    );
+
+    const claimed = await claimPostgresConnectorJobs({
+      client,
+      limit: 5,
+      now: '2026-05-25T12:20:00.000Z',
+      tenantId: 'tenant-acme',
+      workerId: 'connector-worker-a',
+      workspaceId: 'ws-1',
+    });
+
+    expect(claimed).toEqual([
+      {
+        adapterPayloadId: 'handoff-payload-jira',
+        attempt: 1,
+        claimedAt: '2026-05-25T12:20:00.000Z',
+        claimedBy: 'connector-worker-a',
+        id: 'connector-job-jira',
+        idempotencyKey: 'jira:handoff-payload-jira',
+        leaseExpiresAt: '2026-05-25T12:25:00.000Z',
+        maxAttempts: 3,
+        queuedAt: '2026-05-25T12:00:00.000Z',
+        requestId: 'connector-request-jira',
+        retryable: false,
+        status: 'running',
+        targetSystem: 'jira',
+        updatedAt: '2026-05-25T12:00:00.000Z',
+      },
+    ]);
+    expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
+    expect(client.calls[0].sql).toContain("table_name = 'connector_jobs'");
+    expect(client.calls[0].sql).toContain("row_data->>'status' = 'running'");
+    expect(client.calls[0].sql).toContain("row_data->>'nextRunAt'");
+    expect(client.calls[0].sql).toContain("jsonb_set(row_data, '{status}', '\"running\"'::jsonb");
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      '2026-05-25T12:20:00.000Z',
+      'connector-worker-a',
+      5,
+      '2026-05-25T12:25:00.000Z',
+    ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_jobs');
+  });
+
+  it('marks connector job failures with retry scheduling and max-attempt dead-letter handling', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'connector-job-retry',
+            status: 'failed',
+            attempt: 2,
+            maxAttempts: 3,
+            retryable: true,
+            nextRunAt: '2026-05-25T12:35:00.000Z',
+            lastErrorCode: 'JIRA_RATE_LIMITED',
+            lastErrorMessage: 'Jira 429',
+          },
+        },
+      ],
+      [],
+      [
+        {
+          row_data: {
+            id: 'connector-job-dead',
+            status: 'dead_letter',
+            attempt: 3,
+            maxAttempts: 3,
+            retryable: false,
+            deadLetteredAt: '2026-05-25T12:30:00.000Z',
+            lastErrorCode: 'JIRA_FORBIDDEN',
+            lastErrorMessage: 'Jira 403',
+            blockedReason: {
+              code: 'max_attempts_exceeded',
+              message: 'Jira 403',
+            },
+          },
+        },
+      ],
+      [],
+    );
+
+    const retryable = await markPostgresConnectorJobFailure({
+      client,
+      errorCode: 'JIRA_RATE_LIMITED',
+      errorMessage: 'Jira 429',
+      jobId: 'connector-job-retry',
+      now: '2026-05-25T12:30:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+    const exhausted = await markPostgresConnectorJobFailure({
+      client,
+      errorCode: 'JIRA_FORBIDDEN',
+      errorMessage: 'Jira 403',
+      jobId: 'connector-job-dead',
+      now: '2026-05-25T12:30:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+
+    expect(retryable).toMatchObject({
+      id: 'connector-job-retry',
+      status: 'failed',
+      attempt: 2,
+      retryable: true,
+      nextRunAt: '2026-05-25T12:35:00.000Z',
+      lastErrorCode: 'JIRA_RATE_LIMITED',
+      lastErrorMessage: 'Jira 429',
+    });
+    expect(exhausted).toMatchObject({
+      id: 'connector-job-dead',
+      status: 'dead_letter',
+      attempt: 3,
+      retryable: false,
+      deadLetteredAt: '2026-05-25T12:30:00.000Z',
+      blockedReason: {
+        code: 'max_attempts_exceeded',
+        message: 'Jira 403',
+      },
+    });
+    expect(client.calls[0].sql).toContain("COALESCE((row_data->>'attempt')::int, 1) AS current_attempt");
+    expect(client.calls[0].sql).toContain('FOR UPDATE');
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector_jobs',
+      'connector-job-retry',
+      'JIRA_RATE_LIMITED',
+      'Jira 429',
+      '2026-05-25T12:30:00.000Z',
+      '2026-05-25T12:35:00.000Z',
+    ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_jobs');
+    expect(client.calls[3].sql).toContain('INSERT INTO connector_jobs');
+  });
+
+  it('marks connector jobs as dead-letter with explicit operator context', async () => {
+    const client = new RecordingPostgresClient();
+    client.rows.push(
+      [
+        {
+          row_data: {
+            id: 'connector-job-operator-dead',
+            status: 'dead_letter',
+            lastErrorCode: 'FIELD_MAPPING_INVALID',
+            lastErrorMessage: 'Jira 字段映射缺失 assignee',
+            deadLetteredAt: '2026-05-25T12:40:00.000Z',
+            blockedReason: {
+              code: 'manual_dead_letter',
+              message: 'Jira 字段映射缺失 assignee',
+            },
+          },
+        },
+      ],
+      [],
+    );
+
+    const deadLetter = await markPostgresConnectorJobDeadLetter({
+      client,
+      errorCode: 'FIELD_MAPPING_INVALID',
+      errorMessage: 'Jira 字段映射缺失 assignee',
+      jobId: 'connector-job-operator-dead',
+      now: '2026-05-25T12:40:00.000Z',
+      tenantId: 'tenant-acme',
+      workspaceId: 'ws-1',
+    });
+
+    expect(deadLetter).toMatchObject({
+      id: 'connector-job-operator-dead',
+      status: 'dead_letter',
+      lastErrorCode: 'FIELD_MAPPING_INVALID',
+      lastErrorMessage: 'Jira 字段映射缺失 assignee',
+      blockedReason: {
+        code: 'manual_dead_letter',
+        message: 'Jira 字段映射缺失 assignee',
+      },
+    });
+    expect(client.calls[0].sql).toContain("jsonb_set(row_data, '{status}', '\"dead_letter\"'::jsonb");
+    expect(client.calls[0].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector_jobs',
+      'connector-job-operator-dead',
+      'FIELD_MAPPING_INVALID',
+      'Jira 字段映射缺失 assignee',
+      '2026-05-25T12:40:00.000Z',
+    ]);
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_jobs');
   });
 });

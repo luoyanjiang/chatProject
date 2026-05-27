@@ -9,6 +9,7 @@ import {
   type ResourceTableName,
 } from './resourceRepository';
 import type { WorkflowOutboxItem } from '../src/domain/workflowOutbox';
+import type { ProjectManagementConnectorJob } from '../src/domain/types';
 
 export interface PostgresQueryResult<Row = unknown> {
   rows: Row[];
@@ -27,7 +28,8 @@ export interface PostgresProductionMigration {
     | '005_outbox_claim_indexes'
     | '006_tenant_workspace_rls_policies'
     | '007_project_status_polling_runs'
-    | '008_role_binding_status';
+    | '008_role_binding_status'
+    | '009_connector_job_claim_indexes';
   description: string;
   sql: string;
 }
@@ -77,6 +79,36 @@ export interface PostgresOutboxFailureOptions {
   now: string;
 }
 
+export interface PostgresConnectorJobClaimOptions {
+  client: PostgresQueryClient;
+  leaseSeconds?: number;
+  tenantId: string;
+  workspaceId: string;
+  workerId: string;
+  now: string;
+  limit: number;
+}
+
+export interface PostgresConnectorJobDeadLetterOptions {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+  jobId: string;
+  errorCode: string;
+  errorMessage: string;
+  now: string;
+}
+
+export interface PostgresConnectorJobFailureOptions {
+  client: PostgresQueryClient;
+  tenantId: string;
+  workspaceId: string;
+  jobId: string;
+  errorCode: string;
+  errorMessage: string;
+  now: string;
+}
+
 export interface PostgresResourceSeedOptions {
   client: PostgresQueryClient;
   database: CognitiveOsResourceDatabase;
@@ -90,6 +122,8 @@ export interface PostgresResourceSeedResult {
 }
 
 const defaultTenantId = 'default';
+const connectorJobLeaseSeconds = 300;
+const connectorJobRetryDelaySeconds = 300;
 const workflowOutboxRetryDelaySeconds = 300;
 const workflowOutboxLeaseSeconds = 300;
 const tenantWorkspaceScopedPostgresTables = [
@@ -358,6 +392,21 @@ ALTER TABLE role_bindings
   ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
 CREATE INDEX IF NOT EXISTS role_bindings_workspace_status_idx
   ON role_bindings (tenant_id, workspace_id, status, role);
+      `.trim(),
+    },
+    {
+      id: '009_connector_job_claim_indexes',
+      description: 'Create expression indexes for Postgres connector worker claim queries.',
+      sql: `
+CREATE INDEX IF NOT EXISTS resource_rows_connector_job_claim_idx
+  ON resource_rows (
+    tenant_id,
+    workspace_id,
+    ((row_data->>'status')),
+    ((COALESCE(row_data->>'nextRunAt', row_data->>'leaseExpiresAt', ''))),
+    updated_at
+  )
+  WHERE table_name = 'connector_jobs';
       `.trim(),
     },
   ];
@@ -1253,6 +1302,87 @@ WHERE tenant_id = $1
   return items;
 }
 
+export async function claimPostgresConnectorJobs({
+  client,
+  leaseSeconds = connectorJobLeaseSeconds,
+  limit,
+  now,
+  tenantId,
+  workerId,
+  workspaceId,
+}: PostgresConnectorJobClaimOptions): Promise<ProjectManagementConnectorJob[]> {
+  const leaseExpiresAt = addSeconds(now, leaseSeconds);
+  const result = await client.query<{ row_data: ProjectManagementConnectorJob }>(
+    `
+WITH claimable AS (
+  SELECT resource_id
+  FROM resource_rows
+  WHERE tenant_id = $1
+    AND workspace_id = $2
+    AND table_name = 'connector_jobs'
+    AND (
+      row_data->>'status' = 'queued'
+      OR (
+        row_data->>'status' = 'failed'
+        AND COALESCE(row_data->>'retryable', 'false') = 'true'
+        AND COALESCE(row_data->>'nextRunAt', '') <= $3
+        AND COALESCE((row_data->>'attempt')::int, 1) < COALESCE((row_data->>'maxAttempts')::int, 3)
+      )
+      OR (
+        row_data->>'status' = 'running'
+        AND COALESCE(row_data->>'leaseExpiresAt', '') <= $3
+      )
+    )
+  ORDER BY updated_at ASC
+  LIMIT $5
+  FOR UPDATE SKIP LOCKED
+)
+UPDATE resource_rows
+SET row_data = jsonb_set(row_data, '{status}', '"running"'::jsonb)
+  || jsonb_build_object(
+    'claimedBy', $4,
+    'claimedAt', $3,
+    'leaseExpiresAt', $6,
+    'retryable', false,
+    'attempt',
+    CASE
+      WHEN row_data->>'status' = 'failed' THEN COALESCE((row_data->>'attempt')::int, 1) + 1
+      ELSE COALESCE((row_data->>'attempt')::int, 1)
+    END
+  ),
+  updated_at = $3::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = 'connector_jobs'
+  AND resource_id IN (SELECT resource_id FROM claimable)
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, now, workerId, limit, leaseExpiresAt],
+  );
+
+  const jobs = result.rows.map((row) => ({
+    ...rowData(row)!,
+    claimedAt: now,
+    claimedBy: workerId,
+    leaseExpiresAt,
+    retryable: false,
+    status: 'running' as const,
+  }));
+
+  for (const job of jobs) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: job,
+      tableName: 'connector_jobs',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return jobs;
+}
+
 export async function markPostgresWorkflowOutboxDeadLetter({
   client,
   errorMessage,
@@ -1290,6 +1420,140 @@ RETURNING row_data
   }
 
   return item;
+}
+
+export async function markPostgresConnectorJobDeadLetter({
+  client,
+  errorCode,
+  errorMessage,
+  jobId,
+  now,
+  tenantId,
+  workspaceId,
+}: PostgresConnectorJobDeadLetterOptions): Promise<ProjectManagementConnectorJob | undefined> {
+  const result = await client.query<{ row_data: ProjectManagementConnectorJob }>(
+    `
+UPDATE resource_rows
+SET row_data = jsonb_set(row_data, '{status}', '"dead_letter"'::jsonb)
+  || jsonb_build_object(
+    'lastErrorCode', $5,
+    'lastErrorMessage', $6,
+    'deadLetteredAt', $7,
+    'retryable', false,
+    'blockedReason', jsonb_build_object(
+      'code', 'manual_dead_letter',
+      'message', $6
+    )
+  ) - 'nextRunAt',
+  updated_at = $7::timestamptz
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = $4
+RETURNING row_data
+    `.trim(),
+    [tenantId, workspaceId, 'connector_jobs', jobId, errorCode, errorMessage, now],
+  );
+
+  const job = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (job) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: job,
+      tableName: 'connector_jobs',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return job;
+}
+
+export async function markPostgresConnectorJobFailure({
+  client,
+  errorCode,
+  errorMessage,
+  jobId,
+  now,
+  tenantId,
+  workspaceId,
+}: PostgresConnectorJobFailureOptions): Promise<ProjectManagementConnectorJob | undefined> {
+  const nextRunAt = addSeconds(now, connectorJobRetryDelaySeconds);
+  const result = await client.query<{ row_data: ProjectManagementConnectorJob }>(
+    `
+WITH current_row AS (
+  SELECT
+    resource_id,
+    row_data,
+    COALESCE((row_data->>'attempt')::int, 1) AS current_attempt,
+    COALESCE((row_data->>'maxAttempts')::int, 3) AS max_attempts
+  FROM resource_rows
+  WHERE tenant_id = $1
+    AND workspace_id = $2
+    AND table_name = $3
+    AND resource_id = $4
+  FOR UPDATE
+),
+patched_row AS (
+  SELECT
+    resource_id,
+    CASE
+      WHEN current_attempt >= max_attempts THEN
+        (row_data || jsonb_build_object(
+          'status', 'dead_letter',
+          'attempt', current_attempt,
+          'updatedAt', $7,
+          'deadLetteredAt', $7,
+          'retryable', false,
+          'lastErrorCode', $5,
+          'lastErrorMessage', $6,
+          'blockedReason', jsonb_build_object(
+            'code', 'max_attempts_exceeded',
+            'message', $6
+          )
+        )) - 'nextRunAt'
+      ELSE
+        (((row_data || jsonb_build_object(
+          'status', 'failed',
+          'attempt', current_attempt,
+          'updatedAt', $7,
+          'nextRunAt', $8,
+          'retryable', true,
+          'lastErrorCode', $5,
+          'lastErrorMessage', $6
+        )) - 'deadLetteredAt') - 'blockedReason') - 'leaseExpiresAt'
+    END AS row_data
+  FROM current_row
+)
+UPDATE resource_rows
+SET row_data = patched_row.row_data,
+  updated_at = $7::timestamptz
+FROM patched_row
+WHERE tenant_id = $1
+  AND workspace_id = $2
+  AND table_name = $3
+  AND resource_id = patched_row.resource_id
+RETURNING resource_rows.row_data
+    `.trim(),
+    [tenantId, workspaceId, 'connector_jobs', jobId, errorCode, errorMessage, now, nextRunAt],
+  );
+
+  const job = result.rows[0] ? rowData(result.rows[0]) : undefined;
+
+  if (job) {
+    await mirrorTypedResourceUpsert({
+      client,
+      now,
+      row: job,
+      tableName: 'connector_jobs',
+      tenantId,
+      workspaceId,
+    });
+  }
+
+  return job;
 }
 
 export async function markPostgresWorkflowOutboxFailure({
