@@ -266,6 +266,7 @@ describe('cognitive os backend service', () => {
         { id: '005_outbox_claim_indexes' },
         { id: '006_tenant_workspace_rls_policies' },
         { id: '007_project_status_polling_runs' },
+        { id: '008_role_binding_status' },
       ],
     });
     expect(saved.status).toBe(200);
@@ -3305,6 +3306,18 @@ describe('cognitive os backend service', () => {
             tenantId: 'tenant-acme',
             workspaceId: 'ws-batch-rbac',
           },
+          {
+            id: 'rb-auditor',
+            principalId: 'user-auditor',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-batch-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-batch-rbac',
+          },
         ],
       },
       store: new MemoryWorkspaceStore({
@@ -3351,7 +3364,15 @@ describe('cognitive os backend service', () => {
         },
       }),
     );
+    const auditExport = await service.handle(
+      jsonRequest('/api/workspaces/ws-batch-rbac/audit/export', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'user-auditor',
+        },
+      }),
+    );
     const reloadedPayload = await readJson<{ summary: string }>(reloaded);
+    const auditPayload = await readJson<{ events: AuditEvent[] }>(auditExport);
 
     expect(denied.status).toBe(403);
     expect(deniedPayload.authorizationDecision.reason).toBe(
@@ -3359,6 +3380,18 @@ describe('cognitive os backend service', () => {
     );
     expect(allowed.status).toBe(200);
     expect(reloadedPayload.summary).toBe('频道管理员可以通过批量接口维护频道。');
+    expect(auditPayload.events).toContainEqual(
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        actor: 'user-channel-admin',
+        metadata: expect.objectContaining({
+          idempotencyKey: 'resource-batch:user-channel-admin',
+          permissionAction: 'channel.manage',
+        }),
+        targetId: 'channel-sales',
+        targetType: 'channel',
+      }),
+    );
   });
 
   it('runs normalized resource mutation batches with auditable receipts', async () => {

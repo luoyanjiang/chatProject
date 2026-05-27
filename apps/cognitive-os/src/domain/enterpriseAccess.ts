@@ -74,6 +74,7 @@ export interface EnterpriseRoleBinding {
   role: EnterpriseRole;
   scope: EnterpriseScope;
   allowedActions?: EnterprisePermissionAction[];
+  status?: 'active' | 'disabled';
 }
 
 export interface EnterpriseActor {
@@ -285,6 +286,7 @@ export function authorizeEnterpriseAction(
     (binding) =>
       binding.tenantId === context.tenantId &&
       binding.workspaceId === context.workspaceId &&
+      binding.status !== 'disabled' &&
       binding.principalId === context.actor.id &&
       binding.principalType === context.actor.type,
   );
@@ -351,7 +353,9 @@ export function buildAuditEventFromEnterpriseDecision(
       idempotencyKey: decision.idempotencyKey,
       matchedBindingId: decision.matchedBindingId,
       matchedRole: decision.matchedRole,
+      permissionAction: decision.action,
       permissionDecision: decision.allowed ? 'allowed' : 'denied',
+      resourceType: decision.resource.type,
       sourceRefs: decision.sourceRefs,
       tenantId: decision.tenantId,
       workspaceId: decision.workspaceId,

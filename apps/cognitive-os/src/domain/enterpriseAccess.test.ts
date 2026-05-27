@@ -127,6 +127,35 @@ describe('enterprise access control', () => {
     });
   });
 
+  it('ignores disabled role bindings during authorization', () => {
+    const decision = authorizeEnterpriseAction(
+      {
+        ...baseContext,
+        actor: {
+          id: 'user-auditor',
+          type: 'user',
+        },
+        roleBindings: baseContext.roleBindings.map((binding) =>
+          binding.id === 'rb-auditor' ? { ...binding, status: 'disabled' as const } : binding,
+        ),
+      },
+      {
+        action: 'audit.export',
+        resource: {
+          tenantId: 'tenant-acme',
+          workspaceId: 'ws-1',
+          type: 'audit',
+          id: 'audit-export:ws-1',
+        },
+      },
+    );
+
+    expect(decision).toMatchObject({
+      allowed: false,
+      reason: 'No role binding permits audit.export on audit:audit-export:ws-1.',
+    });
+  });
+
   it('denies cross-tenant access before evaluating roles', () => {
     const decision = authorizeEnterpriseAction(baseContext, {
       action: 'channel.read',

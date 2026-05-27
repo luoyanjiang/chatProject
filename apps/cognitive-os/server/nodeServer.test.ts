@@ -270,6 +270,53 @@ describe('cognitive os node server', () => {
     expect(allowedBody.id).toBe(channel.id);
   });
 
+  it('filters audit export by actor action target type and created time range', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T20:05:00.000Z');
+    snapshot.auditEvents = [
+      {
+        id: 'audit-jira-status-callback',
+        action: 'project_management.status_callback_received',
+        actor: 'Jira Polling Worker',
+        createdAt: '2026-05-25T20:10:00.000Z',
+        summary: 'Jira 回写状态。',
+        targetId: 'handoff-jira',
+        targetType: 'ProjectHandoffPayload',
+      },
+      {
+        id: 'audit-scanner-policy',
+        action: 'external_source.policy_blocked',
+        actor: '合规管理员',
+        createdAt: '2026-05-25T20:20:00.000Z',
+        summary: '阻断扫描源。',
+        targetId: 'source-risky',
+        targetType: 'ExternalInformationSource',
+      },
+    ];
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-audit-export-filter': snapshot,
+      },
+      now: () => '2026-05-25T20:30:00.000Z',
+    });
+
+    const runtime = await startCognitiveOsServer({
+      port: 0,
+      resourceRepositoryMode: 'memory-resource-db',
+      store,
+      now: () => '2026-05-25T20:30:00.000Z',
+    });
+    runtimes.push(runtime);
+    const baseUrl = `http://127.0.0.1:${runtime.port}`;
+
+    const response = await fetch(
+      `${baseUrl}/api/workspaces/ws-audit-export-filter/audit/export?actor=jira&action=project_management.status_callback_received&targetType=ProjectHandoffPayload&from=2026-05-25T20:00:00.000Z&to=2026-05-25T20:15:00.000Z`,
+    );
+    const body = (await response.json()) as { events?: Array<{ id: string }> };
+
+    expect(response.status).toBe(200);
+    expect(body.events?.map((event) => event.id)).toEqual(['audit-jira-status-callback']);
+  });
+
   it('persists resource database runtime state across node server restarts', async () => {
     const resourceDatabaseFile = await createTemporaryResourceDatabaseFile();
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');

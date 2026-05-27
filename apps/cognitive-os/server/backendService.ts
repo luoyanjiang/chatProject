@@ -500,6 +500,53 @@ const deleteResourceRow = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+const parseAuditExportTime = (value: string | null) => {
+  if (!value) {
+    return undefined;
+  }
+
+  const timestamp = Date.parse(value);
+
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+};
+
+const filterAuditEventsForExportRequest = (events: AuditEvent[], url: URL) => {
+  const actor = url.searchParams.get('actor')?.trim().toLowerCase();
+  const action = url.searchParams.get('action')?.trim();
+  const targetType = url.searchParams.get('targetType')?.trim();
+  const from = parseAuditExportTime(url.searchParams.get('from'));
+  const to = parseAuditExportTime(url.searchParams.get('to'));
+
+  return events.filter((event) => {
+    if (actor && !event.actor.toLowerCase().includes(actor)) {
+      return false;
+    }
+
+    if (action && event.action !== action) {
+      return false;
+    }
+
+    if (targetType && event.targetType !== targetType) {
+      return false;
+    }
+
+    const createdAt = parseAuditExportTime(event.createdAt);
+    if (createdAt === undefined) {
+      return from === undefined && to === undefined;
+    }
+
+    if (from !== undefined && createdAt < from) {
+      return false;
+    }
+
+    if (to !== undefined && createdAt > to) {
+      return false;
+    }
+
+    return true;
+  });
+};
+
 const buildResourceMutationApi = (
   repository: CognitiveOsResourceRepository,
   workspaceId: string,
@@ -4459,23 +4506,27 @@ const filterEnterpriseResourceListRows = async <TableName extends ResourceTableN
 
 const authorizeResourceWriteEndpointRequest = async ({
   body,
+  idempotencyKey,
   method,
   now,
   options,
   repository,
   request,
   resourceId,
+  sourceRefs,
   tableName,
   targetBody,
   workspaceId,
 }: {
   body: unknown;
+  idempotencyKey?: string;
   method: string;
   now: string;
   options: CognitiveOsBackendServiceOptions;
   repository: CognitiveOsResourceRepository;
   request: Request;
   resourceId: string;
+  sourceRefs?: string[];
   tableName: ResourceTableName;
   targetBody?: unknown;
   workspaceId: string;
@@ -4494,6 +4545,8 @@ const authorizeResourceWriteEndpointRequest = async ({
     return undefined;
   }
   const firstTarget = targets[0];
+  const authorizationIdempotencyKey = idempotencyKey ?? `resource:${method}:${tableName}:${resourceId}`;
+  const authorizationSourceRefs = sourceRefs ?? [`resource:${tableName}:${resourceId}`];
 
   let identity: ReturnType<typeof readEnterpriseRequestIdentity>;
 
@@ -4506,11 +4559,11 @@ const authorizeResourceWriteEndpointRequest = async ({
       return buildRequestIdentityErrorAuthorization({
         action: firstTarget.action,
         error,
-        idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+        idempotencyKey: authorizationIdempotencyKey,
         now,
         options,
         resource: firstTarget.resource,
-        sourceRefs: [`resource:${tableName}:${resourceId}`],
+        sourceRefs: authorizationSourceRefs,
         workspaceId,
       });
     }
@@ -4521,11 +4574,11 @@ const authorizeResourceWriteEndpointRequest = async ({
   const scopeAuthorization = buildRequestIdentityScopeAuthorization({
     action: firstTarget.action,
     identity,
-    idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+    idempotencyKey: authorizationIdempotencyKey,
     now,
     options,
     resource: firstTarget.resource,
-    sourceRefs: [`resource:${tableName}:${resourceId}`],
+    sourceRefs: authorizationSourceRefs,
     workspaceId,
   });
 
@@ -4540,12 +4593,12 @@ const authorizeResourceWriteEndpointRequest = async ({
       action: target.action,
       actor: identity.actor,
       actorType: identity.actorType,
-      idempotencyKey: `resource:${method}:${tableName}:${resourceId}`,
+      idempotencyKey: authorizationIdempotencyKey,
       now,
       options,
       repository,
       resource: target.resource,
-      sourceRefs: [`resource:${tableName}:${resourceId}`],
+      sourceRefs: authorizationSourceRefs,
       workspaceId,
     });
 
@@ -4574,6 +4627,11 @@ const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => 
 const getResourceMutationStepResourceId = (step: BackendResourceMutationStep) =>
   step.resourceId ?? (step.operation === 'upsert' ? getResourceLikeId(step.row) : undefined);
 
+interface ResourceMutationBatchAuthorization {
+  authorizations: Array<NonNullable<EnterpriseBackendAuthorization>>;
+  deniedAuthorization?: NonNullable<EnterpriseBackendAuthorization>;
+}
+
 const authorizeResourceMutationBatchRequest = async ({
   body,
   now,
@@ -4590,7 +4648,13 @@ const authorizeResourceMutationBatchRequest = async ({
   request: Request;
   steps: BackendResourceMutationStep[];
   workspaceId: string;
-}) => {
+}): Promise<ResourceMutationBatchAuthorization | undefined> => {
+  const authorizations: Array<NonNullable<EnterpriseBackendAuthorization>> = [];
+  const batchIdempotencyKey =
+    isRecord(body) && typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+      ? body.idempotencyKey.trim()
+      : undefined;
+
   for (const step of steps) {
     const resourceId = getResourceMutationStepResourceId(step);
 
@@ -4600,23 +4664,35 @@ const authorizeResourceMutationBatchRequest = async ({
 
     const authorization = await authorizeResourceWriteEndpointRequest({
       body,
+      idempotencyKey: batchIdempotencyKey,
       method: `BATCH:${step.operation}`,
       now,
       options,
       repository,
       request,
       resourceId,
+      sourceRefs: [
+        ...(batchIdempotencyKey ? [batchIdempotencyKey] : []),
+        `resource:${step.tableName}:${resourceId}`,
+      ],
       tableName: step.tableName as ResourceTableName,
       targetBody: getResourceMutationStepWriteBody(step),
       workspaceId,
     });
 
-    if (authorization && !authorization.decision.allowed) {
-      return authorization;
+    if (authorization) {
+      authorizations.push(authorization);
+
+      if (!authorization.decision.allowed) {
+        return {
+          authorizations,
+          deniedAuthorization: authorization,
+        };
+      }
     }
   }
 
-  return undefined;
+  return authorizations.length > 0 ? { authorizations } : undefined;
 };
 
 const enterpriseForbiddenResponse = (authorization: NonNullable<EnterpriseBackendAuthorization>) =>
@@ -4643,6 +4719,24 @@ const persistEnterpriseAuthorizationAuditEvent = async ({
   }
 
   await repository.upsert(workspaceId, 'audit_events', authorization.auditEvent);
+};
+
+const persistEnterpriseAuthorizationAuditEvents = async ({
+  authorizations,
+  repository,
+  workspaceId,
+}: {
+  authorizations: Array<NonNullable<EnterpriseBackendAuthorization>>;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  for (const authorization of authorizations) {
+    await persistEnterpriseAuthorizationAuditEvent({
+      authorization,
+      repository,
+      workspaceId,
+    });
+  }
 };
 
 const authorizeAuditReadEndpoint = async ({
@@ -5103,7 +5197,10 @@ export function createCognitiveOsBackendService(
         const identity = readEnterpriseRequestIdentity(request, undefined, {
           enterpriseRequired: false,
         });
-        const events = await resourceRepository.list(workspaceId, 'audit_events');
+        const events = filterAuditEventsForExportRequest(
+          await resourceRepository.list(workspaceId, 'audit_events'),
+          url,
+        );
 
         return jsonResponse({
           schemaVersion: 'cognitive-os.audit-export.v1',
@@ -5424,7 +5521,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: parsedSteps.error }, 400);
         }
         const steps = parsedSteps.steps;
-        const authorization = await authorizeResourceMutationBatchRequest({
+        const authorizationResult = await authorizeResourceMutationBatchRequest({
           body,
           now: now(),
           options,
@@ -5433,15 +5530,22 @@ export function createCognitiveOsBackendService(
           steps,
           workspaceId,
         });
+        const deniedAuthorization = authorizationResult?.deniedAuthorization;
 
-        if (authorization && !authorization.decision.allowed) {
-          await persistEnterpriseAuthorizationAuditEvent({
-            authorization,
+        if (deniedAuthorization) {
+          await persistEnterpriseAuthorizationAuditEvents({
+            authorizations: authorizationResult?.authorizations ?? [],
             repository: resourceRepository,
             workspaceId,
           });
-          return enterpriseForbiddenResponse(authorization);
+          return enterpriseForbiddenResponse(deniedAuthorization);
         }
+
+        await persistEnterpriseAuthorizationAuditEvents({
+          authorizations: authorizationResult?.authorizations ?? [],
+          repository: resourceRepository,
+          workspaceId,
+        });
 
         const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(
           resourceRepository,

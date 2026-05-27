@@ -312,6 +312,9 @@ describe('App worker operations panel', () => {
     await userEvent.click(screen.getByRole('button', { name: '保持 禁止抓取的信息源 阻断' }));
     expect(screen.getByText('需要法务复核的信息源 · approved · enabled')).toBeTruthy();
     expect(screen.getByText('禁止抓取的信息源 · blocked · disabled')).toBeTruthy();
+    expect(screen.getByText('最近治理记录')).toBeTruthy();
+    expect(screen.getByText('external_source.policy_approved')).toBeTruthy();
+    expect(screen.getByText('external_source.policy_blocked')).toBeTruthy();
   });
 
   it('shows Agent Runtime research artifact summaries in operations', async () => {

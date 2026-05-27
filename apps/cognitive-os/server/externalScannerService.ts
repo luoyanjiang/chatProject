@@ -5,7 +5,7 @@ import {
   type ExternalScannerBlockedSourceAudit,
   type ExternalScannerSourcePreflightDecision,
 } from '../src/domain/externalScannerContract';
-import type { ExternalInformationSource, ExternalScannerJob, ExternalScannerResultPacket } from '../src/domain/types';
+import type { AuditEvent, ExternalInformationSource, ExternalScannerJob, ExternalScannerResultPacket } from '../src/domain/types';
 
 export interface ExternalScannerServiceRunOptions {
   workspaceId: string;
@@ -123,6 +123,72 @@ const readJson = async <T>(response: Response): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
+const compactId = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const buildBlockedSourceAuditEvent = (audit: ExternalScannerBlockedSourceAudit): AuditEvent => ({
+  id: `audit-${audit.id}`,
+  action: audit.action,
+  actor: audit.actor,
+  targetId: audit.sourceId,
+  targetType: 'ExternalInformationSource',
+  summary: `${audit.actor} blocked ${audit.sourceId}: ${audit.reason}`,
+  createdAt: audit.createdAt,
+  metadata: {
+    decisionId: audit.decisionId,
+    gate: 'blocked',
+    idempotencyKey: audit.idempotencyKey,
+    riskFlags: audit.riskFlags,
+    tenantId: audit.tenantId,
+    workspaceId: audit.workspaceId,
+  },
+});
+
+const persistBlockedSourceAudits = async ({
+  backendBaseUrl,
+  blockedAudits,
+  fetchFn,
+  serviceAccountId,
+  workspaceId,
+}: {
+  backendBaseUrl: string;
+  blockedAudits: ExternalScannerBlockedSourceAudit[];
+  fetchFn: typeof fetch;
+  serviceAccountId?: string;
+  workspaceId: string;
+}) => {
+  if (blockedAudits.length === 0) {
+    return;
+  }
+
+  const batchId = `external-scanner-blocked-audits-${compactId(workspaceId)}-${compactId(blockedAudits[0].createdAt)}`;
+
+  await readJson<{ receipt: unknown }>(
+    await fetchFn(`${backendBaseUrl}/api/workspaces/${encodeURIComponent(workspaceId)}/resource-mutations/run-batch`, {
+      method: 'POST',
+      headers: buildExternalScannerResultHeaders(serviceAccountId),
+      body: JSON.stringify({
+        id: batchId,
+        idempotencyKey: `external-scanner-blocked-audits:${workspaceId}:${blockedAudits
+          .map((audit) => audit.idempotencyKey)
+          .join('|')}`,
+        operation: '记录外部扫描阻断审计',
+        startedAt: blockedAudits[0].createdAt,
+        steps: blockedAudits.map((audit) => {
+          const auditEvent = buildBlockedSourceAuditEvent(audit);
+
+          return {
+            id: `upsert-${auditEvent.id}`,
+            operation: 'upsert',
+            resourceId: auditEvent.id,
+            row: auditEvent,
+            tableName: 'audit_events',
+          };
+        }),
+      }),
+    }),
+  );
+};
+
 export async function runExternalScannerServiceCycle({
   backendBaseUrl,
   fetchFn = fetch,
@@ -163,6 +229,13 @@ export async function runExternalScannerServiceCycle({
         decision,
       }),
     );
+  await persistBlockedSourceAudits({
+    backendBaseUrl: baseUrl,
+    blockedAudits,
+    fetchFn,
+    serviceAccountId,
+    workspaceId,
+  });
   const sourceById = new Map(enabledSources.map((source) => [source.id, source]));
   const queuedJobs = jobs.filter((job) => job.status === 'queued' || job.status === 'dispatched');
   const workItems: Array<{ job?: ExternalScannerJob; source: ExternalInformationSource }> =

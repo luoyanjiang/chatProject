@@ -58,7 +58,10 @@ import {
 import {
   buildEnterpriseRolePermissionMatrix,
   type EnterprisePermissionAction,
+  type EnterprisePrincipalType,
+  type EnterpriseRole,
   type EnterpriseRoleBinding,
+  type EnterpriseScope,
 } from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
@@ -383,6 +386,16 @@ interface BackendResourceMutationRunOptions {
   resourceTable: string;
 }
 
+interface AuditExportFilters {
+  action?: AuditEvent['action'] | 'all';
+  actor?: string;
+  from?: string;
+  targetType?: AuditEvent['targetType'] | 'all';
+  to?: string;
+}
+
+type RoleBindingStatus = NonNullable<EnterpriseRoleBinding['status']>;
+
 const channelInviteErrorMessageByCode: Record<string, string> = {
   'Member already exists in channel.': '该成员已在频道中。',
   'Member name is required.': '请输入成员姓名。',
@@ -429,6 +442,47 @@ const resolveIdeaDiscussionExtractionState = (
 
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
+
+const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
+  const actorFilter = filters.actor?.trim().toLowerCase();
+  const from = parseAuditExportDate(filters.from);
+  const to = parseAuditExportDate(filters.to);
+
+  return events.filter((event) => {
+    if (actorFilter && !event.actor.toLowerCase().includes(actorFilter)) {
+      return false;
+    }
+
+    if (filters.action && filters.action !== 'all' && event.action !== filters.action) {
+      return false;
+    }
+
+    if (filters.targetType && filters.targetType !== 'all' && event.targetType !== filters.targetType) {
+      return false;
+    }
+
+    const createdAt = parseAuditExportDate(event.createdAt);
+    if (createdAt === undefined) {
+      return from === undefined && to === undefined;
+    }
+
+    if (from !== undefined && createdAt < from) {
+      return false;
+    }
+
+    return !(to !== undefined && createdAt > to);
+  });
+};
+
+const parseAuditExportDate = (value?: string) => {
+  if (!value?.trim()) {
+    return undefined;
+  }
+
+  const timestamp = Date.parse(value.trim());
+
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+};
 
 const isBackendResourceMutationBatchReceipt = (value: unknown): value is BackendResourceMutationBatchReceipt => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -2568,13 +2622,16 @@ function App() {
       source,
     });
 
-    setExternalScannerJobRows((current) =>
-      current.some((job) => job.idempotencyKey === result.job.idempotencyKey) ? current : [result.job, ...current],
-    );
+    const queuedJob = result.job;
+    if (queuedJob) {
+      setExternalScannerJobRows((current) =>
+        current.some((job) => job.idempotencyKey === queuedJob.idempotencyKey) ? current : [queuedJob, ...current],
+      );
+    }
     addAuditEvent(result.auditEvent, { openPanel: false });
     persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result), {
-      operation: '派发外部扫描任务',
-      resourceId: result.job.id,
+      operation: queuedJob ? '派发外部扫描任务' : result.wasLegalReviewRequired ? '暂停外部扫描任务' : '阻止外部扫描任务',
+      resourceId: queuedJob?.id ?? result.auditEvent.targetId,
       resourceTable: 'external_scanner_jobs/audit_events',
     });
     setActiveChannelSmartLink('summary');
@@ -3707,11 +3764,26 @@ function App() {
     }
   };
 
-  const handleAuditExport = () => {
+  const handleAuditExport = (filters: AuditExportFilters = {}) => {
     if (cognitiveOsApiMode.mode === 'backend') {
-      const endpoint = `${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
+      const endpoint = new URL(`${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
         cognitiveOsApiMode.workspaceId,
-      )}/audit/export`;
+      )}/audit/export`);
+      if (filters.actor?.trim()) {
+        endpoint.searchParams.set('actor', filters.actor.trim());
+      }
+      if (filters.action && filters.action !== 'all') {
+        endpoint.searchParams.set('action', filters.action);
+      }
+      if (filters.targetType && filters.targetType !== 'all') {
+        endpoint.searchParams.set('targetType', filters.targetType);
+      }
+      if (filters.from?.trim()) {
+        endpoint.searchParams.set('from', filters.from.trim());
+      }
+      if (filters.to?.trim()) {
+        endpoint.searchParams.set('to', filters.to.trim());
+      }
 
       void fetch(endpoint)
         .then((response) => {
@@ -3722,7 +3794,8 @@ function App() {
           return response.json() as Promise<{ events?: AuditEvent[] }>;
         })
         .then((payload) => {
-          setAuditExportStatus(`最近导出 ${payload.events?.length ?? 0} 条审计事件 · backend audit/export`);
+          const filteredEvents = filterAuditEventsForExport(payload.events ?? [], filters);
+          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · backend audit/export`);
         })
         .catch((error: unknown) => {
           setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
@@ -3730,7 +3803,20 @@ function App() {
       return;
     }
 
-    setAuditExportStatus(`最近导出 ${auditEvents.length} 条审计事件 · localStorage mock`);
+    const filteredEvents = filterAuditEventsForExport(auditEvents, filters);
+    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · localStorage mock`);
+  };
+
+  const upsertRoleBinding = (binding: EnterpriseRoleBinding) => {
+    setRoleBindings((current) => [binding, ...current.filter((item) => item.id !== binding.id)]);
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.upsertResource('role_bindings', binding, binding.id).catch(() => undefined);
+    }
+  };
+
+  const handleCreateRoleBinding = (binding: EnterpriseRoleBinding) => {
+    upsertRoleBinding(binding);
   };
 
   const handleAddExternalScannerRoleBinding = () => {
@@ -3751,12 +3837,31 @@ function App() {
       },
       tenantId: 'tenant-acme',
       workspaceId: cognitiveOsApiMode.workspaceId,
+      status: 'active',
     };
 
-    setRoleBindings((current) => [binding, ...current.filter((item) => item.id !== binding.id)]);
+    upsertRoleBinding(binding);
+  };
 
+  const handleToggleRoleBindingStatus = (bindingId: string, status: RoleBindingStatus) => {
+    const binding = roleBindings.find((item) => item.id === bindingId);
+    if (!binding) {
+      return;
+    }
+    const nextBinding: EnterpriseRoleBinding = {
+      ...binding,
+      status,
+    };
+    setRoleBindings((current) => current.map((item) => (item.id === bindingId ? nextBinding : item)));
     if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi.upsertResource('role_bindings', binding, binding.id).catch(() => undefined);
+      void cognitiveOsResourceApi.patchResource<EnterpriseRoleBinding>('role_bindings', bindingId, { status }).catch(() => undefined);
+    }
+  };
+
+  const handleDeleteRoleBinding = (bindingId: string) => {
+    setRoleBindings((current) => current.filter((item) => item.id !== bindingId));
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsResourceApi.deleteResource('role_bindings', bindingId).catch(() => undefined);
     }
   };
 
@@ -3784,14 +3889,34 @@ function App() {
             sourcePolicyReason: source.sourcePolicyReason ?? '合规管理员保持阻断，等待授权或法务复核。',
           };
 
+    const now = new Date().toISOString();
+    const auditEvent: AuditEvent = {
+      id: `audit-external-source-policy-${decision}-${sourceId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: decision === 'approve' ? 'external_source.policy_approved' : 'external_source.policy_blocked',
+      actor: '合规管理员',
+      targetId: sourceId,
+      targetType: 'ExternalInformationSource',
+      summary:
+        decision === 'approve'
+          ? `合规管理员批准 ${source.name} 进入外部扫描。`
+          : `合规管理员保持 ${source.name} 阻断。`,
+      createdAt: now,
+      metadata: {
+        sourcePolicyGate: patch.sourcePolicyGate,
+        robotsStatus: patch.robotsStatus ?? source.robotsStatus,
+      },
+    };
+
     setExternalInformationSourceRows((current) =>
       current.map((item) => (item.id === sourceId ? { ...item, ...patch } : item)),
     );
+    addAuditEvent(auditEvent, { openPanel: false });
 
     if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
       void cognitiveOsResourceApi
         .patchResource<ExternalInformationSource>('external_information_sources', sourceId, patch)
         .catch(() => undefined);
+      void cognitiveOsResourceApi.upsertResource('audit_events', auditEvent, auditEvent.id).catch(() => undefined);
     }
   };
 
@@ -4699,6 +4824,7 @@ function App() {
             agentRoleTemplates={agentRoleTemplates}
             agentRuntimeRuns={agentRuntimeRuns}
             agentTraceProjection={agentTraceProjection}
+            auditEvents={auditEvents}
             backendWorkerCycles={backendWorkerCycles}
             configs={connectorConfigs}
             definitions={connectorDefinitions}
@@ -4759,7 +4885,10 @@ function App() {
             onAgentModelRouteChange={handleAgentModelRouteChange}
             onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
             onAuditExport={handleAuditExport}
+            onCreateRoleBinding={handleCreateRoleBinding}
+            onDeleteRoleBinding={handleDeleteRoleBinding}
             onOpenOperations={() => openWorkspaceView('jobs')}
+            onToggleRoleBindingStatus={handleToggleRoleBindingStatus}
             onValidateJiraConnector={handleValidateJiraConnector}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
@@ -9327,6 +9456,20 @@ const backendReadinessCheckLabels: Record<string, string> = {
   workspace_store: 'Workspace Store',
 };
 
+const enterpriseRoleDisplayNames: Record<EnterpriseRole, string> = {
+  ai_operator: 'AI 操作员',
+  auditor: '审计员',
+  channel_admin: '频道管理员',
+  channel_member: '频道成员',
+  compliance_admin: '合规管理员',
+  external_service: '外部服务账号',
+  idea_owner: 'Idea Owner',
+  integration_admin: '集成管理员',
+  project_owner: '项目 Owner',
+  tenant_owner: '租户 Owner',
+  workspace_admin: '工作区管理员',
+};
+
 function SettingsView({
   apiMode,
   auditEvents,
@@ -9349,7 +9492,10 @@ function SettingsView({
   onAgentModelRouteChange,
   onAgentModelRouteDryRun,
   onAuditExport,
+  onCreateRoleBinding,
+  onDeleteRoleBinding,
   onOpenOperations,
+  onToggleRoleBindingStatus,
   onValidateJiraConnector,
   onValidatePlaneConnector,
 }: {
@@ -9373,8 +9519,11 @@ function SettingsView({
   onAddExternalScannerRoleBinding: () => void;
   onAgentModelRouteChange: (route: AgentModelRoute) => void;
   onAgentModelRouteDryRun: (routeId: string) => void;
-  onAuditExport: () => void;
+  onAuditExport: (filters?: AuditExportFilters) => void;
+  onCreateRoleBinding: (binding: EnterpriseRoleBinding) => void;
+  onDeleteRoleBinding: (bindingId: string) => void;
   onOpenOperations: () => void;
+  onToggleRoleBindingStatus: (bindingId: string, status: RoleBindingStatus) => void;
   onValidateJiraConnector: () => void;
   onValidatePlaneConnector: () => void;
 }) {
@@ -9388,8 +9537,30 @@ function SettingsView({
     [agentModelProviders],
   );
   const enterprisePermissionMatrix = useMemo(() => buildEnterpriseRolePermissionMatrix(), []);
+  const [auditActorFilter, setAuditActorFilter] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState<AuditEvent['action'] | 'all'>('all');
+  const [auditTargetTypeFilter, setAuditTargetTypeFilter] = useState<AuditEvent['targetType'] | 'all'>('all');
+  const [auditFromFilter, setAuditFromFilter] = useState('');
+  const [auditToFilter, setAuditToFilter] = useState('');
+  const [rolePrincipalId, setRolePrincipalId] = useState('');
+  const [rolePrincipalType, setRolePrincipalType] = useState<EnterprisePrincipalType>('service_account');
+  const [roleValue, setRoleValue] = useState<EnterpriseRole>('integration_admin');
+  const [roleScopeType, setRoleScopeType] = useState<EnterpriseScope['type']>('workspace');
+  const [roleScopeId, setRoleScopeId] = useState(apiMode.workspaceId);
   const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
   const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
+  const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
+  const auditTargetTypeOptions = Array.from(new Set(auditEvents.map((event) => event.targetType))).sort();
+  const filteredAuditEvents = filterAuditEventsForExport(auditEvents, {
+    action: auditActionFilter,
+    actor: auditActorFilter,
+    from: auditFromFilter,
+    targetType: auditTargetTypeFilter,
+    to: auditToFilter,
+  });
+  const roleOptions = enterprisePermissionMatrix.map((entry) => entry.role);
+  const principalTypeOptions: EnterprisePrincipalType[] = ['user', 'group', 'service_account', 'ai_principal'];
+  const scopeTypeOptions: EnterpriseScope['type'][] = ['tenant', 'workspace', 'channel', 'idea', 'project_package', 'connector'];
   const backendReadyCheckCount =
     backendReadiness?.checks.filter((check) => check.status === 'ready' || check.status === 'configured').length ?? 0;
   const updateAgentModelRoute = (route: AgentModelRoute, providerId: string) => {
@@ -9408,6 +9579,32 @@ function SettingsView({
       ...route,
       model,
     });
+  };
+  const submitRoleBinding = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const principalId = rolePrincipalId.trim();
+    const scopeId = roleScopeId.trim();
+    if (!principalId || !scopeId) {
+      return;
+    }
+
+    const id = `rb-${principalId}-${roleValue}-${roleScopeType}-${scopeId}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+    onCreateRoleBinding({
+      id,
+      principalId,
+      principalType: rolePrincipalType,
+      role: roleValue,
+      scope: {
+        id: scopeId,
+        type: roleScopeType,
+      },
+      status: 'active',
+      tenantId: 'tenant-acme',
+      workspaceId: apiMode.workspaceId,
+    });
+    setRolePrincipalId('');
+    setRoleScopeId(apiMode.workspaceId);
+    setRoleScopeType('workspace');
   };
 
   return (
@@ -9530,11 +9727,83 @@ function SettingsView({
           items={[
             ['当前来源', apiMode.mode === 'backend' ? '后端审计表' : '本地快照'],
             ['事件数量', `${auditEvents.length} 条`],
+            ['匹配事件', `${filteredAuditEvents.length} 条`],
             ['导出格式', 'cognitive-os.audit-export.v1 / JSON'],
           ]}
         />
+        <div className="settings-control-grid">
+          <label className="channel-create-field">
+            <span>Actor</span>
+            <input
+              aria-label="审计 actor 筛选"
+              onChange={(event) => setAuditActorFilter(event.target.value)}
+              placeholder="例如：Jira / 合规管理员"
+              value={auditActorFilter}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>Action</span>
+            <select
+              aria-label="审计 action 筛选"
+              onChange={(event) => setAuditActionFilter(event.target.value as AuditEvent['action'] | 'all')}
+              value={auditActionFilter}
+            >
+              <option value="all">全部 action</option>
+              {auditActionOptions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Target Type</span>
+            <select
+              aria-label="审计 targetType 筛选"
+              onChange={(event) => setAuditTargetTypeFilter(event.target.value as AuditEvent['targetType'] | 'all')}
+              value={auditTargetTypeFilter}
+            >
+              <option value="all">全部 targetType</option>
+              {auditTargetTypeOptions.map((targetType) => (
+                <option key={targetType} value={targetType}>
+                  {targetType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>From</span>
+            <input
+              aria-label="审计开始时间筛选"
+              onChange={(event) => setAuditFromFilter(event.target.value)}
+              placeholder="2026-05-25T00:00:00.000Z"
+              value={auditFromFilter}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>To</span>
+            <input
+              aria-label="审计结束时间筛选"
+              onChange={(event) => setAuditToFilter(event.target.value)}
+              placeholder="2026-05-26T00:00:00.000Z"
+              value={auditToFilter}
+            />
+          </label>
+        </div>
         <div className="package-actions">
-          <button className="secondary-action" onClick={onAuditExport} type="button">
+          <button
+            className="secondary-action"
+            onClick={() =>
+              onAuditExport({
+                action: auditActionFilter,
+                actor: auditActorFilter,
+                from: auditFromFilter,
+                targetType: auditTargetTypeFilter,
+                to: auditToFilter,
+              })
+            }
+            type="button"
+          >
             导出审计 JSON
           </button>
           {auditExportStatus && <Badge tone="positive">{auditExportStatus}</Badge>}
@@ -9543,6 +9812,71 @@ function SettingsView({
 
       <div className="panel">
         <PanelHeader icon={ShieldCheck} title="RBAC 角色绑定" detail={`${roleBindings.length} 条绑定`} />
+        <form className="rbac-binding-form" onSubmit={submitRoleBinding}>
+          <label className="channel-create-field">
+            <span>主体 ID</span>
+            <input
+              aria-label="主体 ID"
+              onChange={(event) => setRolePrincipalId(event.target.value)}
+              placeholder="例如：svc-jira-sync"
+              value={rolePrincipalId}
+            />
+          </label>
+          <label className="channel-create-field">
+            <span>主体类型</span>
+            <select
+              aria-label="主体类型"
+              onChange={(event) => setRolePrincipalType(event.target.value as EnterprisePrincipalType)}
+              value={rolePrincipalType}
+            >
+              {principalTypeOptions.map((principalType) => (
+                <option key={principalType} value={principalType}>
+                  {principalType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>角色</span>
+            <select
+              aria-label="角色"
+              onChange={(event) => setRoleValue(event.target.value as EnterpriseRole)}
+              value={roleValue}
+            >
+              {roleOptions.map((role) => (
+                <option key={role} value={role}>
+                  {enterpriseRoleDisplayNames[role]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Scope 类型</span>
+            <select
+              aria-label="Scope 类型"
+              onChange={(event) => setRoleScopeType(event.target.value as EnterpriseScope['type'])}
+              value={roleScopeType}
+            >
+              {scopeTypeOptions.map((scopeType) => (
+                <option key={scopeType} value={scopeType}>
+                  {scopeType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="channel-create-field">
+            <span>Scope ID</span>
+            <input
+              aria-label="Scope ID"
+              onChange={(event) => setRoleScopeId(event.target.value)}
+              placeholder={apiMode.workspaceId}
+              value={roleScopeId}
+            />
+          </label>
+          <button className="primary-action" disabled={!rolePrincipalId.trim() || !roleScopeId.trim()} type="submit">
+            创建角色绑定
+          </button>
+        </form>
         <div className="package-actions">
           <button className="secondary-action" onClick={onAddExternalScannerRoleBinding} type="button">
             新增服务账号绑定
@@ -9563,7 +9897,12 @@ function SettingsView({
                   {binding.principalType} · {binding.scope.type}:{binding.scope.id}
                 </span>
               </div>
-              <Badge tone={binding.role === 'external_service' ? 'positive' : 'neutral'}>{binding.role}</Badge>
+              <div className="row-badges">
+                <Badge tone={binding.role === 'external_service' ? 'positive' : 'neutral'}>{binding.role}</Badge>
+                <Badge tone={(binding.status ?? 'active') === 'active' ? 'positive' : 'neutral'}>
+                  {binding.status ?? 'active'}
+                </Badge>
+              </div>
               <div className="permission-chip-row" aria-label={`${binding.principalId} 绑定权限`}>
                 {(binding.allowedActions ?? []).map((action) => (
                   <span className="allowed" key={action}>
@@ -9571,6 +9910,30 @@ function SettingsView({
                   </span>
                 ))}
                 {binding.allowedActions?.length ? null : <span>继承角色默认权限</span>}
+              </div>
+              <div className="package-actions">
+                <button
+                  aria-label={
+                    (binding.status ?? 'active') === 'active'
+                      ? `禁用 ${binding.principalId} 角色绑定`
+                      : `恢复 ${binding.principalId} 角色绑定`
+                  }
+                  className="secondary-action"
+                  onClick={() =>
+                    onToggleRoleBindingStatus(binding.id, (binding.status ?? 'active') === 'active' ? 'disabled' : 'active')
+                  }
+                  type="button"
+                >
+                  {(binding.status ?? 'active') === 'active' ? '禁用' : '恢复'}
+                </button>
+                <button
+                  aria-label={`删除 ${binding.principalId} 角色绑定`}
+                  className="ghost-action"
+                  onClick={() => onDeleteRoleBinding(binding.id)}
+                  type="button"
+                >
+                  删除
+                </button>
               </div>
             </article>
           ))}
@@ -9995,6 +10358,7 @@ function ConnectorJobsView({
   agentRoleTemplates,
   agentRuntimeRuns,
   agentTraceProjection,
+  auditEvents,
   backendResourceCatalog,
   backendWorkerCycles,
   configs,
@@ -10028,6 +10392,7 @@ function ConnectorJobsView({
   agentRoleTemplates: AgentRoleTemplate[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraceProjection: AgentTraceProjection;
+  auditEvents: AuditEvent[];
   backendResourceCatalog: BackendResourceDescriptor[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   configs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
@@ -10097,6 +10462,16 @@ function ConnectorJobsView({
     typeof selectedApprovalPayload.opportunityId === 'string' ? selectedApprovalPayload.opportunityId : undefined;
   const selectedApprovalKnowledgeBaseRef =
     typeof selectedApprovalPayload.knowledgeBaseRef === 'string' ? selectedApprovalPayload.knowledgeBaseRef : undefined;
+  const externalSourceGovernanceAuditEvents = auditEvents
+    .filter((event) =>
+      [
+        'external_source.policy_approved',
+        'external_source.policy_blocked',
+        'external_scanner.source_blocked',
+        'external_scanner.legal_review_required',
+      ].includes(event.action),
+    )
+    .slice(0, 6);
 
   const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
     setSelectedApprovalId(approvalId);
@@ -10366,6 +10741,27 @@ function ConnectorJobsView({
                 {source.name} · {source.cadence} · {source.lastScannedAt ?? '未扫描'}
               </span>
             ))}
+          </div>
+        )}
+        {externalSourceGovernanceAuditEvents.length > 0 && (
+          <div className="scanner-governance-audit">
+            <div className="subsection-heading">
+              <h3>最近治理记录</h3>
+              <span>合规批准、阻断和 blocked 入队拦截都会写入审计。</span>
+            </div>
+            <div className="failure-signal-list">
+              {externalSourceGovernanceAuditEvents.map((event) => (
+                <article className="artifact-row" key={event.id}>
+                  <div>
+                    <strong>{event.action}</strong>
+                    <span>{event.summary}</span>
+                  </div>
+                  <Badge tone={event.action === 'external_source.policy_approved' ? 'positive' : 'warn'}>
+                    {event.actor}
+                  </Badge>
+                </article>
+              ))}
+            </div>
           </div>
         )}
       </div>

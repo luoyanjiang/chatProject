@@ -275,5 +275,13 @@ describe('external scanner service', () => {
     ]);
     expect(postedCallbacks).toHaveLength(0);
     expect(reloaded.externalInformationScanRuns).toHaveLength(0);
+    expect(reloaded.auditEvents).toContainEqual(
+      expect.objectContaining({
+        action: 'external_scanner.source_blocked',
+        actor: 'external-scanner-service',
+        targetId: 'source-blocked-paid-report',
+        targetType: 'ExternalInformationSource',
+      }),
+    );
   });
 });

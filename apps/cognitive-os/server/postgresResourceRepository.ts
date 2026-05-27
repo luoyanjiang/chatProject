@@ -26,7 +26,8 @@ export interface PostgresProductionMigration {
     | '004_runtime_fact_tables'
     | '005_outbox_claim_indexes'
     | '006_tenant_workspace_rls_policies'
-    | '007_project_status_polling_runs';
+    | '007_project_status_polling_runs'
+    | '008_role_binding_status';
   description: string;
   sql: string;
 }
@@ -203,6 +204,7 @@ CREATE TABLE IF NOT EXISTS role_bindings (
   principal_id text NOT NULL,
   principal_type text NOT NULL,
   role text NOT NULL,
+  status text NOT NULL DEFAULT 'active',
   scope_type text NOT NULL,
   scope_id text NOT NULL,
   binding_data jsonb NOT NULL,
@@ -346,6 +348,16 @@ CREATE POLICY project_status_polling_runs_tenant_workspace_isolation
   );
 COMMENT ON POLICY project_status_polling_runs_tenant_workspace_isolation ON project_status_polling_runs
   IS 'Cognitive OS tenant/workspace RLS policy scaffold for Jira project status polling run facts.';
+      `.trim(),
+    },
+    {
+      id: '008_role_binding_status',
+      description: 'Add first-class role binding status for RBAC disable/delete operations and audits.',
+      sql: `
+ALTER TABLE role_bindings
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+CREATE INDEX IF NOT EXISTS role_bindings_workspace_status_idx
+  ON role_bindings (tenant_id, workspace_id, status, role);
       `.trim(),
     },
   ];
@@ -716,17 +728,19 @@ INSERT INTO role_bindings (
   principal_id,
   principal_type,
   role,
+  status,
   scope_type,
   scope_id,
   binding_data,
   created_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::timestamptz)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::timestamptz)
 ON CONFLICT (tenant_id, workspace_id, binding_id)
 DO UPDATE SET
   principal_id = EXCLUDED.principal_id,
   principal_type = EXCLUDED.principal_type,
   role = EXCLUDED.role,
+  status = EXCLUDED.status,
   scope_type = EXCLUDED.scope_type,
   scope_id = EXCLUDED.scope_id,
   binding_data = EXCLUDED.binding_data
@@ -738,6 +752,7 @@ DO UPDATE SET
         runtimeString(record, 'principalId'),
         runtimeString(record, 'principalType'),
         runtimeString(record, 'role'),
+        runtimeString(record, 'status', 'active'),
         runtimeString(scope, 'type'),
         runtimeString(scope, 'id'),
         row,

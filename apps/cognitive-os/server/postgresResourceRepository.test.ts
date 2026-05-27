@@ -48,6 +48,7 @@ describe('Postgres resource repository', () => {
       '005_outbox_claim_indexes',
       '006_tenant_workspace_rls_policies',
       '007_project_status_polling_runs',
+      '008_role_binding_status',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -66,6 +67,8 @@ describe('Postgres resource repository', () => {
     expect(migrations[5].sql).not.toContain('ENABLE ROW LEVEL SECURITY');
     expect(migrations[6].sql).toContain('CREATE TABLE IF NOT EXISTS project_status_polling_runs');
     expect(migrations[6].sql).toContain('project_status_polling_runs_workspace_latest_idx');
+    expect(migrations[7].sql).toContain('ALTER TABLE role_bindings');
+    expect(migrations[7].sql).toContain('ADD COLUMN IF NOT EXISTS status text');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -85,20 +88,22 @@ describe('Postgres resource repository', () => {
         '005_outbox_claim_indexes',
         '006_tenant_workspace_rls_policies',
         '007_project_status_polling_runs',
+        '008_role_binding_status',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(6);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(6);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(7);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(7);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_workflow_outbox_claim_idx'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('resource_rows_tenant_workspace_isolation'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS project_status_polling_runs'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(6);
+    expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS status text'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(7);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
@@ -358,6 +363,7 @@ describe('Postgres resource repository', () => {
         id: 'ws-1',
         type: 'workspace',
       },
+      status: 'disabled',
       tenantId: 'tenant-acme',
       workspaceId: 'ws-1',
     };
@@ -441,6 +447,7 @@ describe('Postgres resource repository', () => {
       'user-admin',
       'user',
       'workspace_admin',
+      'disabled',
       'workspace',
       'ws-1',
       roleBinding,

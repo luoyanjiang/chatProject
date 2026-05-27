@@ -364,6 +364,18 @@ export async function persistExternalScanJobResources(
   result: QueueExternalScanJobResult,
   options: BackendResourceMutationOptions = {},
 ) {
+  if (!result.job) {
+    const operation = result.wasLegalReviewRequired ? '暂停外部扫描任务等待法务复核' : '阻止外部扫描任务';
+
+    return runBackendResourceMutationBatch(api, {
+      id: `resource-batch-external-scan-job-blocked-${result.auditEvent.targetId}`,
+      idempotencyKey: `resource-batch:external-scan-job-blocked:${result.auditEvent.id}`,
+      operation,
+      startedAt: options.startedAt,
+      steps: [createAuditEventStep(result.auditEvent)],
+    });
+  }
+
   return runBackendResourceMutationBatch(api, {
     id: `resource-batch-external-scan-job-${result.job.id}`,
     idempotencyKey: `resource-batch:external-scan-job:${result.job.idempotencyKey}`,
