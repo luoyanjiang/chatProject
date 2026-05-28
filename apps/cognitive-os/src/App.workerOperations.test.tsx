@@ -358,6 +358,55 @@ describe('App worker operations panel', () => {
     expect(screen.getByText('connector.remediation_replayed')).toBeTruthy();
   });
 
+  it('marks connector remediation resolved from operations without replaying the job', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const connectorJob: ProjectManagementConnectorJob = {
+      adapterPayloadId: 'handoff-payload-jira-resolve-only',
+      attempt: 3,
+      blockedReason: {
+        code: 'idempotency_conflict',
+        message: 'Jira issue 已存在，需要人工核对 receipt',
+      },
+      deadLetteredAt: '2026-05-24T08:10:00.000Z',
+      id: 'connector-job-jira-resolve-only',
+      idempotencyKey: 'jira:handoff-payload-jira-resolve-only',
+      lastErrorCode: 'JIRA_IDEMPOTENCY_CONFLICT',
+      lastErrorMessage: 'Jira issue 已存在，需要人工核对 receipt',
+      maxAttempts: 3,
+      queuedAt: '2026-05-24T08:00:00.000Z',
+      requestId: 'connector-request-jira-resolve-only',
+      retryable: false,
+      status: 'dead_letter',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-24T08:10:00.000Z',
+    };
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        connectorJobs: {
+          'idea-roi:jira': connectorJob,
+        },
+        connectorRequests: {},
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    expect(await screen.findByText('失败、重试与 Dead-letter')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '标记已解决 connector-job-jira-resolve-only' }));
+
+    expect(screen.getByText('最近处置记录')).toBeTruthy();
+    expect(screen.getByText('connector-job-jira-resolve-only · resolved')).toBeTruthy();
+    expect(screen.getByText('connector.remediation_resolved')).toBeTruthy();
+    expect(screen.queryByText('connector.remediation_replayed')).toBeNull();
+  });
+
   it('shows connector worker operational queue counts in operations', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const connectorWorkerRun: ConnectorWorkerRun = {

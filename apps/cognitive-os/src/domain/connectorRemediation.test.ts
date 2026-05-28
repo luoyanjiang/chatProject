@@ -109,4 +109,22 @@ describe('connector remediation operations', () => {
       'connector.job_replayed',
     ]);
   });
+
+  it('resolves remediation without replay when the operator has reconciled externally', () => {
+    const job = buildJiraDeadLetterJob();
+    const result = applyConnectorRemediationAction(job, {
+      actor: 'ops-admin',
+      mode: 'resolve',
+      now: '2026-05-25T09:40:00.000Z',
+      reason: '已在 Jira 侧人工核对 receipt，不需要重放',
+    });
+
+    expect(result.record).toMatchObject({
+      replayTriggered: false,
+      status: 'resolved',
+    });
+    expect(result.record.replayJobStatus).toBeUndefined();
+    expect(result.job).toBeUndefined();
+    expect(result.auditEvents.map((event) => event.action)).toEqual(['connector.remediation_resolved']);
+  });
 });

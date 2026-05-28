@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { buildWorkerOperationsOverview } from './workerOperations';
 import { buildWorkerOperationsPrometheusMetrics } from './productionMetrics';
-import type { AuditEvent, ConnectorWorkerRun, ProjectManagementConnectorJob } from './types';
+import type {
+  AuditEvent,
+  ConnectorRemediationRecord,
+  ConnectorWorkerRun,
+  ProjectManagementConnectorJob,
+} from './types';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 
 const baseOutbox: WorkflowOutboxItem = {
@@ -130,10 +135,28 @@ describe('production metrics', () => {
         projectPackageId: 'pip-idea-roi',
       },
     };
+    const remediationRecord: ConnectorRemediationRecord = {
+      actor: 'ops-admin',
+      adapterPayloadId: deadLetterJiraJob.adapterPayloadId,
+      auditEventIds: ['audit-connector-remediation-started'],
+      createdAt: '2026-05-25T12:05:00.000Z',
+      errorClassLabel: '配置错误',
+      errorCode: 'FIELD_MAPPING_INVALID',
+      id: 'connector-remediation-jira-dead',
+      jobId: deadLetterJiraJob.id,
+      reason: 'Jira 字段映射交给集成管理员处理',
+      remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+      remediationKind: 'fix_configuration',
+      remediationLabel: '修字段映射',
+      status: 'started',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-25T12:05:00.000Z',
+    };
     const overview = buildWorkerOperationsOverview({
       auditEvents: [deniedAudit, jiraPollingAudit],
       backendWorkerCycles: [],
       connectorJobs: [failedJiraJob, deadLetterJiraJob],
+      connectorRemediationRecords: [remediationRecord],
       connectorWorkerRuns: [connectorWorkerRun],
       now: '2026-05-25T12:06:00.000Z',
       workflowOutboxItems: [baseOutbox, dueRetryOutbox, deadLetterOutbox],
@@ -156,6 +179,8 @@ describe('production metrics', () => {
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="failed"} 1');
     expect(metrics).toContain('cognitive_os_connector_jobs{tenant_id="tenant-acme",workspace_id="ws-prod",target_system="jira",status="dead_letter"} 1');
     expect(metrics).toContain('cognitive_os_connector_job_dead_letters{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
+    expect(metrics).toContain('cognitive_os_connector_remediation_records{tenant_id="tenant-acme",workspace_id="ws-prod",status="started"} 1');
+    expect(metrics).toContain('cognitive_os_connector_remediation_unresolved{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_worker_active_leases{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_connector_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');
     expect(metrics).toContain('cognitive_os_workflow_worker_failed_runs{tenant_id="tenant-acme",workspace_id="ws-prod"} 1');

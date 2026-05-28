@@ -10,12 +10,15 @@ import type {
   AgentRuntimeRun,
   BackendWorkerCycleRun,
   ConnectorRemediationKind,
+  ConnectorRemediationRecord,
+  ConnectorRemediationStatus,
   ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   Opportunity,
   ProductionWorkOrder,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorJobSummary,
+  ProjectManagementTargetSystem,
   Signal,
 } from './types';
 
@@ -152,6 +155,18 @@ export interface ConnectorWorkerDeploymentSummary {
   staleWorkerCount: number;
 }
 
+export interface ConnectorRemediationOperationsSummary {
+  byKind: Partial<Record<ConnectorRemediationKind, number>>;
+  byStatus: Record<ConnectorRemediationStatus, number>;
+  byTargetSystem: Partial<Record<ProjectManagementTargetSystem, number>>;
+  recentRecords: ConnectorRemediationRecord[];
+  replayQueuedCount: number;
+  replayTriggeredCount: number;
+  total: number;
+  unresolvedCount: number;
+  unresolvedRecords: ConnectorRemediationRecord[];
+}
+
 export interface WorkerOperationsOverview {
   health: WorkerOperationsHealth;
   pendingAutomationCount: number;
@@ -165,6 +180,7 @@ export interface WorkerOperationsOverview {
   workflowWorkerDeployment: WorkflowWorkerDeploymentSummary;
   connectorWorkerDeployment: ConnectorWorkerDeploymentSummary;
   connectorSummary: ProjectManagementConnectorJobSummary;
+  connectorRemediationSummary: ConnectorRemediationOperationsSummary;
   agentRuntimeSummary: AgentRuntimeOperationsSummary;
   resourceMutationSummary: ResourceMutationOperationsSummary;
   validationExperimentSummary: ValidationExperimentActionOperationsSummary;
@@ -751,6 +767,43 @@ const summarizeAgentRuntimeRuns = (runs: AgentRuntimeRun[]): AgentRuntimeOperati
   };
 };
 
+const sortConnectorRemediationRecords = (records: ConnectorRemediationRecord[]) =>
+  [...records].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+
+const summarizeConnectorRemediationRecords = (
+  records: ConnectorRemediationRecord[],
+): ConnectorRemediationOperationsSummary => {
+  const byStatus: ConnectorRemediationOperationsSummary['byStatus'] = {
+    replayed: 0,
+    resolved: 0,
+    started: 0,
+  };
+  const byKind: ConnectorRemediationOperationsSummary['byKind'] = {};
+  const byTargetSystem: ConnectorRemediationOperationsSummary['byTargetSystem'] = {};
+
+  records.forEach((record) => {
+    byStatus[record.status] += 1;
+    byKind[record.remediationKind] = (byKind[record.remediationKind] ?? 0) + 1;
+    byTargetSystem[record.targetSystem] = (byTargetSystem[record.targetSystem] ?? 0) + 1;
+  });
+
+  const sortedRecords = sortConnectorRemediationRecords(records);
+  const recentRecords = sortedRecords.slice(0, 6);
+  const unresolvedRecords = sortedRecords.filter((record) => record.status === 'started').slice(0, 6);
+
+  return {
+    byKind,
+    byStatus,
+    byTargetSystem,
+    recentRecords,
+    replayQueuedCount: records.filter((record) => record.replayTriggered && record.replayJobStatus === 'queued').length,
+    replayTriggeredCount: records.filter((record) => record.replayTriggered).length,
+    total: records.length,
+    unresolvedCount: records.filter((record) => record.status === 'started').length,
+    unresolvedRecords,
+  };
+};
+
 const sortResourceMutationReceipts = (receipts: BackendResourceMutationBatchReceipt[]) =>
   [...receipts].sort((left, right) => right.completedAt.localeCompare(left.completedAt));
 
@@ -1071,6 +1124,7 @@ export function buildWorkerOperationsOverview({
   backendResourceMutationReceipts = [],
   backendWorkerCycles,
   connectorJobs,
+  connectorRemediationRecords = [],
   connectorWorkerRuns = [],
   knowledgeInteractions = [],
   now,
@@ -1087,6 +1141,7 @@ export function buildWorkerOperationsOverview({
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  connectorRemediationRecords?: ConnectorRemediationRecord[];
   connectorWorkerRuns?: ConnectorWorkerRun[];
   knowledgeInteractions?: KnowledgeInteractionRecord[];
   now: string;
@@ -1098,6 +1153,7 @@ export function buildWorkerOperationsOverview({
 }): WorkerOperationsOverview {
   const outboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
   const connectorSummary = summarizeProjectManagementConnectorJobs(connectorJobs);
+  const connectorRemediationSummary = summarizeConnectorRemediationRecords(connectorRemediationRecords);
   const agentRuntimeSummary = summarizeAgentRuntimeRuns(agentRuntimeRuns);
   const resourceMutationSummary = summarizeResourceMutationReceipts(backendResourceMutationReceipts);
   const validationExperimentSummary = summarizeActionsByOriginType(actions, 'ValidationExperiment');
@@ -1171,6 +1227,7 @@ export function buildWorkerOperationsOverview({
       retryCount: dueConnectorRetryCount,
     }),
     connectorSummary,
+    connectorRemediationSummary,
     agentRuntimeSummary,
     resourceMutationSummary,
     validationExperimentSummary,

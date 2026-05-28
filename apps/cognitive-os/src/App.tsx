@@ -1376,6 +1376,7 @@ function App() {
     backendResourceMutationReceipts,
     backendWorkerCycles,
     connectorJobs: connectorJobRecords.map((record) => record.job),
+    connectorRemediationRecords,
     connectorWorkerRuns,
     knowledgeInteractions: knowledgeInteractionRecords,
     now: new Date().toISOString(),
@@ -11236,6 +11237,15 @@ function ConnectorJobsView({
                       记录处置 {signal.id}
                     </button>
                     <button
+                      className="ghost-action"
+                      onClick={() =>
+                        onConnectorRemediationAction(signal.id, 'resolve', signal.remediationDetail ?? signal.reason)
+                      }
+                      type="button"
+                    >
+                      标记已解决 {signal.id}
+                    </button>
+                    <button
                       className="secondary-action"
                       onClick={() =>
                         onConnectorRemediationAction(
@@ -11252,6 +11262,49 @@ function ConnectorJobsView({
                 )}
               </article>
             ))}
+          </div>
+        )}
+        {operationsOverview.connectorRemediationSummary.total > 0 && (
+          <div className="scanner-governance-audit">
+            <div className="subsection-heading">
+              <h3>连接器处置概览</h3>
+              <span>按状态、系统和处置类型聚合，帮助运营人员盯住未完成处置。</span>
+            </div>
+            <div className="connector-job-summary">
+              <div>
+                <span>处置总数</span>
+                <strong>{operationsOverview.connectorRemediationSummary.total}</strong>
+              </div>
+              <div>
+                <span>未解决</span>
+                <strong>{operationsOverview.connectorRemediationSummary.unresolvedCount}</strong>
+              </div>
+              <div>
+                <span>已解决</span>
+                <strong>{operationsOverview.connectorRemediationSummary.byStatus.resolved}</strong>
+              </div>
+              <div>
+                <span>已重放</span>
+                <strong>{operationsOverview.connectorRemediationSummary.byStatus.replayed}</strong>
+              </div>
+              <div>
+                <span>触发重放</span>
+                <strong>{operationsOverview.connectorRemediationSummary.replayTriggeredCount}</strong>
+              </div>
+              <div>
+                <span>重放排队</span>
+                <strong>{operationsOverview.connectorRemediationSummary.replayQueuedCount}</strong>
+              </div>
+            </div>
+            {operationsOverview.connectorRemediationSummary.unresolvedRecords.length > 0 && (
+              <div className="connector-config-meta">
+                {operationsOverview.connectorRemediationSummary.unresolvedRecords.map((record) => (
+                  <span key={record.id}>
+                    {record.jobId} · {record.remediationLabel} · {record.actor}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {recentConnectorRemediationRecords.length > 0 && (

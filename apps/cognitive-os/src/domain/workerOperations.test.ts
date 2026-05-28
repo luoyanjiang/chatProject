@@ -18,7 +18,13 @@ import {
   createKnowledgeCallbackReviewOutboxItem,
   transitionWorkflowOutboxItem,
 } from './workflowOutbox';
-import type { ActionItem, ConnectorWorkerRun, KnowledgeInteractionRecord, Signal } from './types';
+import type {
+  ActionItem,
+  ConnectorRemediationRecord,
+  ConnectorWorkerRun,
+  KnowledgeInteractionRecord,
+  Signal,
+} from './types';
 import {
   buildWorkerHealthProbe,
   buildWorkerOperationsOverview,
@@ -368,6 +374,102 @@ describe('worker operations overview', () => {
         remediationDetail: '尊重 retry-after / nextRunAt，必要时降低批量并发后重试。',
         ownerRole: '项目交接管理员',
       }),
+    ]);
+  });
+
+  it('summarizes connector remediation records for operator triage', () => {
+    const remediationRecords: ConnectorRemediationRecord[] = [
+      {
+        actor: 'ops-admin',
+        adapterPayloadId: 'handoff-payload-jira-1',
+        auditEventIds: ['audit-remediation-started-1'],
+        createdAt: '2026-05-25T09:30:00.000Z',
+        errorClassLabel: '配置错误',
+        errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+        id: 'connector-remediation-jira-started',
+        jobId: 'connector-job-jira-started',
+        reason: 'Jira 字段映射交给集成管理员处理',
+        remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+        remediationKind: 'fix_configuration',
+        remediationLabel: '修字段映射',
+        status: 'started',
+        targetSystem: 'jira',
+        updatedAt: '2026-05-25T09:30:00.000Z',
+      },
+      {
+        actor: 'ops-admin',
+        adapterPayloadId: 'handoff-payload-jira-2',
+        auditEventIds: ['audit-remediation-resolved-1'],
+        createdAt: '2026-05-25T09:25:00.000Z',
+        errorClassLabel: '幂等冲突',
+        errorCode: 'JIRA_IDEMPOTENCY_CONFLICT',
+        id: 'connector-remediation-jira-resolved',
+        jobId: 'connector-job-jira-resolved',
+        reason: '已核对外部 issue，无需重放',
+        remediationDetail: '核对外部 receipt 和已创建 issue，确认无重复后从保存的 external ids 继续。',
+        remediationKind: 'manual_reconcile',
+        remediationLabel: '核对外部回执',
+        status: 'resolved',
+        targetSystem: 'jira',
+        updatedAt: '2026-05-25T09:35:00.000Z',
+      },
+      {
+        actor: 'ops-admin',
+        adapterPayloadId: 'handoff-payload-plane-1',
+        auditEventIds: ['audit-remediation-replayed-1'],
+        createdAt: '2026-05-25T09:20:00.000Z',
+        errorClassLabel: '外部暂态',
+        errorCode: 'PLANE_503',
+        id: 'connector-remediation-plane-replayed',
+        jobId: 'connector-job-plane-replayed',
+        reason: '外部系统恢复后重放',
+        remediationDetail: '观察外部项目系统健康度，保留 receipt 并重试 connector job。',
+        remediationKind: 'retry_external',
+        remediationLabel: '重试外部系统',
+        replayJobStatus: 'queued',
+        replayTriggered: true,
+        status: 'replayed',
+        targetSystem: 'plane',
+        updatedAt: '2026-05-25T09:32:00.000Z',
+      },
+    ];
+
+    const overview = buildWorkerOperationsOverview({
+      backendWorkerCycles: [],
+      connectorJobs: [],
+      connectorRemediationRecords: remediationRecords,
+      now: '2026-05-25T09:45:00.000Z',
+      workflowOutboxItems: [],
+      workflowOutboxWorkerRuns: [],
+    });
+
+    expect(overview.connectorRemediationSummary).toMatchObject({
+      byKind: {
+        fix_configuration: 1,
+        manual_reconcile: 1,
+        retry_external: 1,
+      },
+      byStatus: {
+        replayed: 1,
+        resolved: 1,
+        started: 1,
+      },
+      byTargetSystem: {
+        jira: 2,
+        plane: 1,
+      },
+      replayQueuedCount: 1,
+      replayTriggeredCount: 1,
+      total: 3,
+      unresolvedCount: 1,
+    });
+    expect(overview.connectorRemediationSummary.unresolvedRecords.map((record) => record.id)).toEqual([
+      'connector-remediation-jira-started',
+    ]);
+    expect(overview.connectorRemediationSummary.recentRecords.map((record) => record.id)).toEqual([
+      'connector-remediation-jira-resolved',
+      'connector-remediation-plane-replayed',
+      'connector-remediation-jira-started',
     ]);
   });
 

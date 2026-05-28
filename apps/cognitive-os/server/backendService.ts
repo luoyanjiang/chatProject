@@ -7169,6 +7169,7 @@ export function createCognitiveOsBackendService(
           backendWorkerCycles,
           channelMembers,
           connectorJobs,
+          connectorRemediationRecords,
           connectorWorkerRuns,
           knowledgeInteractions,
           opportunities,
@@ -7184,6 +7185,7 @@ export function createCognitiveOsBackendService(
           resourceRepository.list(workspaceId, 'backend_worker_cycles'),
           resourceRepository.list(workspaceId, 'channel_members'),
           resourceRepository.list(workspaceId, 'connector_jobs'),
+          resourceRepository.list(workspaceId, 'connector_remediation_records'),
           resourceRepository.list(workspaceId, 'connector_worker_runs'),
           resourceRepository.list(workspaceId, 'knowledge_interaction_records'),
           resourceRepository.list(workspaceId, 'opportunities'),
@@ -7200,6 +7202,7 @@ export function createCognitiveOsBackendService(
           backendResourceMutationReceipts,
           backendWorkerCycles,
           connectorJobs,
+          connectorRemediationRecords,
           connectorWorkerRuns,
           knowledgeInteractions,
           now: now(),
@@ -7217,6 +7220,7 @@ export function createCognitiveOsBackendService(
           backendResourceMutationReceipts,
           backendWorkerCycles,
           connectorJobs,
+          connectorRemediationRecords,
           connectorWorkerRuns,
           overview,
           productionWorkOrders,
@@ -10523,13 +10527,13 @@ export function createCognitiveOsBackendService(
         const body =
           (await readJsonBody<{
             actor?: string;
-            mode?: 'start' | 'resolve_and_replay';
+            mode?: 'start' | 'resolve' | 'resolve_and_replay';
             reason?: string;
           }>(request)) ?? {};
         const mode = body.mode;
 
-        if (mode !== 'start' && mode !== 'resolve_and_replay') {
-          return jsonResponse({ error: 'Connector remediation mode must be start or resolve_and_replay.' }, 400);
+        if (mode !== 'start' && mode !== 'resolve' && mode !== 'resolve_and_replay') {
+          return jsonResponse({ error: 'Connector remediation mode must be start, resolve, or resolve_and_replay.' }, 400);
         }
 
         const authorization = await authorizeEnterpriseRequestAction({

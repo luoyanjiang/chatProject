@@ -11,6 +11,7 @@ export interface WorkerOperationsPrometheusMetricsInput {
 }
 
 const outboxStatuses = ['queued', 'running', 'succeeded', 'failed', 'blocked', 'dead_letter'] as const;
+const connectorRemediationStatuses = ['started', 'resolved', 'replayed'] as const;
 
 const escapeLabelValue = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 
@@ -109,6 +110,25 @@ export function buildWorkerOperationsPrometheusMetrics({
     '# HELP cognitive_os_connector_job_dead_letters Project management connector jobs in dead-letter state.',
     '# TYPE cognitive_os_connector_job_dead_letters gauge',
     metricLine('cognitive_os_connector_job_dead_letters', baseLabels, overview.connectorSummary.deadLetter),
+    '# HELP cognitive_os_connector_remediation_records Connector remediation record count by status.',
+    '# TYPE cognitive_os_connector_remediation_records gauge',
+    ...connectorRemediationStatuses.map((status) =>
+      metricLine(
+        'cognitive_os_connector_remediation_records',
+        {
+          ...baseLabels,
+          status,
+        },
+        overview.connectorRemediationSummary.byStatus[status],
+      ),
+    ),
+    '# HELP cognitive_os_connector_remediation_unresolved Connector remediation records still awaiting operator resolution.',
+    '# TYPE cognitive_os_connector_remediation_unresolved gauge',
+    metricLine(
+      'cognitive_os_connector_remediation_unresolved',
+      baseLabels,
+      overview.connectorRemediationSummary.unresolvedCount,
+    ),
     '# HELP cognitive_os_connector_worker_active_leases Active connector worker leases.',
     '# TYPE cognitive_os_connector_worker_active_leases gauge',
     metricLine('cognitive_os_connector_worker_active_leases', baseLabels, overview.connectorWorkerDeployment.activeLeaseCount),

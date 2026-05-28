@@ -238,7 +238,10 @@ export function hydrateSnapshotWithBackendResources(
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,
     connectorConfigs: buildConnectorConfigMap(snapshot, resources.connectorConfigs),
     connectorRequests: buildConnectorRequestMap(resources.connectorRequests) ?? snapshot.connectorRequests,
-    connectorRemediationRecords: resources.connectorRemediationRecords ?? snapshot.connectorRemediationRecords,
+    connectorRemediationRecords:
+      resources.connectorRemediationRecords ??
+      resources.workerOperations?.connectorRemediationRecords ??
+      snapshot.connectorRemediationRecords,
     agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
     serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,

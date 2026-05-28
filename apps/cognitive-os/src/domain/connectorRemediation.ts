@@ -15,7 +15,7 @@ export interface ConnectorFailureClassification {
 
 export interface ConnectorRemediationActionOptions {
   actor: string;
-  mode: 'start' | 'resolve_and_replay';
+  mode: 'start' | 'resolve' | 'resolve_and_replay';
   now: string;
   reason: string;
 }
@@ -161,7 +161,7 @@ export function applyConnectorRemediationAction(
     remediationDetail: classification.remediationDetail,
     remediationKind: classification.remediationKind,
     remediationLabel: classification.remediationLabel,
-    status: mode === 'start' ? 'started' : 'replayed',
+    status: mode === 'start' ? 'started' : mode === 'resolve' ? 'resolved' : 'replayed',
     targetSystem: job.targetSystem,
     updatedAt: now,
   };
@@ -184,6 +184,33 @@ export function applyConnectorRemediationAction(
       },
       record,
       summary: `${actor}开始处理连接器故障：${record.remediationLabel}`,
+    });
+
+    return {
+      auditEvents: [auditEvent],
+      record,
+    };
+  }
+
+  if (mode === 'resolve') {
+    const auditId = `audit-connector-remediation-resolved-${job.id}-${compactNow}`;
+    const record = {
+      ...baseRecord,
+      auditEventIds: [auditId],
+      replayTriggered: false,
+    };
+    const auditEvent = buildAuditEvent({
+      action: 'connector.remediation_resolved',
+      actor,
+      createdAt: now,
+      id: auditId,
+      metadata: {
+        errorCode: record.errorCode,
+        remediationKind: record.remediationKind,
+        targetSystem: record.targetSystem,
+      },
+      record,
+      summary: `${actor}完成连接器故障处置：${record.remediationLabel}`,
     });
 
     return {

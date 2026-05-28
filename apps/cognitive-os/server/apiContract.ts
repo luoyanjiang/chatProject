@@ -134,7 +134,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/review-knowledge-intake-sync', summary: 'Queue a review knowledge intake package as an outgoing KnowledgeInteractionRecord and knowledge sync outbox item.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/knowledge-platform-callback', summary: 'Receive knowledge platform callbacks as auditable Signals and KnowledgeInteractionRecords.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/project-management-status-callback', summary: 'Receive project management platform status callbacks for handoff and post-launch review readiness.' },
-          { method: 'POST', path: '/api/workspaces/:workspaceId/connector-jobs/:jobId/remediation', summary: 'Record connector remediation, optionally resolving and replaying a failed connector job with audit history.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/connector-jobs/:jobId/remediation', summary: 'Record connector remediation, resolve it without replay, or resolve and replay a failed connector job with audit history.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },
