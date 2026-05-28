@@ -12,6 +12,7 @@ import type {
   AiActionPermissionRequest,
   AiActionPermissionResult,
   Channel,
+  ChannelDiscussion,
   ChannelGovernancePolicy,
   ChannelGovernanceRoleAssignment,
   ChannelIdeaCandidate,
@@ -21,9 +22,11 @@ import type {
   ChannelKnowledgePacket,
   ChannelMessage,
   ChannelMessageCompositionResult,
+  ChannelPinnedItem,
   ChannelKnowledgePacketReviewStatus,
   ChannelSmartLink,
   ChannelSummarySnapshot,
+  ChannelThread,
   ChannelWorkspace,
   ComposeChannelMessageInput,
   CognitiveDiff,
@@ -119,11 +122,17 @@ export function buildChannelWorkspace(
   topicRows: Topic[],
   diffs: CognitiveDiff[],
   actions: ActionItem[],
+  channelThreads: ChannelThread[] = [],
+  channelDiscussions: ChannelDiscussion[] = [],
+  channelPinnedItems: ChannelPinnedItem[] = [],
 ): ChannelWorkspace {
   const channelMembers = members.filter((member) => member.channelId === channel.id);
   const channelMessages = messages
     .filter((message) => message.channelId === channel.id)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const threads = channelThreads.filter((thread) => thread.channelId === channel.id);
+  const discussions = channelDiscussions.filter((discussion) => discussion.parentChannelId === channel.id);
+  const pinnedItems = channelPinnedItems.filter((item) => item.channelId === channel.id);
   const relatedTopics = topicRows.filter((topic) => topic.channelIds.includes(channel.id));
   const relatedDiffs = diffs.filter((diff) => diff.channelId === channel.id);
   const smartLinks: ChannelSmartLink[] = [
@@ -174,9 +183,9 @@ export function buildChannelWorkspace(
     participants: channelMembers,
     aiParticipants: channelMembers.filter((member) => member.kind === 'ai'),
     messages: channelMessages,
-    threads: [],
-    discussions: [],
-    pinnedItems: [],
+    threads,
+    discussions,
+    pinnedItems,
     smartLinks,
     relatedTopics,
     relatedDiffs,

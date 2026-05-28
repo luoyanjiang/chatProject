@@ -54,8 +54,11 @@ import type {
   ActionItem,
   AuditEvent,
   Channel,
+  ChannelDiscussion,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelThread,
   CognitiveDiff,
   EvidenceGraph,
   HypothesisRecord,
@@ -295,11 +298,109 @@ describe('buildChannelWorkspace', () => {
       },
     ];
 
-    const workspace = buildChannelWorkspace(channel, members, messages, channelTopics, diffs, actions);
+    const threads: ChannelThread[] = [
+      {
+        id: 'thread-sales',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-1',
+        participantIds: ['member-owner', 'member-ai'],
+        followerIds: ['member-owner'],
+        replyCount: 2,
+        unreadByUserIds: ['member-owner'],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-05-20T09:01:00.000Z',
+        updatedAt: '2026-05-20T09:05:00.000Z',
+      },
+      {
+        id: 'thread-support',
+        channelId: 'channel-support',
+        rootMessageId: 'message-other',
+        participantIds: ['member-support'],
+        followerIds: ['member-support'],
+        replyCount: 1,
+        unreadByUserIds: ['member-support'],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-05-20T10:01:00.000Z',
+        updatedAt: '2026-05-20T10:05:00.000Z',
+      },
+    ];
+    const discussions: ChannelDiscussion[] = [
+      {
+        id: 'discussion-sales',
+        parentChannelId: 'channel-sales',
+        sourceRefs: ['thread-sales'],
+        title: '预算审批材料口径',
+        topic: 'ROI 证明材料',
+        sensitivity: 'internal',
+        participantIds: ['member-owner', 'member-ai'],
+        status: 'decision_pending',
+        outcome: 'none',
+        linkedSignalIds: [],
+        linkedOpportunityIds: [],
+        linkedIdeaIds: [],
+        createdBy: 'member-owner',
+        createdAt: '2026-05-20T09:08:00.000Z',
+      },
+      {
+        id: 'discussion-support',
+        parentChannelId: 'channel-support',
+        sourceRefs: ['thread-support'],
+        title: '支持响应模板',
+        topic: '支持运营',
+        sensitivity: 'internal',
+        participantIds: ['member-support'],
+        status: 'open',
+        outcome: 'none',
+        linkedSignalIds: [],
+        linkedOpportunityIds: [],
+        linkedIdeaIds: [],
+        createdBy: 'member-support',
+        createdAt: '2026-05-20T10:08:00.000Z',
+      },
+    ];
+    const pinnedItems: ChannelPinnedItem[] = [
+      {
+        id: 'pin-sales',
+        channelId: 'channel-sales',
+        sourceRef: 'message-1',
+        label: 'Champion 预算审批阻塞',
+        kind: 'message',
+        pinnedBy: 'member-owner',
+        pinnedAt: '2026-05-20T09:10:00.000Z',
+      },
+      {
+        id: 'pin-support',
+        channelId: 'channel-support',
+        sourceRef: 'message-other',
+        label: '支持模板',
+        kind: 'message',
+        pinnedBy: 'member-support',
+        pinnedAt: '2026-05-20T10:10:00.000Z',
+      },
+    ];
+
+    const workspace = buildChannelWorkspace(
+      channel,
+      members,
+      messages,
+      channelTopics,
+      diffs,
+      actions,
+      threads,
+      discussions,
+      pinnedItems,
+    );
 
     expect(workspace.admins.map((member) => member.name)).toEqual(['销售负责人']);
     expect(workspace.aiParticipants.map((member) => member.name)).toEqual(['AI 专家同事']);
     expect(workspace.messages.map((message) => message.id)).toEqual(['message-1', 'message-2']);
+    expect(workspace.threads.map((thread) => thread.id)).toEqual(['thread-sales']);
+    expect(workspace.discussions.map((discussion) => discussion.id)).toEqual(['discussion-sales']);
+    expect(workspace.pinnedItems.map((item) => item.id)).toEqual(['pin-sales']);
     expect(workspace.smartLinks.map((link) => link.label)).toEqual([
       '每日洞察',
       'Daily Diff',
