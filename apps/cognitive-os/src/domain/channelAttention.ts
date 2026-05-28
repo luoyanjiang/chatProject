@@ -19,21 +19,35 @@ export interface BuildChannelAttentionRailInput {
 
 export function buildChannelAttentionRail(input: BuildChannelAttentionRailInput): ChannelAttentionRailItem[] {
   const knownChannelIds = new Set(input.channels.map((channel) => channel.id));
+  const isKnownChannel = (channelId: string) => knownChannelIds.has(channelId);
   const unreadChannelIds = new Set(
     input.threads
-      .filter((thread) => knownChannelIds.has(thread.channelId) && thread.unreadByUserIds.includes(input.actorId))
+      .filter((thread) => isKnownChannel(thread.channelId) && thread.unreadByUserIds.includes(input.actorId))
       .map((thread) => thread.channelId),
   );
   const followedThreadCount = input.threads.filter(
-    (thread) => thread.status !== 'archived' && thread.followerIds.includes(input.actorId),
+    (thread) =>
+      isKnownChannel(thread.channelId) &&
+      thread.status !== 'archived' &&
+      thread.followerIds.includes(input.actorId),
   ).length;
-  const pendingActionCount = input.actions.filter(
-    (action) => action.status === 'NeedsHuman' || action.status === 'Suggested',
-  ).length;
+  const pendingActionCount = input.actions.filter((action) => {
+    if (action.status !== 'NeedsHuman' && action.status !== 'Suggested') {
+      return false;
+    }
+
+    // Unscoped legacy actions remain visible because older actions did not always carry channel context.
+    return action.origin?.channelId ? isKnownChannel(action.origin.channelId) : true;
+  }).length;
   const pendingDiscussionCount = input.discussions.filter(
-    (discussion) => discussion.status === 'decision_pending' && discussion.participantIds.includes(input.actorId),
+    (discussion) =>
+      isKnownChannel(discussion.parentChannelId) &&
+      discussion.status === 'decision_pending' &&
+      discussion.participantIds.includes(input.actorId),
   ).length;
-  const favoriteCount = Object.values(input.preferences).filter((preference) => preference.isPinned).length;
+  const favoriteCount = Object.values(input.preferences).filter(
+    (preference) => isKnownChannel(preference.channelId) && preference.isPinned,
+  ).length;
 
   return [
     {
