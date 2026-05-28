@@ -464,6 +464,9 @@ describe('backend resource boundary', () => {
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels',
             'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
             'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),

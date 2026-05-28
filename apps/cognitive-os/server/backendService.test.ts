@@ -1331,6 +1331,268 @@ describe('cognitive os backend service', () => {
     expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
   });
 
+  it('applies enterprise RBAC to channel suite normalized resource rows', async () => {
+    const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T17:18:00.000Z');
+    const snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> = {
+      ...baseSnapshot,
+      channelSections: [
+        {
+          id: 'section-sales',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Sales focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-sales'],
+          collapsedByUserIds: [],
+          order: 0,
+        },
+        {
+          id: 'section-owned',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Owned focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-owned'],
+          collapsedByUserIds: [],
+          order: 1,
+        },
+      ],
+      channelThreads: [
+        {
+          id: 'thread-sales',
+          channelId: 'channel-sales',
+          rootMessageId: 'message-sales-1',
+          title: 'Sales thread',
+          participantIds: ['member-sales-owner'],
+          followerIds: ['member-sales-owner'],
+          replyCount: 0,
+          unreadByUserIds: [],
+          status: 'active',
+          linkedSignalIds: [],
+          linkedIdeaIds: [],
+          createdAt: '2026-05-25T17:18:00.000Z',
+          updatedAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'thread-owned',
+          channelId: 'channel-owned',
+          rootMessageId: 'message-owned-1',
+          title: 'Owned thread',
+          participantIds: ['member-owned-owner'],
+          followerIds: ['member-owned-owner'],
+          replyCount: 0,
+          unreadByUserIds: [],
+          status: 'active',
+          linkedSignalIds: [],
+          linkedIdeaIds: [],
+          createdAt: '2026-05-25T17:18:00.000Z',
+          updatedAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+      channelDiscussions: [
+        {
+          id: 'discussion-sales',
+          parentChannelId: 'channel-sales',
+          sourceRefs: ['message:message-sales-1'],
+          title: 'Sales discussion',
+          topic: 'Sales evidence',
+          sensitivity: 'internal',
+          participantIds: ['member-sales-owner'],
+          status: 'open',
+          outcome: 'none',
+          linkedSignalIds: [],
+          linkedOpportunityIds: [],
+          linkedIdeaIds: [],
+          createdBy: 'member-sales-owner',
+          createdAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'discussion-owned',
+          parentChannelId: 'channel-owned',
+          sourceRefs: ['message:message-owned-1'],
+          title: 'Owned discussion',
+          topic: 'Owned evidence',
+          sensitivity: 'internal',
+          participantIds: ['member-owned-owner'],
+          status: 'open',
+          outcome: 'none',
+          linkedSignalIds: [],
+          linkedOpportunityIds: [],
+          linkedIdeaIds: [],
+          createdBy: 'member-owned-owner',
+          createdAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+      channelPinnedItems: [
+        {
+          id: 'pin-sales',
+          channelId: 'channel-sales',
+          sourceRef: 'message:message-sales-1',
+          label: 'Sales pin',
+          kind: 'message',
+          pinnedBy: 'member-sales-owner',
+          pinnedAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'pin-owned',
+          channelId: 'channel-owned',
+          sourceRef: 'message:message-owned-1',
+          label: 'Owned pin',
+          kind: 'message',
+          pinnedBy: 'member-owned-owner',
+          pinnedAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-suite-resource-reader',
+            principalId: 'sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
+          {
+            id: 'rb-suite-resource-admin',
+            principalId: 'sales-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-suite-resource-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T17:18:00.000Z',
+    });
+
+    const readerHeaders = { 'x-cognitive-os-actor': 'sales-member' };
+    const outsiderHeaders = { 'x-cognitive-os-actor': 'outsider' };
+    const adminHeaders = { 'x-cognitive-os-actor': 'sales-admin' };
+    const [sections, threads, discussions, pins, outsiderPins] = await Promise.all([
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_discussions', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_pinned_items', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_pinned_items', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+    ]);
+    const deniedOwnedThread = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads/thread-owned', undefined, {
+        headers: readerHeaders,
+      }),
+    );
+    const deniedThreadPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads/thread-sales',
+        {
+          title: 'Outsider update',
+        },
+        {
+          headers: outsiderHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          title: 'Member update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          title: 'Admin update',
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const sectionsPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(sections);
+    const threadsPayload = await readJson<Array<{ channelId: string; id: string }>>(threads);
+    const discussionsPayload = await readJson<Array<{ id: string; parentChannelId: string }>>(discussions);
+    const pinsPayload = await readJson<Array<{ channelId: string; id: string }>>(pins);
+    const outsiderPinsPayload = await readJson<Array<{ id: string }>>(outsiderPins);
+    const deniedOwnedThreadPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedThread,
+    );
+    const deniedThreadPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedThreadPatch,
+    );
+    const deniedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSectionPatch,
+    );
+    const allowedSectionPayload = await readJson<{ resource: { title: string } }>(allowedSectionPatch);
+
+    expect(sections.status).toBe(200);
+    expect(sectionsPayload.map((section) => section.id)).toEqual(['section-sales']);
+    expect(threads.status).toBe(200);
+    expect(threadsPayload.map((thread) => thread.id)).toEqual(['thread-sales']);
+    expect(discussions.status).toBe(200);
+    expect(discussionsPayload.map((discussion) => discussion.id)).toEqual(['discussion-sales']);
+    expect(pins.status).toBe(200);
+    expect(pinsPayload.map((pin) => pin.id)).toEqual(['pin-sales']);
+    expect(outsiderPins.status).toBe(200);
+    expect(outsiderPinsPayload).toEqual([]);
+    expect(deniedOwnedThread.status).toBe(403);
+    expect(deniedOwnedThreadPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedThreadPatch.status).toBe(403);
+    expect(deniedThreadPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(deniedSectionPatch.status).toBe(403);
+    expect(deniedSectionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedSectionPatch.status).toBe(200);
+    expect(allowedSectionPayload.resource.title).toBe('Admin update');
+  });
+
   it('accepts upstream verified JWT claims as the enterprise actor for resource writes', async () => {
     const claims = Buffer.from(
       JSON.stringify({
@@ -10159,6 +10421,61 @@ describe('cognitive os backend service', () => {
     expect(secondPayload.receipt).toMatchObject({ status: 'succeeded', replayCount: 1 });
     expect(resourceThreads.filter((thread) => thread.id === firstPayload.thread.id)).toHaveLength(1);
     expect(resourceAuditEvents.filter((event) => String(event.action) === 'channel.thread_created')).toHaveLength(1);
+  });
+
+  it('returns the persisted channel pin when an idempotent replay changes the request body', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:25:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:25:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-pin-idempotent', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-pin-idempotent': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:25:00.000Z',
+    });
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-pin-idempotent/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '第一次置顶标签',
+        kind: 'message',
+      }),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-pin-idempotent/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '第二次请求不应覆盖持久化标签',
+        kind: 'message',
+      }),
+    );
+    const firstPayload = await readJson<{ pinnedItem: ChannelPinnedItem }>(first);
+    const secondPayload = await readJson<{
+      idempotentReplay?: boolean;
+      pinnedItem: ChannelPinnedItem;
+      receipt?: { replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(second);
+    const resourcePinnedItems = await resourceRepository.list('ws-channel-pin-idempotent', 'channel_pinned_items');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.pinnedItem).toEqual(firstPayload.pinnedItem);
+    expect(secondPayload.pinnedItem.label).toBe('第一次置顶标签');
+    expect(secondPayload.snapshot.channelPinnedItems.find((item) => item.id === firstPayload.pinnedItem.id)).toEqual(
+      firstPayload.pinnedItem,
+    );
+    expect(secondPayload.receipt).toMatchObject({ status: 'succeeded', replayCount: 1 });
+    expect(resourcePinnedItems.filter((item) => item.id === firstPayload.pinnedItem.id)).toEqual([
+      firstPayload.pinnedItem,
+    ]);
   });
 
   it('enforces enterprise RBAC before channel collaboration suite commands', async () => {

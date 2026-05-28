@@ -3910,6 +3910,47 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (tableName === 'channel_sections') {
+    const scopedChannelId = Array.isArray(record.channelIds)
+      ? record.channelIds.find((item): item is string => typeof item === 'string')
+      : undefined;
+
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: scopedChannelId ?? channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_threads' || tableName === 'channel_pinned_items') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_discussions') {
+    const parentChannelId =
+      typeof record.parentChannelId === 'string'
+        ? record.parentChannelId
+        : typeof record.channelId === 'string'
+          ? record.channelId
+          : resourceId;
+
+    return {
+      action: 'channel.write',
+      resource: {
+        id: parentChannelId,
+        type: 'channel',
+      },
+    };
+  }
+
   if (tableName === 'cognitive_diffs') {
     return {
       action: 'channel.write',
@@ -4211,6 +4252,10 @@ const enterpriseResourceReadTarget = (
 
   if (
     tableName === 'channels' ||
+    tableName === 'channel_sections' ||
+    tableName === 'channel_threads' ||
+    tableName === 'channel_discussions' ||
+    tableName === 'channel_pinned_items' ||
     tableName === 'channel_members' ||
     tableName === 'channel_messages' ||
     tableName === 'channel_knowledge_packets' ||
@@ -4572,6 +4617,45 @@ const enterpriseResourceReadTargetsForRow = async (
   }
 
   if (
+    tableName === 'channel_sections' &&
+    typeof row.id === 'string' &&
+    Array.isArray(row.channelIds)
+  ) {
+    return row.channelIds
+      .filter((channelId): channelId is string => typeof channelId === 'string')
+      .map((channelId) => ({
+        action: 'channel.read',
+        resource: {
+          id: channelId,
+          type: 'channel',
+        },
+      }));
+  }
+
+  if (
+    (tableName === 'channel_threads' || tableName === 'channel_pinned_items') &&
+    typeof row.channelId === 'string'
+  ) {
+    return [{
+      action: 'channel.read',
+      resource: {
+        id: row.channelId,
+        type: 'channel',
+      },
+    }];
+  }
+
+  if (tableName === 'channel_discussions' && typeof row.parentChannelId === 'string') {
+    return [{
+      action: 'channel.read',
+      resource: {
+        id: row.parentChannelId,
+        type: 'channel',
+      },
+    }];
+  }
+
+  if (
     (tableName === 'channel_members' ||
       tableName === 'channel_messages' ||
       tableName === 'channel_knowledge_packets' ||
@@ -4749,6 +4833,10 @@ const enterpriseResourceReadTargetsForRow = async (
 
 const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName) =>
   tableName === 'channels' ||
+  tableName === 'channel_sections' ||
+  tableName === 'channel_threads' ||
+  tableName === 'channel_discussions' ||
+  tableName === 'channel_pinned_items' ||
   tableName === 'channel_members' ||
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||
@@ -6874,18 +6962,30 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
+          const replayPinnedItemId = persistence.idempotentReplay
+            ? persistence.receipt.steps.find(
+                (step) => step.tableName === 'channel_pinned_items' && step.status === 'succeeded',
+              )?.resourceId
+            : undefined;
+          const responsePinnedItem = replayPinnedItemId
+            ? await resourceRepository.get(workspaceId, 'channel_pinned_items', replayPinnedItemId)
+            : pinnedItem;
+          const resolvedPinnedItem =
+            responsePinnedItem ??
+            snapshot.channelPinnedItems.find((item) => item.channelId === channelId && item.sourceRef === sourceRef) ??
+            pinnedItem;
 
           return jsonResponse({
             auditEvent,
             idempotentReplay: persistence.idempotentReplay,
-            pinnedItem,
+            pinnedItem: resolvedPinnedItem,
             receipt: persistence.receipt,
             snapshot: {
               ...snapshot,
               auditEvents: persistence.idempotentReplay
                 ? snapshot.auditEvents
                 : pushAuditEvent(snapshot.auditEvents, auditEvent),
-              channelPinnedItems: upsertChannelPinnedItem(snapshot.channelPinnedItems, pinnedItem),
+              channelPinnedItems: upsertChannelPinnedItem(snapshot.channelPinnedItems, resolvedPinnedItem),
             },
           });
         } catch (error) {
