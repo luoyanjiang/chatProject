@@ -55,6 +55,9 @@ const workspace: ChannelWorkspace = {
       kind: 'ai_insight',
     },
   ],
+  threads: [],
+  discussions: [],
+  pinnedItems: [],
   smartLinks: [],
   relatedTopics: [
     {

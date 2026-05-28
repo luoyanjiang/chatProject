@@ -37,11 +37,15 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelDiscussion,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelSection,
   ChannelSmartLinkKey,
+  ChannelThread,
   CognitiveDiff,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
@@ -66,7 +70,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v2';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v3';
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -97,6 +101,10 @@ export interface CognitiveOsSnapshot {
   persistedAt: string;
   uiState: CognitiveOsUiState;
   channels: Channel[];
+  channelSections: ChannelSection[];
+  channelThreads: ChannelThread[];
+  channelDiscussions: ChannelDiscussion[];
+  channelPinnedItems: ChannelPinnedItem[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -268,6 +276,22 @@ const targetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'lin
 const memberOf = <T extends string>(value: unknown, options: T[], fallback: T): T =>
   typeof value === 'string' && options.includes(value as T) ? (value as T) : fallback;
 
+const normalizeChannelSuiteFields = (channel: Channel): Channel => ({
+  ...channel,
+  visibility: channel.visibility ?? 'public',
+  roomMode: channel.roomMode ?? 'standard',
+  templateKind:
+    channel.templateKind ??
+    (channel.type === '议题型'
+      ? 'opportunity_discovery'
+      : channel.type === '项目型'
+        ? 'project_handoff'
+        : channel.type === '复盘型'
+          ? 'post_launch_review'
+          : 'domain_knowledge'),
+  aiMemoryMode: channel.aiMemoryMode ?? 'standard',
+});
+
 const normalizeConnectorReceipt = (value: unknown): ProjectManagementConnectorReceipt | undefined => {
   if (!isObjectRecord(value)) {
     return undefined;
@@ -369,7 +393,11 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       activeChannelSmartLink: 'summary',
       handoffTargetSystem: 'generic',
     },
-    channels,
+    channels: channels.map(normalizeChannelSuiteFields),
+    channelSections: [],
+    channelThreads: [],
+    channelDiscussions: [],
+    channelPinnedItems: [],
     channelMembers,
     channelMessages,
     topics,
@@ -422,7 +450,11 @@ export function normalizeCognitiveOsSnapshot(
     schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
     persistedAt: typeof input.persistedAt === 'string' ? input.persistedAt : now,
     uiState: normalizeUiState(input.uiState, base.uiState),
-    channels: arrayOr<Channel>(input.channels, base.channels),
+    channels: arrayOr<Channel>(input.channels, base.channels).map(normalizeChannelSuiteFields),
+    channelSections: arrayOr<ChannelSection>(input.channelSections, base.channelSections),
+    channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
+    channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
+    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),
@@ -567,13 +599,15 @@ export function createCognitiveOsMockApi(
       try {
         const parsed = JSON.parse(raw);
 
-        if (!isObjectRecord(parsed) || parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
+        if (!isObjectRecord(parsed)) {
           const initial = createInitialCognitiveOsSnapshot(now());
           storage.write(JSON.stringify(initial));
           return initial;
         }
 
-        return normalizeCognitiveOsSnapshot(parsed, now());
+        const normalized = normalizeCognitiveOsSnapshot(parsed, now());
+        storage.write(JSON.stringify(normalized));
+        return normalized;
       } catch {
         const initial = createInitialCognitiveOsSnapshot(now());
         storage.write(JSON.stringify(initial));

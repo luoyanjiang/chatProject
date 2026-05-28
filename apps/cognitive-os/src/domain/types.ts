@@ -1,4 +1,15 @@
 export type ChannelType = '领域型' | '议题型' | '项目型' | '复盘型';
+export type ChannelVisibility = 'public' | 'private' | 'restricted' | 'external';
+export type ChannelRoomMode = 'standard' | 'announcement' | 'broadcast' | 'read_only' | 'encrypted_metadata_only';
+export type ChannelTemplateKind =
+  | 'blank'
+  | 'domain_knowledge'
+  | 'opportunity_discovery'
+  | 'idea_validation'
+  | 'project_handoff'
+  | 'post_launch_review'
+  | 'external_customer_feedback'
+  | 'incident_or_risk_review';
 export type IdeaStatus =
   | 'Raw Idea'
   | 'Enriched Idea'
@@ -68,6 +79,76 @@ export interface Channel {
   aiMode: '观察' | '响应' | '协作' | '主持';
   members: number;
   summary: string;
+  visibility?: ChannelVisibility;
+  roomMode?: ChannelRoomMode;
+  templateKind?: ChannelTemplateKind;
+  sectionIds?: string[];
+  externalOrgRefs?: string[];
+  retentionPolicyId?: string;
+  postingPolicy?: ChannelPostingPolicy;
+  aiMemoryMode?: 'standard' | 'metadata_only' | 'no_long_term_memory' | 'ai_excluded';
+}
+
+export interface ChannelPostingPolicy {
+  rootMessageAllowedRoleIds: string[];
+  threadReplyAllowedRoleIds: string[];
+  allowMemberReactions: boolean;
+  allowMemberThreadCreation: boolean;
+}
+
+export interface ChannelSection {
+  id: string;
+  workspaceId: string;
+  title: string;
+  kind: 'attention' | 'channel_collection' | 'dm' | 'template' | 'custom';
+  channelIds: string[];
+  collapsedByUserIds: string[];
+  order: number;
+}
+
+export interface ChannelThread {
+  id: string;
+  channelId: string;
+  rootMessageId: string;
+  title?: string;
+  participantIds: string[];
+  followerIds: string[];
+  replyCount: number;
+  unreadByUserIds: string[];
+  lastReplyAt?: string;
+  status: 'active' | 'resolved' | 'archived';
+  linkedSignalIds: string[];
+  linkedIdeaIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelDiscussion {
+  id: string;
+  parentChannelId: string;
+  sourceRefs: string[];
+  title: string;
+  topic: string;
+  sensitivity: 'public' | 'internal' | 'restricted' | 'sensitive';
+  participantIds: string[];
+  status: 'open' | 'decision_pending' | 'closed' | 'archived';
+  outcome: 'none' | 'signal_cluster' | 'idea_candidate' | 'validation_plan' | 'project_package' | 'decision_record';
+  linkedSignalIds: string[];
+  linkedOpportunityIds: string[];
+  linkedIdeaIds: string[];
+  createdBy: string;
+  createdAt: string;
+  closedAt?: string;
+}
+
+export interface ChannelPinnedItem {
+  id: string;
+  channelId: string;
+  sourceRef: string;
+  label: string;
+  kind: 'message' | 'thread' | 'discussion' | 'decision' | 'idea' | 'package' | 'review';
+  pinnedBy: string;
+  pinnedAt: string;
 }
 
 export type ChannelParticipantKind = 'human' | 'ai';
@@ -134,6 +215,9 @@ export interface ChannelWorkspace {
   participants: ChannelMember[];
   aiParticipants: ChannelMember[];
   messages: ChannelMessage[];
+  threads: ChannelThread[];
+  discussions: ChannelDiscussion[];
+  pinnedItems: ChannelPinnedItem[];
   smartLinks: ChannelSmartLink[];
   relatedTopics: Topic[];
   relatedDiffs: CognitiveDiff[];

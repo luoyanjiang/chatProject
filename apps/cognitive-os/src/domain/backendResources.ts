@@ -13,6 +13,10 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelDiscussion,
+  ChannelPinnedItem,
+  ChannelSection,
+  ChannelThread,
   CognitiveDiff,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
@@ -63,6 +67,13 @@ export interface BackendResourceDescriptor {
   persistenceNote: string;
 }
 
+export interface BackendResourceTable<Row = unknown> {
+  name: string;
+  primaryKey: string;
+  order: string[];
+  rows: Record<string, Row>;
+}
+
 export interface BackendApiCapabilityContract {
   capability: string;
   resources: string[];
@@ -82,6 +93,14 @@ export interface BackendResourceDerivatives {
 
 export interface BackendResourceProjection {
   channels: Channel[];
+  channelSections: ChannelSection[];
+  channelThreads: ChannelThread[];
+  channelDiscussions: ChannelDiscussion[];
+  channelPinnedItems: ChannelPinnedItem[];
+  channel_sections: BackendResourceTable<ChannelSection>;
+  channel_threads: BackendResourceTable<ChannelThread>;
+  channel_discussions: BackendResourceTable<ChannelDiscussion>;
+  channel_pinned_items: BackendResourceTable<ChannelPinnedItem>;
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   cognitiveDiffs: CognitiveDiff[];
@@ -116,6 +135,13 @@ export interface BackendResourceProjection {
   auditEvents: AuditEvent[];
 }
 
+const toBackendResourceTable = <Row extends { id: string }>(name: string, rows: Row[]): BackendResourceTable<Row> => ({
+  name,
+  primaryKey: 'id',
+  order: rows.map((row) => row.id),
+  rows: Object.fromEntries(rows.map((row) => [row.id, row])),
+});
+
 export function projectBackendResources(
   snapshot: CognitiveOsSnapshot,
   derivatives: BackendResourceDerivatives = {},
@@ -140,6 +166,14 @@ export function projectBackendResources(
 
   return {
     channels: snapshot.channels,
+    channelSections: snapshot.channelSections,
+    channelThreads: snapshot.channelThreads,
+    channelDiscussions: snapshot.channelDiscussions,
+    channelPinnedItems: snapshot.channelPinnedItems,
+    channel_sections: toBackendResourceTable('channel_sections', snapshot.channelSections),
+    channel_threads: toBackendResourceTable('channel_threads', snapshot.channelThreads),
+    channel_discussions: toBackendResourceTable('channel_discussions', snapshot.channelDiscussions),
+    channel_pinned_items: toBackendResourceTable('channel_pinned_items', snapshot.channelPinnedItems),
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
     cognitiveDiffs: snapshot.cognitiveDiffs,
@@ -224,6 +258,58 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'append_only_audit',
       persistenceNote: '消息是默会知识捕获入口，追加写入并保留作者、角色、时间、AI 插话类型和可选引用消息上下文。',
+    },
+    {
+      key: 'channel_sections',
+      aggregateRoot: 'ChannelSection',
+      collectionName: 'channel_sections',
+      parentKey: 'channels',
+      count: resources.channelSections.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_sections',
+        detail: '/api/workspaces/:workspaceId/resources/channel_sections/:sectionId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道分组保存工作区导航结构和折叠偏好，后端模式启动时作为频道协作套件资源水合。',
+    },
+    {
+      key: 'channel_threads',
+      aggregateRoot: 'ChannelThread',
+      collectionName: 'channel_threads',
+      parentKey: 'channels',
+      count: resources.channelThreads.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_threads',
+        detail: '/api/workspaces/:workspaceId/resources/channel_threads/:threadId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道线程保存根消息、参与者、关注者和链接对象，是 IM 对话沉淀为机会证据前的协作上下文。',
+    },
+    {
+      key: 'channel_discussions',
+      aggregateRoot: 'ChannelDiscussion',
+      collectionName: 'channel_discussions',
+      parentKey: 'channels',
+      count: resources.channelDiscussions.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_discussions',
+        detail: '/api/workspaces/:workspaceId/resources/channel_discussions/:discussionId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道讨论保存跨消息来源、敏感级别、参与者和结论对象，用于把松散讨论推进到决策或机会候选。',
+    },
+    {
+      key: 'channel_pinned_items',
+      aggregateRoot: 'ChannelPinnedItem',
+      collectionName: 'channel_pinned_items',
+      parentKey: 'channels',
+      count: resources.channelPinnedItems.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_pinned_items',
+        detail: '/api/workspaces/:workspaceId/resources/channel_pinned_items/:pinId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道置顶项保存消息、线程、讨论和决策等引用，作为频道首屏关注和运营治理入口。',
     },
     {
       key: 'cognitive_diffs',
@@ -643,13 +729,25 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
   return [
     {
       capability: 'channels',
-      resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
+      resources: [
+        'channels',
+        'channel_sections',
+        'channel_members',
+        'channel_messages',
+        'channel_threads',
+        'channel_discussions',
+        'channel_pinned_items',
+        'cognitive_diffs',
+      ],
       endpoints: [
         'GET /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations',
         'POST /api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
         'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
         'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],

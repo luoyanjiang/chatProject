@@ -16,8 +16,12 @@ import type {
   ActionItem,
   AuditEvent,
   Channel,
+  ChannelDiscussion,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelSection,
+  ChannelThread,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
   AgentRuntimeRun,
@@ -41,6 +45,10 @@ export interface BackendResourceHydrationInput {
   actions?: ActionItem[];
   auditEvents?: AuditEvent[];
   channels?: Channel[];
+  channelSections?: ChannelSection[];
+  channelThreads?: ChannelThread[];
+  channelDiscussions?: ChannelDiscussion[];
+  channelPinnedItems?: ChannelPinnedItem[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
   cognitiveDiffs?: CognitiveDiff[];
@@ -74,6 +82,10 @@ type BackendResourceHydrationApi = Pick<
 
 const resourceStartupTables = [
   'channels',
+  'channel_sections',
+  'channel_threads',
+  'channel_discussions',
+  'channel_pinned_items',
   'channel_members',
   'channel_messages',
   'cognitive_diffs',
@@ -150,6 +162,10 @@ export async function loadBackendResourceHydrationInput(
   ]);
   const [
     channels,
+    channelSections,
+    channelThreads,
+    channelDiscussions,
+    channelPinnedItems,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -172,6 +188,10 @@ export async function loadBackendResourceHydrationInput(
     backendResourceMutationReceipts,
   ] = resourceRows as [
     Channel[],
+    ChannelSection[],
+    ChannelThread[],
+    ChannelDiscussion[],
+    ChannelPinnedItem[],
     ChannelMember[],
     ChannelMessage[],
     CognitiveDiff[],
@@ -197,6 +217,10 @@ export async function loadBackendResourceHydrationInput(
   return {
     actions,
     channels,
+    channelSections,
+    channelThreads,
+    channelDiscussions,
+    channelPinnedItems,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -233,6 +257,10 @@ export function hydrateSnapshotWithBackendResources(
     actions: resources.actions ?? snapshot.actions,
     auditEvents: resources.auditEvents ?? resources.workerOperations?.auditEvents ?? snapshot.auditEvents,
     channels: resources.channels ?? snapshot.channels,
+    channelSections: resources.channelSections ?? snapshot.channelSections,
+    channelThreads: resources.channelThreads ?? snapshot.channelThreads,
+    channelDiscussions: resources.channelDiscussions ?? snapshot.channelDiscussions,
+    channelPinnedItems: resources.channelPinnedItems ?? snapshot.channelPinnedItems,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,

@@ -16,6 +16,9 @@ import {
   buildWorkOrderLearningEntries,
 } from './selectors';
 import type { AgentRuntimeRun, ConnectorWorkerRun } from './types';
+import { buildChannelThread } from './channelThreads';
+import { buildChannelDiscussion } from './channelDiscussions';
+import { buildChannelPinnedItem } from './channelPins';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
 
 describe('backend resource boundary', () => {
@@ -69,6 +72,29 @@ describe('backend resource boundary', () => {
       status: 'succeeded',
       taskKind: 'daily_summary',
     };
+    const rootMessage =
+      snapshot.channelMessages.find((message) => message.id === 'message-sales-1') ?? snapshot.channelMessages[0];
+    const channelThread = buildChannelThread({
+      actorId: 'user-sales',
+      now: '2026-05-21T08:09:00.000Z',
+      rootMessage,
+    });
+    const channelDiscussion = buildChannelDiscussion({
+      actorId: 'user-sales',
+      channelId: 'channel-sales',
+      now: '2026-05-21T08:10:00.000Z',
+      sourceRefs: ['channel:message:message-sales-1'],
+      title: 'ROI proof thread',
+      topic: '预算审批 ROI 证明',
+    });
+    const channelPinnedItem = buildChannelPinnedItem({
+      channelId: 'channel-sales',
+      sourceRef: 'channel:message:message-sales-1',
+      label: 'ROI proof message',
+      kind: 'message',
+      pinnedBy: 'user-sales',
+      pinnedAt: '2026-05-21T08:11:00.000Z',
+    });
     const connectorWorkerRun: ConnectorWorkerRun = {
       id: 'connector-worker-run-2026-05-21T08-06-00-000Z',
       blockedCount: 0,
@@ -89,6 +115,20 @@ describe('backend resource boundary', () => {
     return {
       snapshot: {
         ...snapshot,
+        channelSections: [
+          {
+            id: 'section-sales-focus',
+            workspaceId: 'default',
+            title: 'Sales focus',
+            kind: 'channel_collection' as const,
+            channelIds: ['channel-sales'],
+            collapsedByUserIds: [],
+            order: 1,
+          },
+        ],
+        channelThreads: [channelThread],
+        channelDiscussions: [channelDiscussion],
+        channelPinnedItems: [channelPinnedItem],
         agentRuntimeRuns: [agentRuntimeRun],
         connectorWorkerRuns: [connectorWorkerRun],
         backendWorkerCycles: [
@@ -157,6 +197,24 @@ describe('backend resource boundary', () => {
     });
 
     expect(resources.channels).toHaveLength(snapshot.channels.length);
+    expect(resources.channelSections).toHaveLength(1);
+    expect(resources.channel_sections.rows['section-sales-focus']).toMatchObject({
+      channelIds: ['channel-sales'],
+      title: 'Sales focus',
+    });
+    expect(resources.channel_threads.rows['thread-message-sales-1']).toMatchObject({
+      channelId: 'channel-sales',
+      rootMessageId: 'message-sales-1',
+    });
+    expect(resources.channel_discussions.rows['discussion-channel-sales-channel-message-message-sales-1']).toBeDefined();
+    expect(Object.values(resources.channel_pinned_items.rows)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          channelId: 'channel-sales',
+          sourceRef: 'channel:message:message-sales-1',
+        }),
+      ]),
+    );
     expect(resources.ideas).toHaveLength(snapshot.ideas.length);
     expect(resources.projectInitiationPackages.map((item) => item.packageId)).toContain('pip-idea-roi');
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
@@ -230,6 +288,12 @@ describe('backend resource boundary', () => {
       parentKey: 'channels',
       collectionName: 'channel_messages',
       count: snapshot.channelMessages.length,
+    });
+    expect(byKey.get('channel_threads')).toMatchObject({
+      aggregateRoot: 'ChannelThread',
+      parentKey: 'channels',
+      collectionName: 'channel_threads',
+      count: snapshot.channelThreads.length,
     });
     expect(byKey.get('cognitive_diffs')).toMatchObject({
       aggregateRoot: 'CognitiveDiff',
@@ -387,10 +451,22 @@ describe('backend resource boundary', () => {
       expect.arrayContaining([
         expect.objectContaining({
           capability: 'channels',
-          resources: ['channels', 'channel_members', 'channel_messages', 'cognitive_diffs'],
+          resources: [
+            'channels',
+            'channel_sections',
+            'channel_members',
+            'channel_messages',
+            'channel_threads',
+            'channel_discussions',
+            'channel_pinned_items',
+            'cognitive_diffs',
+          ],
           endpoints: expect.arrayContaining([
             'GET /api/workspaces/:workspaceId/channels',
             'POST /api/workspaces/:workspaceId/channels/:channelId/messages',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
+            'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
             'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),

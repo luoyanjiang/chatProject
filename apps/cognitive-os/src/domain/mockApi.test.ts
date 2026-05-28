@@ -33,6 +33,50 @@ describe('cognitive os mock api', () => {
     expect(snapshot.auditEvents).toEqual([]);
   });
 
+  it('creates channel collaboration suite defaults in the initial snapshot', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-28T00:00:00.000Z');
+
+    expect(snapshot.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(snapshot.channelSections).toEqual([]);
+    expect(snapshot.channelThreads).toEqual([]);
+    expect(snapshot.channelDiscussions).toEqual([]);
+    expect(snapshot.channelPinnedItems).toEqual([]);
+    expect(snapshot.channels[0]).toMatchObject({
+      visibility: 'public',
+      roomMode: 'standard',
+      aiMemoryMode: 'standard',
+    });
+  });
+
+  it('normalizes legacy snapshots into channel collaboration suite v3', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      schemaVersion: 'cognitive-os.snapshot.v2',
+      channels: [
+        {
+          id: 'channel-legacy',
+          name: '旧频道',
+          type: '领域型',
+          status: 'Active',
+          aiMode: '协作',
+          members: 2,
+          summary: '旧频道摘要',
+        },
+      ],
+    });
+
+    expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(normalized.channelSections).toEqual([]);
+    expect(normalized.channelThreads).toEqual([]);
+    expect(normalized.channelDiscussions).toEqual([]);
+    expect(normalized.channelPinnedItems).toEqual([]);
+    expect(normalized.channels[0]).toMatchObject({
+      visibility: 'public',
+      roomMode: 'standard',
+      templateKind: 'domain_knowledge',
+      aiMemoryMode: 'standard',
+    });
+  });
+
   it('normalizes persisted idea candidate feedback counts', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       channelIdeaCandidateFeedbackCounts: {
@@ -295,6 +339,49 @@ describe('cognitive os mock api', () => {
 
     expect(receipt?.externalItemIds).toEqual([]);
     expect(receipt?.externalDocumentIds).toEqual([]);
+  });
+
+  it('loads and persists normalized v3 snapshots from legacy local storage', async () => {
+    const storage = createMemorySnapshotStorage(
+      JSON.stringify({
+        schemaVersion: 'cognitive-os.snapshot.v2',
+        channels: [
+          {
+            id: 'channel-legacy-storage',
+            name: '旧存储频道',
+            type: '项目型',
+            status: 'Execution',
+            aiMode: '协作',
+            members: 3,
+            summary: '旧 localStorage 中的项目频道。',
+          },
+        ],
+        projectStatuses: {
+          'idea-legacy-storage': 'approved',
+        },
+      }),
+    );
+    const api = createCognitiveOsMockApi(storage, {
+      now: () => '2026-05-28T02:00:00.000Z',
+    });
+
+    const loaded = await api.loadSnapshot();
+
+    expect(loaded.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(loaded.channels[0]).toMatchObject({
+      id: 'channel-legacy-storage',
+      templateKind: 'project_handoff',
+      visibility: 'public',
+      roomMode: 'standard',
+      aiMemoryMode: 'standard',
+    });
+    expect(loaded.projectStatuses).toEqual({ 'idea-legacy-storage': 'approved' });
+    expect(loaded.channelSections).toEqual([]);
+    expect(loaded.channelThreads).toEqual([]);
+    expect(loaded.channelDiscussions).toEqual([]);
+    expect(loaded.channelPinnedItems).toEqual([]);
+    expect(storage.read()).toContain('"schemaVersion":"cognitive-os.snapshot.v3"');
+    expect(storage.read()).toContain('"channelSections":[]');
   });
 
   it('persists snapshots through the mock api storage boundary and appends audit events with newest first', async () => {

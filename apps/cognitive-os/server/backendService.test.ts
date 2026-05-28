@@ -30,8 +30,11 @@ import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
   AuditEvent,
+  ChannelDiscussion,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelThread,
   CognitiveDiff,
   KnowledgeInteractionRecord,
   Opportunity,
@@ -1326,6 +1329,352 @@ describe('cognitive os backend service', () => {
     );
     expect(allowed.status).toBe(200);
     expect(allowedPayload.resource.summary).toBe('频道管理员可以通过资源接口维护频道。');
+  });
+
+  it('applies enterprise RBAC to channel suite normalized resource rows', async () => {
+    const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T17:18:00.000Z');
+    const snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> = {
+      ...baseSnapshot,
+      channelSections: [
+        {
+          id: 'section-sales',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Sales focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-sales'],
+          collapsedByUserIds: [],
+          order: 0,
+        },
+        {
+          id: 'section-owned',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Owned focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-owned'],
+          collapsedByUserIds: [],
+          order: 1,
+        },
+        {
+          id: 'section-shared',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Shared focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-sales', 'channel-owned'],
+          collapsedByUserIds: [],
+          order: 2,
+        },
+      ],
+      channelThreads: [
+        {
+          id: 'thread-sales',
+          channelId: 'channel-sales',
+          rootMessageId: 'message-sales-1',
+          title: 'Sales thread',
+          participantIds: ['member-sales-owner'],
+          followerIds: ['member-sales-owner'],
+          replyCount: 0,
+          unreadByUserIds: [],
+          status: 'active',
+          linkedSignalIds: [],
+          linkedIdeaIds: [],
+          createdAt: '2026-05-25T17:18:00.000Z',
+          updatedAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'thread-owned',
+          channelId: 'channel-owned',
+          rootMessageId: 'message-owned-1',
+          title: 'Owned thread',
+          participantIds: ['member-owned-owner'],
+          followerIds: ['member-owned-owner'],
+          replyCount: 0,
+          unreadByUserIds: [],
+          status: 'active',
+          linkedSignalIds: [],
+          linkedIdeaIds: [],
+          createdAt: '2026-05-25T17:18:00.000Z',
+          updatedAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+      channelDiscussions: [
+        {
+          id: 'discussion-sales',
+          parentChannelId: 'channel-sales',
+          sourceRefs: ['message:message-sales-1'],
+          title: 'Sales discussion',
+          topic: 'Sales evidence',
+          sensitivity: 'internal',
+          participantIds: ['member-sales-owner'],
+          status: 'open',
+          outcome: 'none',
+          linkedSignalIds: [],
+          linkedOpportunityIds: [],
+          linkedIdeaIds: [],
+          createdBy: 'member-sales-owner',
+          createdAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'discussion-owned',
+          parentChannelId: 'channel-owned',
+          sourceRefs: ['message:message-owned-1'],
+          title: 'Owned discussion',
+          topic: 'Owned evidence',
+          sensitivity: 'internal',
+          participantIds: ['member-owned-owner'],
+          status: 'open',
+          outcome: 'none',
+          linkedSignalIds: [],
+          linkedOpportunityIds: [],
+          linkedIdeaIds: [],
+          createdBy: 'member-owned-owner',
+          createdAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+      channelPinnedItems: [
+        {
+          id: 'pin-sales',
+          channelId: 'channel-sales',
+          sourceRef: 'message:message-sales-1',
+          label: 'Sales pin',
+          kind: 'message',
+          pinnedBy: 'member-sales-owner',
+          pinnedAt: '2026-05-25T17:18:00.000Z',
+        },
+        {
+          id: 'pin-owned',
+          channelId: 'channel-owned',
+          sourceRef: 'message:message-owned-1',
+          label: 'Owned pin',
+          kind: 'message',
+          pinnedBy: 'member-owned-owner',
+          pinnedAt: '2026-05-25T17:18:00.000Z',
+        },
+      ],
+    };
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-suite-resource-reader',
+            principalId: 'sales-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
+          {
+            id: 'rb-suite-resource-admin',
+            principalId: 'sales-admin',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
+          {
+            id: 'rb-suite-resource-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-suite-resource-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
+        ],
+      },
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-suite-resource-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T17:18:00.000Z',
+    });
+
+    const readerHeaders = { 'x-cognitive-os-actor': 'sales-member' };
+    const outsiderHeaders = { 'x-cognitive-os-actor': 'outsider' };
+    const adminHeaders = { 'x-cognitive-os-actor': 'sales-admin' };
+    const workspaceAdminHeaders = { 'x-cognitive-os-actor': 'workspace-admin' };
+    const [sections, threads, discussions, pins, outsiderPins] = await Promise.all([
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_discussions', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_pinned_items', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_pinned_items', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+    ]);
+    const deniedOwnedThread = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads/thread-owned', undefined, {
+        headers: readerHeaders,
+      }),
+    );
+    const deniedThreadPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_threads/thread-sales',
+        {
+          title: 'Outsider update',
+        },
+        {
+          headers: outsiderHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          title: 'Member update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          title: 'Admin update',
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSharedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared',
+        {
+          title: 'Sales admin cannot manage every linked channel',
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSectionExpansionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          channelIds: ['channel-sales', 'channel-owned'],
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSharedSectionDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared', undefined, {
+        headers: adminHeaders,
+        method: 'DELETE',
+      }),
+    );
+    const allowedSharedSectionDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared', undefined, {
+        headers: workspaceAdminHeaders,
+        method: 'DELETE',
+      }),
+    );
+    const sectionsPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(sections);
+    const threadsPayload = await readJson<Array<{ channelId: string; id: string }>>(threads);
+    const discussionsPayload = await readJson<Array<{ id: string; parentChannelId: string }>>(discussions);
+    const pinsPayload = await readJson<Array<{ channelId: string; id: string }>>(pins);
+    const outsiderPinsPayload = await readJson<Array<{ id: string }>>(outsiderPins);
+    const deniedOwnedThreadPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedThread,
+    );
+    const deniedThreadPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedThreadPatch,
+    );
+    const deniedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSectionPatch,
+    );
+    const deniedSharedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSharedSectionPatch,
+    );
+    const deniedSectionExpansionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSectionExpansionPatch,
+    );
+    const deniedSharedSectionDeletePayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSharedSectionDelete,
+    );
+    const allowedSectionPayload = await readJson<{ resource: { title: string } }>(allowedSectionPatch);
+    const allowedSharedSectionDeletePayload = await readJson<{ resource: { id: string } }>(
+      allowedSharedSectionDelete,
+    );
+
+    expect(sections.status).toBe(200);
+    expect(sectionsPayload.map((section) => section.id)).toEqual(['section-sales', 'section-shared']);
+    expect(threads.status).toBe(200);
+    expect(threadsPayload.map((thread) => thread.id)).toEqual(['thread-sales']);
+    expect(discussions.status).toBe(200);
+    expect(discussionsPayload.map((discussion) => discussion.id)).toEqual(['discussion-sales']);
+    expect(pins.status).toBe(200);
+    expect(pinsPayload.map((pin) => pin.id)).toEqual(['pin-sales']);
+    expect(outsiderPins.status).toBe(200);
+    expect(outsiderPinsPayload).toEqual([]);
+    expect(deniedOwnedThread.status).toBe(403);
+    expect(deniedOwnedThreadPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedThreadPatch.status).toBe(403);
+    expect(deniedThreadPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(deniedSectionPatch.status).toBe(403);
+    expect(deniedSectionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedSectionPatch.status).toBe(200);
+    expect(allowedSectionPayload.resource.title).toBe('Admin update');
+    expect(deniedSharedSectionPatch.status).toBe(403);
+    expect(deniedSharedSectionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(deniedSectionExpansionPatch.status).toBe(403);
+    expect(deniedSectionExpansionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(deniedSharedSectionDelete.status).toBe(403);
+    expect(deniedSharedSectionDeletePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(allowedSharedSectionDelete.status).toBe(200);
+    expect(allowedSharedSectionDeletePayload.resource.id).toBe('section-shared');
   });
 
   it('accepts upstream verified JWT claims as the enterprise actor for resource writes', async () => {
@@ -9907,6 +10256,453 @@ describe('cognitive os backend service', () => {
       status: 'Researching',
     });
     expect(ideaPayload.snapshot.knowledgeCandidates.find((item) => item.id === `kc-${candidate.idea.id}`)).toBeDefined();
+  });
+
+  it('creates channel threads, discussions, and pinned items through backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-suite': snapshot,
+      },
+      now: () => '2026-05-25T14:00:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-suite', snapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-25T14:00:00.000Z',
+    });
+
+    const threadResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/threads', {
+        actorId: 'member-sales-owner',
+        rootMessageId: 'message-sales-1',
+      }),
+    );
+    const discussionResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/discussions', {
+        actorId: 'member-sales-owner',
+        participantIds: ['member-ai-expert'],
+        sourceRefs: ['thread:thread-message-sales-1'],
+        title: '预算委员会 ROI 证明',
+        topic: '梳理 champion 向预算委员会转述价值的证据缺口',
+        sensitivity: 'internal',
+      }),
+    );
+    const pinResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '预算委员会阻塞证据',
+        kind: 'message',
+      }),
+    );
+    const firstCollidingPinResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:a-b',
+        label: '第一条同名段 Pin',
+        kind: 'message',
+      }),
+    );
+    const secondCollidingPinResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message/a:b',
+        label: '第二条同名段 Pin',
+        kind: 'message',
+      }),
+    );
+    const threadPayload = await readJson<{
+      auditEvent: { action: string };
+      receipt?: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      thread: ChannelThread;
+    }>(threadResponse);
+    const discussionPayload = await readJson<{
+      auditEvent: { action: string };
+      discussion: ChannelDiscussion;
+      receipt?: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(discussionResponse);
+    const pinPayload = await readJson<{
+      auditEvent: { action: string };
+      pinnedItem: ChannelPinnedItem;
+      receipt?: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(pinResponse);
+    const firstCollidingPinPayload = await readJson<{
+      pinnedItem: ChannelPinnedItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstCollidingPinResponse);
+    const secondCollidingPinPayload = await readJson<{
+      pinnedItem: ChannelPinnedItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(secondCollidingPinResponse);
+    const resourceThreads = await resourceRepository.list('ws-channel-suite', 'channel_threads');
+    const resourceDiscussions = await resourceRepository.list('ws-channel-suite', 'channel_discussions');
+    const resourcePinnedItems = await resourceRepository.list('ws-channel-suite', 'channel_pinned_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-suite', 'audit_events');
+
+    expect(threadResponse.status).toBe(200);
+    expect(threadPayload.thread).toMatchObject({
+      channelId: 'channel-sales',
+      rootMessageId: 'message-sales-1',
+    });
+    expect(threadPayload.snapshot.channelThreads.find((thread) => thread.id === threadPayload.thread.id)).toEqual(
+      threadPayload.thread,
+    );
+    expect(threadPayload.auditEvent.action).toBe('channel.thread_created');
+    expect(threadPayload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(discussionResponse.status).toBe(200);
+    expect(discussionPayload.discussion).toMatchObject({
+      parentChannelId: 'channel-sales',
+      title: '预算委员会 ROI 证明',
+      topic: '梳理 champion 向预算委员会转述价值的证据缺口',
+    });
+    expect(discussionPayload.snapshot.channelDiscussions.find((item) => item.id === discussionPayload.discussion.id)).toEqual(
+      discussionPayload.discussion,
+    );
+    expect(discussionPayload.auditEvent.action).toBe('channel.discussion_created');
+    expect(pinResponse.status).toBe(200);
+    expect(pinPayload.pinnedItem).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRef: 'message:message-sales-1',
+      label: '预算委员会阻塞证据',
+      kind: 'message',
+    });
+    expect(pinPayload.snapshot.channelPinnedItems.find((item) => item.id === pinPayload.pinnedItem.id)).toEqual(
+      pinPayload.pinnedItem,
+    );
+    expect(pinPayload.auditEvent.action).toBe('channel.item_pinned');
+    expect(firstCollidingPinResponse.status).toBe(200);
+    expect(secondCollidingPinResponse.status).toBe(200);
+    expect(firstCollidingPinPayload.pinnedItem.id).not.toBe(secondCollidingPinPayload.pinnedItem.id);
+    expect(resourcePinnedItems.find((item) => item.sourceRef === 'message:a-b')).toEqual(
+      firstCollidingPinPayload.pinnedItem,
+    );
+    expect(resourcePinnedItems.find((item) => item.sourceRef === 'message/a:b')).toEqual(
+      secondCollidingPinPayload.pinnedItem,
+    );
+    expect(secondCollidingPinPayload.snapshot.channelPinnedItems).toEqual(
+      expect.arrayContaining([firstCollidingPinPayload.pinnedItem, secondCollidingPinPayload.pinnedItem]),
+    );
+    expect(resourceThreads).toContainEqual(threadPayload.thread);
+    expect(resourceDiscussions).toContainEqual(discussionPayload.discussion);
+    expect(resourcePinnedItems).toContainEqual(pinPayload.pinnedItem);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel.thread_created', 'channel.discussion_created', 'channel.item_pinned']),
+    );
+  });
+
+  it('rejects malformed channel discussion arrays without creating resources', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:10:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-discussion-validation', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-discussion-validation': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+
+    const invalidSourceRefs = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-discussion-validation/channels/channel-sales/discussions', {
+        actorId: 'member-sales-owner',
+        participantIds: ['member-ai-expert'],
+        sourceRefs: ['thread:thread-message-sales-1', ' '],
+        title: '预算委员会 ROI 证明',
+        topic: '梳理证据缺口',
+      }),
+    );
+    const invalidParticipantIds = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-discussion-validation/channels/channel-sales/discussions', {
+        actorId: 'member-sales-owner',
+        participantIds: ['member-ai-expert', 42],
+        sourceRefs: ['thread:thread-message-sales-1'],
+        title: '预算委员会 ROI 证明',
+        topic: '梳理证据缺口',
+      }),
+    );
+    const sourcePayload = await readJson<{ error: string }>(invalidSourceRefs);
+    const participantPayload = await readJson<{ error: string }>(invalidParticipantIds);
+    const resourceDiscussions = await resourceRepository.list(
+      'ws-channel-discussion-validation',
+      'channel_discussions',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-discussion-validation', 'audit_events');
+
+    expect(invalidSourceRefs.status).toBe(400);
+    expect(sourcePayload.error).toBe('sourceRefs must contain only non-empty strings.');
+    expect(invalidParticipantIds.status).toBe(400);
+    expect(participantPayload.error).toBe('participantIds must contain only non-empty strings.');
+    expect(resourceDiscussions).toHaveLength(snapshot.channelDiscussions.length);
+    expect(resourceAuditEvents.some((event) => String(event.action) === 'channel.discussion_created')).toBe(false);
+  });
+
+  it('returns an existing channel thread for duplicate idempotency keys', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:20:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-thread-idempotent', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-thread-idempotent': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:20:00.000Z',
+    });
+    const request = {
+      headers: {
+        'idempotency-key': 'thread-message-sales-1-repeat',
+      },
+    };
+
+    const first = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-thread-idempotent/channels/channel-sales/threads',
+        {
+          actorId: 'member-sales-owner',
+          rootMessageId: 'message-sales-1',
+        },
+        request,
+      ),
+    );
+    const second = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-thread-idempotent/channels/channel-sales/threads',
+        {
+          actorId: 'member-sales-owner',
+          rootMessageId: 'message-sales-1',
+        },
+        request,
+      ),
+    );
+    const firstPayload = await readJson<{ thread: ChannelThread }>(first);
+    const secondPayload = await readJson<{
+      idempotentReplay?: boolean;
+      receipt?: { replayCount?: number; status: string };
+      thread: ChannelThread;
+    }>(second);
+    const resourceThreads = await resourceRepository.list('ws-channel-thread-idempotent', 'channel_threads');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-thread-idempotent', 'audit_events');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.thread).toEqual(firstPayload.thread);
+    expect(secondPayload.receipt).toMatchObject({ status: 'succeeded', replayCount: 1 });
+    expect(resourceThreads.filter((thread) => thread.id === firstPayload.thread.id)).toHaveLength(1);
+    expect(resourceAuditEvents.filter((event) => String(event.action) === 'channel.thread_created')).toHaveLength(1);
+  });
+
+  it('returns the persisted channel pin when an idempotent replay changes the request body', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:25:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:25:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-pin-idempotent', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-pin-idempotent': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:25:00.000Z',
+    });
+
+    const first = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-pin-idempotent/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '第一次置顶标签',
+        kind: 'message',
+      }),
+    );
+    const second = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-pin-idempotent/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '第二次请求不应覆盖持久化标签',
+        kind: 'message',
+      }),
+    );
+    const firstPayload = await readJson<{ pinnedItem: ChannelPinnedItem }>(first);
+    const secondPayload = await readJson<{
+      idempotentReplay?: boolean;
+      pinnedItem: ChannelPinnedItem;
+      receipt?: { replayCount?: number; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(second);
+    const resourcePinnedItems = await resourceRepository.list('ws-channel-pin-idempotent', 'channel_pinned_items');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(secondPayload.idempotentReplay).toBe(true);
+    expect(secondPayload.pinnedItem).toEqual(firstPayload.pinnedItem);
+    expect(secondPayload.pinnedItem.label).toBe('第一次置顶标签');
+    expect(secondPayload.snapshot.channelPinnedItems.find((item) => item.id === firstPayload.pinnedItem.id)).toEqual(
+      firstPayload.pinnedItem,
+    );
+    expect(secondPayload.receipt).toMatchObject({ status: 'succeeded', replayCount: 1 });
+    expect(resourcePinnedItems.filter((item) => item.id === firstPayload.pinnedItem.id)).toEqual([
+      firstPayload.pinnedItem,
+    ]);
+  });
+
+  it('enforces enterprise RBAC before channel collaboration suite commands', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:40:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:40:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-suite-rbac', snapshot);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-suite-admin',
+            principalId: 'sales-owner',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-rbac',
+          },
+          {
+            id: 'rb-channel-suite-manager',
+            principalId: 'sales-manager',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-rbac',
+            allowedActions: ['channel.manage'],
+          },
+          {
+            id: 'rb-channel-suite-auditor',
+            principalId: 'audit-reader',
+            principalType: 'user',
+            role: 'auditor',
+            scope: {
+              id: 'ws-channel-suite-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-rbac',
+          },
+        ],
+      },
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-suite-rbac': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:40:00.000Z',
+    });
+    const body = {
+      actorId: 'member-sales-owner',
+      rootMessageId: 'message-sales-1',
+    };
+
+    const denied = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/threads', body, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-viewer',
+        },
+      }),
+    );
+    const allowed = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/threads', body, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-owner',
+        },
+      }),
+    );
+    const deniedPin = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '预算委员会阻塞证据',
+        kind: 'message',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-viewer',
+        },
+      }),
+    );
+    const managerPin = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '预算委员会阻塞证据',
+        kind: 'message',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-manager',
+        },
+      }),
+    );
+    const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
+    const allowedPayload = await readJson<{ auditEvent: { action: string }; thread: ChannelThread }>(allowed);
+    const managerPinPayload = await readJson<{ auditEvent: { action: string }; pinnedItem: ChannelPinnedItem }>(
+      managerPin,
+    );
+    const auditEvents = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/resources/audit_events', undefined, {
+        headers: {
+          'x-cognitive-os-actor': 'audit-reader',
+        },
+      }),
+    );
+    const auditPayload = await readJson<Array<{ action: string; metadata: { permissionDecision: string } }>>(
+      auditEvents,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(deniedPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(allowed.status).toBe(200);
+    expect(allowedPayload.thread.rootMessageId).toBe('message-sales-1');
+    expect(allowedPayload.auditEvent.action).toBe('channel.thread_created');
+    expect(deniedPin.status).toBe(403);
+    expect(managerPin.status).toBe(200);
+    expect(managerPinPayload.pinnedItem.sourceRef).toBe('message:message-sales-1');
+    expect(managerPinPayload.auditEvent.action).toBe('channel.item_pinned');
+    expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: 'enterprise.permission_denied',
+        metadata: expect.objectContaining({
+          permissionDecision: 'denied',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'enterprise.permission_allowed',
+        metadata: expect.objectContaining({
+          permissionDecision: 'allowed',
+        }),
+      }),
+    ]));
   });
 
   it('enforces enterprise RBAC before reviewing channel knowledge packets and idea candidates', async () => {

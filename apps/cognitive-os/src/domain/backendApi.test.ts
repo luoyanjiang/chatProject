@@ -838,6 +838,141 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
+  it('creates channel threads, discussions, and pinned items through backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const requests: Array<{ url: string; method: string; body?: unknown }> = [];
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-channel-suite',
+      fetchFn: async (input, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        requests.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body,
+        });
+
+        if (String(input).endsWith('/threads')) {
+          return jsonResponse({
+            snapshot,
+            thread: {
+              id: 'thread-message-sales-1',
+              channelId: 'channel-sales',
+              rootMessageId: 'message-sales-1',
+              title: '最近三个中型客户不是卡在价格',
+            },
+            auditEvent: { id: 'audit-thread-created', action: 'channel.thread_created' },
+          });
+        }
+
+        if (String(input).endsWith('/discussions')) {
+          return jsonResponse({
+            snapshot,
+            discussion: {
+              id: 'discussion-channel-sales-thread-thread-message-sales-1',
+              parentChannelId: 'channel-sales',
+              sourceRefs: ['thread:thread-message-sales-1'],
+              title: '预算委员会 ROI 证明',
+              topic: '梳理证据缺口',
+            },
+            auditEvent: { id: 'audit-discussion-created', action: 'channel.discussion_created' },
+          });
+        }
+
+        return jsonResponse({
+          snapshot,
+          pinnedItem: {
+            id: 'pin-channel-sales-message-message-sales-1',
+            channelId: 'channel-sales',
+            sourceRef: 'message:message-sales-1',
+            label: '预算委员会阻塞证据',
+            kind: 'message',
+          },
+          auditEvent: { id: 'audit-item-pinned', action: 'channel.item_pinned' },
+        });
+      },
+    });
+
+    const thread = await commandApi.createChannelThread('channel-sales', {
+      actorId: 'member-sales-owner',
+      rootMessageId: 'message-sales-1',
+    });
+    const discussion = await commandApi.createChannelDiscussion('channel-sales', {
+      actorId: 'member-sales-owner',
+      participantIds: ['member-ai-expert'],
+      sourceRefs: ['thread:thread-message-sales-1'],
+      title: '预算委员会 ROI 证明',
+      topic: '梳理证据缺口',
+      sensitivity: 'internal',
+    });
+    const pin = await commandApi.pinChannelItem('channel-sales', {
+      actorId: 'member-sales-owner',
+      sourceRef: 'message:message-sales-1',
+      label: '预算委员会阻塞证据',
+      kind: 'message',
+    });
+
+    expect(thread.thread).toMatchObject({
+      id: 'thread-message-sales-1',
+      rootMessageId: 'message-sales-1',
+    });
+    expect(discussion.discussion).toMatchObject({
+      id: 'discussion-channel-sales-thread-thread-message-sales-1',
+      title: '预算委员会 ROI 证明',
+    });
+    expect(pin.pinnedItem).toMatchObject({
+      id: 'pin-channel-sales-message-message-sales-1',
+      sourceRef: 'message:message-sales-1',
+    });
+    expect(requests).toEqual([
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/threads',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          rootMessageId: 'message-sales-1',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/discussions',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          participantIds: ['member-ai-expert'],
+          sourceRefs: ['thread:thread-message-sales-1'],
+          title: '预算委员会 ROI 证明',
+          topic: '梳理证据缺口',
+          sensitivity: 'internal',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/pins',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          sourceRef: 'message:message-sales-1',
+          label: '预算委员会阻塞证据',
+          kind: 'message',
+        },
+      },
+    ]);
+  });
+
+  it('propagates backend errors from channel collaboration suite commands', async () => {
+    const commandApi = createCognitiveOsBackendCommandApi({
+      baseUrl: 'http://127.0.0.1:4180',
+      workspaceId: 'ws-channel-suite-error',
+      fetchFn: async () => jsonResponse({ error: 'Channel channel-missing was not found.' }, 404),
+    });
+
+    await expect(
+      commandApi.createChannelThread('channel-missing', {
+        actorId: 'member-sales-owner',
+        rootMessageId: 'message-sales-1',
+      }),
+    ).rejects.toThrow('Channel channel-missing was not found.');
+  });
+
   it('decides governance approval requests through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
