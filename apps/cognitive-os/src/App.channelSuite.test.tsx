@@ -110,13 +110,37 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
     expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
-    expect(within(canvasRegion).getByText('验证假设')).toBeTruthy();
+    expect(within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: /Lists/ }));
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
     expect(within(listsRegion).getByRole('tab', { name: '验证决策表' })).toBeTruthy();
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
+  });
+
+  it('renders Canvas as an inline editable Slack-like document', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const titleInput = within(canvasRegion).getByRole('textbox', { name: 'Canvas 标题' }) as HTMLInputElement;
+    expect(titleInput.value).toBe('Idea 验证画布');
+
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'ROI 验证计划');
+    expect(titleInput.value).toBe('ROI 验证计划');
+
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' }) as HTMLTextAreaElement;
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '补齐预算委员会的复述材料和成功标准。');
+    expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '添加块' }));
+    const newBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' }) as HTMLTextAreaElement;
+    await userEvent.type(newBlock, '新增访谈纪要和下一步行动。');
+    expect(newBlock.value).toBe('新增访谈纪要和下一步行动。');
   });
 
   it('renders Canvas and Lists as tools apart from lifecycle stages', async () => {

@@ -383,6 +383,8 @@ import type {
 type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> & {
   fieldValues?: ChannelListItem['fieldValues'];
 };
+type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'title'>>;
+type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
 
 type ViewKey = WorkspaceViewKey;
 type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
@@ -2404,6 +2406,77 @@ function App() {
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    );
+  };
+
+  const handleCreateChannelCanvasBlock = (canvasId: string) => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    if (!canvas || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const blockId = `canvas-block-${canvas.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const block: ChannelCanvasBlock = {
+      id: blockId,
+      body: '',
+      canvasId: canvas.id,
+      channelId: canvas.channelId,
+      createdAt: now,
+      createdBy: actor.id,
+      kind: 'note',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      order:
+        Math.max(
+          0,
+          ...channelCanvasBlocks
+            .filter((candidate) => candidate.canvasId === canvas.id)
+            .map((candidate) => candidate.order),
+        ) + 1,
+      sourceRefs: Array.from(new Set([...canvas.sourceRefs, `canvas:${canvas.id}`, 'manual:canvas-inline-add'])),
+      title: '无标题块',
+      updatedAt: now,
+    };
+
+    setChannelCanvasBlocks((current) => [...current, block]);
+    setActiveChannelTab('canvas');
+
+    return block.id;
+  };
+
+  const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
+    setChannelCanvases((current) =>
+      current.map((canvas) => {
+        if (canvas.id !== canvasId) {
+          return canvas;
+        }
+
+        return {
+          ...canvas,
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    );
+  };
+
+  const handleUpdateChannelCanvasBlock = (blockId: string, patch: ChannelCanvasBlockPatch) => {
+    setChannelCanvasBlocks((current) =>
+      current.map((block) => {
+        if (block.id !== blockId) {
+          return block;
+        }
+
+        return {
+          ...block,
+          ...('body' in patch ? { body: patch.body ?? '' } : {}),
+          ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
           updatedAt: new Date().toISOString(),
         };
       }),
@@ -5120,6 +5193,7 @@ function App() {
             onCreateDiscussion={handleCreateChannelDiscussion}
             onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
             onCreateExternalSource={handleCreateChannelExternalSource}
+            onCreateCanvasBlock={handleCreateChannelCanvasBlock}
             onCreateListItem={handleCreateChannelListItem}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
@@ -5135,6 +5209,8 @@ function App() {
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
             onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
+            onUpdateCanvas={handleUpdateChannelCanvas}
+            onUpdateCanvasBlock={handleUpdateChannelCanvasBlock}
             onUpdateListItem={handleUpdateChannelListItem}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
@@ -5835,6 +5911,7 @@ function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateCanvasBlock,
   onCreateDailyDiff,
   onCreateDiscussion,
   onCreateExperimentListItem,
@@ -5854,6 +5931,8 @@ function ChannelsView({
   onReviewKnowledgePacket,
   onRecordIdeaCandidateFeedback,
   onSendMessage,
+  onUpdateCanvas,
+  onUpdateCanvasBlock,
   onUpdateListItem,
   onUpdateMemberRole,
   showTabbar = true,
@@ -5877,6 +5956,7 @@ function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateCanvasBlock: (canvasId: string) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage) => void;
@@ -5903,6 +5983,8 @@ function ChannelsView({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
   ) => ChannelSmartLinkKey | undefined;
+  onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
+  onUpdateCanvasBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
   onUpdateMemberRole: (
     memberId: string,
@@ -6309,7 +6391,12 @@ function ChannelsView({
         </section>
 
         {activeTab === 'canvas' ? (
-          <ChannelCanvasSurface workspace={workspace} />
+          <ChannelCanvasSurface
+            workspace={workspace}
+            onCreateBlock={onCreateCanvasBlock}
+            onUpdateBlock={onUpdateCanvasBlock}
+            onUpdateCanvas={onUpdateCanvas}
+          />
         ) : activeTab === 'lists' ? (
           <ChannelListsSurface
             workspace={workspace}
@@ -6777,6 +6864,8 @@ const channelCanvasBlockKindLabel: Record<ChannelCanvasBlock['kind'], string> = 
   package_ref: '立项引用',
 };
 
+const channelCanvasBlockKindOptions = Object.keys(channelCanvasBlockKindLabel) as ChannelCanvasBlock['kind'][];
+
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
   custom: '自定义表',
   decision_tracker: '决策追踪',
@@ -6801,68 +6890,180 @@ const channelListPrimaryFieldIdByKind: Record<ChannelList['kind'], string> = {
   signal_tracker: 'source',
 };
 
-function ChannelCanvasSurface({ workspace }: { workspace: ChannelWorkspace }) {
+function ChannelCanvasSurface({
+  workspace,
+  onCreateBlock,
+  onUpdateBlock,
+  onUpdateCanvas,
+}: {
+  workspace: ChannelWorkspace;
+  onCreateBlock: (canvasId: string) => string | undefined;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
+}) {
+  const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
+  const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
     blocks.push(block);
     blocksByCanvasId.set(block.canvasId, blocks);
   }
+  const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
+  const activeCanvasTitle = activeCanvas?.title.trim() || '未命名 Canvas';
+  const activeCanvasBlocks = activeCanvas
+    ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
+    : [];
+
+  const handleAddBlock = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id);
+    if (createdBlockId) {
+      setSelectedBlockId(createdBlockId);
+    }
+  };
 
   return (
-    <section className="channel-work-artifacts" aria-label="频道 Canvas">
-      <div className="work-artifact-heading">
-        <div>
-          <span>Canvas</span>
-          <h3>频道长期上下文</h3>
-        </div>
-        <Badge tone={workspace.canvases.length > 0 ? 'accent' : 'neutral'}>
-          {workspace.canvases.length} 个画布
-        </Badge>
-      </div>
+    <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道 Canvas">
       {workspace.canvases.length === 0 ? (
         <p className="empty-note">当前频道还没有 Canvas。后续可从模板、讨论或决策创建。</p>
       ) : (
-        <div className="canvas-grid">
-          {workspace.canvases.map((canvas) => {
-            const blocks = blocksByCanvasId.get(canvas.id) ?? [];
+        <div className="slack-canvas-page">
+          <div className="slack-canvas-topbar">
+            <div className="slack-canvas-tabs" role="tablist" aria-label="Canvas 文档">
+              {workspace.canvases.map((canvas) => {
+                const blocks = blocksByCanvasId.get(canvas.id) ?? [];
 
-            return (
-              <article className="canvas-panel" key={canvas.id}>
-                <div className="canvas-panel-header">
-                  <div>
-                    <span>{channelCanvasPurposeLabel[canvas.purpose]}</span>
-                    <h4>{canvas.title}</h4>
-                  </div>
-                  <Badge tone={canvas.status === 'active' ? 'positive' : 'neutral'}>{canvas.status}</Badge>
+                return (
+                  <button
+                    aria-label={canvas.title}
+                    aria-selected={canvas.id === activeCanvas?.id}
+                    className={canvas.id === activeCanvas?.id ? 'active' : undefined}
+                    key={canvas.id}
+                    onClick={() => setActiveCanvasId(canvas.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    <FileText size={14} aria-hidden="true" />
+                    <span>{canvas.title}</span>
+                    <strong>{blocks.length}</strong>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="slack-canvas-toolbar">
+              <button className="slack-list-icon-button" type="button" aria-label="Canvas 更多操作">
+                <MoreVertical size={15} aria-hidden="true" />
+              </button>
+              <button
+                className="secondary-action"
+                onClick={handleAddBlock}
+                type="button"
+                aria-label="添加 Canvas 内容块"
+              >
+                添加块
+                <Plus size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {activeCanvas && (
+            <article className="slack-canvas-document" aria-label={`${activeCanvasTitle} 文档`}>
+              <header className="slack-canvas-document-header">
+                <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
+                <h3 aria-label={activeCanvasTitle}>
+                  <input
+                    aria-label="Canvas 标题"
+                    className="slack-canvas-title-input"
+                    onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
+                    value={activeCanvas.title}
+                  />
+                </h3>
+                <div className="slack-canvas-meta">
+                  <Badge tone={activeCanvas.status === 'active' ? 'positive' : 'neutral'}>{activeCanvas.status}</Badge>
+                  <span>{activeCanvasBlocks.length} 个内容块</span>
+                  <span>更新于 {activeCanvas.updatedAt.slice(0, 10)}</span>
                 </div>
-                <div className="artifact-ref-row" aria-label={`${canvas.title} 来源`}>
-                  {canvas.sourceRefs.slice(0, 4).map((ref) => (
-                    <span key={ref}>{ref}</span>
-                  ))}
-                </div>
-                <div className="canvas-block-list">
-                  {blocks.map((block) => (
-                    <section className="canvas-block" key={block.id}>
-                      <div className="canvas-block-header">
-                        <Badge tone="accent">{channelCanvasBlockKindLabel[block.kind]}</Badge>
-                        <span>#{block.order}</span>
-                      </div>
-                      <h5>{block.title}</h5>
-                      <p>{block.body}</p>
-                      {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
-                        <div className="artifact-ref-row">
-                          {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
-                            <span key={ref}>{ref}</span>
-                          ))}
+              </header>
+
+              <div className="artifact-ref-row" aria-label={`${activeCanvasTitle} 来源`}>
+                {activeCanvas.sourceRefs.slice(0, 5).map((ref) => (
+                  <span key={ref}>{ref}</span>
+                ))}
+              </div>
+
+              <div className="slack-canvas-block-list">
+                {activeCanvasBlocks.map((block) => {
+                  const blockTitle = block.title.trim() || '无标题块';
+
+                  return (
+                    <section
+                      className={`slack-canvas-block-shell${block.id === selectedBlockId ? ' selected' : ''}`}
+                      key={block.id}
+                    >
+                      <button
+                        aria-label={`选择块：${blockTitle}`}
+                        className="slack-canvas-block-handle"
+                        onClick={() => setSelectedBlockId(block.id)}
+                        type="button"
+                      >
+                        {block.order}
+                      </button>
+                      <div className="slack-canvas-block-content">
+                        <div className="slack-canvas-block-toolbar">
+                          <select
+                            aria-label={`块类型：${blockTitle}`}
+                            onChange={(event) =>
+                              onUpdateBlock(block.id, { kind: event.target.value as ChannelCanvasBlock['kind'] })
+                            }
+                            value={block.kind}
+                          >
+                            {channelCanvasBlockKindOptions.map((kind) => (
+                              <option key={kind} value={kind}>
+                                {channelCanvasBlockKindLabel[kind]}
+                              </option>
+                            ))}
+                          </select>
+                          <span>#{block.order}</span>
                         </div>
-                      )}
+                        <label className="slack-canvas-block-title-field">
+                          <span>块标题</span>
+                          <input
+                            aria-label={`块标题：${blockTitle}`}
+                            onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                            value={block.title}
+                          />
+                        </label>
+                        <textarea
+                          aria-label={`编辑块：${blockTitle}`}
+                          className="slack-canvas-block-body"
+                          onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
+                          onFocus={() => setSelectedBlockId(block.id)}
+                          rows={4}
+                          value={block.body}
+                        />
+                        {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
+                          <div className="artifact-ref-row">
+                            {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
+                              <span key={ref}>{ref}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </section>
-                  ))}
-                </div>
-              </article>
-            );
-          })}
+                  );
+                })}
+              </div>
+
+              <button className="slack-canvas-add-block" onClick={handleAddBlock} type="button">
+                <Plus size={15} aria-hidden="true" />
+                添加块
+              </button>
+            </article>
+          )}
         </div>
       )}
     </section>
