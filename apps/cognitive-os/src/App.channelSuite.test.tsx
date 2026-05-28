@@ -1,11 +1,17 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
-import type { ChannelMessage } from './domain/types';
+import type { AuditEvent, ChannelDiscussion, ChannelMessage, ChannelPinnedItem, ChannelThread } from './domain/types';
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    headers: { 'content-type': 'application/json' },
+    status,
+  });
 
 const suiteMessage: ChannelMessage = {
   id: 'message-sales-channel-suite',
@@ -19,19 +25,22 @@ const suiteMessage: ChannelMessage = {
   kind: 'message',
 };
 
-async function renderChannelSuiteApp() {
+async function renderChannelSuiteApp(snapshotOverrides: Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>> = {}) {
   const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+  const nextSnapshot = {
+    ...snapshot,
+    ...snapshotOverrides,
+    channelMessages: [...(snapshotOverrides.channelMessages ?? snapshot.channelMessages), suiteMessage],
+    uiState: {
+      ...snapshot.uiState,
+      ...snapshotOverrides.uiState,
+      activeView: 'channels' as const,
+      selectedChannelId: 'channel-sales',
+    },
+  };
   window.localStorage.setItem(
     COGNITIVE_OS_STORAGE_KEY,
-    JSON.stringify({
-      ...snapshot,
-      channelMessages: [...snapshot.channelMessages, suiteMessage],
-      uiState: {
-        ...snapshot.uiState,
-        activeView: 'channels',
-        selectedChannelId: 'channel-sales',
-      },
-    }),
+    JSON.stringify(nextSnapshot),
   );
 
   const { default: App } = await import('./App');
@@ -49,6 +58,7 @@ describe('App channel collaboration suite', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     window.localStorage.clear();
   });
@@ -84,5 +94,191 @@ describe('App channel collaboration suite', () => {
 
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(suiteMessage.content)).toBeTruthy();
+  });
+
+  it('keeps existing local thread and discussion state when create actions are repeated', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: '保留的深度线程标题',
+      participantIds: ['member-sales-owner', 'member-cs'],
+      followerIds: ['member-sales-owner', 'member-cs'],
+      replyCount: 7,
+      unreadByUserIds: ['member-cs'],
+      status: 'resolved',
+      linkedSignalIds: ['signal-existing'],
+      linkedIdeaIds: ['idea-existing'],
+      createdAt: '2026-05-24T08:00:00.000Z',
+      updatedAt: '2026-05-24T08:05:00.000Z',
+    };
+    const existingDiscussion: ChannelDiscussion = {
+      id: `discussion-channel-sales-message-${suiteMessage.id}`,
+      parentChannelId: 'channel-sales',
+      sourceRefs: [`message:${suiteMessage.id}`],
+      title: '保留的深度讨论标题',
+      topic: '保留的深度讨论议题',
+      sensitivity: 'restricted',
+      participantIds: ['member-sales-owner', 'member-cs'],
+      status: 'decision_pending',
+      outcome: 'signal_cluster',
+      linkedSignalIds: ['signal-existing'],
+      linkedOpportunityIds: ['opportunity-existing'],
+      linkedIdeaIds: ['idea-existing'],
+      createdBy: 'member-sales-owner',
+      createdAt: '2026-05-24T08:00:00.000Z',
+    };
+    const messageBubble = await renderChannelSuiteApp({
+      channelDiscussions: [existingDiscussion],
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建线程' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建线程' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+
+    expect(screen.getByRole('heading', { name: existingDiscussion.title })).toBeTruthy();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelDiscussions?: ChannelDiscussion[];
+        channelThreads?: ChannelThread[];
+      };
+      expect(saved.channelThreads?.filter((thread) => thread.id === existingThread.id)).toEqual([existingThread]);
+      expect(saved.channelDiscussions?.filter((discussion) => discussion.id === existingDiscussion.id)).toEqual([
+        existingDiscussion,
+      ]);
+    });
+  });
+
+  it('uses backend snapshots as the authoritative state for discussion and pin commands', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const canonicalDiscussion: ChannelDiscussion = {
+      id: `discussion-channel-sales-message-${suiteMessage.id}`,
+      parentChannelId: 'channel-sales',
+      sourceRefs: [`message:${suiteMessage.id}`],
+      title: '后端权威讨论标题',
+      topic: '后端权威讨论议题',
+      sensitivity: 'internal',
+      participantIds: ['member-sales-owner'],
+      status: 'open',
+      outcome: 'none',
+      linkedSignalIds: [],
+      linkedOpportunityIds: [],
+      linkedIdeaIds: [],
+      createdBy: 'member-sales-owner',
+      createdAt: '2026-05-24T08:12:00.000Z',
+    };
+    const responseDiscussion: ChannelDiscussion = {
+      ...canonicalDiscussion,
+      title: '响应对象讨论标题',
+      topic: '响应对象讨论议题',
+    };
+    const canonicalPin: ChannelPinnedItem = {
+      id: `pin-channel-sales-message-${suiteMessage.id}-canonical`,
+      channelId: 'channel-sales',
+      sourceRef: `message:${suiteMessage.id}`,
+      label: '后端权威置顶标签',
+      kind: 'message',
+      pinnedBy: 'member-sales-owner',
+      pinnedAt: '2026-05-24T08:13:00.000Z',
+    };
+    const responsePin: ChannelPinnedItem = {
+      ...canonicalPin,
+      label: '响应对象置顶标签',
+    };
+    const discussionAuditEvent: AuditEvent = {
+      id: 'audit-backend-discussion-canonical',
+      action: 'channel.message_sent',
+      actor: '销售负责人',
+      createdAt: '2026-05-24T08:12:00.000Z',
+      summary: '后端创建讨论',
+      targetId: canonicalDiscussion.id,
+      targetType: 'ChannelMessage',
+    };
+    const pinAuditEvent: AuditEvent = {
+      id: 'audit-backend-pin-canonical',
+      action: 'channel.message_sent',
+      actor: '销售负责人',
+      createdAt: '2026-05-24T08:13:00.000Z',
+      summary: '后端置顶消息',
+      targetId: canonicalPin.id,
+      targetType: 'ChannelMessage',
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-backend/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-suite-backend/channels/channel-sales/discussions') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: discussionAuditEvent,
+          discussion: responseDiscussion,
+          snapshot: {
+            ...backendSnapshot,
+            auditEvents: [discussionAuditEvent, ...backendSnapshot.auditEvents],
+            channelDiscussions: [canonicalDiscussion],
+          },
+        });
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-suite-backend/channels/channel-sales/pins') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: pinAuditEvent,
+          pinnedItem: responsePin,
+          snapshot: {
+            ...backendSnapshot,
+            auditEvents: [pinAuditEvent, discussionAuditEvent, ...backendSnapshot.auditEvents],
+            channelDiscussions: [canonicalDiscussion],
+            channelPinnedItems: [canonicalPin],
+          },
+        });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '置顶' }));
+
+    expect(await screen.findByRole('heading', { name: canonicalDiscussion.title })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: responseDiscussion.title })).toBeNull();
+    const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
+    expect(within(pinnedRail).getByText(canonicalPin.label)).toBeTruthy();
+    expect(within(pinnedRail).queryByText(responsePin.label)).toBeNull();
   });
 });

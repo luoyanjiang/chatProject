@@ -2159,12 +2159,7 @@ function App() {
           rootMessageId: message.id,
         })
         .then((response) => {
-          setChannelThreads((current) =>
-            current.some((thread) => thread.id === response.thread.id)
-              ? current.map((thread) => (thread.id === response.thread.id ? response.thread : thread))
-              : [...current, response.thread],
-          );
-          addAuditEvent(response.auditEvent, { openPanel: false });
+          applySnapshotToState(response.snapshot);
         })
         .catch(() => undefined);
       return;
@@ -2176,9 +2171,7 @@ function App() {
       rootMessage: message,
     });
     setChannelThreads((current) =>
-      current.some((item) => item.id === thread.id)
-        ? current.map((item) => (item.id === thread.id ? thread : item))
-        : [...current, thread],
+      current.some((item) => item.id === thread.id) ? current : [...current, thread],
     );
   };
 
@@ -2200,14 +2193,7 @@ function App() {
           topic: title,
         })
         .then((response) => {
-          setChannelDiscussions((current) =>
-            current.some((discussion) => discussion.id === response.discussion.id)
-              ? current.map((discussion) =>
-                  discussion.id === response.discussion.id ? response.discussion : discussion,
-                )
-              : [...current, response.discussion],
-          );
-          addAuditEvent(response.auditEvent, { openPanel: false });
+          applySnapshotToState(response.snapshot);
         })
         .catch(() => undefined);
       return;
@@ -2223,9 +2209,7 @@ function App() {
       topic: title,
     });
     setChannelDiscussions((current) =>
-      current.some((item) => item.id === discussion.id)
-        ? current.map((item) => (item.id === discussion.id ? discussion : item))
-        : [...current, discussion],
+      current.some((item) => item.id === discussion.id) ? current : [...current, discussion],
     );
   };
 
@@ -2246,8 +2230,7 @@ function App() {
           sourceRef,
         })
         .then((response) => {
-          setChannelPinnedItems((current) => upsertChannelPinnedItem(current, response.pinnedItem));
-          addAuditEvent(response.auditEvent, { openPanel: false });
+          applySnapshotToState(response.snapshot);
         })
         .catch(() => undefined);
       return;
