@@ -32,7 +32,8 @@ export interface PostgresProductionMigration {
     | '009_connector_job_claim_indexes'
     | '010_connector_worker_runs'
     | '011_workflow_outbox_worker_run_operational_counts'
-    | '012_connector_worker_run_operational_counts';
+    | '012_connector_worker_run_operational_counts'
+    | '013_connector_remediation_records';
   description: string;
   sql: string;
 }
@@ -503,6 +504,47 @@ CREATE INDEX IF NOT EXISTS connector_worker_runs_workspace_status_idx
   ON connector_worker_runs (tenant_id, workspace_id, status, updated_at DESC);
       `.trim(),
     },
+    {
+      id: '013_connector_remediation_records',
+      description: 'Create typed connector remediation records for dead-letter and failure operations.',
+      sql: `
+CREATE TABLE IF NOT EXISTS connector_remediation_records (
+  tenant_id text NOT NULL,
+  workspace_id text NOT NULL,
+  record_id text NOT NULL,
+  job_id text NOT NULL,
+  target_system text NOT NULL,
+  status text NOT NULL,
+  remediation_kind text NOT NULL,
+  error_class_label text NOT NULL,
+  error_code text,
+  actor text NOT NULL,
+  replay_triggered boolean NOT NULL DEFAULT false,
+  replay_job_status text,
+  record_data jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, workspace_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS connector_remediation_records_workspace_job_idx
+  ON connector_remediation_records (tenant_id, workspace_id, job_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS connector_remediation_records_workspace_status_idx
+  ON connector_remediation_records (tenant_id, workspace_id, status, remediation_kind, updated_at DESC);
+DROP POLICY IF EXISTS connector_remediation_records_tenant_workspace_isolation ON connector_remediation_records;
+CREATE POLICY connector_remediation_records_tenant_workspace_isolation
+  ON connector_remediation_records
+  USING (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  )
+  WITH CHECK (
+    tenant_id = current_setting('cognitive_os.tenant_id', true)
+    AND workspace_id = current_setting('cognitive_os.workspace_id', true)
+  );
+COMMENT ON POLICY connector_remediation_records_tenant_workspace_isolation ON connector_remediation_records
+  IS 'Cognitive OS tenant/workspace RLS policy scaffold for connector remediation records.';
+      `.trim(),
+    },
   ];
 }
 
@@ -583,6 +625,12 @@ const runtimeNumber = (row: Record<string, unknown>, key: string, fallback = 0) 
   const value = row[key];
 
   return typeof value === 'number' ? value : fallback;
+};
+
+const runtimeBoolean = (row: Record<string, unknown>, key: string, fallback = false) => {
+  const value = row[key];
+
+  return typeof value === 'boolean' ? value : fallback;
 };
 
 const runtimeStringArray = (row: Record<string, unknown>, key: string) => {
@@ -817,6 +865,62 @@ DO UPDATE SET
         runtimeString(record, 'idempotencyKey'),
         row,
         runtimeOptionalString(record, 'nextRunAt'),
+        runtimeString(record, 'updatedAt', now),
+      ],
+    };
+  }
+
+  if (tableName === 'connector_remediation_records') {
+    return {
+      sql: `
+INSERT INTO connector_remediation_records (
+  tenant_id,
+  workspace_id,
+  record_id,
+  job_id,
+  target_system,
+  status,
+  remediation_kind,
+  error_class_label,
+  error_code,
+  actor,
+  replay_triggered,
+  replay_job_status,
+  record_data,
+  created_at,
+  updated_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14::timestamptz, $15::timestamptz)
+ON CONFLICT (tenant_id, workspace_id, record_id)
+DO UPDATE SET
+  job_id = EXCLUDED.job_id,
+  target_system = EXCLUDED.target_system,
+  status = EXCLUDED.status,
+  remediation_kind = EXCLUDED.remediation_kind,
+  error_class_label = EXCLUDED.error_class_label,
+  error_code = EXCLUDED.error_code,
+  actor = EXCLUDED.actor,
+  replay_triggered = EXCLUDED.replay_triggered,
+  replay_job_status = EXCLUDED.replay_job_status,
+  record_data = EXCLUDED.record_data,
+  created_at = EXCLUDED.created_at,
+  updated_at = EXCLUDED.updated_at
+      `.trim(),
+      params: [
+        tenantId,
+        workspaceId,
+        id,
+        runtimeString(record, 'jobId'),
+        runtimeString(record, 'targetSystem'),
+        runtimeString(record, 'status'),
+        runtimeString(record, 'remediationKind'),
+        runtimeString(record, 'errorClassLabel'),
+        runtimeOptionalString(record, 'errorCode'),
+        runtimeString(record, 'actor'),
+        runtimeBoolean(record, 'replayTriggered'),
+        runtimeOptionalString(record, 'replayJobStatus'),
+        row,
+        runtimeString(record, 'createdAt', now),
         runtimeString(record, 'updatedAt', now),
       ],
     };
