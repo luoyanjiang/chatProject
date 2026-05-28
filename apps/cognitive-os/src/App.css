@@ -4129,6 +4129,26 @@ meter {
   overflow-wrap: anywhere;
 }
 
+.connector-config-meta label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.connector-config-meta input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-strong);
+  background: #ffffff;
+  font: inherit;
+}
+
 .connector-config-actions {
   justify-content: flex-start;
   margin-top: 12px;

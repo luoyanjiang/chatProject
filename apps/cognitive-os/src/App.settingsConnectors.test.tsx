@@ -46,6 +46,38 @@ describe('App settings connector configuration', () => {
     expect(within(jiraCard!).getByText('切换到后端模式连接 secret resolver 后重新校验 Jira。')).toBeTruthy();
   });
 
+  it('lets admins edit Jira issue type and field mapping from settings', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'settings',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const jiraCard = (await screen.findByText('Jira')).closest('article');
+    expect(jiraCard).toBeTruthy();
+
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira Epic Name 字段'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira Epic Name 字段'), 'customfield_10011');
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira Epic Link 字段'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira Epic Link 字段'), 'customfield_10014');
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira Work Item 类型'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira Work Item 类型'), 'Story');
+    await userEvent.click(within(jiraCard!).getByRole('button', { name: '保存 Jira 映射' }));
+
+    expect(within(jiraCard!).getByText(/Epic Name customfield_10011/)).toBeTruthy();
+    expect(within(jiraCard!).getByText(/Epic Link customfield_10014/)).toBeTruthy();
+    expect(within(jiraCard!).getByText(/Issue Types Epic \/ Story \/ Sub-task/)).toBeTruthy();
+  });
+
   it('shows the enterprise permission matrix in settings for admins', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
     window.localStorage.setItem(
