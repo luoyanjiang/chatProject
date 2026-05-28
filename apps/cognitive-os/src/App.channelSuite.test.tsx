@@ -164,8 +164,13 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(assumptionBlock, '补齐预算委员会的复述材料和成功标准。');
     expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
 
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '添加块' }));
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '说明块' }));
+
     const newBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' }) as HTMLTextAreaElement;
+    expect(slashCommandInput.value).toBe('');
     await userEvent.type(newBlock, '新增访谈纪要和下一步行动。');
     expect(newBlock.value).toBe('新增访谈纪要和下一步行动。');
   });

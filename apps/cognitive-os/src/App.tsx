@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Activity,
   Archive,
@@ -2454,7 +2454,7 @@ function App() {
     );
   };
 
-  const handleCreateChannelCanvasBlock = (canvasId: string) => {
+  const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     if (!canvas || !actor) {
@@ -2470,7 +2470,7 @@ function App() {
       channelId: canvas.channelId,
       createdAt: now,
       createdBy: actor.id,
-      kind: 'note',
+      kind,
       linkedIdeaIds: [],
       linkedSignalIds: [],
       order:
@@ -2481,7 +2481,7 @@ function App() {
             .map((candidate) => candidate.order),
         ) + 1,
       sourceRefs: Array.from(new Set([...canvas.sourceRefs, `canvas:${canvas.id}`, 'manual:canvas-inline-add'])),
-      title: '无标题块',
+      title: channelCanvasDefaultBlockTitleByKind[kind],
       updatedAt: now,
     };
 
@@ -6001,7 +6001,7 @@ function ChannelsView({
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
-  onCreateCanvasBlock: (canvasId: string) => string | undefined;
+  onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage) => void;
@@ -6932,6 +6932,28 @@ const channelCanvasBlockKindLabel: Record<ChannelCanvasBlock['kind'], string> = 
 
 const channelCanvasBlockKindOptions = Object.keys(channelCanvasBlockKindLabel) as ChannelCanvasBlock['kind'][];
 
+const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], string> = {
+  assumption: '无标题假设',
+  decision: '无标题决策',
+  evidence: '无标题证据',
+  experiment: '无标题实验',
+  note: '无标题块',
+  package_ref: '无标题立项引用',
+};
+
+const channelCanvasSlashCommandOptions: Array<{
+  kind: ChannelCanvasBlock['kind'];
+  label: string;
+  hint: string;
+}> = [
+  { kind: 'note', label: '说明块', hint: '纪要、背景、行动补充' },
+  { kind: 'decision', label: '决策块', hint: '记录结论和 owner' },
+  { kind: 'evidence', label: '证据块', hint: '挂载访谈、数据和链接' },
+  { kind: 'assumption', label: '假设块', hint: '验证前提和反证条件' },
+  { kind: 'experiment', label: '实验块', hint: '设计验证动作' },
+  { kind: 'package_ref', label: '立项引用块', hint: '连接立项包材料' },
+];
+
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
   custom: '自定义表',
   decision_tracker: '决策追踪',
@@ -6963,12 +6985,14 @@ function ChannelCanvasSurface({
   onUpdateCanvas,
 }: {
   workspace: ChannelWorkspace;
-  onCreateBlock: (canvasId: string) => string | undefined;
+  onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
+  const [slashCommandValue, setSlashCommandValue] = useState('');
+  const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -6980,15 +7004,49 @@ function ChannelCanvasSurface({
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
+  const slashCommandQuery = slashCommandValue.trimStart().replace(/^\//, '').trim().toLowerCase();
+  const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
+    if (!slashCommandQuery) {
+      return true;
+    }
 
-  const handleAddBlock = () => {
+    return (
+      option.kind.includes(slashCommandQuery) ||
+      option.label.toLowerCase().includes(slashCommandQuery) ||
+      option.hint.toLowerCase().includes(slashCommandQuery)
+    );
+  });
+  const visibleSlashCommandOptions =
+    filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+
+  const handleCreateBlockByKind = (kind: ChannelCanvasBlock['kind']) => {
     if (!activeCanvas) {
       return;
     }
 
-    const createdBlockId = onCreateBlock(activeCanvas.id);
+    const createdBlockId = onCreateBlock(activeCanvas.id, kind);
     if (createdBlockId) {
       setSelectedBlockId(createdBlockId);
+    }
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+  };
+
+  const handleSlashCommandChange = (value: string) => {
+    setSlashCommandValue(value);
+    setIsSlashCommandMenuOpen(value.trimStart().startsWith('/'));
+  };
+
+  const handleSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      setSlashCommandValue('');
+      setIsSlashCommandMenuOpen(false);
+      return;
+    }
+
+    if (event.key === 'Enter' && isSlashCommandMenuOpen) {
+      event.preventDefault();
+      handleCreateBlockByKind(visibleSlashCommandOptions[0]?.kind ?? 'note');
     }
   };
 
@@ -7023,15 +7081,6 @@ function ChannelCanvasSurface({
             <div className="slack-canvas-toolbar">
               <button className="slack-list-icon-button" type="button" aria-label="Canvas 更多操作">
                 <MoreVertical size={15} aria-hidden="true" />
-              </button>
-              <button
-                className="secondary-action"
-                onClick={handleAddBlock}
-                type="button"
-                aria-label="添加 Canvas 内容块"
-              >
-                添加块
-                <Plus size={15} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -7124,10 +7173,38 @@ function ChannelCanvasSurface({
                 })}
               </div>
 
-              <button className="slack-canvas-add-block" onClick={handleAddBlock} type="button">
-                <Plus size={15} aria-hidden="true" />
-                添加块
-              </button>
+              <div className="slack-canvas-slash-command">
+                <div className="slack-canvas-slash-input-shell">
+                  <input
+                    aria-label="输入 / 添加块"
+                    onChange={(event) => handleSlashCommandChange(event.target.value)}
+                    onFocus={() => {
+                      if (slashCommandValue.trimStart().startsWith('/')) {
+                        setIsSlashCommandMenuOpen(true);
+                      }
+                    }}
+                    onKeyDown={handleSlashCommandKeyDown}
+                    placeholder="输入 / 添加块"
+                    value={slashCommandValue}
+                  />
+                </div>
+                {isSlashCommandMenuOpen && (
+                  <div className="slack-canvas-slash-menu" role="menu" aria-label="Canvas 块类型菜单">
+                    {visibleSlashCommandOptions.map((option) => (
+                      <button
+                        aria-label={option.label}
+                        key={option.kind}
+                        onClick={() => handleCreateBlockByKind(option.kind)}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <span>{option.label}</span>
+                        <small aria-hidden="true">{option.hint}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </article>
           )}
         </div>
