@@ -65,6 +65,7 @@ describe('cognitive os mock api', () => {
     });
 
     expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(normalized.channelSections).toEqual([]);
     expect(normalized.channelThreads).toEqual([]);
     expect(normalized.channelDiscussions).toEqual([]);
     expect(normalized.channelPinnedItems).toEqual([]);

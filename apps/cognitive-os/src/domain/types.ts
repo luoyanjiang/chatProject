@@ -215,9 +215,9 @@ export interface ChannelWorkspace {
   participants: ChannelMember[];
   aiParticipants: ChannelMember[];
   messages: ChannelMessage[];
-  threads?: ChannelThread[];
-  discussions?: ChannelDiscussion[];
-  pinnedItems?: ChannelPinnedItem[];
+  threads: ChannelThread[];
+  discussions: ChannelDiscussion[];
+  pinnedItems: ChannelPinnedItem[];
   smartLinks: ChannelSmartLink[];
   relatedTopics: Topic[];
   relatedDiffs: CognitiveDiff[];

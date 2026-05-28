@@ -101,10 +101,10 @@ export interface CognitiveOsSnapshot {
   persistedAt: string;
   uiState: CognitiveOsUiState;
   channels: Channel[];
-  channelSections?: ChannelSection[];
-  channelThreads?: ChannelThread[];
-  channelDiscussions?: ChannelDiscussion[];
-  channelPinnedItems?: ChannelPinnedItem[];
+  channelSections: ChannelSection[];
+  channelThreads: ChannelThread[];
+  channelDiscussions: ChannelDiscussion[];
+  channelPinnedItems: ChannelPinnedItem[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -451,10 +451,10 @@ export function normalizeCognitiveOsSnapshot(
     persistedAt: typeof input.persistedAt === 'string' ? input.persistedAt : now,
     uiState: normalizeUiState(input.uiState, base.uiState),
     channels: arrayOr<Channel>(input.channels, base.channels).map(normalizeChannelSuiteFields),
-    channelSections: arrayOr<ChannelSection>(input.channelSections, base.channelSections ?? []),
-    channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads ?? []),
-    channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions ?? []),
-    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems ?? []),
+    channelSections: arrayOr<ChannelSection>(input.channelSections, base.channelSections),
+    channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
+    channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
+    channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),
