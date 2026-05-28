@@ -2883,6 +2883,77 @@ describe('project handoff payload', () => {
     });
   });
 
+  it('evaluates Jira readiness from deployment kind and auth mode specific secrets', () => {
+    const jiraDefinition = listProjectManagementConnectorDefinitions().find(
+      (definition) => definition.targetSystem === 'jira',
+    );
+    if (!jiraDefinition) {
+      throw new Error('Jira definition missing');
+    }
+
+    const dataCenterPatReady = buildProjectManagementConnectorReadiness(jiraDefinition, {
+      targetSystem: 'jira',
+      enabled: true,
+      mode: 'live',
+      configuredSecrets: [
+        'JIRA_BASE_URL',
+        'JIRA_DEPLOYMENT_KIND',
+        'JIRA_PROJECT_KEY',
+        'JIRA_PERSONAL_ACCESS_TOKEN',
+      ],
+      ownerRole: 'platform-admin',
+      jira: {
+        authMode: 'pat',
+        deploymentKind: 'data_center',
+        fieldMap: {},
+        issueTypeMap: {
+          epic: 'Epic',
+          subtask: 'Sub-task',
+          workItem: 'Story',
+        },
+        secretRefs: {
+          baseUrl: 'secret://jira-dc/base-url',
+          personalAccessToken: 'secret://jira-dc/pat',
+          projectKey: 'secret://jira-dc/project-key',
+        },
+      },
+    });
+    const cloudOAuthMissingCloudId = buildProjectManagementConnectorReadiness(jiraDefinition, {
+      targetSystem: 'jira',
+      enabled: true,
+      mode: 'live',
+      configuredSecrets: [
+        'JIRA_BASE_URL',
+        'JIRA_DEPLOYMENT_KIND',
+        'JIRA_PROJECT_KEY',
+        'JIRA_OAUTH_BEARER_TOKEN',
+      ],
+      ownerRole: 'platform-admin',
+      jira: {
+        authMode: 'oauth_app',
+        deploymentKind: 'cloud',
+        fieldMap: {},
+        issueTypeMap: {
+          epic: 'Epic',
+          subtask: 'Sub-task',
+          workItem: 'Task',
+        },
+        secretRefs: {},
+      },
+    });
+
+    expect(dataCenterPatReady).toMatchObject({
+      status: 'ready',
+      canRunLive: true,
+      missingSecrets: [],
+    });
+    expect(cloudOAuthMissingCloudId).toMatchObject({
+      status: 'not_configured',
+      canRunLive: false,
+      missingSecrets: ['JIRA_CLOUD_ID'],
+    });
+  });
+
   it('blocks live connector job execution when the target connector is not configured', () => {
     const projectPackage = {
       ...buildProjectInitiationPackage(idea),
