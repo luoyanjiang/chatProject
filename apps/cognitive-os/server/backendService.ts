@@ -529,6 +529,9 @@ const isChannelDiscussionSensitivity = (value: unknown): value is ChannelDiscuss
 const isChannelPinnedItemKind = (value: unknown): value is ChannelPinnedItem['kind'] =>
   typeof value === 'string' && channelPinnedItemKindValues.has(value as ChannelPinnedItem['kind']);
 
+const isNonEmptyStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string' && !!item.trim());
+
 const parseAuditExportTime = (value: string | null) => {
   if (!value) {
     return undefined;
@@ -6660,12 +6663,20 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'actorId, title, topic, and sourceRefs are required.' }, 400);
         }
 
+        if (!isNonEmptyStringArray(body.sourceRefs)) {
+          return jsonResponse({ error: 'sourceRefs must contain only non-empty strings.' }, 400);
+        }
+
         if (body.sensitivity !== undefined && !isChannelDiscussionSensitivity(body.sensitivity)) {
           return jsonResponse({ error: 'A valid discussion sensitivity is required.' }, 400);
         }
 
         if (body.participantIds !== undefined && !Array.isArray(body.participantIds)) {
           return jsonResponse({ error: 'participantIds must be an array.' }, 400);
+        }
+
+        if (body.participantIds !== undefined && !isNonEmptyStringArray(body.participantIds)) {
+          return jsonResponse({ error: 'participantIds must contain only non-empty strings.' }, 400);
         }
 
         const [workspaceId, channelId] = [channelDiscussionCreateMatch[1], channelDiscussionCreateMatch[2]];

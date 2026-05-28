@@ -9954,6 +9954,22 @@ describe('cognitive os backend service', () => {
         kind: 'message',
       }),
     );
+    const firstCollidingPinResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:a-b',
+        label: '第一条同名段 Pin',
+        kind: 'message',
+      }),
+    );
+    const secondCollidingPinResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message/a:b',
+        label: '第二条同名段 Pin',
+        kind: 'message',
+      }),
+    );
     const threadPayload = await readJson<{
       auditEvent: { action: string };
       receipt?: { status: string };
@@ -9972,6 +9988,14 @@ describe('cognitive os backend service', () => {
       receipt?: { status: string };
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(pinResponse);
+    const firstCollidingPinPayload = await readJson<{
+      pinnedItem: ChannelPinnedItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(firstCollidingPinResponse);
+    const secondCollidingPinPayload = await readJson<{
+      pinnedItem: ChannelPinnedItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(secondCollidingPinResponse);
     const resourceThreads = await resourceRepository.list('ws-channel-suite', 'channel_threads');
     const resourceDiscussions = await resourceRepository.list('ws-channel-suite', 'channel_discussions');
     const resourcePinnedItems = await resourceRepository.list('ws-channel-suite', 'channel_pinned_items');
@@ -10008,12 +10032,74 @@ describe('cognitive os backend service', () => {
       pinPayload.pinnedItem,
     );
     expect(pinPayload.auditEvent.action).toBe('channel.item_pinned');
+    expect(firstCollidingPinResponse.status).toBe(200);
+    expect(secondCollidingPinResponse.status).toBe(200);
+    expect(firstCollidingPinPayload.pinnedItem.id).not.toBe(secondCollidingPinPayload.pinnedItem.id);
+    expect(resourcePinnedItems.find((item) => item.sourceRef === 'message:a-b')).toEqual(
+      firstCollidingPinPayload.pinnedItem,
+    );
+    expect(resourcePinnedItems.find((item) => item.sourceRef === 'message/a:b')).toEqual(
+      secondCollidingPinPayload.pinnedItem,
+    );
+    expect(secondCollidingPinPayload.snapshot.channelPinnedItems).toEqual(
+      expect.arrayContaining([firstCollidingPinPayload.pinnedItem, secondCollidingPinPayload.pinnedItem]),
+    );
     expect(resourceThreads).toContainEqual(threadPayload.thread);
     expect(resourceDiscussions).toContainEqual(discussionPayload.discussion);
     expect(resourcePinnedItems).toContainEqual(pinPayload.pinnedItem);
     expect(resourceAuditEvents.map((event) => event.action)).toEqual(
       expect.arrayContaining(['channel.thread_created', 'channel.discussion_created', 'channel.item_pinned']),
     );
+  });
+
+  it('rejects malformed channel discussion arrays without creating resources', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:10:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-discussion-validation', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-discussion-validation': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+
+    const invalidSourceRefs = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-discussion-validation/channels/channel-sales/discussions', {
+        actorId: 'member-sales-owner',
+        participantIds: ['member-ai-expert'],
+        sourceRefs: ['thread:thread-message-sales-1', ' '],
+        title: '预算委员会 ROI 证明',
+        topic: '梳理证据缺口',
+      }),
+    );
+    const invalidParticipantIds = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-discussion-validation/channels/channel-sales/discussions', {
+        actorId: 'member-sales-owner',
+        participantIds: ['member-ai-expert', 42],
+        sourceRefs: ['thread:thread-message-sales-1'],
+        title: '预算委员会 ROI 证明',
+        topic: '梳理证据缺口',
+      }),
+    );
+    const sourcePayload = await readJson<{ error: string }>(invalidSourceRefs);
+    const participantPayload = await readJson<{ error: string }>(invalidParticipantIds);
+    const resourceDiscussions = await resourceRepository.list(
+      'ws-channel-discussion-validation',
+      'channel_discussions',
+    );
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-discussion-validation', 'audit_events');
+
+    expect(invalidSourceRefs.status).toBe(400);
+    expect(sourcePayload.error).toBe('sourceRefs must contain only non-empty strings.');
+    expect(invalidParticipantIds.status).toBe(400);
+    expect(participantPayload.error).toBe('participantIds must contain only non-empty strings.');
+    expect(resourceDiscussions).toHaveLength(snapshot.channelDiscussions.length);
+    expect(resourceAuditEvents.some((event) => String(event.action) === 'channel.discussion_created')).toBe(false);
   });
 
   it('returns an existing channel thread for duplicate idempotency keys', async () => {

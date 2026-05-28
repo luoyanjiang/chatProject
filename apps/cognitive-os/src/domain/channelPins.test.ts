@@ -12,8 +12,7 @@ describe('channel pins', () => {
       pinnedAt: '2026-05-28T02:00:00.000Z',
     });
 
-    expect(pin).toEqual({
-      id: 'pin-channel-sales-channel-message-message-sales-1',
+    expect(pin).toMatchObject({
       channelId: 'channel-sales',
       sourceRef: 'channel-message:message-sales-1',
       label: 'ROI 材料',
@@ -21,6 +20,39 @@ describe('channel pins', () => {
       pinnedBy: 'channel-admin',
       pinnedAt: '2026-05-28T02:00:00.000Z',
     });
+    expect(pin.id).toMatch(/^pin-channel-sales-channel-message-message-sales-1-[a-z0-9]+$/);
+    expect(buildChannelPinnedItem({
+      channelId: 'channel-sales',
+      sourceRef: 'channel-message:message-sales-1',
+      label: 'ROI 材料',
+      kind: 'message',
+      pinnedBy: 'channel-admin',
+      pinnedAt: '2026-05-28T02:00:00.000Z',
+    }).id).toBe(pin.id);
+  });
+
+  it('keeps pin ids unique when source refs compact to the same readable segment', () => {
+    const first = buildChannelPinnedItem({
+      channelId: 'channel-sales',
+      sourceRef: 'message:a-b',
+      label: '第一条',
+      kind: 'message',
+      pinnedBy: 'channel-admin',
+      pinnedAt: '2026-05-28T02:00:00.000Z',
+    });
+    const second = buildChannelPinnedItem({
+      channelId: 'channel-sales',
+      sourceRef: 'message/a:b',
+      label: '第二条',
+      kind: 'message',
+      pinnedBy: 'channel-admin',
+      pinnedAt: '2026-05-28T02:01:00.000Z',
+    });
+
+    expect(first.id).toMatch(/^pin-channel-sales-message-a-b-[a-z0-9]+$/);
+    expect(second.id).toMatch(/^pin-channel-sales-message-a-b-[a-z0-9]+$/);
+    expect(first.id).not.toBe(second.id);
+    expect(upsertChannelPinnedItem([first], second)).toEqual([first, second]);
   });
 
   it('upserts by channel and source ref while preserving unrelated pins', () => {
