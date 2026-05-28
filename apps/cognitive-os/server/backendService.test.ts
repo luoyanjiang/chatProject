@@ -6013,6 +6013,100 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.connectorRemediationRecords).toHaveLength(1);
   });
 
+  it('resolves connector remediation through the workspace command endpoint without replaying the job', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const deadLetterJob: ProjectManagementConnectorJob = {
+      id: 'connector-job-jira-reconcile-only',
+      requestId: 'connector-request-jira-reconcile-only',
+      adapterPayloadId: 'handoff-payload-jira-reconcile-only',
+      targetSystem: 'jira',
+      status: 'dead_letter',
+      attempt: 3,
+      maxAttempts: 3,
+      idempotencyKey: 'jira:handoff-payload-jira-reconcile-only',
+      queuedAt: '2026-05-21T12:00:00.000Z',
+      updatedAt: '2026-05-21T12:05:00.000Z',
+      deadLetteredAt: '2026-05-21T12:05:00.000Z',
+      retryable: false,
+      lastErrorCode: 'JIRA_IDEMPOTENCY_CONFLICT',
+      lastErrorMessage: 'Jira issue 已存在，需要人工核对 receipt',
+      blockedReason: {
+        code: 'idempotency_conflict',
+        message: 'Jira issue 已存在，需要人工核对 receipt',
+      },
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:25:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-connector-remediation-resolve', snapshot);
+    await resourceRepository.upsert('ws-connector-remediation-resolve', 'connector_jobs', deadLetterJob);
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-connector-remediation-resolve-admin',
+            principalId: 'ops-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-connector-remediation-resolve',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-connector-remediation-resolve',
+          },
+        ],
+      },
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-connector-remediation-resolve': snapshot,
+        },
+      }),
+      now: () => '2026-05-21T12:25:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-connector-remediation-resolve/connector-jobs/connector-job-jira-reconcile-only/remediation',
+        {
+          mode: 'resolve',
+          reason: '已在 Jira 侧人工核对 issue，无需重放',
+        },
+        {
+          headers: {
+            'x-cognitive-os-actor': 'ops-admin',
+          },
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvents: AuditEvent[];
+      job?: ProjectManagementConnectorJob;
+      record: { id: string; jobId: string; status: string; replayTriggered?: boolean };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const remediationRows = await resourceRepository.list(
+      'ws-connector-remediation-resolve',
+      'connector_remediation_records',
+    );
+    const connectorJobs = await resourceRepository.list('ws-connector-remediation-resolve', 'connector_jobs');
+
+    expect(response.status).toBe(200);
+    expect(payload.record).toMatchObject({
+      jobId: 'connector-job-jira-reconcile-only',
+      replayTriggered: false,
+      status: 'resolved',
+    });
+    expect(payload.job).toBeUndefined();
+    expect(payload.auditEvents.map((event) => event.action)).toEqual(['connector.remediation_resolved']);
+    expect(remediationRows).toHaveLength(1);
+    expect(connectorJobs.find((job) => job.id === 'connector-job-jira-reconcile-only')).toMatchObject({
+      status: 'dead_letter',
+    });
+  });
+
   it('runs the backend worker cycle across selected workspaces', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const action = snapshot.actions.find((item) => item.id === 'action-3') ?? snapshot.actions[0];
@@ -6832,9 +6926,27 @@ describe('cognitive os backend service', () => {
       triggeredBy: 'manual-resource-outbox-worker',
       workerId: 'outbox-worker-a',
     };
+    const connectorRemediationRecord = {
+      actor: 'ops-admin',
+      adapterPayloadId: acceptedJob.adapterPayloadId,
+      auditEventIds: ['audit-connector-remediation-started-worker-overview'],
+      createdAt: '2026-05-24T09:05:00.000Z',
+      errorClassLabel: '外部暂态',
+      errorCode: 'PLANE_503',
+      id: 'connector-remediation-worker-overview',
+      jobId: acceptedJob.id,
+      reason: 'Plane 暂态错误，等待运营处理',
+      remediationDetail: '观察外部项目系统健康度，保留 receipt 并重试 connector job。',
+      remediationKind: 'retry_external' as const,
+      remediationLabel: '重试外部系统',
+      status: 'started' as const,
+      targetSystem: 'plane' as const,
+      updatedAt: '2026-05-24T09:05:00.000Z',
+    };
     const workspaceSnapshot = {
       ...snapshot,
       actions: [validationAction, ...snapshot.actions],
+      connectorRemediationRecords: [connectorRemediationRecord],
       connectorJobs: {
         'idea-roi:plane': acceptedJob,
       },
@@ -6873,6 +6985,10 @@ describe('cognitive os backend service', () => {
           suggested: number;
           total: number;
         };
+        connectorRemediationSummary: {
+          total: number;
+          unresolvedCount: number;
+        };
         workflowWorkerDeployment: {
           deadLetterCount: number;
           latestHeartbeatAt?: string;
@@ -6893,6 +7009,10 @@ describe('cognitive os backend service', () => {
       validationExperimentSummary: {
         suggested: 1,
         total: 1,
+      },
+      connectorRemediationSummary: {
+        total: 1,
+        unresolvedCount: 1,
       },
       workflowWorkerDeployment: {
         deadLetterCount: 1,

@@ -462,6 +462,7 @@ export interface CognitiveOsBackendWorkerOperations {
   auditEvents: AuditEvent[];
   backendWorkerCycles: BackendWorkerCycleRun[];
   connectorJobs: ProjectManagementConnectorJob[];
+  connectorRemediationRecords?: ConnectorRemediationRecord[];
   connectorWorkerRuns?: ConnectorWorkerRun[];
   overview?: WorkerOperationsOverview;
   productionWorkOrders: ProductionWorkOrder[];
