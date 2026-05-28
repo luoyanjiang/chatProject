@@ -229,6 +229,30 @@ export interface CognitiveOsBackendChannelMessageResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelThreadResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  receipt?: BackendResourceMutationBatchReceipt;
+  thread: ChannelThread;
+}
+
+export interface CognitiveOsBackendChannelDiscussionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  discussion: ChannelDiscussion;
+  idempotentReplay?: boolean;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelPinnedItemResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  pinnedItem: ChannelPinnedItem;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendDailyCognitiveDiffResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -413,6 +437,33 @@ export interface CognitiveOsBackendCommandApi {
     ideaId?: string;
     kind: 'discussion_intervention' | 'daily_summary' | 'idea_research';
   }) => Promise<CognitiveOsBackendAgentRuntimeRunResponse>;
+  createChannelThread: (
+    channelId: string,
+    input: {
+      actorId: string;
+      rootMessageId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  createChannelDiscussion: (
+    channelId: string,
+    input: {
+      actorId: string;
+      participantIds?: string[];
+      sensitivity?: ChannelDiscussion['sensitivity'];
+      sourceRefs: string[];
+      title: string;
+      topic: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelDiscussionResponse>;
+  pinChannelItem: (
+    channelId: string,
+    input: {
+      actorId: string;
+      kind: ChannelPinnedItem['kind'];
+      label: string;
+      sourceRef: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelPinnedItemResponse>;
   inviteChannelMember: (
     channelId: string,
     input: {
@@ -818,6 +869,21 @@ const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: str
     channelId,
   )}/messages`;
 
+const channelThreadPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads`;
+
+const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/discussions`;
+
+const channelPinPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/pins`;
+
 const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -993,7 +1059,16 @@ const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
 
 const readJson = async <T>(response: Response): Promise<T> => {
   if (!response.ok) {
-    throw new Error(`Cognitive OS backend request failed with HTTP ${response.status}`);
+    let errorMessage: string | undefined;
+
+    try {
+      const payload = (await response.clone().json()) as { error?: unknown };
+      errorMessage = typeof payload.error === 'string' ? payload.error : undefined;
+    } catch {
+      errorMessage = undefined;
+    }
+
+    throw new Error(errorMessage ?? `Cognitive OS backend request failed with HTTP ${response.status}`);
   }
 
   return response.json() as Promise<T>;
@@ -1134,6 +1209,45 @@ export function createCognitiveOsBackendCommandApi(
         await fetchFn(agentRuntimeRunPath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(task),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelThread: async (channelId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelThreadPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelDiscussion: async (channelId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelDiscussionResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelDiscussionPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    pinChannelItem: async (channelId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelPinnedItemResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelPinPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
         }),
       );
 

@@ -25,9 +25,12 @@ import type {
   AuditEvent,
   AgentRuntimeResearchArtifact,
   Channel,
+  ChannelDiscussion,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelThread,
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -105,6 +108,9 @@ import {
 } from '../src/domain/channelParticipants';
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
 import { createBackendChannelMessage } from '../src/domain/channelMessages';
+import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
+import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
+import { buildChannelThread } from '../src/domain/channelThreads';
 import { createDailyCognitiveDiff } from '../src/domain/dailyCognitiveDiffs';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
@@ -258,6 +264,21 @@ const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string 
 const decisionValues = new Set(['approve', 'reject']);
 const ideaCandidateDecisionValues = new Set(['accept', 'reject']);
 const targetSystemValues = new Set<ProjectManagementTargetSystem>(['generic', 'plane', 'linear', 'jira', 'feishu']);
+const channelDiscussionSensitivityValues = new Set<ChannelDiscussion['sensitivity']>([
+  'public',
+  'internal',
+  'restricted',
+  'sensitive',
+]);
+const channelPinnedItemKindValues = new Set<ChannelPinnedItem['kind']>([
+  'message',
+  'thread',
+  'discussion',
+  'decision',
+  'idea',
+  'package',
+  'review',
+]);
 const projectManagementStatusCallbackStatuses = new Set<ProjectManagementStatusCallback['status']>([
   'blocked',
   'created',
@@ -502,6 +523,12 @@ const deleteResourceRow = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+const isChannelDiscussionSensitivity = (value: unknown): value is ChannelDiscussion['sensitivity'] =>
+  typeof value === 'string' && channelDiscussionSensitivityValues.has(value as ChannelDiscussion['sensitivity']);
+
+const isChannelPinnedItemKind = (value: unknown): value is ChannelPinnedItem['kind'] =>
+  typeof value === 'string' && channelPinnedItemKindValues.has(value as ChannelPinnedItem['kind']);
+
 const parseAuditExportTime = (value: string | null) => {
   if (!value) {
     return undefined;
@@ -674,6 +701,43 @@ const loadChannelParticipantMutationSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+  };
+};
+
+const loadChannelCollaborationMutationSnapshot = async (
+  repository: CognitiveOsResourceRepository,
+  store: WorkspaceStore,
+  workspaceId: string,
+): Promise<CognitiveOsSnapshot> => {
+  const [
+    snapshot,
+    auditEvents,
+    channelDiscussions,
+    channelMembers,
+    channelMessages,
+    channelPinnedItems,
+    channels,
+    channelThreads,
+  ] = await Promise.all([
+    store.getSnapshot(workspaceId),
+    repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_discussions'),
+    repository.list(workspaceId, 'channel_members'),
+    repository.list(workspaceId, 'channel_messages'),
+    repository.list(workspaceId, 'channel_pinned_items'),
+    repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'channel_threads'),
+  ]);
+
+  return {
+    ...snapshot,
+    auditEvents,
+    channelDiscussions,
+    channelMembers,
+    channelMessages,
+    channelPinnedItems,
+    channels,
+    channelThreads,
   };
 };
 
@@ -1433,6 +1497,171 @@ const persistChannelMessageResources = async ({
   await persistResourceMutationReceipt(repository, workspaceId, receipt);
 
   return receipt;
+};
+
+const persistChannelThreadResources = async ({
+  auditEvent,
+  idempotencyKey,
+  repository,
+  thread,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  idempotencyKey: string;
+  repository: CognitiveOsResourceRepository;
+  thread: ChannelThread;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-thread-${thread.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      idempotentReplay: true,
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: auditEvent.createdAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '创建频道线程',
+    startedAt: thread.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-thread-${thread.id}`,
+        'channel_threads',
+        thread,
+        thread.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-thread-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return { receipt };
+};
+
+const persistChannelDiscussionResources = async ({
+  auditEvent,
+  discussion,
+  idempotencyKey,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  discussion: ChannelDiscussion;
+  idempotencyKey: string;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-discussion-${discussion.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      idempotentReplay: true,
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: auditEvent.createdAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '创建频道讨论',
+    startedAt: discussion.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-discussion-${discussion.id}`,
+        'channel_discussions',
+        discussion,
+        discussion.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-discussion-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return { receipt };
+};
+
+const persistChannelPinnedItemResources = async ({
+  auditEvent,
+  idempotencyKey,
+  pinnedItem,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  idempotencyKey: string;
+  pinnedItem: ChannelPinnedItem;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-pinned-item-${pinnedItem.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      idempotentReplay: true,
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: auditEvent.createdAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '置顶频道项目',
+    startedAt: pinnedItem.pinnedAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-pinned-item-${pinnedItem.id}`,
+        'channel_pinned_items',
+        pinnedItem,
+        pinnedItem.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-pinned-item-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return { receipt };
 };
 
 const persistDailyCognitiveDiffResources = async ({
@@ -6240,6 +6469,373 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
+        }
+      }
+
+      const channelThreadCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/threads$/,
+      );
+      if (channelThreadCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          rootMessageId?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.rootMessageId) {
+          return jsonResponse({ error: 'actorId and rootMessageId are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelThreadCreateMatch[1], channelThreadCreateMatch[2]];
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const rootMessage = snapshot.channelMessages.find(
+          (message) => message.id === body.rootMessageId && message.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!rootMessage) {
+          return jsonResponse({ error: `Root message ${body.rootMessageId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-thread:${channelId}:${body.rootMessageId}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          // P1 maps thread creation to channel.write until a finer thread.create action is wired.
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-message:${body.rootMessageId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const thread = buildChannelThread({
+            actorId: actor.id,
+            now: now(),
+            rootMessage,
+          });
+          const existingThread = snapshot.channelThreads.find((item) => item.id === thread.id);
+          const auditEvent = {
+            id: `audit-${thread.id}`,
+            action: 'channel.thread_created',
+            actor: actor.name,
+            targetId: thread.id,
+            targetType: 'ChannelThread',
+            summary: `${actor.name} 从 ${channel.name} 的消息创建线程「${thread.title}」`,
+            createdAt: thread.createdAt,
+          } as unknown as AuditEvent;
+          const persistence = await persistChannelThreadResources({
+            auditEvent,
+            idempotencyKey,
+            repository: resourceRepository,
+            thread: existingThread ?? thread,
+            workspaceId,
+          });
+          const responseThread = existingThread ?? thread;
+
+          return jsonResponse({
+            auditEvent,
+            idempotentReplay: persistence.idempotentReplay,
+            receipt: persistence.receipt,
+            thread: responseThread,
+            snapshot: {
+              ...snapshot,
+              auditEvents: persistence.idempotentReplay
+                ? snapshot.auditEvents
+                : pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelThreads: [
+                responseThread,
+                ...snapshot.channelThreads.filter((item) => item.id !== responseThread.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel thread creation failed.' }, 400);
+        }
+      }
+
+      const channelDiscussionCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/discussions$/,
+      );
+      if (channelDiscussionCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          participantIds?: string[];
+          sensitivity?: unknown;
+          sourceRefs?: string[];
+          title?: string;
+          topic?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.title?.trim() || !body.topic?.trim() || !Array.isArray(body.sourceRefs)) {
+          return jsonResponse({ error: 'actorId, title, topic, and sourceRefs are required.' }, 400);
+        }
+
+        if (body.sensitivity !== undefined && !isChannelDiscussionSensitivity(body.sensitivity)) {
+          return jsonResponse({ error: 'A valid discussion sensitivity is required.' }, 400);
+        }
+
+        if (body.participantIds !== undefined && !Array.isArray(body.participantIds)) {
+          return jsonResponse({ error: 'participantIds must be an array.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelDiscussionCreateMatch[1], channelDiscussionCreateMatch[2]];
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-discussion:${channelId}:${body.sourceRefs.join('|') || 'manual'}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`, ...body.sourceRefs],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const discussion = buildChannelDiscussion({
+            actorId: actor.id,
+            channelId,
+            now: now(),
+            participantIds: body.participantIds,
+            sensitivity: body.sensitivity,
+            sourceRefs: body.sourceRefs.filter((sourceRef): sourceRef is string => typeof sourceRef === 'string'),
+            title: body.title.trim(),
+            topic: body.topic.trim(),
+          });
+          const existingDiscussion = snapshot.channelDiscussions.find((item) => item.id === discussion.id);
+          const auditEvent = {
+            id: `audit-${discussion.id}`,
+            action: 'channel.discussion_created',
+            actor: actor.name,
+            targetId: discussion.id,
+            targetType: 'ChannelDiscussion',
+            summary: `${actor.name} 在 ${channel.name} 创建讨论「${discussion.title}」`,
+            createdAt: discussion.createdAt,
+          } as unknown as AuditEvent;
+          const persistence = await persistChannelDiscussionResources({
+            auditEvent,
+            discussion: existingDiscussion ?? discussion,
+            idempotencyKey,
+            repository: resourceRepository,
+            workspaceId,
+          });
+          const responseDiscussion = existingDiscussion ?? discussion;
+
+          return jsonResponse({
+            auditEvent,
+            discussion: responseDiscussion,
+            idempotentReplay: persistence.idempotentReplay,
+            receipt: persistence.receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: persistence.idempotentReplay
+                ? snapshot.auditEvents
+                : pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelDiscussions: [
+                responseDiscussion,
+                ...snapshot.channelDiscussions.filter((item) => item.id !== responseDiscussion.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel discussion creation failed.' }, 400);
+        }
+      }
+
+      const channelPinCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/pins$/,
+      );
+      if (channelPinCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          kind?: unknown;
+          label?: string;
+          sourceRef?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.sourceRef?.trim() || !body.label?.trim() || !isChannelPinnedItemKind(body.kind)) {
+          return jsonResponse({ error: 'actorId, sourceRef, label, and a valid kind are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelPinCreateMatch[1], channelPinCreateMatch[2]];
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const sourceRef = body.sourceRef.trim();
+        const idempotencyKey = request.headers.get('idempotency-key') ?? `channel-pin:${channelId}:${sourceRef}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`, sourceRef],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const pinnedItem = buildChannelPinnedItem({
+            channelId,
+            kind: body.kind,
+            label: body.label.trim(),
+            pinnedAt: now(),
+            pinnedBy: actor.id,
+            sourceRef,
+          });
+          const auditEvent = {
+            id: `audit-${pinnedItem.id}`,
+            action: 'channel.item_pinned',
+            actor: actor.name,
+            targetId: pinnedItem.id,
+            targetType: 'ChannelPinnedItem',
+            summary: `${actor.name} 在 ${channel.name} 置顶「${pinnedItem.label}」`,
+            createdAt: pinnedItem.pinnedAt,
+          } as unknown as AuditEvent;
+          const persistence = await persistChannelPinnedItemResources({
+            auditEvent,
+            idempotencyKey,
+            pinnedItem,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            idempotentReplay: persistence.idempotentReplay,
+            pinnedItem,
+            receipt: persistence.receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: persistence.idempotentReplay
+                ? snapshot.auditEvents
+                : pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelPinnedItems: upsertChannelPinnedItem(snapshot.channelPinnedItems, pinnedItem),
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel pin creation failed.' }, 400);
         }
       }
 
