@@ -3674,6 +3674,7 @@ function App() {
         missingFields: [],
         errorCode: 'LOCAL_SECRET_RESOLVER_UNAVAILABLE',
         errorMessage: '本地模式只展示 Jira secret ref；真实校验需要后端 secret resolver。',
+        repairActions: ['切换到后端模式连接 secret resolver 后重新校验 Jira。'],
       });
       return;
     }
@@ -3717,6 +3718,7 @@ function App() {
           missingFields: [],
           errorCode: 'FRONTEND_VALIDATE_ERROR',
           errorMessage: error instanceof Error ? error.message : 'Jira validation failed.',
+          repairActions: ['检查后端 /api/connectors/jira/validate 是否可访问后重试。'],
         });
       });
   };
@@ -9739,6 +9741,15 @@ function SettingsView({
                       · 校验 {jiraValidationResult.status} · {jiraValidationResult.errorMessage ?? jiraValidationResult.validationUrl ?? jiraValidationResult.checkedAt}
                     </small>
                   )}
+                  {definition.targetSystem === 'jira' &&
+                    jiraValidationResult &&
+                    (jiraValidationResult.repairActions ?? []).length > 0 && (
+                      <div className="connector-config-meta">
+                        {(jiraValidationResult.repairActions ?? []).map((action) => (
+                          <span key={action}>{action}</span>
+                        ))}
+                      </div>
+                    )}
                 </div>
                 <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
                 {definition.targetSystem === 'plane' && (

@@ -212,6 +212,10 @@ describe('Jira project management adapter', () => {
       errorCode: 'JIRA_FIELD_MAPPING_INVALID',
       errorMessage: 'Jira createmeta is missing configured fields: customfield_10011, customfield_10012.',
       missingFields: ['customfield_10011', 'customfield_10012'],
+      repairActions: [
+        '在 Jira 项目字段配置中确认 customfield_10011, customfield_10012 已对 Epic/Task 可见。',
+        '更新 Jira fieldMap 或 issueTypeMap 后重新运行 createmeta 校验。',
+      ],
       status: 'failed',
     });
   });
