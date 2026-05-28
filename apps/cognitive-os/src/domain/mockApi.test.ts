@@ -24,6 +24,7 @@ describe('cognitive os mock api', () => {
       activeView: 'channels',
       selectedChannelId: 'channel-sales',
       selectedIdeaId: 'idea-roi',
+      activeChannelTab: 'summary',
     });
     expect(snapshot.projectStatuses).toEqual({});
     expect(snapshot.channelIdeaCandidateFeedbackCounts).toEqual({});
@@ -41,9 +42,9 @@ describe('cognitive os mock api', () => {
     expect(snapshot.channelThreads).toEqual([]);
     expect(snapshot.channelDiscussions).toEqual([]);
     expect(snapshot.channelPinnedItems).toEqual([]);
-    expect(snapshot.channelCanvases).toEqual([]);
-    expect(snapshot.channelCanvasBlocks).toEqual([]);
-    expect(snapshot.channelLists).toEqual([]);
+    expect(snapshot.channelCanvases.map((canvas) => canvas.id)).toEqual(['canvas-channel-sales-idea_validation']);
+    expect(snapshot.channelCanvasBlocks.map((block) => block.kind)).toEqual(['assumption', 'experiment']);
+    expect(snapshot.channelLists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);
     expect(snapshot.channelListItems).toEqual([]);
     expect(snapshot.channels[0]).toMatchObject({
       visibility: 'public',
@@ -69,6 +70,7 @@ describe('cognitive os mock api', () => {
     });
 
     expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v4');
+    expect(normalized.uiState.activeChannelTab).toBe('summary');
     expect(normalized.channelSections).toEqual([]);
     expect(normalized.channelThreads).toEqual([]);
     expect(normalized.channelDiscussions).toEqual([]);
@@ -83,6 +85,17 @@ describe('cognitive os mock api', () => {
       templateKind: 'domain_knowledge',
       aiMemoryMode: 'standard',
     });
+  });
+
+  it('preserves persisted channel workspace tabs that do not map to smart links', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      uiState: {
+        activeView: 'channels',
+        activeChannelTab: 'lists',
+      },
+    });
+
+    expect(normalized.uiState.activeChannelTab).toBe('lists');
   });
 
   it('normalizes persisted idea candidate feedback counts', () => {

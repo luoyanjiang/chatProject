@@ -18,8 +18,9 @@ import {
   buildSignalsFromExternalScanRuns,
   promoteSignalsToOpportunity,
 } from './opportunitySignals';
+import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
 import { buildKnowledgeCandidates } from './selectors';
-import type { UserChannelPreference } from './workspaceNavigation';
+import type { ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import {
@@ -96,6 +97,7 @@ export interface CognitiveOsUiState {
   activeView: CognitiveOsWorkspaceView;
   selectedChannelId: string;
   selectedIdeaId: string;
+  activeChannelTab: ChannelWorkspaceTabKey;
   activeChannelSmartLink: ChannelSmartLinkKey;
   handoffTargetSystem: ProjectManagementTargetSystem;
 }
@@ -279,6 +281,20 @@ const workspaceViews: CognitiveOsWorkspaceView[] = [
 
 const smartLinks: ChannelSmartLinkKey[] = ['summary', 'diff', 'radar', 'actions', 'knowledge', 'review', 'governance'];
 
+const channelTabs: ChannelWorkspaceTabKey[] = [
+  'discussion',
+  'summary',
+  'canvas',
+  'lists',
+  'ideas',
+  'package',
+  'handoff',
+  'workOrders',
+  'review',
+  'knowledge',
+  'governance',
+];
+
 const targetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
 
 const memberOf = <T extends string>(value: unknown, options: T[], fallback: T): T =>
@@ -345,6 +361,7 @@ const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOs
     activeView: memberOf(input.activeView, workspaceViews, base.activeView),
     selectedChannelId: typeof input.selectedChannelId === 'string' ? input.selectedChannelId : base.selectedChannelId,
     selectedIdeaId: typeof input.selectedIdeaId === 'string' ? input.selectedIdeaId : base.selectedIdeaId,
+    activeChannelTab: memberOf(input.activeChannelTab, channelTabs, base.activeChannelTab),
     activeChannelSmartLink: memberOf(input.activeChannelSmartLink, smartLinks, base.activeChannelSmartLink),
     handoffTargetSystem: memberOf(input.handoffTargetSystem, targetSystems, base.handoffTargetSystem),
   };
@@ -390,6 +407,13 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
           }),
         ]
       : [];
+  const initialWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
+    actorId: 'member-sales-owner',
+    channelId: 'channel-sales',
+    now,
+    sourceRefs: ['idea:idea-roi'],
+    templateKind: 'idea_validation',
+  });
 
   return {
     schemaVersion: COGNITIVE_OS_SNAPSHOT_VERSION,
@@ -398,6 +422,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       activeView: 'channels',
       selectedChannelId: channels[0].id,
       selectedIdeaId: ideas[0].id,
+      activeChannelTab: 'summary',
       activeChannelSmartLink: 'summary',
       handoffTargetSystem: 'generic',
     },
@@ -406,10 +431,10 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelThreads: [],
     channelDiscussions: [],
     channelPinnedItems: [],
-    channelCanvases: [],
-    channelCanvasBlocks: [],
-    channelLists: [],
-    channelListItems: [],
+    channelCanvases: initialWorkArtifacts.canvases,
+    channelCanvasBlocks: initialWorkArtifacts.canvasBlocks,
+    channelLists: initialWorkArtifacts.lists,
+    channelListItems: initialWorkArtifacts.listItems,
     channelMembers,
     channelMessages,
     topics,
@@ -467,10 +492,10 @@ export function normalizeCognitiveOsSnapshot(
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
-    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, base.channelCanvases),
-    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, base.channelCanvasBlocks),
-    channelLists: arrayOr<ChannelList>(input.channelLists, base.channelLists),
-    channelListItems: arrayOr<ChannelListItem>(input.channelListItems, base.channelListItems),
+    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
+    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
+    channelLists: arrayOr<ChannelList>(input.channelLists, []),
+    channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),

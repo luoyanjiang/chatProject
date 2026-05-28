@@ -314,9 +314,13 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelDailyInsight,
   ChannelGovernancePolicy,
   ChannelIdeaCandidate,
+  ChannelList,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelSmartLinkKey,
@@ -543,6 +547,8 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
 const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareText> = {
   discussion: MessageSquareText,
   summary: FileText,
+  canvas: FileText,
+  lists: ListChecks,
   knowledge: DatabaseZap,
   ideas: Lightbulb,
   package: PackageCheck,
@@ -756,7 +762,7 @@ function App() {
     initialSnapshot.uiState.activeChannelSmartLink,
   );
   const [activeChannelTab, setActiveChannelTab] = useState<ChannelWorkspaceTabKey>(
-    resolveChannelTabFromView(initialSnapshot.uiState.activeView),
+    initialSnapshot.uiState.activeChannelTab,
   );
   const [activeChannelNavigationGroup, setActiveChannelNavigationGroup] = useState<ChannelNavigationGroupKey>(
     initialSnapshot.uiState.activeView === 'channelManagement'
@@ -931,8 +937,10 @@ function App() {
       setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
       setActiveChannelTab(
         snapshot.uiState.activeView === 'channels'
-          ? resolveChannelTabFromSmartLink(snapshot.uiState.activeChannelSmartLink)
-          : resolveChannelTabFromView(snapshot.uiState.activeView),
+          ? resolveWorkspaceViewForChannelTab(snapshot.uiState.activeChannelTab) === 'channels'
+            ? snapshot.uiState.activeChannelTab
+            : resolveChannelTabFromSmartLink(snapshot.uiState.activeChannelSmartLink)
+          : resolveChannelTabFromView(snapshot.uiState.activeView, snapshot.uiState.activeChannelTab),
       );
       setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
       setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
@@ -1044,6 +1052,7 @@ function App() {
         activeView,
         selectedChannelId,
         selectedIdeaId,
+        activeChannelTab,
         activeChannelSmartLink,
         handoffTargetSystem,
       },
@@ -1100,6 +1109,7 @@ function App() {
   }, [
     actions,
     agentRuntimeRuns,
+    activeChannelTab,
     activeChannelSmartLink,
     activeView,
     agentModelProviders,
@@ -1409,6 +1419,10 @@ function App() {
     channelThreads,
     channelDiscussions,
     channelPinnedItems,
+    channelCanvases,
+    channelCanvasBlocks,
+    channelLists,
+    channelListItems,
   );
   const channelActor =
     channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
@@ -1532,6 +1546,7 @@ function App() {
         activeView,
         selectedChannelId,
         selectedIdeaId,
+        activeChannelTab,
         activeChannelSmartLink,
         handoffTargetSystem,
       },
@@ -4651,6 +4666,7 @@ function App() {
       activeView,
       selectedChannelId,
       selectedIdeaId,
+      activeChannelTab,
       activeChannelSmartLink,
       handoffTargetSystem,
     },
@@ -6033,123 +6049,131 @@ function ChannelsView({
           ))}
         </section>
 
-        <div className="message-stream im-stream">
-          {workspace.messages.map((message) => {
-            const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
+        {activeTab === 'canvas' ? (
+          <ChannelCanvasSurface workspace={workspace} />
+        ) : activeTab === 'lists' ? (
+          <ChannelListsSurface workspace={workspace} />
+        ) : (
+          <>
+            <div className="message-stream im-stream">
+              {workspace.messages.map((message) => {
+                const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
 
-            return (
-              <ChannelMessageBubble
-                isSignalMarked={isSignalLinked}
-                message={message}
-                key={message.id}
-                onCreateDiscussion={() => onCreateDiscussion(message)}
-                onCreateThread={() => onCreateThread(message)}
-                onMarkSignal={() => onMarkMessageAsSignal(message)}
-                onOpenSummary={() => setActiveSmartLink('summary')}
-                onPin={() => onPinMessage(message)}
-                onReply={() => setReplyToMessageId(message.id)}
-              />
-            );
-          })}
-        </div>
-
-        <section className="channel-discussion-panel" aria-label="频道讨论">
-          <div className="channel-panel-heading">
-            <MessageSquareText size={16} aria-hidden="true" />
-            <h3>频道讨论</h3>
-          </div>
-          {workspace.discussions.length === 0 ? (
-            <p className="empty-note">暂无由消息沉淀出的讨论。</p>
-          ) : (
-            <div className="channel-discussion-list">
-              {workspace.discussions.map((discussion) => (
-                <article className="channel-discussion-item" key={discussion.id}>
-                  <div>
-                    <h4>{discussion.title}</h4>
-                    <p>{discussion.topic}</p>
-                  </div>
-                  <Badge tone={discussion.status === 'open' ? 'accent' : 'neutral'}>{discussion.status}</Badge>
-                </article>
-              ))}
+                return (
+                  <ChannelMessageBubble
+                    isSignalMarked={isSignalLinked}
+                    message={message}
+                    key={message.id}
+                    onCreateDiscussion={() => onCreateDiscussion(message)}
+                    onCreateThread={() => onCreateThread(message)}
+                    onMarkSignal={() => onMarkMessageAsSignal(message)}
+                    onOpenSummary={() => setActiveSmartLink('summary')}
+                    onPin={() => onPinMessage(message)}
+                    onReply={() => setReplyToMessageId(message.id)}
+                  />
+                );
+              })}
             </div>
-          )}
-        </section>
 
-        <form
-          className="composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleSubmit();
-          }}
-        >
-          {replyToMessage && (
-            <div className="composer-reply-preview" role="note" aria-label="当前引用消息">
-              <div>
-                <strong>正在引用 {replyToMessage.authorName}</strong>
-                <span>{replyToMessage.content}</span>
+            <section className="channel-discussion-panel" aria-label="频道讨论">
+              <div className="channel-panel-heading">
+                <MessageSquareText size={16} aria-hidden="true" />
+                <h3>频道讨论</h3>
               </div>
-              <button
-                aria-label="取消引用"
-                className="icon-button composer-reply-dismiss"
-                onClick={() => setReplyToMessageId(undefined)}
-                type="button"
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {isSharedPostPanelOpen && (
-            <div className="composer-share-panel" role="group" aria-label="分享帖子">
-              <label>
-                <span>帖子标题</span>
-                <input
-                  aria-label="帖子标题"
-                  onChange={(event) => setSharedPostTitle(event.target.value)}
-                  placeholder="例如：预算审批场景案例"
-                  value={sharedPostTitle}
-                />
-              </label>
-              <label>
-                <span>帖子链接</span>
-                <input
-                  aria-label="帖子链接"
-                  onChange={(event) => setSharedPostUrl(event.target.value)}
-                  placeholder="https://..."
-                  value={sharedPostUrl}
-                />
-              </label>
-            </div>
-          )}
-          <textarea
-            aria-label="频道消息输入"
-            className="composer-input"
-            onChange={(event) => setDraftMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
+              {workspace.discussions.length === 0 ? (
+                <p className="empty-note">暂无由消息沉淀出的讨论。</p>
+              ) : (
+                <div className="channel-discussion-list">
+                  {workspace.discussions.map((discussion) => (
+                    <article className="channel-discussion-item" key={discussion.id}>
+                      <div>
+                        <h4>{discussion.title}</h4>
+                        <p>{discussion.topic}</p>
+                      </div>
+                      <Badge tone={discussion.status === 'open' ? 'accent' : 'neutral'}>{discussion.status}</Badge>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <form
+              className="composer"
+              onSubmit={(event) => {
                 event.preventDefault();
                 handleSubmit();
-              }
-            }}
-            placeholder="输入观点、证据、链接或 @AI 请求协助"
-            rows={2}
-            value={draftMessage}
-          />
-          <div className="composer-tools">
-            <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
-            <button
-              className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
-              onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
-              type="button"
+              }}
             >
-              分享帖子
-              <FileText size={15} aria-hidden="true" />
-            </button>
-            <button className="primary-action" disabled={!canSend} type="submit">
-              发送
-              <Send size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </form>
+              {replyToMessage && (
+                <div className="composer-reply-preview" role="note" aria-label="当前引用消息">
+                  <div>
+                    <strong>正在引用 {replyToMessage.authorName}</strong>
+                    <span>{replyToMessage.content}</span>
+                  </div>
+                  <button
+                    aria-label="取消引用"
+                    className="icon-button composer-reply-dismiss"
+                    onClick={() => setReplyToMessageId(undefined)}
+                    type="button"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              {isSharedPostPanelOpen && (
+                <div className="composer-share-panel" role="group" aria-label="分享帖子">
+                  <label>
+                    <span>帖子标题</span>
+                    <input
+                      aria-label="帖子标题"
+                      onChange={(event) => setSharedPostTitle(event.target.value)}
+                      placeholder="例如：预算审批场景案例"
+                      value={sharedPostTitle}
+                    />
+                  </label>
+                  <label>
+                    <span>帖子链接</span>
+                    <input
+                      aria-label="帖子链接"
+                      onChange={(event) => setSharedPostUrl(event.target.value)}
+                      placeholder="https://..."
+                      value={sharedPostUrl}
+                    />
+                  </label>
+                </div>
+              )}
+              <textarea
+                aria-label="频道消息输入"
+                className="composer-input"
+                onChange={(event) => setDraftMessage(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    handleSubmit();
+                  }
+                }}
+                placeholder="输入观点、证据、链接或 @AI 请求协助"
+                rows={2}
+                value={draftMessage}
+              />
+              <div className="composer-tools">
+                <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
+                <button
+                  className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
+                  onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
+                  type="button"
+                >
+                  分享帖子
+                  <FileText size={15} aria-hidden="true" />
+                </button>
+                <button className="primary-action" disabled={!canSend} type="submit">
+                  发送
+                  <Send size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+          </>
+        )}
       </div>
 
       <aside className="channel-context" aria-label="频道上下文">
@@ -6471,6 +6495,181 @@ function ChannelsView({
   );
 }
 
+const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
+  custom: '自定义画布',
+  idea_validation: 'Idea 验证',
+  opportunity_discovery: '机会发现',
+  post_launch_review: '复盘学习',
+  project_handoff: '立项交接',
+};
+
+const channelCanvasBlockKindLabel: Record<ChannelCanvasBlock['kind'], string> = {
+  assumption: '假设',
+  decision: '决策',
+  evidence: '证据',
+  experiment: '实验',
+  note: '说明',
+  package_ref: '立项引用',
+};
+
+const channelListKindLabel: Record<ChannelList['kind'], string> = {
+  custom: '自定义表',
+  decision_tracker: '决策追踪',
+  experiment_tracker: '实验追踪',
+  risk_tracker: '风险追踪',
+  signal_tracker: '信号追踪',
+};
+
+function ChannelCanvasSurface({ workspace }: { workspace: ChannelWorkspace }) {
+  const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
+  for (const block of workspace.canvasBlocks) {
+    const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
+    blocks.push(block);
+    blocksByCanvasId.set(block.canvasId, blocks);
+  }
+
+  return (
+    <section className="channel-work-artifacts" aria-label="频道 Canvas">
+      <div className="work-artifact-heading">
+        <div>
+          <span>Canvas</span>
+          <h3>频道长期上下文</h3>
+        </div>
+        <Badge tone={workspace.canvases.length > 0 ? 'accent' : 'neutral'}>
+          {workspace.canvases.length} 个画布
+        </Badge>
+      </div>
+      {workspace.canvases.length === 0 ? (
+        <p className="empty-note">当前频道还没有 Canvas。后续可从模板、讨论或决策创建。</p>
+      ) : (
+        <div className="canvas-grid">
+          {workspace.canvases.map((canvas) => {
+            const blocks = blocksByCanvasId.get(canvas.id) ?? [];
+
+            return (
+              <article className="canvas-panel" key={canvas.id}>
+                <div className="canvas-panel-header">
+                  <div>
+                    <span>{channelCanvasPurposeLabel[canvas.purpose]}</span>
+                    <h4>{canvas.title}</h4>
+                  </div>
+                  <Badge tone={canvas.status === 'active' ? 'positive' : 'neutral'}>{canvas.status}</Badge>
+                </div>
+                <div className="artifact-ref-row" aria-label={`${canvas.title} 来源`}>
+                  {canvas.sourceRefs.slice(0, 4).map((ref) => (
+                    <span key={ref}>{ref}</span>
+                  ))}
+                </div>
+                <div className="canvas-block-list">
+                  {blocks.map((block) => (
+                    <section className="canvas-block" key={block.id}>
+                      <div className="canvas-block-header">
+                        <Badge tone="accent">{channelCanvasBlockKindLabel[block.kind]}</Badge>
+                        <span>#{block.order}</span>
+                      </div>
+                      <h5>{block.title}</h5>
+                      <p>{block.body}</p>
+                      {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
+                        <div className="artifact-ref-row">
+                          {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
+                            <span key={ref}>{ref}</span>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function formatChannelListFieldValue(value: ChannelListItem['fieldValues'][string] | undefined) {
+  if (value === undefined || value === null || value === '') {
+    return '未填写';
+  }
+
+  return String(value);
+}
+
+function ChannelListsSurface({ workspace }: { workspace: ChannelWorkspace }) {
+  const itemsByListId = new Map<string, ChannelListItem[]>();
+  for (const item of workspace.listItems) {
+    const items = itemsByListId.get(item.listId) ?? [];
+    items.push(item);
+    itemsByListId.set(item.listId, items);
+  }
+
+  return (
+    <section className="channel-work-artifacts" aria-label="频道 Lists">
+      <div className="work-artifact-heading">
+        <div>
+          <span>Lists</span>
+          <h3>结构化工作表</h3>
+        </div>
+        <Badge tone={workspace.lists.length > 0 ? 'accent' : 'neutral'}>
+          {workspace.lists.length} 张表
+        </Badge>
+      </div>
+      {workspace.lists.length === 0 ? (
+        <p className="empty-note">当前频道还没有工作表。后续可从模板、消息或 workflow command 创建。</p>
+      ) : (
+        <div className="channel-list-grid">
+          {workspace.lists.map((list) => {
+            const items = itemsByListId.get(list.id) ?? [];
+
+            return (
+              <article className="channel-list-panel" key={list.id}>
+                <div className="canvas-panel-header">
+                  <div>
+                    <span>{channelListKindLabel[list.kind]}</span>
+                    <h4>{list.title}</h4>
+                  </div>
+                  <Badge tone={list.status === 'active' ? 'positive' : 'neutral'}>{list.status}</Badge>
+                </div>
+                <div className="list-field-row" aria-label={`${list.title}字段`}>
+                  {list.fields.map((field) => (
+                    <span key={field.id}>
+                      {field.label}
+                      <small>{field.required ? '必填' : field.type}</small>
+                    </span>
+                  ))}
+                </div>
+                {items.length === 0 ? (
+                  <p className="empty-note">暂无条目。字段 schema 已就绪，可由消息、实验或决策流写入。</p>
+                ) : (
+                  <div className="channel-list-items">
+                    {items.map((item) => (
+                      <article className="channel-list-item" key={item.id}>
+                        <div>
+                          <strong>{item.title}</strong>
+                          <Badge tone={item.status === 'done' ? 'positive' : 'neutral'}>{item.status}</Badge>
+                        </div>
+                        <dl>
+                          {list.fields.slice(0, 4).map((field) => (
+                            <div key={field.id}>
+                              <dt>{field.label}</dt>
+                              <dd>{formatChannelListFieldValue(item.fieldValues[field.id])}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ChannelSmartPanel({
   activeTab,
   activeSmartLink,
@@ -6523,6 +6722,46 @@ function ChannelSmartPanel({
   workspace: ChannelWorkspace;
 }) {
   const diffIds = new Set(diffs.map((diff) => diff.id));
+
+  if (activeTab === 'canvas') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <FileText size={17} aria-hidden="true" />
+          <h3>Canvas</h3>
+          <span>{workspace.canvases.length}</span>
+        </div>
+        <StructuredList
+          items={[
+            ['画布', `${workspace.canvases.length} 个`],
+            ['内容块', `${workspace.canvasBlocks.length} 个`],
+            ['来源引用', `${workspace.canvases.flatMap((canvas) => canvas.sourceRefs).length} 条`],
+            ['权限边界', '继承频道读写治理'],
+          ]}
+        />
+      </>
+    );
+  }
+
+  if (activeTab === 'lists') {
+    return (
+      <>
+        <div className="channel-card-header compact">
+          <ListChecks size={17} aria-hidden="true" />
+          <h3>Lists</h3>
+          <span>{workspace.lists.length}</span>
+        </div>
+        <StructuredList
+          items={[
+            ['工作表', `${workspace.lists.length} 张`],
+            ['字段', `${workspace.lists.flatMap((list) => list.fields).length} 个`],
+            ['条目', `${workspace.listItems.length} 条`],
+            ['交接边界', '外部执行仍走项目管理系统'],
+          ]}
+        />
+      </>
+    );
+  }
 
   if (activeTab === 'ideas') {
     return (

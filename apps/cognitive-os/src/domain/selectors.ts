@@ -12,12 +12,16 @@ import type {
   AiActionPermissionRequest,
   AiActionPermissionResult,
   Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelGovernancePolicy,
   ChannelGovernanceRoleAssignment,
   ChannelIdeaCandidate,
   ChannelIdeaCandidateReviewStatus,
   ChannelRiskRule,
+  ChannelList,
+  ChannelListItem,
   ChannelMember,
   ChannelKnowledgePacket,
   ChannelMessage,
@@ -125,6 +129,10 @@ export function buildChannelWorkspace(
   channelThreads: ChannelThread[] = [],
   channelDiscussions: ChannelDiscussion[] = [],
   channelPinnedItems: ChannelPinnedItem[] = [],
+  channelCanvases: ChannelCanvas[] = [],
+  channelCanvasBlocks: ChannelCanvasBlock[] = [],
+  channelLists: ChannelList[] = [],
+  channelListItems: ChannelListItem[] = [],
 ): ChannelWorkspace {
   const channelMembers = members.filter((member) => member.channelId === channel.id);
   const channelMessages = messages
@@ -133,6 +141,20 @@ export function buildChannelWorkspace(
   const threads = channelThreads.filter((thread) => thread.channelId === channel.id);
   const discussions = channelDiscussions.filter((discussion) => discussion.parentChannelId === channel.id);
   const pinnedItems = channelPinnedItems.filter((item) => item.channelId === channel.id);
+  const canvases = channelCanvases
+    .filter((canvas) => canvas.channelId === channel.id)
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const canvasIds = new Set(canvases.map((canvas) => canvas.id));
+  const canvasBlocks = channelCanvasBlocks
+    .filter((block) => block.channelId === channel.id && canvasIds.has(block.canvasId))
+    .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt));
+  const lists = channelLists
+    .filter((list) => list.channelId === channel.id)
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  const listIds = new Set(lists.map((list) => list.id));
+  const listItems = channelListItems
+    .filter((item) => item.channelId === channel.id && listIds.has(item.listId))
+    .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt));
   const relatedTopics = topicRows.filter((topic) => topic.channelIds.includes(channel.id));
   const relatedDiffs = diffs.filter((diff) => diff.channelId === channel.id);
   const smartLinks: ChannelSmartLink[] = [
@@ -186,6 +208,10 @@ export function buildChannelWorkspace(
     threads,
     discussions,
     pinnedItems,
+    canvases,
+    canvasBlocks,
+    lists,
+    listItems,
     smartLinks,
     relatedTopics,
     relatedDiffs,

@@ -25,7 +25,11 @@ const suiteMessage: ChannelMessage = {
   kind: 'message',
 };
 
-async function renderChannelSuiteApp(snapshotOverrides: Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>> = {}) {
+type ChannelSuiteSnapshotOverrides = Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>>;
+
+async function renderChannelSuiteShell(
+  snapshotOverrides: Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>> = {},
+) {
   const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
   const nextSnapshot = {
     ...snapshot,
@@ -45,7 +49,10 @@ async function renderChannelSuiteApp(snapshotOverrides: Partial<ReturnType<typeo
 
   const { default: App } = await import('./App');
   render(<App />);
+}
 
+async function renderChannelSuiteApp(snapshotOverrides: ChannelSuiteSnapshotOverrides = {}) {
+  await renderChannelSuiteShell(snapshotOverrides);
   return screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
 }
 
@@ -94,6 +101,55 @@ describe('App channel collaboration suite', () => {
 
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(suiteMessage.content)).toBeTruthy();
+  });
+
+  it('shows template materialized Canvas and Lists surfaces inside the channel', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Canvas' }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
+    expect(within(canvasRegion).getByText('验证假设')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lists' }));
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
+    expect(within(listsRegion).getByRole('heading', { name: '验证决策表' })).toBeTruthy();
+    expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
+  });
+
+  it('restores persisted Canvas and Lists tab selection on reload', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+
+    await renderChannelSuiteShell(
+      {
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          activeChannelTab: 'lists',
+          selectedChannelId: 'channel-sales',
+        },
+      },
+    );
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
+
+    cleanup();
+
+    await renderChannelSuiteShell(
+      {
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          activeChannelTab: 'canvas',
+          selectedChannelId: 'channel-sales',
+        },
+      },
+    );
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
   });
 
   it('keeps existing local thread and discussion state when create actions are repeated', async () => {

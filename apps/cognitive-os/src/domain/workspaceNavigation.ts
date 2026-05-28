@@ -18,6 +18,8 @@ export type WorkspaceViewKey =
 export type ChannelWorkspaceTabKey =
   | 'discussion'
   | 'summary'
+  | 'canvas'
+  | 'lists'
   | 'ideas'
   | 'package'
   | 'handoff'
@@ -89,6 +91,18 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     description: '每日摘要、外部信号、关系、模式、场景和开放问题。',
     view: 'channels',
     smartLink: 'summary',
+  },
+  {
+    key: 'canvas',
+    label: 'Canvas',
+    description: '频道长期上下文、证据、假设、实验和决策画布。',
+    view: 'channels',
+  },
+  {
+    key: 'lists',
+    label: 'Lists',
+    description: '频道内信号、实验、决策和风险追踪表。',
+    view: 'channels',
   },
   {
     key: 'ideas',

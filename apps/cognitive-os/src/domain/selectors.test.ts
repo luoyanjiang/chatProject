@@ -50,6 +50,7 @@ import {
   transitionActionItem,
   transitionProductionWorkOrder,
 } from './selectors';
+import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
 import type {
   ActionItem,
   AuditEvent,
@@ -382,6 +383,13 @@ describe('buildChannelWorkspace', () => {
         pinnedAt: '2026-05-20T10:10:00.000Z',
       },
     ];
+    const workArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-20T09:12:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
 
     const workspace = buildChannelWorkspace(
       channel,
@@ -393,6 +401,10 @@ describe('buildChannelWorkspace', () => {
       threads,
       discussions,
       pinnedItems,
+      workArtifacts.canvases,
+      workArtifacts.canvasBlocks,
+      workArtifacts.lists,
+      workArtifacts.listItems,
     );
 
     expect(workspace.admins.map((member) => member.name)).toEqual(['销售负责人']);
@@ -401,6 +413,9 @@ describe('buildChannelWorkspace', () => {
     expect(workspace.threads.map((thread) => thread.id)).toEqual(['thread-sales']);
     expect(workspace.discussions.map((discussion) => discussion.id)).toEqual(['discussion-sales']);
     expect(workspace.pinnedItems.map((item) => item.id)).toEqual(['pin-sales']);
+    expect(workspace.canvases.map((canvas) => canvas.id)).toEqual(['canvas-channel-sales-idea_validation']);
+    expect(workspace.canvasBlocks.map((block) => block.kind)).toEqual(['assumption', 'experiment']);
+    expect(workspace.lists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);
     expect(workspace.smartLinks.map((link) => link.label)).toEqual([
       '每日洞察',
       'Daily Diff',

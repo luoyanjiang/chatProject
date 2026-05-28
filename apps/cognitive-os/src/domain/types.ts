@@ -305,6 +305,10 @@ export interface ChannelWorkspace {
   threads: ChannelThread[];
   discussions: ChannelDiscussion[];
   pinnedItems: ChannelPinnedItem[];
+  canvases: ChannelCanvas[];
+  canvasBlocks: ChannelCanvasBlock[];
+  lists: ChannelList[];
+  listItems: ChannelListItem[];
   smartLinks: ChannelSmartLink[];
   relatedTopics: Topic[];
   relatedDiffs: CognitiveDiff[];

@@ -34,6 +34,8 @@ describe('workspace navigation model', () => {
     expect(channelWorkspaceTabs.map((item) => item.label)).toEqual([
       '讨论',
       '每日洞察',
+      'Canvas',
+      'Lists',
       'Idea 池',
       '立项包',
       '项目交接',
@@ -44,6 +46,8 @@ describe('workspace navigation model', () => {
     ]);
 
     expect(channelWorkspaceTabs.map((item) => item.view)).toEqual([
+      'channels',
+      'channels',
       'channels',
       'channels',
       'ideas',

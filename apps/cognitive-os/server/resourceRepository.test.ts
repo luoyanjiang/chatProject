@@ -90,9 +90,16 @@ describe('resource repository', () => {
   });
 
   it('reads and upserts native mutable resources through the store-backed repository', async () => {
+    const mutableResourceSnapshot = {
+      ...createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+      channelCanvases: [],
+      channelCanvasBlocks: [],
+      channelLists: [],
+      channelListItems: [],
+    };
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
-        'ws-resources': createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z'),
+        'ws-resources': mutableResourceSnapshot,
       },
       now: () => '2026-05-21T12:06:00.000Z',
     });

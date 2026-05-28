@@ -58,6 +58,10 @@ const workspace: ChannelWorkspace = {
   threads: [],
   discussions: [],
   pinnedItems: [],
+  canvases: [],
+  canvasBlocks: [],
+  lists: [],
+  listItems: [],
   smartLinks: [],
   relatedTopics: [
     {
