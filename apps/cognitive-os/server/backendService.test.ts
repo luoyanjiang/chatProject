@@ -10098,6 +10098,19 @@ describe('cognitive os backend service', () => {
             workspaceId: 'ws-channel-suite-rbac',
           },
           {
+            id: 'rb-channel-suite-manager',
+            principalId: 'sales-manager',
+            principalType: 'user',
+            role: 'channel_admin',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-rbac',
+            allowedActions: ['channel.manage'],
+          },
+          {
             id: 'rb-channel-suite-auditor',
             principalId: 'audit-reader',
             principalType: 'user',
@@ -10138,8 +10151,35 @@ describe('cognitive os backend service', () => {
         },
       }),
     );
+    const deniedPin = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '预算委员会阻塞证据',
+        kind: 'message',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'channel-viewer',
+        },
+      }),
+    );
+    const managerPin = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-rbac/channels/channel-sales/pins', {
+        actorId: 'member-sales-owner',
+        sourceRef: 'message:message-sales-1',
+        label: '预算委员会阻塞证据',
+        kind: 'message',
+      }, {
+        headers: {
+          'x-cognitive-os-actor': 'sales-manager',
+        },
+      }),
+    );
     const deniedPayload = await readJson<{ authorizationDecision: { reason: string } }>(denied);
     const allowedPayload = await readJson<{ auditEvent: { action: string }; thread: ChannelThread }>(allowed);
+    const managerPinPayload = await readJson<{ auditEvent: { action: string }; pinnedItem: ChannelPinnedItem }>(
+      managerPin,
+    );
     const auditEvents = await service.handle(
       jsonRequest('/api/workspaces/ws-channel-suite-rbac/resources/audit_events', undefined, {
         headers: {
@@ -10158,6 +10198,10 @@ describe('cognitive os backend service', () => {
     expect(allowed.status).toBe(200);
     expect(allowedPayload.thread.rootMessageId).toBe('message-sales-1');
     expect(allowedPayload.auditEvent.action).toBe('channel.thread_created');
+    expect(deniedPin.status).toBe(403);
+    expect(managerPin.status).toBe(200);
+    expect(managerPinPayload.pinnedItem.sourceRef).toBe('message:message-sales-1');
+    expect(managerPinPayload.auditEvent.action).toBe('channel.item_pinned');
     expect(auditPayload.filter((event) => event.action.startsWith('enterprise.permission_'))).toEqual(expect.arrayContaining([
       expect.objectContaining({
         action: 'enterprise.permission_denied',

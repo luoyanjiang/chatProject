@@ -3627,6 +3627,55 @@ const authorizeEnterpriseRequestAction = async ({
   });
 };
 
+const authorizeEnterpriseRequestAnyAction = async ({
+  actions,
+  body,
+  idempotencyKey,
+  now,
+  options,
+  repository,
+  request,
+  resource,
+  sourceRefs,
+  workspaceId,
+}: {
+  actions: EnterprisePermissionAction[];
+  body: unknown;
+  idempotencyKey?: string;
+  now: string;
+  options: CognitiveOsBackendServiceOptions;
+  repository: CognitiveOsResourceRepository;
+  request: Request;
+  resource: Omit<EnterpriseResourceRef, 'tenantId' | 'workspaceId'>;
+  sourceRefs?: string[];
+  workspaceId: string;
+}) => {
+  let deniedAuthorization: EnterpriseBackendAuthorization;
+
+  for (const action of actions) {
+    const authorization = await authorizeEnterpriseRequestAction({
+      action,
+      body,
+      idempotencyKey,
+      now,
+      options,
+      repository,
+      request,
+      resource,
+      sourceRefs,
+      workspaceId,
+    });
+
+    if (!authorization || authorization.decision.allowed) {
+      return authorization;
+    }
+
+    deniedAuthorization = authorization;
+  }
+
+  return deniedAuthorization;
+};
+
 const authorizeConnectorEndpointRequest = async ({
   action,
   body,
@@ -6761,8 +6810,8 @@ export function createCognitiveOsBackendService(
 
         const sourceRef = body.sourceRef.trim();
         const idempotencyKey = request.headers.get('idempotency-key') ?? `channel-pin:${channelId}:${sourceRef}`;
-        const authorization = await authorizeEnterpriseRequestAction({
-          action: 'channel.write',
+        const authorization = await authorizeEnterpriseRequestAnyAction({
+          actions: ['channel.write', 'channel.manage'],
           body,
           idempotencyKey,
           now: now(),
