@@ -67,4 +67,65 @@ describe('channel discussions', () => {
       closedAt: '2026-05-28T03:00:00.000Z',
     });
   });
+
+  it('uses a deterministic fallback id segment when source refs are empty', () => {
+    const discussion = buildChannelDiscussion({
+      actorId: 'channel-admin',
+      channelId: 'channel-sales',
+      now: '2026-05-28T02:00:00.000Z',
+      sourceRefs: [],
+      title: '手动讨论',
+      topic: '预算委员会转述材料',
+    });
+
+    expect(discussion.id).toBe('discussion-channel-sales-manual');
+  });
+
+  it('compacts and joins multiple source refs deterministically', () => {
+    const discussion = buildChannelDiscussion({
+      actorId: 'channel-admin',
+      channelId: 'channel-sales',
+      now: '2026-05-28T02:00:00.000Z',
+      sourceRefs: ['channel-message:message-sales-1', 'thread/message sales 2'],
+      title: 'ROI 材料讨论',
+      topic: '预算委员会转述材料',
+    });
+
+    expect(discussion.id).toBe(
+      'discussion-channel-sales-channel-message-message-sales-1-thread-message-sales-2',
+    );
+  });
+
+  it('defensively copies caller-owned arrays when building and closing discussions', () => {
+    const sourceRefs = ['channel-message:message-sales-1'];
+    const linkedSignalIds = ['signal-roi'];
+    const linkedOpportunityIds = ['opp-budget-roi'];
+    const linkedIdeaIds = ['idea-roi'];
+    const discussion = buildChannelDiscussion({
+      actorId: 'channel-admin',
+      channelId: 'channel-sales',
+      now: '2026-05-28T02:00:00.000Z',
+      sourceRefs,
+      title: 'ROI 材料讨论',
+      topic: '预算委员会转述材料',
+    });
+    const closed = closeChannelDiscussion({
+      discussion,
+      now: '2026-05-28T03:00:00.000Z',
+      outcome: 'idea_candidate',
+      linkedSignalIds,
+      linkedOpportunityIds,
+      linkedIdeaIds,
+    });
+
+    sourceRefs.push('channel-message:message-sales-2');
+    linkedSignalIds.push('signal-follow-up');
+    linkedOpportunityIds.push('opp-follow-up');
+    linkedIdeaIds.push('idea-follow-up');
+
+    expect(discussion.sourceRefs).toEqual(['channel-message:message-sales-1']);
+    expect(closed.linkedSignalIds).toEqual(['signal-roi']);
+    expect(closed.linkedOpportunityIds).toEqual(['opp-budget-roi']);
+    expect(closed.linkedIdeaIds).toEqual(['idea-roi']);
+  });
 });

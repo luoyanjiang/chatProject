@@ -22,8 +22,8 @@ export interface CloseChannelDiscussionInput {
 
 const unique = <T>(items: T[]) => Array.from(new Set(items));
 
-const compactSourceRefs = (sourceRefs: string[]) =>
-  sourceRefs
+const compactSourceRefs = (sourceRefs: string[]) => {
+  const compacted = sourceRefs
     .map((sourceRef) =>
       sourceRef
         .replace(/[^a-zA-Z0-9]+/g, '-')
@@ -33,11 +33,14 @@ const compactSourceRefs = (sourceRefs: string[]) =>
     .filter(Boolean)
     .join('-');
 
+  return compacted || 'manual';
+};
+
 export function buildChannelDiscussion(input: BuildChannelDiscussionInput): ChannelDiscussion {
   return {
     id: `discussion-${input.channelId}-${compactSourceRefs(input.sourceRefs)}`,
     parentChannelId: input.channelId,
-    sourceRefs: input.sourceRefs,
+    sourceRefs: [...input.sourceRefs],
     title: input.title,
     topic: input.topic,
     sensitivity: input.sensitivity ?? 'internal',
@@ -57,9 +60,9 @@ export function closeChannelDiscussion(input: CloseChannelDiscussionInput): Chan
     ...input.discussion,
     status: 'closed',
     outcome: input.outcome,
-    linkedSignalIds: input.linkedSignalIds ?? [],
-    linkedOpportunityIds: input.linkedOpportunityIds ?? [],
-    linkedIdeaIds: input.linkedIdeaIds ?? [],
+    linkedSignalIds: [...(input.linkedSignalIds ?? [])],
+    linkedOpportunityIds: [...(input.linkedOpportunityIds ?? [])],
+    linkedIdeaIds: [...(input.linkedIdeaIds ?? [])],
     closedAt: input.now,
   };
 }
