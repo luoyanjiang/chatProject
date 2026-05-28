@@ -711,6 +711,18 @@ const cognitiveOsResourceApi =
 function App() {
   const [activeView, setActiveView] = useState<ViewKey>(initialSnapshot.uiState.activeView);
   const [channelRows, setChannelRows] = useState<Channel[]>(initialSnapshot.channels);
+  const [channelSections, setChannelSections] = useState<CognitiveOsSnapshot['channelSections']>(
+    initialSnapshot.channelSections,
+  );
+  const [channelThreads, setChannelThreads] = useState<CognitiveOsSnapshot['channelThreads']>(
+    initialSnapshot.channelThreads,
+  );
+  const [channelDiscussions, setChannelDiscussions] = useState<CognitiveOsSnapshot['channelDiscussions']>(
+    initialSnapshot.channelDiscussions,
+  );
+  const [channelPinnedItems, setChannelPinnedItems] = useState<CognitiveOsSnapshot['channelPinnedItems']>(
+    initialSnapshot.channelPinnedItems,
+  );
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
   const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
@@ -849,6 +861,10 @@ function App() {
   const applySnapshotToState = useCallback(
     (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
       setChannelRows(snapshot.channels);
+      setChannelSections(snapshot.channelSections);
+      setChannelThreads(snapshot.channelThreads);
+      setChannelDiscussions(snapshot.channelDiscussions);
+      setChannelPinnedItems(snapshot.channelPinnedItems);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -1012,10 +1028,10 @@ function App() {
         handoffTargetSystem,
       },
       channels: channelRows,
-      channelSections: [],
-      channelThreads: [],
-      channelDiscussions: [],
-      channelPinnedItems: [],
+      channelSections,
+      channelThreads,
+      channelDiscussions,
+      channelPinnedItems,
       channelMembers: channelMemberRows,
       channelMessages: channelMessageRows,
       topics: topicRows,
@@ -1072,6 +1088,10 @@ function App() {
     channelKnowledgePacketStatuses,
     channelMemberRows,
     channelMessageRows,
+    channelSections,
+    channelThreads,
+    channelDiscussions,
+    channelPinnedItems,
     channelRows,
     cognitiveDiffRows,
     connectorConfigs,
@@ -4494,10 +4514,10 @@ function App() {
       handoffTargetSystem,
     },
     channels: channelRows,
-    channelSections: [],
-    channelThreads: [],
-    channelDiscussions: [],
-    channelPinnedItems: [],
+    channelSections,
+    channelThreads,
+    channelDiscussions,
+    channelPinnedItems,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,

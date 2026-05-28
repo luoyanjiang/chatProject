@@ -599,13 +599,15 @@ export function createCognitiveOsMockApi(
       try {
         const parsed = JSON.parse(raw);
 
-        if (!isObjectRecord(parsed) || parsed.schemaVersion !== COGNITIVE_OS_SNAPSHOT_VERSION) {
+        if (!isObjectRecord(parsed)) {
           const initial = createInitialCognitiveOsSnapshot(now());
           storage.write(JSON.stringify(initial));
           return initial;
         }
 
-        return normalizeCognitiveOsSnapshot(parsed, now());
+        const normalized = normalizeCognitiveOsSnapshot(parsed, now());
+        storage.write(JSON.stringify(normalized));
+        return normalized;
       } catch {
         const initial = createInitialCognitiveOsSnapshot(now());
         storage.write(JSON.stringify(initial));
