@@ -311,10 +311,10 @@ interface ChannelCanvas {
   id: string;
   channelId: string;
   title: string;
-  templateKind: ChannelTemplateKind;
-  status: 'draft' | 'active' | 'locked' | 'archived';
-  blockIds: string[];
-  permissionMode: 'channel_edit' | 'admin_edit' | 'read_only';
+  purpose: 'opportunity_discovery' | 'idea_validation' | 'project_handoff' | 'post_launch_review' | 'custom';
+  status: 'active' | 'archived';
+  sourceRefs: string[];
+  createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -322,12 +322,17 @@ interface ChannelCanvas {
 interface ChannelCanvasBlock {
   id: string;
   canvasId: string;
-  kind: 'text' | 'decision' | 'evidence' | 'metric' | 'risk' | 'checklist' | 'workflow_embed';
-  content: string;
+  channelId: string;
+  kind: 'note' | 'evidence' | 'assumption' | 'decision' | 'experiment' | 'package_ref';
+  title: string;
+  body: string;
   sourceRefs: string[];
-  linkedObjectRefs: string[];
+  linkedSignalIds: string[];
+  linkedIdeaIds: string[];
   createdBy: string;
+  createdAt: string;
   updatedAt: string;
+  order: number;
 }
 ```
 
@@ -357,18 +362,11 @@ interface ChannelList {
   id: string;
   channelId: string;
   title: string;
-  listKind:
-    | 'signals'
-    | 'ideas'
-    | 'experiments'
-    | 'handoff_checklist'
-    | 'review_learning'
-    | 'external_feedback'
-    | 'custom';
-  viewMode: 'table' | 'board';
-  fieldSchema: ChannelListField[];
-  itemIds: string[];
-  permissionMode: 'channel_edit' | 'owner_edit' | 'admin_edit';
+  kind: 'signal_tracker' | 'experiment_tracker' | 'decision_tracker' | 'risk_tracker' | 'custom';
+  fields: ChannelListField[];
+  status: 'active' | 'archived';
+  sourceRefs: string[];
+  createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -378,16 +376,15 @@ interface ChannelListItem {
   listId: string;
   channelId: string;
   title: string;
-  fieldValues: Record<string, string | number | boolean | string[]>;
+  fieldValues: Record<string, string | number | boolean | null>;
   sourceRefs: string[];
-  assigneeIds: string[];
-  status: 'open' | 'in_progress' | 'blocked' | 'done' | 'archived';
-  threadId?: string;
-  linkedActionId?: string;
-  linkedIdeaId?: string;
+  linkedSignalIds: string[];
+  linkedIdeaIds: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  status: 'open' | 'in_progress' | 'done' | 'archived';
+  order: number;
 }
 ```
 
@@ -599,15 +596,20 @@ Default suite roles:
 
 ### 9.1 Permission Actions
 
-Extend RBAC with these actions:
+Current P1/P2 foundation uses the existing channel-scoped action set for implemented resources:
 
 ```text
 channel.read
 channel.write
 channel.manage
 channel.invite
-channel.external_invite
 channel.archive
+```
+
+Future slices can evaluate finer-grained actions before adding them to `EnterprisePermissionAction`:
+
+```text
+channel.external_invite
 thread.create
 thread.follow
 discussion.create
@@ -677,7 +679,9 @@ dm_room_members
 external_channel_orgs
 ```
 
-P1 implementation status: `channel_sections`, `channel_threads`, `channel_discussions`, and `channel_pinned_items` are implemented as snapshot v3 arrays and normalized resources. Canvas, Lists, Workflow Commands, DM/external rooms, search, AI answer, and huddle artifacts remain P2-P5 future work.
+P1 implementation status: `channel_sections`, `channel_threads`, `channel_discussions`, and `channel_pinned_items` are implemented as snapshot v3 arrays and normalized resources.
+
+P2 foundation implementation status: `channel_canvases`, `channel_canvas_blocks`, `channel_lists`, and `channel_list_items` are implemented as snapshot v4 arrays, template-materialized defaults, normalized resources, startup hydration, repository mappings, and channel-scoped RBAC. Dedicated Canvas/List route handlers, UI panels, workflow commands, DM/external rooms, search, AI answer, and huddle artifacts remain future work.
 
 Convenience endpoints:
 

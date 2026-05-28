@@ -20,6 +20,7 @@ import {
 } from '../src/domain/selectors';
 import { buildResearchPlaybookExecutionPlan } from '../src/domain/researchPlaybooks';
 import { buildMockExternalScannerResultPacket } from '../src/domain/channelInsights';
+import { materializeChannelWorkArtifactsForTemplate } from '../src/domain/channelWorkArtifacts';
 import {
   createActionApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
@@ -1333,6 +1334,50 @@ describe('cognitive os backend service', () => {
 
   it('applies enterprise RBAC to channel suite normalized resource rows', async () => {
     const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T17:18:00.000Z');
+    const salesWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-25T17:18:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const ownedWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-owned-owner',
+      channelId: 'channel-owned',
+      now: '2026-05-25T17:18:00.000Z',
+      sourceRefs: ['idea:idea-owned'],
+      templateKind: 'idea_validation',
+    });
+    const salesListItem = {
+      id: 'list-item-sales-experiment',
+      listId: 'list-channel-sales-experiment_tracker',
+      channelId: 'channel-sales',
+      title: 'Sales experiment',
+      fieldValues: {
+        hypothesis: 'Sales teams need ROI proof.',
+        metric: 'approval rate',
+        owner: 'member-sales-owner',
+        status: 'planned',
+      },
+      sourceRefs: ['idea:idea-roi'],
+      linkedSignalIds: [],
+      linkedIdeaIds: ['idea-roi'],
+      createdBy: 'member-sales-owner',
+      createdAt: '2026-05-25T17:18:00.000Z',
+      updatedAt: '2026-05-25T17:18:00.000Z',
+      status: 'open' as const,
+      order: 1,
+    };
+    const ownedListItem = {
+      ...salesListItem,
+      id: 'list-item-owned-experiment',
+      listId: 'list-channel-owned-experiment_tracker',
+      channelId: 'channel-owned',
+      title: 'Owned experiment',
+      sourceRefs: ['idea:idea-owned'],
+      linkedIdeaIds: ['idea-owned'],
+      createdBy: 'member-owned-owner',
+    };
     const snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> = {
       ...baseSnapshot,
       channelSections: [
@@ -1450,6 +1495,10 @@ describe('cognitive os backend service', () => {
           pinnedAt: '2026-05-25T17:18:00.000Z',
         },
       ],
+      channelCanvases: [...salesWorkArtifacts.canvases, ...ownedWorkArtifacts.canvases],
+      channelCanvasBlocks: [...salesWorkArtifacts.canvasBlocks, ...ownedWorkArtifacts.canvasBlocks],
+      channelLists: [...salesWorkArtifacts.lists, ...ownedWorkArtifacts.lists],
+      channelListItems: [salesListItem, ownedListItem],
     };
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {
@@ -1505,7 +1554,21 @@ describe('cognitive os backend service', () => {
     const outsiderHeaders = { 'x-cognitive-os-actor': 'outsider' };
     const adminHeaders = { 'x-cognitive-os-actor': 'sales-admin' };
     const workspaceAdminHeaders = { 'x-cognitive-os-actor': 'workspace-admin' };
-    const [sections, threads, discussions, pins, outsiderPins] = await Promise.all([
+    const [
+      sections,
+      threads,
+      discussions,
+      pins,
+      canvases,
+      canvasBlocks,
+      lists,
+      listItems,
+      outsiderPins,
+      outsiderCanvases,
+      outsiderCanvasBlocks,
+      outsiderLists,
+      outsiderListItems,
+    ] = await Promise.all([
       service.handle(
         jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections', undefined, {
           headers: readerHeaders,
@@ -1527,7 +1590,47 @@ describe('cognitive os backend service', () => {
         }),
       ),
       service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvases', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvas_blocks', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_lists', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_list_items', undefined, {
+          headers: readerHeaders,
+        }),
+      ),
+      service.handle(
         jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_pinned_items', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvases', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvas_blocks', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_lists', undefined, {
+          headers: outsiderHeaders,
+        }),
+      ),
+      service.handle(
+        jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_list_items', undefined, {
           headers: outsiderHeaders,
         }),
       ),
@@ -1597,6 +1700,114 @@ describe('cognitive os backend service', () => {
         },
       ),
     );
+    const deniedOwnedCanvas = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvases/canvas-channel-owned-idea_validation',
+        undefined,
+        {
+          headers: readerHeaders,
+        },
+      ),
+    );
+    const deniedOwnedCanvasBlock = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvas_blocks/canvas-block-canvas-channel-owned-idea_validation-1',
+        undefined,
+        {
+          headers: readerHeaders,
+        },
+      ),
+    );
+    const deniedOwnedList = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_lists/list-channel-owned-experiment_tracker',
+        undefined,
+        {
+          headers: readerHeaders,
+        },
+      ),
+    );
+    const deniedOwnedListItem = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_list_items/list-item-owned-experiment',
+        undefined,
+        {
+          headers: readerHeaders,
+        },
+      ),
+    );
+    const deniedCanvasPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvases/canvas-channel-sales-idea_validation',
+        {
+          title: 'Member update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedCanvasPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvases/canvas-channel-sales-idea_validation',
+        {
+          title: 'Admin canvas update',
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedCanvasBlockPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvas_blocks/canvas-block-canvas-channel-sales-idea_validation-1',
+        {
+          title: 'Outsider block update',
+        },
+        {
+          headers: outsiderHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedCanvasBlockPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_canvas_blocks/canvas-block-canvas-channel-sales-idea_validation-1',
+        {
+          title: 'Member block update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedListPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_lists/list-channel-sales-experiment_tracker',
+        {
+          title: 'Member list update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const allowedListItemPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_list_items/list-item-sales-experiment',
+        {
+          title: 'Member item update',
+        },
+        {
+          headers: readerHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
     const deniedSharedSectionDelete = await service.handle(
       jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared', undefined, {
         headers: adminHeaders,
@@ -1613,12 +1824,41 @@ describe('cognitive os backend service', () => {
     const threadsPayload = await readJson<Array<{ channelId: string; id: string }>>(threads);
     const discussionsPayload = await readJson<Array<{ id: string; parentChannelId: string }>>(discussions);
     const pinsPayload = await readJson<Array<{ channelId: string; id: string }>>(pins);
+    const canvasesPayload = await readJson<Array<{ channelId: string; id: string }>>(canvases);
+    const canvasBlocksPayload = await readJson<Array<{ channelId: string; id: string }>>(canvasBlocks);
+    const listsPayload = await readJson<Array<{ channelId: string; id: string }>>(lists);
+    const listItemsPayload = await readJson<Array<{ channelId: string; id: string }>>(listItems);
     const outsiderPinsPayload = await readJson<Array<{ id: string }>>(outsiderPins);
+    const outsiderCanvasesPayload = await readJson<Array<{ id: string }>>(outsiderCanvases);
+    const outsiderCanvasBlocksPayload = await readJson<Array<{ id: string }>>(outsiderCanvasBlocks);
+    const outsiderListsPayload = await readJson<Array<{ id: string }>>(outsiderLists);
+    const outsiderListItemsPayload = await readJson<Array<{ id: string }>>(outsiderListItems);
     const deniedOwnedThreadPayload = await readJson<{ authorizationDecision: { reason: string } }>(
       deniedOwnedThread,
     );
+    const deniedOwnedCanvasPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedCanvas,
+    );
+    const deniedOwnedCanvasBlockPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedCanvasBlock,
+    );
+    const deniedOwnedListPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedList,
+    );
+    const deniedOwnedListItemPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedOwnedListItem,
+    );
     const deniedThreadPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
       deniedThreadPatch,
+    );
+    const deniedCanvasPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedCanvasPatch,
+    );
+    const deniedCanvasBlockPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedCanvasBlockPatch,
+    );
+    const deniedListPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedListPatch,
     );
     const deniedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
       deniedSectionPatch,
@@ -1633,6 +1873,9 @@ describe('cognitive os backend service', () => {
       deniedSharedSectionDelete,
     );
     const allowedSectionPayload = await readJson<{ resource: { title: string } }>(allowedSectionPatch);
+    const allowedCanvasPayload = await readJson<{ resource: { title: string } }>(allowedCanvasPatch);
+    const allowedCanvasBlockPayload = await readJson<{ resource: { title: string } }>(allowedCanvasBlockPatch);
+    const allowedListItemPayload = await readJson<{ resource: { title: string } }>(allowedListItemPatch);
     const allowedSharedSectionDeletePayload = await readJson<{ resource: { id: string } }>(
       allowedSharedSectionDelete,
     );
@@ -1645,16 +1888,72 @@ describe('cognitive os backend service', () => {
     expect(discussionsPayload.map((discussion) => discussion.id)).toEqual(['discussion-sales']);
     expect(pins.status).toBe(200);
     expect(pinsPayload.map((pin) => pin.id)).toEqual(['pin-sales']);
+    expect(canvases.status).toBe(200);
+    expect(canvasesPayload.map((canvas) => canvas.id)).toEqual(['canvas-channel-sales-idea_validation']);
+    expect(canvasBlocks.status).toBe(200);
+    expect(canvasBlocksPayload.map((block) => block.id)).toEqual([
+      'canvas-block-canvas-channel-sales-idea_validation-1',
+      'canvas-block-canvas-channel-sales-idea_validation-2',
+    ]);
+    expect(lists.status).toBe(200);
+    expect(listsPayload.map((list) => list.id)).toEqual([
+      'list-channel-sales-experiment_tracker',
+      'list-channel-sales-decision_tracker',
+    ]);
+    expect(listItems.status).toBe(200);
+    expect(listItemsPayload.map((item) => item.id)).toEqual(['list-item-sales-experiment']);
     expect(outsiderPins.status).toBe(200);
     expect(outsiderPinsPayload).toEqual([]);
+    expect(outsiderCanvases.status).toBe(200);
+    expect(outsiderCanvasesPayload).toEqual([]);
+    expect(outsiderCanvasBlocks.status).toBe(200);
+    expect(outsiderCanvasBlocksPayload).toEqual([]);
+    expect(outsiderLists.status).toBe(200);
+    expect(outsiderListsPayload).toEqual([]);
+    expect(outsiderListItems.status).toBe(200);
+    expect(outsiderListItemsPayload).toEqual([]);
     expect(deniedOwnedThread.status).toBe(403);
     expect(deniedOwnedThreadPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedOwnedCanvas.status).toBe(403);
+    expect(deniedOwnedCanvasPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedOwnedCanvasBlock.status).toBe(403);
+    expect(deniedOwnedCanvasBlockPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedOwnedList.status).toBe(403);
+    expect(deniedOwnedListPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.read on channel:channel-owned.',
+    );
+    expect(deniedOwnedListItem.status).toBe(403);
+    expect(deniedOwnedListItemPayload.authorizationDecision.reason).toBe(
       'No role binding permits channel.read on channel:channel-owned.',
     );
     expect(deniedThreadPatch.status).toBe(403);
     expect(deniedThreadPatchPayload.authorizationDecision.reason).toBe(
       'No role binding permits channel.write on channel:channel-sales.',
     );
+    expect(deniedCanvasPatch.status).toBe(403);
+    expect(deniedCanvasPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedCanvasPatch.status).toBe(200);
+    expect(allowedCanvasPayload.resource.title).toBe('Admin canvas update');
+    expect(deniedCanvasBlockPatch.status).toBe(403);
+    expect(deniedCanvasBlockPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.write on channel:channel-sales.',
+    );
+    expect(allowedCanvasBlockPatch.status).toBe(200);
+    expect(allowedCanvasBlockPayload.resource.title).toBe('Member block update');
+    expect(deniedListPatch.status).toBe(403);
+    expect(deniedListPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-sales.',
+    );
+    expect(allowedListItemPatch.status).toBe(200);
+    expect(allowedListItemPayload.resource.title).toBe('Member item update');
     expect(deniedSectionPatch.status).toBe(403);
     expect(deniedSectionPatchPayload.authorizationDecision.reason).toBe(
       'No role binding permits channel.manage on channel:channel-sales.',

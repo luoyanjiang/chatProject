@@ -151,6 +151,93 @@ export interface ChannelPinnedItem {
   pinnedAt: string;
 }
 
+export type ChannelCanvasPurpose =
+  | 'opportunity_discovery'
+  | 'idea_validation'
+  | 'project_handoff'
+  | 'post_launch_review'
+  | 'custom';
+
+export interface ChannelCanvas {
+  id: string;
+  channelId: string;
+  title: string;
+  purpose: ChannelCanvasPurpose;
+  status: 'active' | 'archived';
+  sourceRefs: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ChannelCanvasBlockKind =
+  | 'note'
+  | 'evidence'
+  | 'assumption'
+  | 'decision'
+  | 'experiment'
+  | 'package_ref';
+
+export interface ChannelCanvasBlock {
+  id: string;
+  canvasId: string;
+  channelId: string;
+  kind: ChannelCanvasBlockKind;
+  title: string;
+  body: string;
+  sourceRefs: string[];
+  linkedSignalIds: string[];
+  linkedIdeaIds: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  order: number;
+}
+
+export type ChannelListKind =
+  | 'signal_tracker'
+  | 'experiment_tracker'
+  | 'decision_tracker'
+  | 'risk_tracker'
+  | 'custom';
+
+export interface ChannelListField {
+  id: string;
+  label: string;
+  type: 'text' | 'select' | 'user' | 'date' | 'number' | 'url' | 'status';
+  options?: string[];
+  required?: boolean;
+}
+
+export interface ChannelList {
+  id: string;
+  channelId: string;
+  title: string;
+  kind: ChannelListKind;
+  fields: ChannelListField[];
+  status: 'active' | 'archived';
+  sourceRefs: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelListItem {
+  id: string;
+  listId: string;
+  channelId: string;
+  title: string;
+  fieldValues: Record<string, string | number | boolean | null>;
+  sourceRefs: string[];
+  linkedSignalIds: string[];
+  linkedIdeaIds: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  status: 'open' | 'in_progress' | 'done' | 'archived';
+  order: number;
+}
+
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';

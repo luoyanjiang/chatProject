@@ -10,10 +10,14 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
   ChannelDiscussion,
+  ChannelList,
+  ChannelListItem,
   ChannelPinnedItem,
   ChannelSection,
   ChannelThread,
@@ -97,10 +101,18 @@ export interface BackendResourceProjection {
   channelThreads: ChannelThread[];
   channelDiscussions: ChannelDiscussion[];
   channelPinnedItems: ChannelPinnedItem[];
+  channelCanvases: ChannelCanvas[];
+  channelCanvasBlocks: ChannelCanvasBlock[];
+  channelLists: ChannelList[];
+  channelListItems: ChannelListItem[];
   channel_sections: BackendResourceTable<ChannelSection>;
   channel_threads: BackendResourceTable<ChannelThread>;
   channel_discussions: BackendResourceTable<ChannelDiscussion>;
   channel_pinned_items: BackendResourceTable<ChannelPinnedItem>;
+  channel_canvases: BackendResourceTable<ChannelCanvas>;
+  channel_canvas_blocks: BackendResourceTable<ChannelCanvasBlock>;
+  channel_lists: BackendResourceTable<ChannelList>;
+  channel_list_items: BackendResourceTable<ChannelListItem>;
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   cognitiveDiffs: CognitiveDiff[];
@@ -170,10 +182,18 @@ export function projectBackendResources(
     channelThreads: snapshot.channelThreads,
     channelDiscussions: snapshot.channelDiscussions,
     channelPinnedItems: snapshot.channelPinnedItems,
+    channelCanvases: snapshot.channelCanvases,
+    channelCanvasBlocks: snapshot.channelCanvasBlocks,
+    channelLists: snapshot.channelLists,
+    channelListItems: snapshot.channelListItems,
     channel_sections: toBackendResourceTable('channel_sections', snapshot.channelSections),
     channel_threads: toBackendResourceTable('channel_threads', snapshot.channelThreads),
     channel_discussions: toBackendResourceTable('channel_discussions', snapshot.channelDiscussions),
     channel_pinned_items: toBackendResourceTable('channel_pinned_items', snapshot.channelPinnedItems),
+    channel_canvases: toBackendResourceTable('channel_canvases', snapshot.channelCanvases),
+    channel_canvas_blocks: toBackendResourceTable('channel_canvas_blocks', snapshot.channelCanvasBlocks),
+    channel_lists: toBackendResourceTable('channel_lists', snapshot.channelLists),
+    channel_list_items: toBackendResourceTable('channel_list_items', snapshot.channelListItems),
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
     cognitiveDiffs: snapshot.cognitiveDiffs,
@@ -310,6 +330,58 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'command_controlled',
       persistenceNote: '频道置顶项保存消息、线程、讨论和决策等引用，作为频道首屏关注和运营治理入口。',
+    },
+    {
+      key: 'channel_canvases',
+      aggregateRoot: 'ChannelCanvas',
+      collectionName: 'channel_canvases',
+      parentKey: 'channels',
+      count: resources.channelCanvases.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_canvases',
+        detail: '/api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道 Canvas 保存机会发现、Idea 验证和复盘等长期上下文，权限继承所属频道。',
+    },
+    {
+      key: 'channel_canvas_blocks',
+      aggregateRoot: 'ChannelCanvasBlock',
+      collectionName: 'channel_canvas_blocks',
+      parentKey: 'channel_canvases',
+      count: resources.channelCanvasBlocks.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_canvas_blocks',
+        detail: '/api/workspaces/:workspaceId/resources/channel_canvas_blocks/:blockId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'Canvas Block 是轻量结构化内容块，先保存文本、证据、假设、决策和实验引用，不做富文本协同。',
+    },
+    {
+      key: 'channel_lists',
+      aggregateRoot: 'ChannelList',
+      collectionName: 'channel_lists',
+      parentKey: 'channels',
+      count: resources.channelLists.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_lists',
+        detail: '/api/workspaces/:workspaceId/resources/channel_lists/:listId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '频道 List 保存 pre-handoff 阶段的信号、实验和决策追踪表，外部执行仍交给 Jira/Plane 等系统。',
+    },
+    {
+      key: 'channel_list_items',
+      aggregateRoot: 'ChannelListItem',
+      collectionName: 'channel_list_items',
+      parentKey: 'channel_lists',
+      count: resources.channelListItems.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_list_items',
+        detail: '/api/workspaces/:workspaceId/resources/channel_list_items/:itemId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'List Item 保存结构化工作项字段、来源引用和链接对象，作为后续工作流命令的输入。',
     },
     {
       key: 'cognitive_diffs',
@@ -737,6 +809,10 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'channel_threads',
         'channel_discussions',
         'channel_pinned_items',
+        'channel_canvases',
+        'channel_canvas_blocks',
+        'channel_lists',
+        'channel_list_items',
         'cognitive_diffs',
       ],
       endpoints: [
@@ -748,6 +824,14 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
         'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
         'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
+        'GET /api/workspaces/:workspaceId/resources/channel_canvases',
+        'PATCH /api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
+        'GET /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
+        'POST /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
+        'GET /api/workspaces/:workspaceId/resources/channel_lists',
+        'PATCH /api/workspaces/:workspaceId/resources/channel_lists/:listId',
+        'GET /api/workspaces/:workspaceId/resources/channel_list_items',
+        'POST /api/workspaces/:workspaceId/resources/channel_list_items',
         'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
         'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],

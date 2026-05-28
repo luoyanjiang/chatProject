@@ -727,6 +727,18 @@ function App() {
   const [channelPinnedItems, setChannelPinnedItems] = useState<CognitiveOsSnapshot['channelPinnedItems']>(
     initialSnapshot.channelPinnedItems,
   );
+  const [channelCanvases, setChannelCanvases] = useState<CognitiveOsSnapshot['channelCanvases']>(
+    initialSnapshot.channelCanvases,
+  );
+  const [channelCanvasBlocks, setChannelCanvasBlocks] = useState<CognitiveOsSnapshot['channelCanvasBlocks']>(
+    initialSnapshot.channelCanvasBlocks,
+  );
+  const [channelLists, setChannelLists] = useState<CognitiveOsSnapshot['channelLists']>(
+    initialSnapshot.channelLists,
+  );
+  const [channelListItems, setChannelListItems] = useState<CognitiveOsSnapshot['channelListItems']>(
+    initialSnapshot.channelListItems,
+  );
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
   const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
@@ -869,6 +881,10 @@ function App() {
       setChannelThreads(snapshot.channelThreads);
       setChannelDiscussions(snapshot.channelDiscussions);
       setChannelPinnedItems(snapshot.channelPinnedItems);
+      setChannelCanvases(snapshot.channelCanvases);
+      setChannelCanvasBlocks(snapshot.channelCanvasBlocks);
+      setChannelLists(snapshot.channelLists);
+      setChannelListItems(snapshot.channelListItems);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -1036,6 +1052,10 @@ function App() {
       channelThreads,
       channelDiscussions,
       channelPinnedItems,
+      channelCanvases,
+      channelCanvasBlocks,
+      channelLists,
+      channelListItems,
       channelMembers: channelMemberRows,
       channelMessages: channelMessageRows,
       topics: topicRows,
@@ -1096,6 +1116,10 @@ function App() {
     channelThreads,
     channelDiscussions,
     channelPinnedItems,
+    channelCanvases,
+    channelCanvasBlocks,
+    channelLists,
+    channelListItems,
     channelRows,
     cognitiveDiffRows,
     connectorConfigs,
@@ -4635,6 +4659,10 @@ function App() {
     channelThreads,
     channelDiscussions,
     channelPinnedItems,
+    channelCanvases,
+    channelCanvasBlocks,
+    channelLists,
+    channelListItems,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,

@@ -36,11 +36,15 @@ describe('cognitive os mock api', () => {
   it('creates channel collaboration suite defaults in the initial snapshot', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-28T00:00:00.000Z');
 
-    expect(snapshot.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(snapshot.schemaVersion).toBe('cognitive-os.snapshot.v4');
     expect(snapshot.channelSections).toEqual([]);
     expect(snapshot.channelThreads).toEqual([]);
     expect(snapshot.channelDiscussions).toEqual([]);
     expect(snapshot.channelPinnedItems).toEqual([]);
+    expect(snapshot.channelCanvases).toEqual([]);
+    expect(snapshot.channelCanvasBlocks).toEqual([]);
+    expect(snapshot.channelLists).toEqual([]);
+    expect(snapshot.channelListItems).toEqual([]);
     expect(snapshot.channels[0]).toMatchObject({
       visibility: 'public',
       roomMode: 'standard',
@@ -48,7 +52,7 @@ describe('cognitive os mock api', () => {
     });
   });
 
-  it('normalizes legacy snapshots into channel collaboration suite v3', () => {
+  it('normalizes legacy snapshots into channel collaboration suite v4', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       schemaVersion: 'cognitive-os.snapshot.v2',
       channels: [
@@ -64,11 +68,15 @@ describe('cognitive os mock api', () => {
       ],
     });
 
-    expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(normalized.schemaVersion).toBe('cognitive-os.snapshot.v4');
     expect(normalized.channelSections).toEqual([]);
     expect(normalized.channelThreads).toEqual([]);
     expect(normalized.channelDiscussions).toEqual([]);
     expect(normalized.channelPinnedItems).toEqual([]);
+    expect(normalized.channelCanvases).toEqual([]);
+    expect(normalized.channelCanvasBlocks).toEqual([]);
+    expect(normalized.channelLists).toEqual([]);
+    expect(normalized.channelListItems).toEqual([]);
     expect(normalized.channels[0]).toMatchObject({
       visibility: 'public',
       roomMode: 'standard',
@@ -341,7 +349,7 @@ describe('cognitive os mock api', () => {
     expect(receipt?.externalDocumentIds).toEqual([]);
   });
 
-  it('loads and persists normalized v3 snapshots from legacy local storage', async () => {
+  it('loads and persists normalized v4 snapshots from legacy local storage', async () => {
     const storage = createMemorySnapshotStorage(
       JSON.stringify({
         schemaVersion: 'cognitive-os.snapshot.v2',
@@ -367,7 +375,7 @@ describe('cognitive os mock api', () => {
 
     const loaded = await api.loadSnapshot();
 
-    expect(loaded.schemaVersion).toBe('cognitive-os.snapshot.v3');
+    expect(loaded.schemaVersion).toBe('cognitive-os.snapshot.v4');
     expect(loaded.channels[0]).toMatchObject({
       id: 'channel-legacy-storage',
       templateKind: 'project_handoff',
@@ -380,8 +388,13 @@ describe('cognitive os mock api', () => {
     expect(loaded.channelThreads).toEqual([]);
     expect(loaded.channelDiscussions).toEqual([]);
     expect(loaded.channelPinnedItems).toEqual([]);
-    expect(storage.read()).toContain('"schemaVersion":"cognitive-os.snapshot.v3"');
+    expect(loaded.channelCanvases).toEqual([]);
+    expect(loaded.channelCanvasBlocks).toEqual([]);
+    expect(loaded.channelLists).toEqual([]);
+    expect(loaded.channelListItems).toEqual([]);
+    expect(storage.read()).toContain('"schemaVersion":"cognitive-os.snapshot.v4"');
     expect(storage.read()).toContain('"channelSections":[]');
+    expect(storage.read()).toContain('"channelCanvases":[]');
   });
 
   it('persists snapshots through the mock api storage boundary and appends audit events with newest first', async () => {

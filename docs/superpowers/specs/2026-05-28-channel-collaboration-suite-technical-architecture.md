@@ -58,8 +58,8 @@ flowchart TB
 | UI Shell | 频道左栏、频道头、消息流、线程/讨论/Canvas/List surface、右侧上下文栏 | `apps/cognitive-os/src/App.tsx`, `App.css` |
 | Navigation | 频道 tabs、attention rail、section grouping、view mapping | `src/domain/workspaceNavigation.ts`, `src/domain/channelAttention.ts` |
 | Domain Objects | 类型、状态机、对象创建、关系约束 | `src/domain/types.ts`, `src/domain/channelThreads.ts`, `src/domain/channelDiscussions.ts` |
-| Work Artifacts | Canvas/List/Command/Huddle 的领域逻辑 | `src/domain/channelCanvas.ts`, `channelLists.ts`, `channelCommands.ts`, `channelHuddles.ts` |
-| Persistence | snapshot v3 兼容、resource 投影、hydration | `src/domain/mockApi.ts`, `backendResources.ts`, `backendResourceHydration.ts`, `server/resourceRepository.ts` |
+| Work Artifacts | Canvas/List/Command/Huddle 的领域逻辑 | 当前 P2 foundation: `src/domain/channelWorkArtifacts.ts`; 后续拆出 `channelCommands.ts`, `channelHuddles.ts` |
+| Persistence | snapshot v4 兼容、resource 投影、hydration | `src/domain/mockApi.ts`, `backendResources.ts`, `backendResourceHydration.ts`, `server/resourceRepository.ts` |
 | Backend Commands | REST/command 入口、RBAC、audit、idempotency | `server/backendService.ts`, `src/domain/backendApi.ts` |
 | Operations | worker/outbox/agent runtime、metrics、audit export | 复用现有 `workflowOutbox`, `agentRuntime`, `workerOperations` |
 
@@ -286,9 +286,11 @@ DM 相关 source ref 默认 redacted，不暴露原始内容。
 
 ### 6.1 Snapshot 版本
 
-建议从 `cognitive-os.snapshot.v2` 升到 `cognitive-os.snapshot.v3`。
+Snapshot 已分两步升级：P1 从 `cognitive-os.snapshot.v2` 升到 `cognitive-os.snapshot.v3`；P2 foundation 从 v3 升到 `cognitive-os.snapshot.v4`。
 
-P1 status: implemented. `cognitive-os.snapshot.v3` now requires the channel suite arrays below for sections, threads, discussions, and pinned items. Later-phase arrays remain design targets and are not P1 implementation claims.
+P1 status: implemented. `cognitive-os.snapshot.v3` requires the channel suite arrays for sections, threads, discussions, and pinned items.
+
+P2 foundation status: implemented. `cognitive-os.snapshot.v4` additionally requires Canvas/List work artifact arrays for opportunity discovery and Idea validation templates. Workflow commands, huddles, DM rooms, and external rooms remain later-phase design targets.
 
 新增字段：
 
@@ -297,11 +299,11 @@ channelSections: ChannelSection[];
 channelThreads: ChannelThread[];
 channelDiscussions: ChannelDiscussion[];
 channelPinnedItems: ChannelPinnedItem[];
-// P2-P5 follow-on fields, not implemented in P1:
 channelCanvases: ChannelCanvas[];
 channelCanvasBlocks: ChannelCanvasBlock[];
 channelLists: ChannelList[];
 channelListItems: ChannelListItem[];
+// P3-P5 follow-on fields:
 channelWorkflowDefinitions: ChannelWorkflowDefinition[];
 channelCommandInvocations: ChannelCommandInvocation[];
 channelHuddleSessions: ChannelHuddleSession[];
@@ -326,17 +328,17 @@ channel_sections
 channel_threads
 channel_discussions
 channel_pinned_items
-```
-
-P1 status: implemented for the four tables above through snapshot projection, resource catalog rows, backend resource repository mappings, and backend hydration.
-
-P2-P5 planned tables:
-
-```text
 channel_canvases
 channel_canvas_blocks
 channel_lists
 channel_list_items
+```
+
+P1/P2 foundation status: implemented for the eight tables above through snapshot projection, resource catalog rows, backend resource repository mappings, backend hydration, and channel-scoped enterprise RBAC.
+
+P3-P5 planned tables:
+
+```text
 channel_workflow_definitions
 channel_command_invocations
 channel_huddle_sessions
@@ -353,10 +355,10 @@ external_channel_orgs
 | `channel_threads` | `channel.read` | `thread.create` / `channel.write` |
 | `channel_discussions` | `channel.read` | `channel.write` in P1; later `discussion.create` / `discussion.manage` |
 | `channel_pinned_items` | `channel.read` | `channel.write` 或 `channel.manage` |
-| `channel_canvases` | `canvas.read` | `canvas.write` |
-| `channel_canvas_blocks` | `canvas.read` | `canvas.write` |
-| `channel_lists` | `list.read` | `list.manage` |
-| `channel_list_items` | `list.read` | `list.write` |
+| `channel_canvases` | `channel.read` | `channel.manage` |
+| `channel_canvas_blocks` | `channel.read` | `channel.write` |
+| `channel_lists` | `channel.read` | `channel.manage` |
+| `channel_list_items` | `channel.read` | `channel.write` |
 | `channel_workflow_definitions` | `channel.read` | `workflow.manage` |
 | `channel_command_invocations` | `audit.read` 或 source-context read | `workflow.run` |
 | `channel_huddle_sessions` | `channel.read` | `huddle.start` |
@@ -570,6 +572,8 @@ Status: implemented for sections, attention rail, thread/discussion/pin domain s
 ### P2 Work Artifacts
 
 目标：Canvas 和 Lists 成为频道内长期上下文和结构化工作表面。
+
+Status: foundation implemented. Current code includes `ChannelCanvas`/`ChannelCanvasBlock`/`ChannelList`/`ChannelListItem` types, snapshot v4 compatibility, Opportunity Discovery and Idea Validation template materialization, normalized resource projection/hydration/repository mappings, and channel-scoped RBAC. Dedicated Canvas/List UI panels, rich text collaboration, message-to-list actions, and command endpoints remain follow-on slices.
 
 产出：
 

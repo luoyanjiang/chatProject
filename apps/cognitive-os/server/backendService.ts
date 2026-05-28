@@ -3920,6 +3920,26 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
+  if (tableName === 'channel_canvases' || tableName === 'channel_lists') {
+    return {
+      action: 'channel.manage',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
+  if (tableName === 'channel_canvas_blocks' || tableName === 'channel_list_items') {
+    return {
+      action: 'channel.write',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    };
+  }
+
   if (tableName === 'channel_discussions') {
     const parentChannelId =
       typeof record.parentChannelId === 'string'
@@ -4261,6 +4281,10 @@ const enterpriseResourceReadTarget = (
     tableName === 'channel_threads' ||
     tableName === 'channel_discussions' ||
     tableName === 'channel_pinned_items' ||
+    tableName === 'channel_canvases' ||
+    tableName === 'channel_canvas_blocks' ||
+    tableName === 'channel_lists' ||
+    tableName === 'channel_list_items' ||
     tableName === 'channel_members' ||
     tableName === 'channel_messages' ||
     tableName === 'channel_knowledge_packets' ||
@@ -4638,7 +4662,12 @@ const enterpriseResourceReadTargetsForRow = async (
   }
 
   if (
-    (tableName === 'channel_threads' || tableName === 'channel_pinned_items') &&
+    (tableName === 'channel_threads' ||
+      tableName === 'channel_pinned_items' ||
+      tableName === 'channel_canvases' ||
+      tableName === 'channel_canvas_blocks' ||
+      tableName === 'channel_lists' ||
+      tableName === 'channel_list_items') &&
     typeof row.channelId === 'string'
   ) {
     return [{
@@ -4842,6 +4871,10 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_threads' ||
   tableName === 'channel_discussions' ||
   tableName === 'channel_pinned_items' ||
+  tableName === 'channel_canvases' ||
+  tableName === 'channel_canvas_blocks' ||
+  tableName === 'channel_lists' ||
+  tableName === 'channel_list_items' ||
   tableName === 'channel_members' ||
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||

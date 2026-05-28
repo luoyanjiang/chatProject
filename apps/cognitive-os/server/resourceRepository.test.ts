@@ -8,6 +8,7 @@ import {
   buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
 } from '../src/domain/selectors';
+import { materializeChannelWorkArtifactsForTemplate } from '../src/domain/channelWorkArtifacts';
 import { MemoryWorkspaceStore } from './workspaceStore';
 import {
   SnapshotResourceRepository,
@@ -30,7 +31,16 @@ describe('resource repository', () => {
     expect(database.workspaceId).toBe('ws-resources');
     expect(database.tables.channels.order).toContain('channel-sales');
     expect(resourceTableNames).toEqual(
-      expect.arrayContaining(['channel_sections', 'channel_threads', 'channel_discussions', 'channel_pinned_items']),
+      expect.arrayContaining([
+        'channel_sections',
+        'channel_threads',
+        'channel_discussions',
+        'channel_pinned_items',
+        'channel_canvases',
+        'channel_canvas_blocks',
+        'channel_lists',
+        'channel_list_items',
+      ]),
     );
     expect(Object.keys(database.tables)).toEqual(expect.arrayContaining([...resourceTableNames]));
     expect(database.tables.ideas.order).toContain('idea-roi');
@@ -120,10 +130,48 @@ describe('resource repository', () => {
       collapsedByUserIds: [],
       order: 1,
     };
+    const workArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'user-admin',
+      channelId: 'channel-sales',
+      now: '2026-05-21T12:06:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const canvas = workArtifacts.canvases[0];
+    const canvasBlock = workArtifacts.canvasBlocks[0];
+    const channelList = workArtifacts.lists[0];
+    const channelListItem = {
+      id: 'list-item-channel-sales-experiment-1',
+      listId: channelList.id,
+      channelId: 'channel-sales',
+      title: '验证 ROI 指标',
+      fieldValues: {
+        hypothesis: '审批人会接受有量化 ROI 的预算申请。',
+        metric: '审批通过率',
+        owner: 'user-admin',
+        status: 'planned',
+      },
+      sourceRefs: ['idea:idea-roi'],
+      linkedSignalIds: [],
+      linkedIdeaIds: ['idea-roi'],
+      createdBy: 'user-admin',
+      createdAt: '2026-05-21T12:06:00.000Z',
+      updatedAt: '2026-05-21T12:06:00.000Z',
+      status: 'open' as const,
+      order: 1,
+    };
     const upsertedRoleBinding = await repository.upsert('ws-resources', 'role_bindings', roleBinding);
     const upsertedChannelSection = await repository.upsert('ws-resources', 'channel_sections', channelSection);
+    const upsertedCanvas = await repository.upsert('ws-resources', 'channel_canvases', canvas);
+    const upsertedCanvasBlock = await repository.upsert('ws-resources', 'channel_canvas_blocks', canvasBlock);
+    const upsertedChannelList = await repository.upsert('ws-resources', 'channel_lists', channelList);
+    const upsertedChannelListItem = await repository.upsert('ws-resources', 'channel_list_items', channelListItem);
     const roleBindings = await repository.list('ws-resources', 'role_bindings');
     const channelSections = await repository.list('ws-resources', 'channel_sections');
+    const canvases = await repository.list('ws-resources', 'channel_canvases');
+    const canvasBlocks = await repository.list('ws-resources', 'channel_canvas_blocks');
+    const channelLists = await repository.list('ws-resources', 'channel_lists');
+    const channelListItems = await repository.list('ws-resources', 'channel_list_items');
     const snapshotAfterRoleBinding = await store.getSnapshot('ws-resources');
 
     expect(updated).toMatchObject({
@@ -136,10 +184,22 @@ describe('resource repository', () => {
     expect(snapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
     expect(upsertedRoleBinding).toEqual(roleBinding);
     expect(upsertedChannelSection).toEqual(channelSection);
+    expect(upsertedCanvas).toEqual(canvas);
+    expect(upsertedCanvasBlock).toEqual(canvasBlock);
+    expect(upsertedChannelList).toEqual(channelList);
+    expect(upsertedChannelListItem).toEqual(channelListItem);
     expect(roleBindings).toEqual([roleBinding]);
     expect(channelSections).toEqual([channelSection]);
+    expect(canvases).toEqual([canvas]);
+    expect(canvasBlocks).toEqual([canvasBlock]);
+    expect(channelLists).toEqual([channelList]);
+    expect(channelListItems).toEqual([channelListItem]);
     expect(snapshotAfterRoleBinding.roleBindings).toEqual([roleBinding]);
     expect(snapshotAfterRoleBinding.channelSections).toEqual([channelSection]);
+    expect(snapshotAfterRoleBinding.channelCanvases).toEqual([canvas]);
+    expect(snapshotAfterRoleBinding.channelCanvasBlocks).toEqual([canvasBlock]);
+    expect(snapshotAfterRoleBinding.channelLists).toEqual([channelList]);
+    expect(snapshotAfterRoleBinding.channelListItems).toEqual([channelListItem]);
   });
 
   it('upserts connector runtime resources while keeping generated read models read-only', async () => {

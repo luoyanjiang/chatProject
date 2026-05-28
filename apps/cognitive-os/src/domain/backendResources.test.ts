@@ -19,6 +19,7 @@ import type { AgentRuntimeRun, ConnectorWorkerRun } from './types';
 import { buildChannelThread } from './channelThreads';
 import { buildChannelDiscussion } from './channelDiscussions';
 import { buildChannelPinnedItem } from './channelPins';
+import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
 import { createActionApprovalOutboxItem, runWorkflowOutboxWorkerBatch } from './workflowOutbox';
 
 describe('backend resource boundary', () => {
@@ -95,6 +96,13 @@ describe('backend resource boundary', () => {
       pinnedBy: 'user-sales',
       pinnedAt: '2026-05-21T08:11:00.000Z',
     });
+    const workArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'user-sales',
+      channelId: 'channel-sales',
+      now: '2026-05-21T08:12:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
     const connectorWorkerRun: ConnectorWorkerRun = {
       id: 'connector-worker-run-2026-05-21T08-06-00-000Z',
       blockedCount: 0,
@@ -129,6 +137,10 @@ describe('backend resource boundary', () => {
         channelThreads: [channelThread],
         channelDiscussions: [channelDiscussion],
         channelPinnedItems: [channelPinnedItem],
+        channelCanvases: workArtifacts.canvases,
+        channelCanvasBlocks: workArtifacts.canvasBlocks,
+        channelLists: workArtifacts.lists,
+        channelListItems: workArtifacts.listItems,
         agentRuntimeRuns: [agentRuntimeRun],
         connectorWorkerRuns: [connectorWorkerRun],
         backendWorkerCycles: [
@@ -215,6 +227,19 @@ describe('backend resource boundary', () => {
         }),
       ]),
     );
+    expect(resources.channel_canvases.rows['canvas-channel-sales-idea_validation']).toMatchObject({
+      channelId: 'channel-sales',
+      purpose: 'idea_validation',
+    });
+    expect(resources.channel_canvas_blocks.order).toEqual([
+      'canvas-block-canvas-channel-sales-idea_validation-1',
+      'canvas-block-canvas-channel-sales-idea_validation-2',
+    ]);
+    expect(resources.channel_lists.rows['list-channel-sales-experiment_tracker']).toMatchObject({
+      channelId: 'channel-sales',
+      kind: 'experiment_tracker',
+    });
+    expect(resources.channel_list_items.order).toEqual([]);
     expect(resources.ideas).toHaveLength(snapshot.ideas.length);
     expect(resources.projectInitiationPackages.map((item) => item.packageId)).toContain('pip-idea-roi');
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
@@ -294,6 +319,30 @@ describe('backend resource boundary', () => {
       parentKey: 'channels',
       collectionName: 'channel_threads',
       count: snapshot.channelThreads.length,
+    });
+    expect(byKey.get('channel_canvases')).toMatchObject({
+      aggregateRoot: 'ChannelCanvas',
+      parentKey: 'channels',
+      collectionName: 'channel_canvases',
+      count: snapshot.channelCanvases.length,
+    });
+    expect(byKey.get('channel_canvas_blocks')).toMatchObject({
+      aggregateRoot: 'ChannelCanvasBlock',
+      parentKey: 'channel_canvases',
+      collectionName: 'channel_canvas_blocks',
+      count: snapshot.channelCanvasBlocks.length,
+    });
+    expect(byKey.get('channel_lists')).toMatchObject({
+      aggregateRoot: 'ChannelList',
+      parentKey: 'channels',
+      collectionName: 'channel_lists',
+      count: snapshot.channelLists.length,
+    });
+    expect(byKey.get('channel_list_items')).toMatchObject({
+      aggregateRoot: 'ChannelListItem',
+      parentKey: 'channel_lists',
+      collectionName: 'channel_list_items',
+      count: snapshot.channelListItems.length,
     });
     expect(byKey.get('cognitive_diffs')).toMatchObject({
       aggregateRoot: 'CognitiveDiff',
@@ -459,6 +508,10 @@ describe('backend resource boundary', () => {
             'channel_threads',
             'channel_discussions',
             'channel_pinned_items',
+            'channel_canvases',
+            'channel_canvas_blocks',
+            'channel_lists',
+            'channel_list_items',
             'cognitive_diffs',
           ],
           endpoints: expect.arrayContaining([
@@ -467,6 +520,14 @@ describe('backend resource boundary', () => {
             'POST /api/workspaces/:workspaceId/channels/:channelId/threads',
             'POST /api/workspaces/:workspaceId/channels/:channelId/discussions',
             'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
+            'GET /api/workspaces/:workspaceId/resources/channel_canvases',
+            'PATCH /api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
+            'GET /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
+            'POST /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
+            'GET /api/workspaces/:workspaceId/resources/channel_lists',
+            'PATCH /api/workspaces/:workspaceId/resources/channel_lists/:listId',
+            'GET /api/workspaces/:workspaceId/resources/channel_list_items',
+            'POST /api/workspaces/:workspaceId/resources/channel_list_items',
             'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),

@@ -16,7 +16,11 @@ import type {
   ActionItem,
   AuditEvent,
   Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelList,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelPinnedItem,
@@ -49,6 +53,10 @@ export interface BackendResourceHydrationInput {
   channelThreads?: ChannelThread[];
   channelDiscussions?: ChannelDiscussion[];
   channelPinnedItems?: ChannelPinnedItem[];
+  channelCanvases?: ChannelCanvas[];
+  channelCanvasBlocks?: ChannelCanvasBlock[];
+  channelLists?: ChannelList[];
+  channelListItems?: ChannelListItem[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
   cognitiveDiffs?: CognitiveDiff[];
@@ -86,6 +94,10 @@ const resourceStartupTables = [
   'channel_threads',
   'channel_discussions',
   'channel_pinned_items',
+  'channel_canvases',
+  'channel_canvas_blocks',
+  'channel_lists',
+  'channel_list_items',
   'channel_members',
   'channel_messages',
   'cognitive_diffs',
@@ -166,6 +178,10 @@ export async function loadBackendResourceHydrationInput(
     channelThreads,
     channelDiscussions,
     channelPinnedItems,
+    channelCanvases,
+    channelCanvasBlocks,
+    channelLists,
+    channelListItems,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -192,6 +208,10 @@ export async function loadBackendResourceHydrationInput(
     ChannelThread[],
     ChannelDiscussion[],
     ChannelPinnedItem[],
+    ChannelCanvas[],
+    ChannelCanvasBlock[],
+    ChannelList[],
+    ChannelListItem[],
     ChannelMember[],
     ChannelMessage[],
     CognitiveDiff[],
@@ -221,6 +241,10 @@ export async function loadBackendResourceHydrationInput(
     channelThreads,
     channelDiscussions,
     channelPinnedItems,
+    channelCanvases,
+    channelCanvasBlocks,
+    channelLists,
+    channelListItems,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -261,6 +285,10 @@ export function hydrateSnapshotWithBackendResources(
     channelThreads: resources.channelThreads ?? snapshot.channelThreads,
     channelDiscussions: resources.channelDiscussions ?? snapshot.channelDiscussions,
     channelPinnedItems: resources.channelPinnedItems ?? snapshot.channelPinnedItems,
+    channelCanvases: resources.channelCanvases ?? snapshot.channelCanvases,
+    channelCanvasBlocks: resources.channelCanvasBlocks ?? snapshot.channelCanvasBlocks,
+    channelLists: resources.channelLists ?? snapshot.channelLists,
+    channelListItems: resources.channelListItems ?? snapshot.channelListItems,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,

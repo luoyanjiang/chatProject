@@ -4,6 +4,7 @@ import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
 } from './backendResourceHydration';
+import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
 import {
   buildProductionPipeline,
   buildProjectHandoffPayload,
@@ -77,6 +78,13 @@ describe('backend resource hydration', () => {
         pinnedAt: '2026-05-21T12:04:00.000Z',
       },
     ];
+    const nextWorkArtifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'user-sales',
+      channelId: 'channel-sales',
+      now: '2026-05-21T12:04:30.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
     const nextChannels = snapshot.channels.map((channel) =>
       channel.id === 'channel-sales'
         ? {
@@ -149,6 +157,10 @@ describe('backend resource hydration', () => {
       channelThreads: nextChannelThreads,
       channelDiscussions: nextChannelDiscussions,
       channelPinnedItems: nextChannelPinnedItems,
+      channelCanvases: nextWorkArtifacts.canvases,
+      channelCanvasBlocks: nextWorkArtifacts.canvasBlocks,
+      channelLists: nextWorkArtifacts.lists,
+      channelListItems: nextWorkArtifacts.listItems,
       ideas: snapshot.ideas.slice(0, 1),
       knowledgeCandidates: snapshot.knowledgeCandidates.slice(0, 1),
       workerOperations: {
@@ -197,6 +209,10 @@ describe('backend resource hydration', () => {
     expect(hydrated.channelThreads).toEqual(nextChannelThreads);
     expect(hydrated.channelDiscussions).toEqual(nextChannelDiscussions);
     expect(hydrated.channelPinnedItems).toEqual(nextChannelPinnedItems);
+    expect(hydrated.channelCanvases).toEqual(nextWorkArtifacts.canvases);
+    expect(hydrated.channelCanvasBlocks).toEqual(nextWorkArtifacts.canvasBlocks);
+    expect(hydrated.channelLists).toEqual(nextWorkArtifacts.lists);
+    expect(hydrated.channelListItems).toEqual(nextWorkArtifacts.listItems);
     expect(hydrated.channelMessages).toEqual(nextMessages);
     expect(hydrated.channelMembers).toHaveLength(2);
     expect(hydrated.actions).toHaveLength(1);
@@ -302,6 +318,10 @@ describe('backend resource hydration', () => {
           channel_threads: snapshot.channelThreads,
           channel_discussions: snapshot.channelDiscussions,
           channel_pinned_items: snapshot.channelPinnedItems,
+          channel_canvases: snapshot.channelCanvases,
+          channel_canvas_blocks: snapshot.channelCanvasBlocks,
+          channel_lists: snapshot.channelLists,
+          channel_list_items: snapshot.channelListItems,
           channel_members: snapshot.channelMembers,
           channel_messages: snapshot.channelMessages,
           channels: snapshot.channels,
@@ -383,6 +403,10 @@ describe('backend resource hydration', () => {
     expect(resources.channelThreads).toEqual(snapshot.channelThreads);
     expect(resources.channelDiscussions).toEqual(snapshot.channelDiscussions);
     expect(resources.channelPinnedItems).toEqual(snapshot.channelPinnedItems);
+    expect(resources.channelCanvases).toEqual(snapshot.channelCanvases);
+    expect(resources.channelCanvasBlocks).toEqual(snapshot.channelCanvasBlocks);
+    expect(resources.channelLists).toEqual(snapshot.channelLists);
+    expect(resources.channelListItems).toEqual(snapshot.channelListItems);
     expect(resources.channelMembers).toEqual(snapshot.channelMembers);
     expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.actions).toEqual(snapshot.actions);
@@ -408,6 +432,10 @@ describe('backend resource hydration', () => {
       'channel_threads',
       'channel_discussions',
       'channel_pinned_items',
+      'channel_canvases',
+      'channel_canvas_blocks',
+      'channel_lists',
+      'channel_list_items',
       'channel_members',
       'channel_messages',
       'cognitive_diffs',

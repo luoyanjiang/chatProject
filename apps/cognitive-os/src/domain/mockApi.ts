@@ -37,7 +37,11 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelList,
+  ChannelListItem,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
@@ -70,7 +74,7 @@ import type {
   WorkOrderLearningEntry,
 } from './types';
 
-export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v3';
+export const COGNITIVE_OS_SNAPSHOT_VERSION = 'cognitive-os.snapshot.v4';
 export const COGNITIVE_OS_STORAGE_KEY = 'cognitive-os:workspace-snapshot:v1';
 
 export type CognitiveOsWorkspaceView =
@@ -105,6 +109,10 @@ export interface CognitiveOsSnapshot {
   channelThreads: ChannelThread[];
   channelDiscussions: ChannelDiscussion[];
   channelPinnedItems: ChannelPinnedItem[];
+  channelCanvases: ChannelCanvas[];
+  channelCanvasBlocks: ChannelCanvasBlock[];
+  channelLists: ChannelList[];
+  channelListItems: ChannelListItem[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -398,6 +406,10 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelThreads: [],
     channelDiscussions: [],
     channelPinnedItems: [],
+    channelCanvases: [],
+    channelCanvasBlocks: [],
+    channelLists: [],
+    channelListItems: [],
     channelMembers,
     channelMessages,
     topics,
@@ -455,6 +467,10 @@ export function normalizeCognitiveOsSnapshot(
     channelThreads: arrayOr<ChannelThread>(input.channelThreads, base.channelThreads),
     channelDiscussions: arrayOr<ChannelDiscussion>(input.channelDiscussions, base.channelDiscussions),
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
+    channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, base.channelCanvases),
+    channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, base.channelCanvasBlocks),
+    channelLists: arrayOr<ChannelList>(input.channelLists, base.channelLists),
+    channelListItems: arrayOr<ChannelListItem>(input.channelListItems, base.channelListItems),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),

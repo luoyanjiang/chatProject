@@ -19,6 +19,10 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 频道线程 | `ChannelThread` | 从消息派生的回复分支、关注和未读上下文 | 绑定频道和根消息；可连接讨论、Signal、Idea |
 | 频道讨论 | `ChannelDiscussion` | 从消息、线程或业务来源创建的聚焦讨论空间 | 绑定频道；保留来源 refs、参与者、敏感级别和结论对象 |
 | 频道置顶项 | `ChannelPinnedItem` | 频道内消息、线程、讨论、决策和生命周期对象的快捷入口 | 绑定频道；按 `sourceRef` 去重并进入审计 |
+| 频道 Canvas | `ChannelCanvas` | 机会发现、Idea 验证、立项准备和复盘的长期结构化上下文 | 绑定频道；由模板物化，权限继承频道 |
+| Canvas 内容块 | `ChannelCanvasBlock` | 证据、假设、决策、实验和立项引用等轻量内容块 | 绑定 Canvas 和频道；保留来源 refs 与生命周期对象链接 |
+| 频道 List | `ChannelList` | 信号、实验、决策和风险等 pre-handoff 工作表 | 绑定频道；字段 schema 随模板生成 |
+| List 条目 | `ChannelListItem` | 结构化工作项、实验或决策记录 | 绑定 List 和频道；后续可转 ActionItem、立项任务或证据 |
 | 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
 | 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
 | 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束；通过 `origin` 追溯到 Idea、验证实验、Daily Diff 或复盘来源 |
@@ -42,7 +46,7 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 
 ```ts
 interface CognitiveOsSnapshot {
-  schemaVersion: 'cognitive-os.snapshot.v3';
+  schemaVersion: 'cognitive-os.snapshot.v4';
   persistedAt: string;
   uiState: CognitiveOsUiState;
   channels: Channel[];
@@ -52,6 +56,10 @@ interface CognitiveOsSnapshot {
   channelThreads: ChannelThread[];
   channelDiscussions: ChannelDiscussion[];
   channelPinnedItems: ChannelPinnedItem[];
+  channelCanvases: ChannelCanvas[];
+  channelCanvasBlocks: ChannelCanvasBlock[];
+  channelLists: ChannelList[];
+  channelListItems: ChannelListItem[];
   topics: Topic[];
   cognitiveDiffs: CognitiveDiff[];
   actions: ActionItem[];
@@ -78,7 +86,7 @@ interface CognitiveOsSnapshot {
 
 本地运行时使用 `localStorage`，key 为 `cognitive-os:workspace-snapshot:v1`。在非浏览器环境或测试环境中使用内存 storage。
 
-P1 已将 snapshot 升级到 `cognitive-os.snapshot.v3`，并把 `channelSections`、`channelThreads`、`channelDiscussions`、`channelPinnedItems` 作为必备数组。旧 snapshot 通过 `normalizeCognitiveOsSnapshot()` 水合时会补齐这些数组和频道默认治理字段，再投影到 normalized resources：`channel_sections`、`channel_threads`、`channel_discussions`、`channel_pinned_items`。DM、Canvas、Lists、Workflow Commands、External Rooms、Search、AI Answer 和 Huddle artifacts 仍属于后续阶段，不在 P1 数据面内实现。
+P1 已将频道分组、线程、讨论和置顶项落到 snapshot 与 normalized resources；P2 foundation 已将 snapshot 升级到 `cognitive-os.snapshot.v4`，并把 `channelCanvases`、`channelCanvasBlocks`、`channelLists`、`channelListItems` 加入必备数组。旧 snapshot 通过 `normalizeCognitiveOsSnapshot()` 水合时会补齐这些数组和频道默认治理字段，再投影到 normalized resources：`channel_sections`、`channel_threads`、`channel_discussions`、`channel_pinned_items`、`channel_canvases`、`channel_canvas_blocks`、`channel_lists`、`channel_list_items`。DM、Workflow Commands、External Rooms、Search、AI Answer 和 Huddle artifacts 仍属于后续阶段。
 
 `ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和知识平台回链。
 
@@ -124,6 +132,7 @@ P1 已将 snapshot 升级到 `cognitive-os.snapshot.v3`，并把 `channelSection
 
 - 规范化资源写入：`resources/:tableName/:resourceId` 支持对原生可变集合做 `PATCH`/`PUT`/`POST`，并拒绝直接写入由领域读模型生成的集合。
 - 频道协作 P1：线程、讨论和置顶项通过专用 command endpoint 写入，落到 `channel_threads`、`channel_discussions`、`channel_pinned_items`，同时保留 `AuditEvent` 和 resource mutation receipt；频道分组通过 `channel_sections` 进入 normalized resource catalog。
+- 频道工作产物 P2 foundation：`opportunity_discovery` 与 `idea_validation` 模板可以物化 Canvas/List 默认结构；`channel_canvases`、`channel_canvas_blocks`、`channel_lists`、`channel_list_items` 已进入 snapshot v4、resource catalog、启动 hydration、store-backed repository 和企业 RBAC 行级过滤。富文本协同、专用 Canvas/List command endpoint 和 UI 面板仍是后续增量。
 - 频道邀请生命周期：邀请、接受、拒绝都由后端命令写入 `ChannelMember`、`ChannelMessage` 和 `AuditEvent`，前端后续应调用该边界而不是本地直接改 snapshot。
 - Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
 - Research Playbook 快照：`IdeaResearchDossier.researchPlaybook` 保存当次推荐的研究路径、技能快照、评估标准和来源引用。它借鉴外部 `scientific-agent-skills` 的方法结构，但作为内部元数据保存，不直接执行外部 skill。
