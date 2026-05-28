@@ -265,6 +265,10 @@ import {
   promoteLearningReviewAction,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
+import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './domain/channelAttention';
+import { buildChannelDiscussion } from './domain/channelDiscussions';
+import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
+import { buildChannelThread } from './domain/channelThreads';
 import {
   applyActionDecision,
   applyApprovedActionIdeaPromotion,
@@ -1378,7 +1382,20 @@ function App() {
     topicRows,
     cognitiveDiffRows,
     actions,
+    channelThreads,
+    channelDiscussions,
+    channelPinnedItems,
   );
+  const channelActor =
+    channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+  const channelAttentionRail = buildChannelAttentionRail({
+    actions,
+    actorId: channelActor?.id ?? '',
+    channels: channelRows,
+    discussions: channelDiscussions,
+    preferences: userChannelPreferences,
+    threads: channelThreads,
+  });
   const channelSummary = buildChannelSummarySnapshot(channelWorkspace, ideaRows, knowledgeCandidates);
   const generatedChannelKnowledgePacket = buildChannelKnowledgePacket(
     channelWorkspace,
@@ -2128,6 +2145,123 @@ function App() {
       },
       { openPanel: false },
     );
+  };
+
+  const handleCreateChannelThread = (message: ChannelMessage) => {
+    if (!channelActor) {
+      return;
+    }
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsCommandApi
+        .createChannelThread(selectedChannel.id, {
+          actorId: channelActor.id,
+          rootMessageId: message.id,
+        })
+        .then((response) => {
+          setChannelThreads((current) =>
+            current.some((thread) => thread.id === response.thread.id)
+              ? current.map((thread) => (thread.id === response.thread.id ? response.thread : thread))
+              : [...current, response.thread],
+          );
+          addAuditEvent(response.auditEvent, { openPanel: false });
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const thread = buildChannelThread({
+      actorId: channelActor.id,
+      now: new Date().toISOString(),
+      rootMessage: message,
+    });
+    setChannelThreads((current) =>
+      current.some((item) => item.id === thread.id)
+        ? current.map((item) => (item.id === thread.id ? thread : item))
+        : [...current, thread],
+    );
+  };
+
+  const handleCreateChannelDiscussion = (message: ChannelMessage) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const title = message.content.slice(0, 48);
+    const sourceRefs = [`message:${message.id}`];
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsCommandApi
+        .createChannelDiscussion(selectedChannel.id, {
+          actorId: channelActor.id,
+          participantIds: [message.authorId],
+          sourceRefs,
+          title,
+          topic: title,
+        })
+        .then((response) => {
+          setChannelDiscussions((current) =>
+            current.some((discussion) => discussion.id === response.discussion.id)
+              ? current.map((discussion) =>
+                  discussion.id === response.discussion.id ? response.discussion : discussion,
+                )
+              : [...current, response.discussion],
+          );
+          addAuditEvent(response.auditEvent, { openPanel: false });
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const discussion = buildChannelDiscussion({
+      actorId: channelActor.id,
+      channelId: message.channelId,
+      now: new Date().toISOString(),
+      participantIds: [message.authorId],
+      sourceRefs,
+      title,
+      topic: title,
+    });
+    setChannelDiscussions((current) =>
+      current.some((item) => item.id === discussion.id)
+        ? current.map((item) => (item.id === discussion.id ? discussion : item))
+        : [...current, discussion],
+    );
+  };
+
+  const handlePinChannelMessage = (message: ChannelMessage) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const label = message.content;
+    const sourceRef = `message:${message.id}`;
+
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      void cognitiveOsCommandApi
+        .pinChannelItem(selectedChannel.id, {
+          actorId: channelActor.id,
+          kind: 'message',
+          label,
+          sourceRef,
+        })
+        .then((response) => {
+          setChannelPinnedItems((current) => upsertChannelPinnedItem(current, response.pinnedItem));
+          addAuditEvent(response.auditEvent, { openPanel: false });
+        })
+        .catch(() => undefined);
+      return;
+    }
+
+    const pinnedItem = buildChannelPinnedItem({
+      channelId: message.channelId,
+      kind: 'message',
+      label,
+      pinnedAt: new Date().toISOString(),
+      pinnedBy: channelActor.id,
+      sourceRef,
+    });
+    setChannelPinnedItems((current) => upsertChannelPinnedItem(current, pinnedItem));
   };
 
   const handleIdeaDiscussionMessageSend = (content: string) => {
@@ -4786,6 +4920,7 @@ function App() {
               channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
             }
             learningReview={learningLoopReview}
+            attentionItems={channelAttentionRail}
             signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
             key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
@@ -4793,10 +4928,13 @@ function App() {
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
             onCreateDailyDiff={handleCreateChannelDailyDiff}
+            onCreateDiscussion={handleCreateChannelDiscussion}
             onCreateExternalSource={handleCreateChannelExternalSource}
+            onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
             onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
+            onPinMessage={handlePinChannelMessage}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
             onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
             onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
@@ -5428,16 +5566,20 @@ function ChannelsView({
   knowledgeCandidates,
   knowledgePacket,
   learningReview,
+  attentionItems,
   signalLinkedChannelMessageIds,
   setActiveSmartLink,
   summary,
   workspace,
   onAddAiRole,
   onCreateDailyDiff,
+  onCreateDiscussion,
   onCreateExternalSource,
+  onCreateThread,
   onDecideInvitation,
   onInviteMember,
   onMarkMessageAsSignal,
+  onPinMessage,
   onQueueExternalScanJob,
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
@@ -5462,19 +5604,23 @@ function ChannelsView({
   knowledgeCandidates: KnowledgeCandidate[];
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
+  attentionItems: ChannelAttentionRailItem[];
   signalLinkedChannelMessageIds: Set<string>;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateDailyDiff: () => void;
+  onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExternalSource: () => void;
+  onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
     memberId: string,
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onMarkMessageAsSignal: (message: ChannelMessage) => void;
+  onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
@@ -5867,6 +6013,15 @@ function ChannelsView({
           </div>
         </div>
 
+        <section className="channel-attention-rail" aria-label="频道关注事项">
+          {attentionItems.map((item) => (
+            <button className="attention-rail-item" key={item.key} type="button">
+              <span>{item.label}</span>
+              <strong>{item.count}</strong>
+            </button>
+          ))}
+        </section>
+
         <div className="message-stream im-stream">
           {workspace.messages.map((message) => {
             const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
@@ -5876,13 +6031,38 @@ function ChannelsView({
                 isSignalMarked={isSignalLinked}
                 message={message}
                 key={message.id}
+                onCreateDiscussion={() => onCreateDiscussion(message)}
+                onCreateThread={() => onCreateThread(message)}
                 onMarkSignal={() => onMarkMessageAsSignal(message)}
                 onOpenSummary={() => setActiveSmartLink('summary')}
+                onPin={() => onPinMessage(message)}
                 onReply={() => setReplyToMessageId(message.id)}
               />
             );
           })}
         </div>
+
+        <section className="channel-discussion-panel" aria-label="频道讨论">
+          <div className="channel-panel-heading">
+            <MessageSquareText size={16} aria-hidden="true" />
+            <h3>频道讨论</h3>
+          </div>
+          {workspace.discussions.length === 0 ? (
+            <p className="empty-note">暂无由消息沉淀出的讨论。</p>
+          ) : (
+            <div className="channel-discussion-list">
+              {workspace.discussions.map((discussion) => (
+                <article className="channel-discussion-item" key={discussion.id}>
+                  <div>
+                    <h4>{discussion.title}</h4>
+                    <p>{discussion.topic}</p>
+                  </div>
+                  <Badge tone={discussion.status === 'open' ? 'accent' : 'neutral'}>{discussion.status}</Badge>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
 
         <form
           className="composer"
@@ -6224,6 +6404,26 @@ function ChannelsView({
               );
             })}
           </div>
+        </section>
+
+        <section className="channel-card channel-pinned-card" aria-label="频道置顶">
+          <div className="channel-card-header">
+            <Pin size={17} aria-hidden="true" />
+            <h3>置顶</h3>
+            <span>{workspace.pinnedItems.length}</span>
+          </div>
+          {workspace.pinnedItems.length === 0 ? (
+            <p className="empty-note">暂无置顶消息。</p>
+          ) : (
+            <div className="channel-pinned-list">
+              {workspace.pinnedItems.map((item) => (
+                <article className="channel-pinned-item" key={item.id}>
+                  <strong>{item.label}</strong>
+                  <span>{item.kind}</span>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="channel-card">
@@ -12492,20 +12692,27 @@ function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquare
 function ChannelMessageBubble({
   isSignalMarked = false,
   message,
+  onCreateDiscussion,
+  onCreateThread,
   onMarkSignal,
   onOpenSummary,
+  onPin,
   onReply,
 }: {
   isSignalMarked?: boolean;
   message: ChannelMessage;
+  onCreateDiscussion?: () => void;
+  onCreateThread?: () => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
+  onPin?: () => void;
   onReply?: () => void;
 }) {
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
-  const hasActions = canOpenSummary || Boolean(onMarkSignal) || Boolean(onReply);
+  const hasActions =
+    canOpenSummary || Boolean(onCreateDiscussion) || Boolean(onCreateThread) || Boolean(onMarkSignal) || Boolean(onPin) || Boolean(onReply);
 
   return (
     <article
@@ -12550,6 +12757,21 @@ function ChannelMessageBubble({
             {onReply && (
               <button className="ghost-action" onClick={onReply} type="button">
                 引用
+              </button>
+            )}
+            {onCreateThread && (
+              <button className="message-suite-action" onClick={onCreateThread} type="button">
+                创建线程
+              </button>
+            )}
+            {onCreateDiscussion && (
+              <button className="message-suite-action" onClick={onCreateDiscussion} type="button">
+                创建讨论
+              </button>
+            )}
+            {onPin && (
+              <button className="message-suite-action" onClick={onPin} type="button">
+                置顶
               </button>
             )}
             {onMarkSignal && (
