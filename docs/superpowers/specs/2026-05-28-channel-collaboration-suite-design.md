@@ -4,6 +4,10 @@ Date: 2026-05-28
 Status: proposed design
 Scope: Scheme C, full collaboration-suite channel upgrade
 
+Technical architecture: [Channel Collaboration Suite 技术选型与架构方案](./2026-05-28-channel-collaboration-suite-technical-architecture.md)
+
+Implementation plan: [Channel Collaboration Suite Implementation Plan](../plans/2026-05-28-channel-collaboration-suite-implementation.md)
+
 ## 1. Design Intent
 
 Cognitive OS should upgrade from "channel-first opportunity workspace" to a fuller collaboration suite while preserving its core identity: turning daily organizational conversation into governed signals, ideas, feasibility work, project handoff, and post-launch learning.
