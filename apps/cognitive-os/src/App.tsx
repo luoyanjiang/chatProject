@@ -17,6 +17,7 @@ import {
   Lightbulb,
   ListChecks,
   MessageSquareText,
+  MoreVertical,
   Network,
   PackageCheck,
   Pin,
@@ -378,6 +379,10 @@ import type {
   WorkOrderLearningEntry,
   WorkOrderLearningSummary,
 } from './domain/types';
+
+type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> & {
+  fieldValues?: ChannelListItem['fieldValues'];
+};
 
 type ViewKey = WorkspaceViewKey;
 type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
@@ -2343,6 +2348,66 @@ function App() {
     }
 
     setActiveChannelTab('lists');
+  };
+
+  const handleCreateChannelListItem = (listId: string) => {
+    const list = channelWorkspace.lists.find((candidate) => candidate.id === listId);
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    if (!list || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const itemId = `list-item-${list.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const fieldValues = Object.fromEntries(
+      list.fields.map((field) => {
+        if (field.id === 'owner') {
+          return [field.id, actor.id];
+        }
+        if (field.id === 'status') {
+          return [field.id, field.options?.[0] ?? 'planned'];
+        }
+        return [field.id, field.required ? '无标题项目' : null];
+      }),
+    ) as ChannelListItem['fieldValues'];
+    const item: ChannelListItem = {
+      id: itemId,
+      channelId: list.channelId,
+      createdAt: now,
+      createdBy: actor.id,
+      fieldValues,
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      listId: list.id,
+      order: Math.max(0, ...channelListItems.filter((candidate) => candidate.listId === list.id).map((candidate) => candidate.order)) + 1,
+      sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, 'manual:list-inline-add'],
+      status: 'open',
+      title: '无标题项目',
+      updatedAt: now,
+    };
+
+    setChannelListItems((current) => [...current, item]);
+    setActiveChannelTab('lists');
+
+    return item.id;
+  };
+
+  const handleUpdateChannelListItem = (itemId: string, patch: ChannelListItemPatch) => {
+    setChannelListItems((current) =>
+      current.map((item) => {
+        if (item.id !== itemId) {
+          return item;
+        }
+
+        return {
+          ...item,
+          ...('status' in patch && patch.status ? { status: patch.status } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    );
   };
 
   const handlePinChannelMessage = (message: ChannelMessage) => {
@@ -5055,6 +5120,7 @@ function App() {
             onCreateDiscussion={handleCreateChannelDiscussion}
             onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
             onCreateExternalSource={handleCreateChannelExternalSource}
+            onCreateListItem={handleCreateChannelListItem}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
@@ -5069,6 +5135,7 @@ function App() {
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
             onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
+            onUpdateListItem={handleUpdateChannelListItem}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
           />
@@ -5772,6 +5839,7 @@ function ChannelsView({
   onCreateDiscussion,
   onCreateExperimentListItem,
   onCreateExternalSource,
+  onCreateListItem,
   onCreateThread,
   onDecideInvitation,
   onInviteMember,
@@ -5786,6 +5854,7 @@ function ChannelsView({
   onReviewKnowledgePacket,
   onRecordIdeaCandidateFeedback,
   onSendMessage,
+  onUpdateListItem,
   onUpdateMemberRole,
   showTabbar = true,
 }: {
@@ -5812,6 +5881,7 @@ function ChannelsView({
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage) => void;
   onCreateExternalSource: () => void;
+  onCreateListItem: (listId: string) => string | undefined;
   onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
     memberId: string,
@@ -5833,6 +5903,7 @@ function ChannelsView({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
   ) => ChannelSmartLinkKey | undefined;
+  onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
   onUpdateMemberRole: (
     memberId: string,
     role: string,
@@ -6240,7 +6311,11 @@ function ChannelsView({
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface workspace={workspace} />
         ) : activeTab === 'lists' ? (
-          <ChannelListsSurface workspace={workspace} />
+          <ChannelListsSurface
+            workspace={workspace}
+            onCreateItem={onCreateListItem}
+            onUpdateItem={onUpdateListItem}
+          />
         ) : (
           <>
             <div className="message-stream im-stream">
@@ -6718,6 +6793,14 @@ const channelListStageLabel: Record<ChannelList['kind'], string> = {
   signal_tracker: '每日洞察',
 };
 
+const channelListPrimaryFieldIdByKind: Record<ChannelList['kind'], string> = {
+  custom: 'name',
+  decision_tracker: 'decision',
+  experiment_tracker: 'hypothesis',
+  risk_tracker: 'risk',
+  signal_tracker: 'source',
+};
+
 function ChannelCanvasSurface({ workspace }: { workspace: ChannelWorkspace }) {
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
@@ -6786,23 +6869,12 @@ function ChannelCanvasSurface({ workspace }: { workspace: ChannelWorkspace }) {
   );
 }
 
-function formatChannelListFieldValue(value: ChannelListItem['fieldValues'][string] | undefined) {
-  if (value === undefined || value === null || value === '') {
-    return '未填写';
+function formatChannelListEditableValue(value: ChannelListItem['fieldValues'][string] | undefined) {
+  if (value === undefined || value === null) {
+    return '';
   }
 
   return String(value);
-}
-
-function findChannelListFieldValue(
-  list: ChannelList,
-  item: ChannelListItem,
-  fieldIds: string[],
-  fieldLabels: string[],
-) {
-  const field = list.fields.find((candidate) => fieldIds.includes(candidate.id) || fieldLabels.includes(candidate.label));
-
-  return formatChannelListFieldValue(field ? item.fieldValues[field.id] : undefined);
 }
 
 function getChannelListItemTone(status: ChannelListItem['status']) {
@@ -6816,174 +6888,309 @@ function getChannelListItemTone(status: ChannelListItem['status']) {
   return 'neutral';
 }
 
-function ChannelListsSurface({ workspace }: { workspace: ChannelWorkspace }) {
+function getChannelListItemLabel(item: ChannelListItem) {
+  return item.title.trim() || '无标题项目';
+}
+
+function getChannelListPrimaryField(list: ChannelList) {
+  return (
+    list.fields.find((field) => field.id === channelListPrimaryFieldIdByKind[list.kind]) ??
+    list.fields.find((field) => field.required) ??
+    list.fields[0]
+  );
+}
+
+function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
+  if (field.type === 'user') {
+    return '添加负责人';
+  }
+  if (field.type === 'date') {
+    return '添加日期';
+  }
+  if (field.type === 'number') {
+    return '0';
+  }
+
+  return `添加${field.label}`;
+}
+
+function ChannelListsSurface({
+  workspace,
+  onCreateItem,
+  onUpdateItem,
+}: {
+  workspace: ChannelWorkspace;
+  onCreateItem: (listId: string) => string | undefined;
+  onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
+}) {
+  const [activeListId, setActiveListId] = useState<string | null>(workspace.lists[0]?.id ?? null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
     const items = itemsByListId.get(item.listId) ?? [];
     items.push(item);
     itemsByListId.set(item.listId, items);
   }
-  const listRows = workspace.lists.flatMap((list) =>
-    [...(itemsByListId.get(list.id) ?? [])]
-      .sort((left, right) => left.order - right.order)
-      .map((item) => ({
-        item,
-        list,
-      })),
-  );
-  const selectedRow = listRows.find((row) => row.item.id === selectedItemId) ?? listRows[0];
+  const activeListItems = activeList ? [...(itemsByListId.get(activeList.id) ?? [])].sort((left, right) => left.order - right.order) : [];
+  const activeListRows = activeListItems.map((item) => ({
+    item,
+    list: activeList,
+  }));
+  const selectedRow = activeListRows.find((row) => row.item.id === selectedItemId) ?? activeListRows[0];
+  const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
+  const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
+  const tableColumnCount = editableFields.length + 3;
+  const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
+
+  const handleTitleChange = (item: ChannelListItem, value: string) => {
+    setSelectedItemId(item.id);
+    onUpdateItem(item.id, {
+      fieldValues: primaryField ? { [primaryField.id]: value } : undefined,
+      title: value,
+    });
+  };
+
+  const handleAddItem = () => {
+    if (!activeList) {
+      return;
+    }
+
+    const itemId = onCreateItem(activeList.id);
+    if (itemId) {
+      setSelectedItemId(itemId);
+    }
+  };
 
   return (
     <section className="channel-work-artifacts" aria-label="频道 Lists">
-      <div className="work-artifact-heading">
-        <div>
-          <span>Lists</span>
-          <h3>结构化工作表</h3>
-        </div>
-        <div className="channel-list-tool-actions">
-          <Badge tone={workspace.lists.length > 0 ? 'accent' : 'neutral'}>
-            {workspace.lists.length} 张表
-          </Badge>
-          <button className="secondary-action" disabled type="button">
-            <Plus aria-hidden="true" size={14} />
-            <span>添加项目</span>
-          </button>
-        </div>
-      </div>
       {workspace.lists.length === 0 ? (
         <p className="empty-note">当前频道还没有工作表。后续可从模板、消息或 workflow command 创建。</p>
       ) : (
-        <>
-          <div className="channel-list-viewbar" role="toolbar" aria-label="List 视图">
-            <button className="channel-list-view-button active" type="button" aria-pressed="true">
-              所有项目
-            </button>
-            <button className="channel-list-view-button" type="button" aria-pressed="false">
-              按状态
-            </button>
-            <button className="channel-list-view-button" type="button" aria-pressed="false">
-              按负责人
-            </button>
-          </div>
-
-          <div className="channel-list-grid">
-            {workspace.lists.map((list) => {
-              const items = itemsByListId.get(list.id) ?? [];
-
-              return (
-                <article className="channel-list-panel" key={list.id}>
-                  <div className="canvas-panel-header">
-                    <div>
-                      <span>{channelListKindLabel[list.kind]}</span>
-                      <h4>{list.title}</h4>
-                    </div>
-                    <Badge tone={list.status === 'active' ? 'positive' : 'neutral'}>{items.length} 记录</Badge>
-                  </div>
-                  <div className="list-field-row" aria-label={`${list.title}字段`}>
-                    {list.fields.map((field) => (
-                      <span key={field.id}>
-                        {field.label}
-                        <small>{field.required ? '必填' : field.type}</small>
-                      </span>
-                    ))}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          <div className="channel-list-table-layout">
-            <div className="channel-list-table-wrap">
-              <table className="channel-list-table" aria-label="Lists 记录表">
-                <thead>
-                  <tr>
-                    <th scope="col">名称</th>
-                    <th scope="col">类型</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">负责人</th>
-                    <th scope="col">截止日期</th>
-                    <th scope="col">关联阶段</th>
-                    <th scope="col">来源引用</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {listRows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7}>
-                        <p className="empty-note">暂无条目。字段 schema 已就绪，可由消息、实验或决策流写入。</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    listRows.map(({ item, list }) => {
-                      const owner = findChannelListFieldValue(list, item, ['owner', 'assignee'], ['负责人']);
-                      const dueDate = findChannelListFieldValue(list, item, ['dueDate', 'due_date', 'deadline'], ['截止日期']);
-                      const sourceRef = item.sourceRefs.find((ref) => ref.startsWith('message:')) ?? item.sourceRefs[0] ?? '无引用';
-                      const sourceSummary = sourceRef === '无引用' ? sourceRef : `${item.sourceRefs.length} 个引用`;
-
-                      return (
-                        <tr className={selectedRow?.item.id === item.id ? 'selected' : undefined} key={item.id}>
-                          <td>
-                            <button
-                              className="list-record-link"
-                              onClick={() => setSelectedItemId(item.id)}
-                              type="button"
-                              aria-label={`打开记录：${item.title}`}
-                            >
-                              {item.title}
-                            </button>
-                            <small>{list.title}</small>
-                          </td>
-                          <td>{channelListKindLabel[list.kind]}</td>
-                          <td>
-                            <Badge tone={getChannelListItemTone(item.status)}>{item.status}</Badge>
-                          </td>
-                          <td>{owner}</td>
-                          <td>{dueDate}</td>
-                          <td>{channelListStageLabel[list.kind]}</td>
-                          <td title={sourceRef}>{sourceSummary}</td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+        <div className="slack-list-page">
+          <div className="slack-list-setup-banner">
+            <div>
+              <strong>在此处添加项目任务</strong>
+              <p>这个列表将对加入此频道的所有人可见。像 Slack Lists 一样在表格里直接添加、编辑和完成条目。</p>
             </div>
-
-            {selectedRow ? (
-              <aside className="channel-list-record-detail" aria-label="List 记录详情">
-                <div className="canvas-panel-header">
-                  <div>
-                    <span>{selectedRow.list.title}</span>
-                    <h4>{selectedRow.item.title}</h4>
-                  </div>
-                  <Badge tone={getChannelListItemTone(selectedRow.item.status)}>{selectedRow.item.status}</Badge>
-                </div>
-                <dl className="list-record-fields">
-                  {selectedRow.list.fields.map((field) => (
-                    <div key={field.id}>
-                      <dt>{field.label}</dt>
-                      <dd>{formatChannelListFieldValue(selectedRow.item.fieldValues[field.id])}</dd>
-                    </div>
-                  ))}
-                  <div>
-                    <dt>关联阶段</dt>
-                    <dd>{channelListStageLabel[selectedRow.list.kind]}</dd>
-                  </div>
-                </dl>
-                <div className="artifact-ref-row" aria-label="记录来源引用">
-                  {selectedRow.item.sourceRefs.map((ref) => (
-                    <span key={ref}>{ref}</span>
-                  ))}
-                </div>
-              </aside>
-            ) : (
-              <aside className="channel-list-record-detail empty" aria-label="List 记录详情">
-                <p className="empty-note">选择一条记录查看字段、来源引用和阶段关联。</p>
-              </aside>
-            )}
+            <button className="ghost-action square" type="button" aria-label="列表更多操作">
+              <MoreVertical aria-hidden="true" size={16} />
+            </button>
           </div>
-        </>
+
+          {activeList && (
+            <>
+              <div className="slack-list-title-header">
+                <div>
+                  <span>{channelListKindLabel[activeList.kind]}</span>
+                  <h3>{activeList.title}</h3>
+                  <p>描述你的团队会如何使用这个列表</p>
+                </div>
+                <Badge tone="accent">
+                  {activeListItems.length} 项 · {activeListSourceCount} 来源
+                </Badge>
+              </div>
+
+              <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
+                {workspace.lists.map((list) => (
+                  <button
+                    aria-label={list.title}
+                    aria-selected={list.id === activeList.id}
+                    className={list.id === activeList.id ? 'active' : undefined}
+                    key={list.id}
+                    onClick={() => {
+                      setActiveListId(list.id);
+                      setSelectedItemId(null);
+                    }}
+                    role="tab"
+                    type="button"
+                  >
+                    {list.title}
+                    <span>{itemsByListId.get(list.id)?.length ?? 0}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">
+                <button className="slack-list-view-select" type="button">
+                  所有项目
+                  <ChevronDown aria-hidden="true" size={14} />
+                </button>
+                <button className="slack-list-icon-button" type="button" aria-label="搜索列表">
+                  <Search aria-hidden="true" size={16} />
+                </button>
+                <button className="slack-list-icon-button" type="button" aria-label="筛选列表">
+                  <Gauge aria-hidden="true" size={16} />
+                </button>
+              </div>
+
+              <div className="channel-list-table-layout">
+                <div className="channel-list-table-wrap slack-list-grid-table">
+                  <table className="channel-list-table slack-list-table" aria-label="Lists 记录表">
+                    <thead>
+                      <tr>
+                        <th scope="col">完成</th>
+                        <th scope="col">名称</th>
+                        {editableFields.map((field) => (
+                          <th key={field.id} scope="col">
+                            {field.label}
+                          </th>
+                        ))}
+                        <th scope="col">截止日期</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeListRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={tableColumnCount}>
+                            <p className="empty-note">暂无条目。在下方点击添加项目，直接开始录入。</p>
+                          </td>
+                        </tr>
+                      ) : (
+                        activeListRows.map(({ item }) => {
+                          const itemLabel = getChannelListItemLabel(item);
+
+                          return (
+                            <tr className={selectedRow?.item.id === item.id ? 'selected' : undefined} key={item.id}>
+                              <td className="slack-list-check-cell">
+                                <input
+                                  aria-label={`完成：${itemLabel}`}
+                                  checked={item.status === 'done'}
+                                  onChange={(event) => {
+                                    setSelectedItemId(item.id);
+                                    onUpdateItem(item.id, { status: event.target.checked ? 'done' : 'open' });
+                                  }}
+                                  type="checkbox"
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  aria-label={`编辑名称：${itemLabel}`}
+                                  className="slack-list-cell-input slack-list-name-input"
+                                  onChange={(event) => handleTitleChange(item, event.target.value)}
+                                  onFocus={() => setSelectedItemId(item.id)}
+                                  placeholder="无标题项目"
+                                  value={item.title}
+                                />
+                              </td>
+                              {editableFields.map((field) => {
+                                const value = formatChannelListEditableValue(item.fieldValues[field.id]);
+                                if (field.type === 'select' || field.type === 'status') {
+                                  return (
+                                    <td key={field.id}>
+                                      <select
+                                        aria-label={`编辑${field.label}：${itemLabel}`}
+                                        className="slack-list-cell-input"
+                                        onChange={(event) => {
+                                          setSelectedItemId(item.id);
+                                          onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
+                                        }}
+                                        onFocus={() => setSelectedItemId(item.id)}
+                                        value={value}
+                                      >
+                                        <option value="">选择</option>
+                                        {(field.options ?? []).map((option) => (
+                                          <option key={option} value={option}>
+                                            {option}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </td>
+                                  );
+                                }
+
+                                return (
+                                  <td key={field.id}>
+                                    <input
+                                      aria-label={`编辑${field.label}：${itemLabel}`}
+                                      className="slack-list-cell-input"
+                                      onChange={(event) => {
+                                        setSelectedItemId(item.id);
+                                        onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
+                                      }}
+                                      onFocus={() => setSelectedItemId(item.id)}
+                                      placeholder={getChannelListFieldPlaceholder(field)}
+                                      type={field.type === 'number' ? 'number' : 'text'}
+                                      value={value}
+                                    />
+                                  </td>
+                                );
+                              })}
+                              <td>
+                                <input
+                                  aria-label={`编辑截止日期：${itemLabel}`}
+                                  className="slack-list-cell-input"
+                                  onChange={(event) => {
+                                    setSelectedItemId(item.id);
+                                    onUpdateItem(item.id, { fieldValues: { dueDate: event.target.value } });
+                                  }}
+                                  onFocus={() => setSelectedItemId(item.id)}
+                                  placeholder="添加日期"
+                                  value={formatChannelListEditableValue(item.fieldValues.dueDate)}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td colSpan={tableColumnCount}>
+                          <button className="slack-list-add-row" onClick={handleAddItem} type="button">
+                            <Plus aria-hidden="true" size={15} />
+                            添加项目
+                          </button>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {selectedRow ? (
+                  <aside className="channel-list-record-detail slack-list-item-panel" aria-label="List 记录详情">
+                    <div className="slack-list-detail-heading">
+                      <span>{selectedRow.list.title}</span>
+                      <input
+                        aria-label="详情名称"
+                        className="slack-list-detail-title-input"
+                        onChange={(event) => handleTitleChange(selectedRow.item, event.target.value)}
+                        value={selectedRow.item.title}
+                      />
+                      <Badge tone={getChannelListItemTone(selectedRow.item.status)}>{selectedRow.item.status}</Badge>
+                    </div>
+                    <div className="slack-list-detail-fields">
+                      {selectedRow.list.fields.map((field) => (
+                        <label key={field.id}>
+                          <span>{field.label}</span>
+                          <input
+                            onChange={(event) =>
+                              onUpdateItem(selectedRow.item.id, { fieldValues: { [field.id]: event.target.value } })
+                            }
+                            value={formatChannelListEditableValue(selectedRow.item.fieldValues[field.id])}
+                          />
+                        </label>
+                      ))}
+                      <label>
+                        <span>关联阶段</span>
+                        <strong className="slack-list-readonly-value">{channelListStageLabel[selectedRow.list.kind]}</strong>
+                      </label>
+                    </div>
+                    <div className="artifact-ref-row" aria-label="记录来源引用">
+                      {selectedRow.item.sourceRefs.map((ref) => (
+                        <span key={ref}>{ref}</span>
+                      ))}
+                    </div>
+                  </aside>
+                ) : (
+                  <aside className="channel-list-record-detail empty slack-list-item-panel" aria-label="List 记录详情">
+                    <p className="empty-note">选择一条记录查看字段、来源引用和阶段关联。</p>
+                  </aside>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </section>
   );

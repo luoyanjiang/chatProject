@@ -115,7 +115,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: /Lists/ }));
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
-    expect(within(listsRegion).getByRole('heading', { name: '验证决策表' })).toBeTruthy();
+    expect(within(listsRegion).getByRole('tab', { name: '验证决策表' })).toBeTruthy();
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
   });
 
@@ -158,8 +158,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
-    expect(within(listsRegion).getAllByText(suiteMessage.content).length).toBeGreaterThan(0);
-    expect(within(listsRegion).getByText('待定义成功指标')).toBeTruthy();
+    expect(within(listsRegion).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    expect(within(listsRegion).getAllByDisplayValue('待定义成功指标').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
     expect(screen.getByRole('button', { name: '已入实验表' }).hasAttribute('disabled')).toBe(true);
 
@@ -173,31 +173,43 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('renders Lists as a table tool with selectable record details', async () => {
+  it('renders Lists as an inline editable Slack-like list tool', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
     await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('button', { name: '所有项目' })).toBeTruthy();
-    expect(within(listsRegion).getByRole('button', { name: '按状态' })).toBeTruthy();
+    expect(within(listsRegion).getByRole('button', { name: '搜索列表' })).toBeTruthy();
     expect(within(listsRegion).getByRole('button', { name: '添加项目' })).toBeTruthy();
 
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    expect(within(table).getByRole('columnheader', { name: '完成' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: '名称' })).toBeTruthy();
-    expect(within(table).getByRole('columnheader', { name: '类型' })).toBeTruthy();
-    expect(within(table).getByRole('columnheader', { name: '状态' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '成功指标' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '状态' })).toBeTruthy();
     expect(within(table).getByRole('columnheader', { name: '截止日期' })).toBeTruthy();
-    expect(within(table).getByRole('columnheader', { name: '关联阶段' })).toBeTruthy();
-    expect(within(table).getByRole('columnheader', { name: '来源引用' })).toBeTruthy();
 
-    await userEvent.click(within(table).getByRole('button', { name: `打开记录：${suiteMessage.content}` }));
+    const nameInput = within(table).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` }) as HTMLInputElement;
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, '预算 ROI 一页纸');
+    expect(nameInput.value).toBe('预算 ROI 一页纸');
 
     const detail = within(listsRegion).getByRole('complementary', { name: 'List 记录详情' });
-    expect(within(detail).getByRole('heading', { name: suiteMessage.content })).toBeTruthy();
+    expect(within(detail).getByRole('textbox', { name: '详情名称' })).toBeTruthy();
     expect(within(detail).getByText('可行性验证')).toBeTruthy();
     expect(within(detail).getByText(`message:${suiteMessage.id}`)).toBeTruthy();
+
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '添加项目' }));
+    const newItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' }) as HTMLInputElement;
+    await userEvent.clear(newItemInput);
+    await userEvent.type(newItemInput, '跟进预算委员访谈');
+    expect(newItemInput.value).toBe('跟进预算委员访谈');
+
+    const completionCheckbox = within(table).getByRole('checkbox', { name: '完成：跟进预算委员访谈' }) as HTMLInputElement;
+    await userEvent.click(completionCheckbox);
+    expect(completionCheckbox.checked).toBe(true);
   });
 
   it('restores persisted Canvas and Lists tab selection on reload', async () => {

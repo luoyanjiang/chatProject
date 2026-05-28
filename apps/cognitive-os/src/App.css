@@ -1742,6 +1742,315 @@
   font-weight: 760;
 }
 
+.ghost-action.square {
+  width: 38px;
+  padding: 0;
+}
+
+.slack-list-page {
+  display: grid;
+  gap: 14px;
+}
+
+.slack-list-setup-banner,
+.slack-list-title-header,
+.slack-list-toolbar,
+.slack-list-tabs {
+  min-width: 0;
+}
+
+.slack-list-setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #111827;
+  color: #ffffff;
+}
+
+.slack-list-setup-banner strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.slack-list-setup-banner p {
+  margin: 4px 0 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.slack-list-title-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.slack-list-title-header span,
+.slack-list-detail-heading > span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.slack-list-title-header h3 {
+  margin: 4px 0 0;
+  color: var(--text-strong);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.slack-list-title-header p {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.slack-list-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-list-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.slack-list-tabs button.active {
+  border-color: #9ddbd2;
+  background: #ecfdf5;
+  color: #0f766e;
+}
+
+.slack-list-tabs button span {
+  min-width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.slack-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slack-list-view-select,
+.slack-list-icon-button,
+.slack-list-add-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font-weight: 800;
+}
+
+.slack-list-view-select {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+.slack-list-icon-button {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.slack-list-grid-table {
+  border-color: #d6dde8;
+  background: #0b1119;
+}
+
+.slack-list-table {
+  min-width: 640px;
+}
+
+.slack-list-table th:nth-child(1) {
+  width: 54px;
+}
+
+.slack-list-table th:nth-child(2) {
+  width: 31%;
+}
+
+.slack-list-table th:nth-child(n + 3) {
+  width: auto;
+}
+
+.slack-list-table th {
+  height: 38px;
+  border-color: #263241;
+  background: #0b1119;
+  color: #9ca3af;
+  font-size: 11px;
+}
+
+.slack-list-table td {
+  height: 48px;
+  padding: 0;
+  border-color: #1f2937;
+  background: #111827;
+  color: #e5e7eb;
+  vertical-align: middle;
+}
+
+.slack-list-table tr.selected td {
+  background: #102b2b;
+}
+
+.slack-list-check-cell {
+  text-align: center;
+}
+
+.slack-list-check-cell input {
+  width: 18px;
+  height: 18px;
+  accent-color: #0f766e;
+}
+
+.slack-list-cell-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #e5e7eb;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+}
+
+.slack-list-cell-input::placeholder {
+  color: #6b7280;
+}
+
+.slack-list-cell-input:focus {
+  border-color: #2dd4bf;
+  background: #071316;
+  box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.45);
+}
+
+.slack-list-name-input {
+  font-weight: 850;
+}
+
+.slack-list-add-row {
+  width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: #0b1119;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.slack-list-add-row:hover,
+.slack-list-add-row:focus-visible {
+  color: #ffffff;
+  background: #172033;
+}
+
+.slack-list-item-panel {
+  gap: 14px;
+}
+
+.slack-list-detail-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.slack-list-detail-heading > span {
+  grid-column: 1 / -1;
+}
+
+.slack-list-detail-title-input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-size: 18px;
+  font-weight: 850;
+  line-height: 1.3;
+  outline: none;
+}
+
+.slack-list-detail-title-input:focus {
+  box-shadow: 0 2px 0 #0f766e;
+}
+
+.slack-list-detail-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.slack-list-detail-fields label {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+
+.slack-list-detail-fields label > span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.slack-list-detail-fields input,
+.slack-list-readonly-value {
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+
+.slack-list-readonly-value {
+  display: inline-flex;
+  align-items: center;
+}
+
 .canvas-panel,
 .channel-list-panel,
 .canvas-block,
