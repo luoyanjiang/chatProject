@@ -69,6 +69,7 @@ describe('Postgres workflow outbox worker', () => {
     };
     const client = new RecordingPostgresClient();
     client.rows.push(
+      [{ open_count: '7' }],
       [{ row_data: successClaim }, { row_data: failureClaim }],
       [],
       [],
@@ -102,7 +103,7 @@ describe('Postgres workflow outbox worker', () => {
       id: 'worker-run-2026-05-25T13-05-00-000Z',
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
       queueDepthAtEnd: 4,
-      queueDepthAtStart: 2,
+      queueDepthAtStart: 7,
       retryScheduledCount: 1,
       succeededCount: 1,
       triggeredBy: 'worker-pg',
@@ -120,7 +121,7 @@ describe('Postgres workflow outbox worker', () => {
         status: 'failed',
       }),
     ]);
-    expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
+    expect(client.calls.some((call) => call.sql.includes('FOR UPDATE SKIP LOCKED'))).toBe(true);
     const successResourceCall = client.calls.find(
       (call) => call.params[2] === 'workflow_outbox_items' && call.params[3] === 'outbox-success',
     );
@@ -162,7 +163,7 @@ describe('Postgres workflow outbox worker', () => {
       heartbeatAt: now,
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
       retryScheduledCount: 1,
-      queueDepthAtStart: 2,
+      queueDepthAtStart: 7,
       workerId: 'worker-pg',
     });
     expect(
@@ -188,7 +189,7 @@ describe('Postgres workflow outbox worker', () => {
       updatedAt: now,
     };
     const client = new RecordingPostgresClient();
-    client.rows.push([{ row_data: claim }], [], [{ row_data: persisted }], [], [], []);
+    client.rows.push([{ open_count: '1' }], [{ row_data: claim }], [], [{ row_data: persisted }], [], [], []);
     const connectedUrls: string[] = [];
 
     const result = await runPostgresWorkflowOutboxWorkerCommand({

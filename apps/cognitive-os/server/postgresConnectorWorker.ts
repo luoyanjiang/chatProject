@@ -305,6 +305,11 @@ export async function runPostgresConnectorWorkerBatch({
   workerId,
   workspaceId,
 }: PostgresConnectorWorkerBatchOptions): Promise<PostgresConnectorWorkerBatchResult> {
+  const queueDepthAtStart = await countPostgresConnectorOpenJobs({
+    client,
+    tenantId,
+    workspaceId,
+  });
   const claimedJobs = await claimPostgresConnectorJobs({
     client,
     leaseSeconds,
@@ -485,7 +490,7 @@ export async function runPostgresConnectorWorkerBatch({
     leaseExpiresAt: addSeconds(now, leaseSeconds),
     processedCount: jobs.length,
     queueDepthAtEnd,
-    queueDepthAtStart: claimedJobs.length,
+    queueDepthAtStart,
     retryScheduledCount,
     startedAt: now,
     status:

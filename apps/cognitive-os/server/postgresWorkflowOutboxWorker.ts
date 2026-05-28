@@ -131,6 +131,11 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
   workerId,
   workspaceId,
 }: PostgresWorkflowOutboxWorkerBatchOptions): Promise<WorkflowOutboxWorkerBatchResult> {
+  const queueDepthAtStart = await countPostgresWorkflowOutboxOpenItems({
+    client,
+    tenantId,
+    workspaceId,
+  });
   const claimedItems = await claimPostgresWorkflowOutboxItems({
     client,
     leaseSeconds,
@@ -190,7 +195,7 @@ export async function runPostgresWorkflowOutboxWorkerBatch({
     heartbeatAt: now,
     leaseExpiresAt: addSeconds(now, leaseSeconds),
     queueDepthAtEnd,
-    queueDepthAtStart: claimedItems.length,
+    queueDepthAtStart,
     retryScheduledCount,
     workerId,
   };
