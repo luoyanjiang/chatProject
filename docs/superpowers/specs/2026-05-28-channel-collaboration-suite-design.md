@@ -663,7 +663,8 @@ New resource tables:
 channel_sections
 channel_threads
 channel_discussions
-channel_canvas
+channel_pinned_items
+channel_canvases
 channel_canvas_blocks
 channel_lists
 channel_list_items
@@ -676,15 +677,26 @@ dm_room_members
 external_channel_orgs
 ```
 
+P1 implementation status: `channel_sections`, `channel_threads`, `channel_discussions`, and `channel_pinned_items` are implemented as snapshot v3 arrays and normalized resources. Canvas, Lists, Workflow Commands, DM/external rooms, search, AI answer, and huddle artifacts remain P2-P5 future work.
+
 Convenience endpoints:
 
 ```text
-GET  /api/workspaces/:workspaceId/channels/:channelId/threads
 POST /api/workspaces/:workspaceId/channels/:channelId/threads
+
+POST /api/workspaces/:workspaceId/channels/:channelId/discussions
+POST /api/workspaces/:workspaceId/channels/:channelId/pins
+```
+
+Implemented P1 command endpoints write `AuditEvent`, permission decision records where enterprise RBAC is enabled, and normalized resource mutation receipts. Thread and discussion creation require `channel.write` in P1. Pin creation allows `channel.write` or `channel.manage`.
+
+Planned P2-P5 endpoints:
+
+```text
+GET  /api/workspaces/:workspaceId/channels/:channelId/threads
 PATCH /api/workspaces/:workspaceId/channels/:channelId/threads/:threadId
 
 GET  /api/workspaces/:workspaceId/channels/:channelId/discussions
-POST /api/workspaces/:workspaceId/channels/:channelId/discussions
 PATCH /api/workspaces/:workspaceId/channels/:channelId/discussions/:discussionId
 
 GET  /api/workspaces/:workspaceId/channels/:channelId/canvas
@@ -703,8 +715,6 @@ POST /api/workspaces/:workspaceId/channels/:channelId/workflows/:workflowId/run
 GET  /api/workspaces/:workspaceId/search
 POST /api/workspaces/:workspaceId/search/ai-answer
 ```
-
-Command endpoints must write `AuditEvent`, permission decision records, and normalized resource mutation receipts.
 
 ## 11. Key User Flows
 
@@ -810,11 +820,9 @@ The rail is not decoration. It is the operational cockpit:
 
 ### Phase 1: Conversation Suite Foundation
 
-- Add channel sections and attention rail.
-- Add threads as first-class objects with follow/unread.
-- Add discussion creation from message/thread/signal.
-- Add message actions: pin, decision, add to list, create discussion.
-- Add tests for selectors, message commands, RBAC read/write boundaries.
+- Implemented in P1: channel sections as snapshot/resource data, attention rail projection, thread creation, discussion creation, pinned item creation, discussion panel, pinned list, and UI controls for create thread/discussion/pin.
+- Partially implemented in P1: thread follow/unread and decision/add-to-list actions remain limited to the current P1 surface; richer global thread view, decision records and list conversion stay in later phases.
+- Backend P1 endpoints: `POST /threads`, `POST /discussions`, and `POST /pins` under the channel route, with audit, idempotency and RBAC gates.
 
 ### Phase 2: Work Artifacts
 

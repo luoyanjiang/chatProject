@@ -6,6 +6,13 @@
 flowchart LR
   Channel[频道 Channel] --> Member[成员 ChannelMember]
   Channel --> Message[消息 ChannelMessage]
+  Channel --> Section[频道分组 ChannelSection]
+  Message --> Thread[频道线程 ChannelThread]
+  Message --> Discussion[频道讨论 ChannelDiscussion]
+  Thread --> Discussion
+  Channel --> PinnedItem[置顶项 ChannelPinnedItem]
+  Discussion --> Signal[Signal]
+  Discussion --> IdeaFromDiscussion[IdeaRecord]
   Channel --> Topic[主题 Topic]
   Channel --> Diff[Daily Diff CognitiveDiff]
   Message --> Summary[频道总结 ChannelSummarySnapshot]
@@ -40,6 +47,19 @@ flowchart LR
 
 这个图的核心不是“把所有内容都变成文档”，而是把沟通中隐含的关系、结构、模式、场景和判断依据，变成后续 AI 能继续使用的对象关系。
 
+P1 频道协作关系摘要：
+
+```mermaid
+flowchart LR
+  Channel --> Message
+  Message --> Thread
+  Message --> Discussion
+  Thread --> Discussion
+  Channel --> PinnedItem
+  Discussion --> Signal
+  Discussion --> Idea
+```
+
 ## 频道状态机
 
 ```mermaid
@@ -59,6 +79,32 @@ stateDiagram-v2
 - `响应`：被明确提及时回应。
 - `协作`：可在满足治理规则时主动建议。
 - `主持`：可推动总结、议程和后续动作，但高风险动作仍需确认。
+
+## 频道线程与讨论状态机
+
+线程状态：
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: 从频道消息创建
+  open --> resolved: 结论明确或行动已转出
+  resolved --> open: 继续出现新信息
+```
+
+线程保存根消息、参与者、关注者、回复计数和链接对象。P1 的线程创建继承频道写权限，后续可扩展独立的 follow、unread 和 resolve 命令。
+
+讨论状态：
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: 从消息、线程或业务来源创建
+  open --> decision_pending: 需要确认决策或结论
+  decision_pending --> closed: 结论落到 Signal、Idea、验证计划或决策记录
+  open --> closed: 无需单独决策即可关闭
+  closed --> archived: 频道运营归档
+```
+
+讨论是频道下的聚焦子空间，保留 `sourceRefs`、参与者、敏感级别、结论类型和链接对象。它不能放宽父频道权限，只能在频道权限内进一步收紧参与范围。
 
 ## 知识包状态机
 

@@ -14,7 +14,7 @@
 
 The Scheme C spec spans multiple subsystems:
 
-- P1 Conversation Foundation: sections, attention rail, threads, discussions, pins.
+- P1 Conversation Foundation: sections, attention rail, threads, discussions, pins. Status: implemented through Task 7; Task 8 reconciles contracts and docs.
 - P2 Work Artifacts: Canvas and Lists.
 - P3 Workflow Commands: slash-command and button command registry.
 - P4 Governance, DM, External Rooms.
@@ -821,16 +821,17 @@ git commit -m "feat: surface channel suite conversation controls"
 - Modify: `docs/cognitive-os-object-relations-and-state-machines.md`
 - Modify: `docs/superpowers/specs/2026-05-28-channel-collaboration-suite-design.md`
 - Modify: `docs/superpowers/specs/2026-05-28-channel-collaboration-suite-technical-architecture.md`
+- Modify: `docs/superpowers/plans/2026-05-28-channel-collaboration-suite-implementation.md`
 
-- [ ] **Step 1: Update API contract**
+- [x] **Step 1: Update API contract**
 
 Document P1 endpoints, request bodies, response bodies, idempotency, RBAC, and audit actions.
 
-- [ ] **Step 2: Update data model docs**
+- [x] **Step 2: Update data model docs**
 
-Add new aggregate rows for `ChannelThread`, `ChannelDiscussion`, and `ChannelPinnedItem`.
+Add new aggregate rows for `ChannelSection`, `ChannelThread`, `ChannelDiscussion`, and `ChannelPinnedItem`.
 
-- [ ] **Step 3: Update object relation docs**
+- [x] **Step 3: Update object relation docs**
 
 Add thread/discussion/pin relationships:
 
@@ -845,21 +846,21 @@ flowchart LR
   Discussion --> Idea
 ```
 
-- [ ] **Step 4: Run documentation checks**
+- [x] **Step 4: Run documentation checks**
 
 Run:
 
 ```bash
 git diff --check
-rg -n "待""定|FIX""ME" docs/cognitive-os-api-contract.md docs/cognitive-os-data-model-and-persistence.md docs/cognitive-os-object-relations-and-state-machines.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-design.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-technical-architecture.md
+rg -n "待""定|FIX""ME" docs/cognitive-os-api-contract.md docs/cognitive-os-data-model-and-persistence.md docs/cognitive-os-object-relations-and-state-machines.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-design.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-technical-architecture.md docs/superpowers/plans/2026-05-28-channel-collaboration-suite-implementation.md
 ```
 
 Expected: `git diff --check` exits 0; `rg` exits 1 with no matches.
 
-- [ ] **Step 5: Commit docs**
+- [x] **Step 5: Commit docs**
 
 ```bash
-git add docs/cognitive-os-api-contract.md docs/cognitive-os-data-model-and-persistence.md docs/cognitive-os-object-relations-and-state-machines.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-design.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-technical-architecture.md
+git add docs/cognitive-os-api-contract.md docs/cognitive-os-data-model-and-persistence.md docs/cognitive-os-object-relations-and-state-machines.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-design.md docs/superpowers/specs/2026-05-28-channel-collaboration-suite-technical-architecture.md docs/superpowers/plans/2026-05-28-channel-collaboration-suite-implementation.md
 git commit -m "docs: document channel suite p1 contracts"
 ```
 

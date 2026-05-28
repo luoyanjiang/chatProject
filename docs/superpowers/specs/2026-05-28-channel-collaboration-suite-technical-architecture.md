@@ -288,6 +288,8 @@ DM 相关 source ref 默认 redacted，不暴露原始内容。
 
 建议从 `cognitive-os.snapshot.v2` 升到 `cognitive-os.snapshot.v3`。
 
+P1 status: implemented. `cognitive-os.snapshot.v3` now requires the channel suite arrays below for sections, threads, discussions, and pinned items. Later-phase arrays remain design targets and are not P1 implementation claims.
+
 新增字段：
 
 ```ts
@@ -295,6 +297,7 @@ channelSections: ChannelSection[];
 channelThreads: ChannelThread[];
 channelDiscussions: ChannelDiscussion[];
 channelPinnedItems: ChannelPinnedItem[];
+// P2-P5 follow-on fields, not implemented in P1:
 channelCanvases: ChannelCanvas[];
 channelCanvasBlocks: ChannelCanvasBlock[];
 channelLists: ChannelList[];
@@ -323,6 +326,13 @@ channel_sections
 channel_threads
 channel_discussions
 channel_pinned_items
+```
+
+P1 status: implemented for the four tables above through snapshot projection, resource catalog rows, backend resource repository mappings, and backend hydration.
+
+P2-P5 planned tables:
+
+```text
 channel_canvases
 channel_canvas_blocks
 channel_lists
@@ -341,8 +351,8 @@ external_channel_orgs
 | --- | --- | --- |
 | `channel_sections` | `channel.read` | `channel.manage` |
 | `channel_threads` | `channel.read` | `thread.create` / `channel.write` |
-| `channel_discussions` | `channel.read` | `discussion.create` / `discussion.manage` |
-| `channel_pinned_items` | `channel.read` | `channel.manage` 或 `channel.write` 按 pin policy |
+| `channel_discussions` | `channel.read` | `channel.write` in P1; later `discussion.create` / `discussion.manage` |
+| `channel_pinned_items` | `channel.read` | `channel.write` 或 `channel.manage` |
 | `channel_canvases` | `canvas.read` | `canvas.write` |
 | `channel_canvas_blocks` | `canvas.read` | `canvas.write` |
 | `channel_lists` | `list.read` | `list.manage` |
@@ -360,10 +370,22 @@ P1 先做 focused endpoints：
 
 ```text
 POST /api/workspaces/:workspaceId/channels/:channelId/threads
-PATCH /api/workspaces/:workspaceId/channels/:channelId/threads/:threadId
 POST /api/workspaces/:workspaceId/channels/:channelId/discussions
-PATCH /api/workspaces/:workspaceId/channels/:channelId/discussions/:discussionId
 POST /api/workspaces/:workspaceId/channels/:channelId/pins
+```
+
+P1 implemented request/response contract:
+
+- `POST /threads`: body `{ actorId, rootMessageId }`; creates/replays `ChannelThread`; returns `{ thread, auditEvent, receipt, idempotentReplay, snapshot }`; requires `channel.write`; audit action `channel.thread_created`.
+- `POST /discussions`: body `{ actorId, title, topic, sourceRefs, participantIds?, sensitivity? }`; creates/replays `ChannelDiscussion`; returns `{ discussion, auditEvent, receipt, idempotentReplay, snapshot }`; requires `channel.write`; audit action `channel.discussion_created`.
+- `POST /pins`: body `{ actorId, sourceRef, label, kind }`; creates/replays `ChannelPinnedItem`; returns `{ pinnedItem, auditEvent, receipt, idempotentReplay, snapshot }`; allows `channel.write` or `channel.manage`; audit action `channel.item_pinned`.
+- All three endpoints accept the `idempotency-key` header and otherwise derive a deterministic default key from channel/source inputs.
+
+Follow-on focused endpoints:
+
+```text
+PATCH /api/workspaces/:workspaceId/channels/:channelId/threads/:threadId
+PATCH /api/workspaces/:workspaceId/channels/:channelId/discussions/:discussionId
 DELETE /api/workspaces/:workspaceId/channels/:channelId/pins/:pinId
 ```
 
@@ -534,6 +556,8 @@ channel_huddle_sessions
 ### P1 Conversation Foundation
 
 目标：频道左栏、线程、讨论、pin/decision 基础能力可用。
+
+Status: implemented for sections, attention rail, thread/discussion/pin domain services, snapshot v3 resources, backend create endpoints, and current UI controls. Decision records remain represented through existing lifecycle objects and future work-artifact flows rather than a new P1 decision table.
 
 产出：
 
