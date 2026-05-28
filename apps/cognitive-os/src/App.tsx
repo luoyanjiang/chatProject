@@ -664,6 +664,26 @@ const buildJiraConnectorSettings = (config?: ProjectManagementConnectorConfig): 
   },
 });
 
+const configuredSecretsForJiraSettings = (settings: JiraConnectorSettings) => {
+  const configuredSecrets = new Set<string>();
+  if (settings.secretRefs.baseUrl) configuredSecrets.add('JIRA_BASE_URL');
+  if (settings.deploymentKind) configuredSecrets.add('JIRA_DEPLOYMENT_KIND');
+  if (settings.secretRefs.projectKey) configuredSecrets.add('JIRA_PROJECT_KEY');
+  if (settings.authMode === 'pat' && settings.secretRefs.personalAccessToken) {
+    configuredSecrets.add('JIRA_PERSONAL_ACCESS_TOKEN');
+  }
+  if (settings.authMode === 'oauth_app') {
+    if (settings.secretRefs.cloudId) configuredSecrets.add('JIRA_CLOUD_ID');
+    if (settings.secretRefs.bearerToken) configuredSecrets.add('JIRA_OAUTH_BEARER_TOKEN');
+  }
+  if (settings.authMode === 'api_token') {
+    if (settings.secretRefs.email) configuredSecrets.add('JIRA_EMAIL');
+    if (settings.secretRefs.apiToken) configuredSecrets.add('JIRA_API_TOKEN');
+  }
+
+  return [...configuredSecrets];
+};
+
 const initialSnapshot = createInitialCognitiveOsSnapshot();
 const cognitiveOsApiOptions = {
   backendBaseUrl: import.meta.env.VITE_COGNITIVE_OS_API_BASE_URL,
@@ -3780,6 +3800,7 @@ function App() {
         ownerRole: 'platform-admin',
         targetSystem: 'jira' as const,
       }),
+      configuredSecrets: configuredSecretsForJiraSettings(jiraSettings),
       enabled: true,
       jira: jiraSettings,
       targetSystem: 'jira',
@@ -9699,6 +9720,22 @@ function SettingsView({
   const [roleScopeType, setRoleScopeType] = useState<EnterpriseScope['type']>('workspace');
   const [roleScopeId, setRoleScopeId] = useState(apiMode.workspaceId);
   const initialJiraSettings = buildJiraConnectorSettings(connectorConfigs.jira);
+  const [jiraDeploymentKind, setJiraDeploymentKind] =
+    useState<JiraConnectorSettings['deploymentKind']>(initialJiraSettings.deploymentKind);
+  const [jiraAuthMode, setJiraAuthMode] = useState<JiraConnectorSettings['authMode']>(initialJiraSettings.authMode);
+  const [jiraBaseUrlSecretRef, setJiraBaseUrlSecretRef] = useState(initialJiraSettings.secretRefs.baseUrl ?? '');
+  const [jiraProjectKeySecretRef, setJiraProjectKeySecretRef] =
+    useState(initialJiraSettings.secretRefs.projectKey ?? '');
+  const [jiraEmailSecretRef, setJiraEmailSecretRef] = useState(initialJiraSettings.secretRefs.email ?? '');
+  const [jiraApiTokenSecretRef, setJiraApiTokenSecretRef] =
+    useState(initialJiraSettings.secretRefs.apiToken ?? '');
+  const [jiraPatSecretRef, setJiraPatSecretRef] =
+    useState(initialJiraSettings.secretRefs.personalAccessToken ?? '');
+  const [jiraBearerTokenSecretRef, setJiraBearerTokenSecretRef] =
+    useState(initialJiraSettings.secretRefs.bearerToken ?? '');
+  const [jiraCloudIdSecretRef, setJiraCloudIdSecretRef] = useState(initialJiraSettings.secretRefs.cloudId ?? '');
+  const [jiraWebhookSecretRef, setJiraWebhookSecretRef] =
+    useState(initialJiraSettings.secretRefs.webhookSecret ?? '');
   const [jiraEpicIssueType, setJiraEpicIssueType] = useState(initialJiraSettings.issueTypeMap.epic);
   const [jiraWorkItemIssueType, setJiraWorkItemIssueType] = useState(initialJiraSettings.issueTypeMap.workItem);
   const [jiraSubtaskIssueType, setJiraSubtaskIssueType] = useState(initialJiraSettings.issueTypeMap.subtask);
@@ -9764,6 +9801,27 @@ function SettingsView({
     setRolePrincipalId('');
     setRoleScopeId(apiMode.workspaceId);
     setRoleScopeType('workspace');
+  };
+  const submitJiraConnection = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const currentSettings = buildJiraConnectorSettings(connectorConfigs.jira);
+
+    onUpdateJiraConnectorSettings({
+      ...currentSettings,
+      authMode: jiraAuthMode,
+      deploymentKind: jiraDeploymentKind,
+      secretRefs: {
+        ...currentSettings.secretRefs,
+        apiToken: jiraApiTokenSecretRef.trim(),
+        baseUrl: jiraBaseUrlSecretRef.trim(),
+        bearerToken: jiraBearerTokenSecretRef.trim(),
+        cloudId: jiraCloudIdSecretRef.trim(),
+        email: jiraEmailSecretRef.trim(),
+        personalAccessToken: jiraPatSecretRef.trim(),
+        projectKey: jiraProjectKeySecretRef.trim(),
+        webhookSecret: jiraWebhookSecretRef.trim(),
+      },
+    });
   };
   const submitJiraMapping = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -9858,6 +9916,10 @@ function SettingsView({
                   {definition.targetSystem === 'jira' && jiraSettings && (
                     <>
                       <div className="connector-config-meta">
+                        <span>{jiraSettings.deploymentKind} · {jiraSettings.authMode}</span>
+                        <span>Base URL {jiraSettings.secretRefs.baseUrl || '未配置'}</span>
+                        <span>Project Key {jiraSettings.secretRefs.projectKey || '未配置'}</span>
+                        <span>PAT {jiraSettings.secretRefs.personalAccessToken || '未配置'}</span>
                         <span>
                           Issue Types {jiraSettings.issueTypeMap.epic} / {jiraSettings.issueTypeMap.workItem} /{' '}
                           {jiraSettings.issueTypeMap.subtask}
@@ -9867,6 +9929,108 @@ function SettingsView({
                         <span>Source {jiraSettings.fieldMap.sourceId || '未配置'}</span>
                         <span>Trace {jiraSettings.fieldMap.traceability || '未配置'}</span>
                       </div>
+                      <form className="connector-config-meta" onSubmit={submitJiraConnection}>
+                        <label>
+                          Jira 部署类型
+                          <select
+                            aria-label="Jira 部署类型"
+                            onChange={(event) =>
+                              setJiraDeploymentKind(event.target.value as JiraConnectorSettings['deploymentKind'])
+                            }
+                            value={jiraDeploymentKind}
+                          >
+                            <option value="cloud">cloud</option>
+                            <option value="data_center">data_center</option>
+                          </select>
+                        </label>
+                        <label>
+                          Jira 认证方式
+                          <select
+                            aria-label="Jira 认证方式"
+                            onChange={(event) => setJiraAuthMode(event.target.value as JiraConnectorSettings['authMode'])}
+                            value={jiraAuthMode}
+                          >
+                            <option value="api_token">api_token</option>
+                            <option value="oauth_app">oauth_app</option>
+                            <option value="pat">pat</option>
+                          </select>
+                        </label>
+                        <label>
+                          Jira Base URL Secret
+                          <input
+                            aria-label="Jira Base URL Secret"
+                            onChange={(event) => setJiraBaseUrlSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraBaseUrlSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira Project Key Secret
+                          <input
+                            aria-label="Jira Project Key Secret"
+                            onChange={(event) => setJiraProjectKeySecretRef(event.target.value)}
+                            type="text"
+                            value={jiraProjectKeySecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira Email Secret
+                          <input
+                            aria-label="Jira Email Secret"
+                            onChange={(event) => setJiraEmailSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraEmailSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira API Token Secret
+                          <input
+                            aria-label="Jira API Token Secret"
+                            onChange={(event) => setJiraApiTokenSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraApiTokenSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira PAT Secret
+                          <input
+                            aria-label="Jira PAT Secret"
+                            onChange={(event) => setJiraPatSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraPatSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira OAuth Token Secret
+                          <input
+                            aria-label="Jira OAuth Token Secret"
+                            onChange={(event) => setJiraBearerTokenSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraBearerTokenSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira Cloud ID Secret
+                          <input
+                            aria-label="Jira Cloud ID Secret"
+                            onChange={(event) => setJiraCloudIdSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraCloudIdSecretRef}
+                          />
+                        </label>
+                        <label>
+                          Jira Webhook Secret
+                          <input
+                            aria-label="Jira Webhook Secret"
+                            onChange={(event) => setJiraWebhookSecretRef(event.target.value)}
+                            type="text"
+                            value={jiraWebhookSecretRef}
+                          />
+                        </label>
+                        <button className="secondary-action" type="submit">
+                          保存 Jira 连接
+                        </button>
+                      </form>
                       <form className="connector-config-meta" onSubmit={submitJiraMapping}>
                         <label>
                           Jira Epic 类型

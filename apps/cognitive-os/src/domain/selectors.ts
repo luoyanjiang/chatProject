@@ -2906,6 +2906,22 @@ export function listProjectManagementConnectorDefinitions() {
   return connectorDefinitions;
 }
 
+const jiraRequiredSecretsForConfig = (config?: ProjectManagementConnectorConfig) => {
+  const deploymentKind = config?.jira?.deploymentKind ?? 'cloud';
+  const authMode = config?.jira?.authMode ?? (deploymentKind === 'data_center' ? 'pat' : 'api_token');
+  const required = ['JIRA_BASE_URL', 'JIRA_DEPLOYMENT_KIND', 'JIRA_PROJECT_KEY'];
+
+  if (authMode === 'pat') {
+    required.push('JIRA_PERSONAL_ACCESS_TOKEN');
+  } else if (authMode === 'oauth_app') {
+    required.push('JIRA_CLOUD_ID', 'JIRA_OAUTH_BEARER_TOKEN');
+  } else {
+    required.push('JIRA_EMAIL', 'JIRA_API_TOKEN');
+  }
+
+  return required;
+};
+
 export function buildProjectManagementConnectorReadiness(
   definition: ProjectManagementConnectorDefinition,
   config?: ProjectManagementConnectorConfig,
@@ -2913,7 +2929,9 @@ export function buildProjectManagementConnectorReadiness(
   const enabled = config?.enabled ?? definition.enabledByDefault;
   const mode = config?.mode ?? 'mock';
   const configuredSecrets = new Set(config?.configuredSecrets ?? []);
-  const missingSecrets = definition.requiredSecrets.filter((secret) => !configuredSecrets.has(secret));
+  const requiredSecrets =
+    definition.targetSystem === 'jira' ? jiraRequiredSecretsForConfig(config) : definition.requiredSecrets;
+  const missingSecrets = requiredSecrets.filter((secret) => !configuredSecrets.has(secret));
 
   if (!enabled) {
     return {

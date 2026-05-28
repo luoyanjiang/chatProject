@@ -4138,7 +4138,8 @@ meter {
   line-height: 1.35;
 }
 
-.connector-config-meta input {
+.connector-config-meta input,
+.connector-config-meta select {
   width: 100%;
   min-width: 0;
   padding: 7px 8px;

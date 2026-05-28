@@ -42,7 +42,7 @@ describe('App settings connector configuration', () => {
     expect(jiraCard).toBeTruthy();
     expect(within(jiraCard!).getByText(/secret:\/\/jira\/api-token/)).toBeTruthy();
     await userEvent.click(within(jiraCard!).getByRole('button', { name: '测试连接' }));
-    expect(within(jiraCard!).getByText(/secret:\/\/jira\/project-key/)).toBeTruthy();
+    expect(within(jiraCard!).getAllByText(/secret:\/\/jira\/project-key/).length).toBeGreaterThan(0);
     expect(within(jiraCard!).getByText('切换到后端模式连接 secret resolver 后重新校验 Jira。')).toBeTruthy();
   });
 
@@ -76,6 +76,41 @@ describe('App settings connector configuration', () => {
     expect(within(jiraCard!).getByText(/Epic Name customfield_10011/)).toBeTruthy();
     expect(within(jiraCard!).getByText(/Epic Link customfield_10014/)).toBeTruthy();
     expect(within(jiraCard!).getByText(/Issue Types Epic \/ Story \/ Sub-task/)).toBeTruthy();
+  });
+
+  it('lets admins edit Jira deployment, auth mode, and secret refs from settings', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'settings',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const jiraCard = (await screen.findByText('Jira')).closest('article');
+    expect(jiraCard).toBeTruthy();
+
+    await userEvent.selectOptions(within(jiraCard!).getByLabelText('Jira 部署类型'), 'data_center');
+    await userEvent.selectOptions(within(jiraCard!).getByLabelText('Jira 认证方式'), 'pat');
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira Base URL Secret'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira Base URL Secret'), 'secret://jira-dc/base-url');
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira Project Key Secret'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira Project Key Secret'), 'secret://jira-dc/project-key');
+    await userEvent.clear(within(jiraCard!).getByLabelText('Jira PAT Secret'));
+    await userEvent.type(within(jiraCard!).getByLabelText('Jira PAT Secret'), 'secret://jira-dc/pat');
+    await userEvent.click(within(jiraCard!).getByRole('button', { name: '保存 Jira 连接' }));
+
+    expect(within(jiraCard!).getByText(/data_center · pat/)).toBeTruthy();
+    expect(within(jiraCard!).getByText(/secret:\/\/jira-dc\/base-url/)).toBeTruthy();
+    expect(within(jiraCard!).getByText(/secret:\/\/jira-dc\/project-key/)).toBeTruthy();
+    expect(within(jiraCard!).getByText(/secret:\/\/jira-dc\/pat/)).toBeTruthy();
   });
 
   it('shows the enterprise permission matrix in settings for admins', async () => {
