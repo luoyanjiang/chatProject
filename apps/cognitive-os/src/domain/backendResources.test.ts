@@ -207,7 +207,14 @@ describe('backend resource boundary', () => {
       rootMessageId: 'message-sales-1',
     });
     expect(resources.channel_discussions.rows['discussion-channel-sales-channel-message-message-sales-1']).toBeDefined();
-    expect(resources.channel_pinned_items.rows['pin-channel-sales-channel-message-message-sales-1']).toBeDefined();
+    expect(Object.values(resources.channel_pinned_items.rows)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          channelId: 'channel-sales',
+          sourceRef: 'channel:message:message-sales-1',
+        }),
+      ]),
+    );
     expect(resources.ideas).toHaveLength(snapshot.ideas.length);
     expect(resources.projectInitiationPackages.map((item) => item.packageId)).toContain('pip-idea-roi');
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
