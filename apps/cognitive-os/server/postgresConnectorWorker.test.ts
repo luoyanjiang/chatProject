@@ -10,11 +10,17 @@ import type { PostgresQueryClient } from './postgresResourceRepository';
 class PatternPostgresClient implements PostgresQueryClient {
   calls: Array<{ sql: string; params: unknown[] }> = [];
   closed = false;
+  private readonly openCountResponses: Array<string | number>;
   private readonly jobs: ProjectManagementConnectorJob[];
   private readonly requests: Record<string, ProjectManagementConnectorRequest>;
 
-  constructor(jobs: ProjectManagementConnectorJob[], requests: Record<string, ProjectManagementConnectorRequest>) {
+  constructor(
+    jobs: ProjectManagementConnectorJob[],
+    requests: Record<string, ProjectManagementConnectorRequest>,
+    openCountResponses: Array<string | number> = ['4'],
+  ) {
     this.jobs = jobs;
+    this.openCountResponses = [...openCountResponses];
     this.requests = requests;
   }
 
@@ -36,8 +42,10 @@ class PatternPostgresClient implements PostgresQueryClient {
     }
 
     if (sql.includes('SELECT COUNT') && sql.includes("table_name = 'connector_jobs'")) {
+      const openCount = this.openCountResponses.shift() ?? this.openCountResponses.at(-1) ?? '0';
+
       return {
-        rows: [{ open_count: '4' }] as Row[],
+        rows: [{ open_count: openCount }] as Row[],
       };
     }
 
@@ -149,10 +157,14 @@ describe('Postgres connector worker', () => {
     const failureRequest = buildConnectorRequest('request-failure');
     const successJob = buildConnectorJob('connector-job-success', successRequest.id);
     const failureJob = buildConnectorJob('connector-job-failure', failureRequest.id);
-    const client = new PatternPostgresClient([successJob, failureJob], {
-      [successRequest.id]: successRequest,
-      [failureRequest.id]: failureRequest,
-    });
+    const client = new PatternPostgresClient(
+      [successJob, failureJob],
+      {
+        [successRequest.id]: successRequest,
+        [failureRequest.id]: failureRequest,
+      },
+      ['6', '4'],
+    );
     const receipts: Record<string, ProjectManagementConnectorReceipt> = {
       [successRequest.id]: {
         id: 'receipt-success',
@@ -207,7 +219,7 @@ describe('Postgres connector worker', () => {
         leaseExpiresAt: '2026-05-25T13:10:00.000Z',
         processedCount: 2,
         queueDepthAtEnd: 4,
-        queueDepthAtStart: 2,
+        queueDepthAtStart: 6,
         retryScheduledCount: 1,
         status: 'completed_with_errors',
         succeededCount: 1,
@@ -231,7 +243,7 @@ describe('Postgres connector worker', () => {
         status: 'failed',
       }),
     ]);
-    expect(client.calls[0].sql).toContain('FOR UPDATE SKIP LOCKED');
+    expect(client.calls.some((call) => call.sql.includes('FOR UPDATE SKIP LOCKED'))).toBe(true);
     expect(
       client.calls.some(
         (call) =>
@@ -268,7 +280,7 @@ describe('Postgres connector worker', () => {
       heartbeatAt: now,
       leaseExpiresAt: '2026-05-25T13:10:00.000Z',
       queueDepthAtEnd: 4,
-      queueDepthAtStart: 2,
+      queueDepthAtStart: 6,
       retryScheduledCount: 1,
       workerId: 'connector-worker-pg',
     });
