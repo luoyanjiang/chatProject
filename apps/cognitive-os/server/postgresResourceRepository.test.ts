@@ -22,6 +22,7 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ConnectorRemediationRecord,
   ConnectorWorkerRun,
   KnowledgeInteractionRecord,
   ProjectManagementConnectorJob,
@@ -59,6 +60,7 @@ describe('Postgres resource repository', () => {
       '010_connector_worker_runs',
       '011_workflow_outbox_worker_run_operational_counts',
       '012_connector_worker_run_operational_counts',
+      '013_connector_remediation_records',
     ]);
     expect(migrations[0].sql).toContain('CREATE TABLE IF NOT EXISTS resource_rows');
     expect(migrations[1].sql).toContain('CREATE TABLE IF NOT EXISTS workflow_outbox_items');
@@ -90,6 +92,9 @@ describe('Postgres resource repository', () => {
     expect(migrations[11].sql).toContain('ALTER TABLE connector_worker_runs');
     expect(migrations[11].sql).toContain('ADD COLUMN IF NOT EXISTS retry_scheduled_count integer');
     expect(migrations[11].sql).toContain('connector_worker_runs_workspace_status_idx');
+    expect(migrations[12].sql).toContain('CREATE TABLE IF NOT EXISTS connector_remediation_records');
+    expect(migrations[12].sql).toContain('connector_remediation_records_workspace_job_idx');
+    expect(migrations[12].sql).toContain('connector_remediation_records_tenant_workspace_isolation');
   });
 
   it('applies pending production migrations through an idempotent schema migration ledger', async () => {
@@ -114,13 +119,14 @@ describe('Postgres resource repository', () => {
         '010_connector_worker_runs',
         '011_workflow_outbox_worker_run_operational_counts',
         '012_connector_worker_run_operational_counts',
+        '013_connector_remediation_records',
       ],
       skippedIds: ['001_resource_rows'],
     });
     expect(client.calls[0].sql).toContain('CREATE TABLE IF NOT EXISTS cognitive_os_schema_migrations');
     expect(client.calls[1].sql).toContain('SELECT migration_id');
-    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(11);
-    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(11);
+    expect(client.calls.filter((call) => call.sql === 'BEGIN')).toHaveLength(12);
+    expect(client.calls.filter((call) => call.sql === 'COMMIT')).toHaveLength(12);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS workflow_outbox_items'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS role_bindings'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS agent_runtime_runs'))).toBe(true);
@@ -132,7 +138,8 @@ describe('Postgres resource repository', () => {
     expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_worker_runs'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS claimed_count integer'))).toBe(true);
     expect(client.calls.some((call) => call.sql.includes('ADD COLUMN IF NOT EXISTS retry_scheduled_count integer'))).toBe(true);
-    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(11);
+    expect(client.calls.some((call) => call.sql.includes('CREATE TABLE IF NOT EXISTS connector_remediation_records'))).toBe(true);
+    expect(client.calls.filter((call) => call.sql.includes('INSERT INTO cognitive_os_schema_migrations'))).toHaveLength(12);
   });
 
   it('mirrors Jira polling audit events into a typed project status polling run table', async () => {
@@ -552,6 +559,59 @@ describe('Postgres resource repository', () => {
       'ws-1',
       roleBinding,
       '2026-05-25T12:12:00.000Z',
+    ]);
+  });
+
+  it('mirrors connector remediation records into a typed operational table', async () => {
+    const client = new RecordingPostgresClient();
+    const remediationRecord: ConnectorRemediationRecord = {
+      id: 'connector-remediation-connector-job-1-2026-05-25T12-13-00-000Z',
+      actor: 'ops-admin',
+      adapterPayloadId: 'payload-1',
+      auditEventIds: [
+        'audit-connector-remediation-resolved-connector-job-1',
+        'audit-connector-remediation-replayed-connector-job-1',
+      ],
+      createdAt: '2026-05-25T12:13:00.000Z',
+      errorClassLabel: '配置错误',
+      errorCode: 'JIRA_FIELD_MAPPING_INVALID',
+      jobId: 'connector-job-1',
+      reason: 'Jira 字段映射已修复',
+      remediationDetail: '检查 Jira issue type / required fields / assignee 映射，修复后执行 connector job 重放。',
+      remediationKind: 'fix_configuration',
+      remediationLabel: '修字段映射',
+      replayJobStatus: 'queued',
+      replayTriggered: true,
+      status: 'replayed',
+      targetSystem: 'jira',
+      updatedAt: '2026-05-25T12:13:00.000Z',
+    };
+    client.rows.push([{ row_data: remediationRecord }], []);
+    const repository = new PostgresResourceRepository({
+      client,
+      now: () => '2026-05-25T12:13:00.000Z',
+      tenantId: 'tenant-acme',
+    });
+
+    await repository.upsert('ws-1', 'connector_remediation_records', remediationRecord);
+
+    expect(client.calls[1].sql).toContain('INSERT INTO connector_remediation_records');
+    expect(client.calls[1].params).toEqual([
+      'tenant-acme',
+      'ws-1',
+      'connector-remediation-connector-job-1-2026-05-25T12-13-00-000Z',
+      'connector-job-1',
+      'jira',
+      'replayed',
+      'fix_configuration',
+      '配置错误',
+      'JIRA_FIELD_MAPPING_INVALID',
+      'ops-admin',
+      true,
+      'queued',
+      remediationRecord,
+      '2026-05-25T12:13:00.000Z',
+      '2026-05-25T12:13:00.000Z',
     ]);
   });
 
