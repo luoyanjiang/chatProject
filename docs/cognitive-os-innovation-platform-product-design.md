@@ -44,7 +44,7 @@ Idea 池
 
 频道仍是日常入口；机会雷达和 Idea 池是跨频道的组织级入口；立项网关和复盘学习负责从创新进入生产再回流学习。
 
-补充方向：频道能力后续按 `Channel Collaboration Suite` 方案演进，吸收 Slack、Mattermost 和 Rocket.Chat 的频道、线程、讨论、Canvas、Lists、Playbooks、工作流命令、外部协作和权限治理能力，但不把 Cognitive OS 改造成普通 IM。详细设计见 [Channel Collaboration Suite Detailed Design](./superpowers/specs/2026-05-28-channel-collaboration-suite-design.md)。
+补充方向：频道能力后续按 `Channel Collaboration Suite` 方案演进，吸收 Slack、Mattermost 和 Rocket.Chat 的频道、线程、讨论、Canvas、Lists、Playbooks、工作流命令、外部协作和权限治理能力，但不把 Cognitive OS 改造成普通 IM。详细设计见 [Channel Collaboration Suite Detailed Design](./superpowers/specs/2026-05-28-channel-collaboration-suite-design.md)；Canvas 和 Lists 的 Slack-like 工具形态、以及工具区和孵化流程区拆分，见 [Channel Tools And Lifecycle Interaction Design](./superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md)。
 
 ## 4. 7 段创新闭环
 

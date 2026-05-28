@@ -919,7 +919,7 @@ Create a separate plan:
 docs/superpowers/plans/2026-05-29-channel-canvas-lists-implementation.md
 ```
 
-Status: plan created; template materialization, Canvas/List tabs, and message-to-list are implemented. Decision-to-canvas remains the next P2 slice.
+Status: plan created; template materialization, current mixed Canvas/List tabs, and message-to-list are implemented. Before decision-to-canvas, the next P2 UI slice should split Canvas/Lists into a Slack-like channel tools area and keep lifecycle/workflow items in a separate stage strip. See `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
 
 Scope:
 

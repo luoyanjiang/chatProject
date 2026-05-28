@@ -113,25 +113,15 @@ Within `频道`, the left rail becomes a collaboration suite rail:
   从模板创建
 ```
 
-The current channel tabs evolve into a denser channel header:
+The earlier single channel tabbar mixed tools, workflow stages, and governance. The next IA correction splits them into a Slack-inspired tool area and a Cognitive OS lifecycle area. See [Channel Tools And Lifecycle Interaction Design](./2026-05-28-channel-tools-and-lifecycle-interaction-design.md).
 
 ```text
-消息
-线程
-讨论
-Canvas
-Lists
-Playbooks
-每日洞察
-Idea
-立项
-交接
-复盘
-知识
-治理
+工具: Canvas / Lists / 添加工具
+流程: 每日洞察 / Idea 池 / 可行性验证 / 立项包 / 项目交接 / 生产工单 / 复盘学习 / 知识资产
+治理: 频道头设置 / 右侧治理抽屉
 ```
 
-On smaller screens or lower-density contexts, lifecycle tabs can collapse under `孵化闭环`.
+On smaller screens or lower-density contexts, tools remain a compact toolbar and lifecycle stages collapse under `孵化流程`.
 
 ### 4.2 Three-Pane Channel Workspace
 
@@ -681,7 +671,7 @@ external_channel_orgs
 
 P1 implementation status: `channel_sections`, `channel_threads`, `channel_discussions`, and `channel_pinned_items` are implemented as snapshot v3 arrays and normalized resources.
 
-P2 implementation status: `channel_canvases`, `channel_canvas_blocks`, `channel_lists`, and `channel_list_items` are implemented as snapshot v4 arrays, template-materialized defaults, normalized resources, startup hydration, repository mappings, channel-scoped RBAC, channel workspace tabs, and message-to-experiment-list write interaction. Dedicated Canvas/List route handlers, decision-to-canvas, workflow commands, DM/external rooms, search, AI answer, and huddle artifacts remain future work.
+P2 implementation status: `channel_canvases`, `channel_canvas_blocks`, `channel_lists`, and `channel_list_items` are implemented as snapshot v4 arrays, template-materialized defaults, normalized resources, startup hydration, repository mappings, channel-scoped RBAC, current mixed channel workspace tabs, and message-to-experiment-list write interaction. The next product correction is to move Canvas/Lists from mixed tabs into a distinct channel tools area, while lifecycle items remain in the workflow/stage area. Dedicated Canvas/List route handlers, decision-to-canvas, workflow commands, DM/external rooms, search, AI answer, and huddle artifacts remain future work.
 
 Convenience endpoints:
 
@@ -728,7 +718,7 @@ POST /api/workspaces/:workspaceId/search/ai-answer
 2. Chooses `Idea Validation` template.
 3. Selects visibility, AI memory mode, default participants, and source Idea.
 4. System creates channel, canvas, experiment list, decision list, workflows, and AI roles.
-5. Channel header shows `消息 / 线程 / 讨论 / Canvas / Lists / Playbooks / 孵化闭环`.
+5. Channel header shows a distinct `工具: Canvas / Lists` area and a separate `流程: 每日洞察 / Idea 池 / 验证 / 立项包 / 交接 / 生产 / 复盘 / 知识` stage area.
 6. Audit records channel creation and template materialization.
 
 ### 11.2 Turn A Message Into A Signal And Discussion
