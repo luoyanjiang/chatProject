@@ -6710,6 +6710,14 @@ const channelListKindLabel: Record<ChannelList['kind'], string> = {
   signal_tracker: '信号追踪',
 };
 
+const channelListStageLabel: Record<ChannelList['kind'], string> = {
+  custom: '自定义工作流',
+  decision_tracker: '可行性验证',
+  experiment_tracker: '可行性验证',
+  risk_tracker: '复盘学习',
+  signal_tracker: '每日洞察',
+};
+
 function ChannelCanvasSurface({ workspace }: { workspace: ChannelWorkspace }) {
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
@@ -6786,13 +6794,45 @@ function formatChannelListFieldValue(value: ChannelListItem['fieldValues'][strin
   return String(value);
 }
 
+function findChannelListFieldValue(
+  list: ChannelList,
+  item: ChannelListItem,
+  fieldIds: string[],
+  fieldLabels: string[],
+) {
+  const field = list.fields.find((candidate) => fieldIds.includes(candidate.id) || fieldLabels.includes(candidate.label));
+
+  return formatChannelListFieldValue(field ? item.fieldValues[field.id] : undefined);
+}
+
+function getChannelListItemTone(status: ChannelListItem['status']) {
+  if (status === 'done') {
+    return 'positive';
+  }
+  if (status === 'in_progress') {
+    return 'accent';
+  }
+
+  return 'neutral';
+}
+
 function ChannelListsSurface({ workspace }: { workspace: ChannelWorkspace }) {
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
     const items = itemsByListId.get(item.listId) ?? [];
     items.push(item);
     itemsByListId.set(item.listId, items);
   }
+  const listRows = workspace.lists.flatMap((list) =>
+    [...(itemsByListId.get(list.id) ?? [])]
+      .sort((left, right) => left.order - right.order)
+      .map((item) => ({
+        item,
+        list,
+      })),
+  );
+  const selectedRow = listRows.find((row) => row.item.id === selectedItemId) ?? listRows[0];
 
   return (
     <section className="channel-work-artifacts" aria-label="频道 Lists">
@@ -6801,60 +6841,149 @@ function ChannelListsSurface({ workspace }: { workspace: ChannelWorkspace }) {
           <span>Lists</span>
           <h3>结构化工作表</h3>
         </div>
-        <Badge tone={workspace.lists.length > 0 ? 'accent' : 'neutral'}>
-          {workspace.lists.length} 张表
-        </Badge>
+        <div className="channel-list-tool-actions">
+          <Badge tone={workspace.lists.length > 0 ? 'accent' : 'neutral'}>
+            {workspace.lists.length} 张表
+          </Badge>
+          <button className="secondary-action" disabled type="button">
+            <Plus aria-hidden="true" size={14} />
+            <span>添加项目</span>
+          </button>
+        </div>
       </div>
       {workspace.lists.length === 0 ? (
         <p className="empty-note">当前频道还没有工作表。后续可从模板、消息或 workflow command 创建。</p>
       ) : (
-        <div className="channel-list-grid">
-          {workspace.lists.map((list) => {
-            const items = itemsByListId.get(list.id) ?? [];
+        <>
+          <div className="channel-list-viewbar" role="toolbar" aria-label="List 视图">
+            <button className="channel-list-view-button active" type="button" aria-pressed="true">
+              所有项目
+            </button>
+            <button className="channel-list-view-button" type="button" aria-pressed="false">
+              按状态
+            </button>
+            <button className="channel-list-view-button" type="button" aria-pressed="false">
+              按负责人
+            </button>
+          </div>
 
-            return (
-              <article className="channel-list-panel" key={list.id}>
-                <div className="canvas-panel-header">
-                  <div>
-                    <span>{channelListKindLabel[list.kind]}</span>
-                    <h4>{list.title}</h4>
+          <div className="channel-list-grid">
+            {workspace.lists.map((list) => {
+              const items = itemsByListId.get(list.id) ?? [];
+
+              return (
+                <article className="channel-list-panel" key={list.id}>
+                  <div className="canvas-panel-header">
+                    <div>
+                      <span>{channelListKindLabel[list.kind]}</span>
+                      <h4>{list.title}</h4>
+                    </div>
+                    <Badge tone={list.status === 'active' ? 'positive' : 'neutral'}>{items.length} 记录</Badge>
                   </div>
-                  <Badge tone={list.status === 'active' ? 'positive' : 'neutral'}>{list.status}</Badge>
-                </div>
-                <div className="list-field-row" aria-label={`${list.title}字段`}>
-                  {list.fields.map((field) => (
-                    <span key={field.id}>
-                      {field.label}
-                      <small>{field.required ? '必填' : field.type}</small>
-                    </span>
-                  ))}
-                </div>
-                {items.length === 0 ? (
-                  <p className="empty-note">暂无条目。字段 schema 已就绪，可由消息、实验或决策流写入。</p>
-                ) : (
-                  <div className="channel-list-items">
-                    {items.map((item) => (
-                      <article className="channel-list-item" key={item.id}>
-                        <div>
-                          <strong>{item.title}</strong>
-                          <Badge tone={item.status === 'done' ? 'positive' : 'neutral'}>{item.status}</Badge>
-                        </div>
-                        <dl>
-                          {list.fields.slice(0, 4).map((field) => (
-                            <div key={field.id}>
-                              <dt>{field.label}</dt>
-                              <dd>{formatChannelListFieldValue(item.fieldValues[field.id])}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </article>
+                  <div className="list-field-row" aria-label={`${list.title}字段`}>
+                    {list.fields.map((field) => (
+                      <span key={field.id}>
+                        {field.label}
+                        <small>{field.required ? '必填' : field.type}</small>
+                      </span>
                     ))}
                   </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="channel-list-table-layout">
+            <div className="channel-list-table-wrap">
+              <table className="channel-list-table" aria-label="Lists 记录表">
+                <thead>
+                  <tr>
+                    <th scope="col">名称</th>
+                    <th scope="col">类型</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">负责人</th>
+                    <th scope="col">截止日期</th>
+                    <th scope="col">关联阶段</th>
+                    <th scope="col">来源引用</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7}>
+                        <p className="empty-note">暂无条目。字段 schema 已就绪，可由消息、实验或决策流写入。</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    listRows.map(({ item, list }) => {
+                      const owner = findChannelListFieldValue(list, item, ['owner', 'assignee'], ['负责人']);
+                      const dueDate = findChannelListFieldValue(list, item, ['dueDate', 'due_date', 'deadline'], ['截止日期']);
+                      const sourceRef = item.sourceRefs.find((ref) => ref.startsWith('message:')) ?? item.sourceRefs[0] ?? '无引用';
+                      const sourceSummary = sourceRef === '无引用' ? sourceRef : `${item.sourceRefs.length} 个引用`;
+
+                      return (
+                        <tr className={selectedRow?.item.id === item.id ? 'selected' : undefined} key={item.id}>
+                          <td>
+                            <button
+                              className="list-record-link"
+                              onClick={() => setSelectedItemId(item.id)}
+                              type="button"
+                              aria-label={`打开记录：${item.title}`}
+                            >
+                              {item.title}
+                            </button>
+                            <small>{list.title}</small>
+                          </td>
+                          <td>{channelListKindLabel[list.kind]}</td>
+                          <td>
+                            <Badge tone={getChannelListItemTone(item.status)}>{item.status}</Badge>
+                          </td>
+                          <td>{owner}</td>
+                          <td>{dueDate}</td>
+                          <td>{channelListStageLabel[list.kind]}</td>
+                          <td title={sourceRef}>{sourceSummary}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {selectedRow ? (
+              <aside className="channel-list-record-detail" aria-label="List 记录详情">
+                <div className="canvas-panel-header">
+                  <div>
+                    <span>{selectedRow.list.title}</span>
+                    <h4>{selectedRow.item.title}</h4>
+                  </div>
+                  <Badge tone={getChannelListItemTone(selectedRow.item.status)}>{selectedRow.item.status}</Badge>
+                </div>
+                <dl className="list-record-fields">
+                  {selectedRow.list.fields.map((field) => (
+                    <div key={field.id}>
+                      <dt>{field.label}</dt>
+                      <dd>{formatChannelListFieldValue(selectedRow.item.fieldValues[field.id])}</dd>
+                    </div>
+                  ))}
+                  <div>
+                    <dt>关联阶段</dt>
+                    <dd>{channelListStageLabel[selectedRow.list.kind]}</dd>
+                  </div>
+                </dl>
+                <div className="artifact-ref-row" aria-label="记录来源引用">
+                  {selectedRow.item.sourceRefs.map((ref) => (
+                    <span key={ref}>{ref}</span>
+                  ))}
+                </div>
+              </aside>
+            ) : (
+              <aside className="channel-list-record-detail empty" aria-label="List 记录详情">
+                <p className="empty-note">选择一条记录查看字段、来源引用和阶段关联。</p>
+              </aside>
+            )}
+          </div>
+        </>
       )}
     </section>
   );

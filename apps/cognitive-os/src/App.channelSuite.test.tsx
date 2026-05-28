@@ -173,6 +173,33 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('renders Lists as a table tool with selectable record details', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getByRole('button', { name: '所有项目' })).toBeTruthy();
+    expect(within(listsRegion).getByRole('button', { name: '按状态' })).toBeTruthy();
+    expect(within(listsRegion).getByRole('button', { name: '添加项目' })).toBeTruthy();
+
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    expect(within(table).getByRole('columnheader', { name: '名称' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '类型' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '状态' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '负责人' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '截止日期' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '关联阶段' })).toBeTruthy();
+    expect(within(table).getByRole('columnheader', { name: '来源引用' })).toBeTruthy();
+
+    await userEvent.click(within(table).getByRole('button', { name: `打开记录：${suiteMessage.content}` }));
+
+    const detail = within(listsRegion).getByRole('complementary', { name: 'List 记录详情' });
+    expect(within(detail).getByRole('heading', { name: suiteMessage.content })).toBeTruthy();
+    expect(within(detail).getByText('可行性验证')).toBeTruthy();
+    expect(within(detail).getByText(`message:${suiteMessage.id}`)).toBeTruthy();
+  });
+
   it('restores persisted Canvas and Lists tab selection on reload', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
 
