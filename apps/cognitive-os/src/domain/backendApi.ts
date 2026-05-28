@@ -288,6 +288,7 @@ export interface JiraConnectorValidationResult {
   missingFields: string[];
   errorCode?: string;
   errorMessage?: string;
+  repairActions?: string[];
 }
 
 export interface CognitiveOsBackendHealth {

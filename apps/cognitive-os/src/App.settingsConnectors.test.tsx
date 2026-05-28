@@ -43,6 +43,7 @@ describe('App settings connector configuration', () => {
     expect(within(jiraCard!).getByText(/secret:\/\/jira\/api-token/)).toBeTruthy();
     await userEvent.click(within(jiraCard!).getByRole('button', { name: '测试连接' }));
     expect(within(jiraCard!).getByText(/secret:\/\/jira\/project-key/)).toBeTruthy();
+    expect(within(jiraCard!).getByText('切换到后端模式连接 secret resolver 后重新校验 Jira。')).toBeTruthy();
   });
 
   it('shows the enterprise permission matrix in settings for admins', async () => {

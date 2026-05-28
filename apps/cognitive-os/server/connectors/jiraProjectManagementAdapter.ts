@@ -58,6 +58,7 @@ export interface JiraProjectManagementAdapterValidation {
   missingFields: string[];
   errorCode?: string;
   errorMessage?: string;
+  repairActions: string[];
 }
 
 interface JiraIssueCreateResponse {
@@ -165,6 +166,32 @@ const missingJiraConfigFields = (config: JiraProjectManagementAdapterConfig) => 
 
   return missing;
 };
+
+const missingConfigRepairActions = (missingFields: string[]) => [
+  `在服务凭证中配置 ${missingFields.join(', ')} 后重新校验。`,
+  '确认 deploymentKind/authMode 与 Jira Cloud 或 Data Center 部署方式匹配。',
+];
+
+const httpRepairActions = (status: number) => {
+  if (status === 401 || status === 403) {
+    return ['检查 Jira 凭证、API scope、项目权限和服务账号授权后重试。'];
+  }
+
+  if (status === 404) {
+    return ['确认 Jira baseUrl/cloudId/projectKey 指向可访问项目后重试。'];
+  }
+
+  if (status === 429) {
+    return ['尊重 Jira retry-after，降低校验频率后重试。'];
+  }
+
+  return ['确认 Jira 服务健康度和网络连通性后重新校验。'];
+};
+
+const createmetaRepairActions = (missingFields: string[]) => [
+  `在 Jira 项目字段配置中确认 ${missingFields.join(', ')} 已对 Epic/Task 可见。`,
+  '更新 Jira fieldMap 或 issueTypeMap 后重新运行 createmeta 校验。',
+];
 
 const createJiraHeaders = (config: JiraProjectManagementAdapterConfig, idempotencyKey?: string) => {
   const authMode = config.authMode ?? (config.deploymentKind === 'data_center' ? 'pat' : 'api_token');
@@ -425,6 +452,7 @@ export async function validateJiraProjectManagementAdapterConfig(
       missingFields,
       errorCode: 'MISSING_JIRA_CONFIG',
       errorMessage: `Jira connector requires ${missingFields.join(', ')}.`,
+      repairActions: missingConfigRepairActions(missingFields),
     };
   }
 
@@ -446,6 +474,7 @@ export async function validateJiraProjectManagementAdapterConfig(
         missingFields: [],
         errorCode: `JIRA_HTTP_${response.status}`,
         errorMessage: await extractJiraErrorMessage(response),
+        repairActions: httpRepairActions(response.status),
       };
     }
 
@@ -462,6 +491,7 @@ export async function validateJiraProjectManagementAdapterConfig(
         missingFields: missingCreatemetaFields,
         errorCode: 'JIRA_FIELD_MAPPING_INVALID',
         errorMessage: `Jira createmeta is missing configured fields: ${missingCreatemetaFields.join(', ')}.`,
+        repairActions: createmetaRepairActions(missingCreatemetaFields),
       };
     }
 
@@ -472,6 +502,7 @@ export async function validateJiraProjectManagementAdapterConfig(
       checkedAt,
       validationUrl,
       missingFields: [],
+      repairActions: [],
     };
   } catch (error) {
     return {
@@ -483,6 +514,7 @@ export async function validateJiraProjectManagementAdapterConfig(
       missingFields: [],
       errorCode: 'JIRA_NETWORK_ERROR',
       errorMessage: error instanceof Error ? error.message : 'Jira endpoint is unreachable.',
+      repairActions: ['确认 Jira 网络连通性、DNS、代理和 secret resolver 后重新校验。'],
     };
   }
 }

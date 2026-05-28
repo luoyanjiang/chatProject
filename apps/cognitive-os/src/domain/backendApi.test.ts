@@ -1451,6 +1451,7 @@ describe('cognitive os backend api client', () => {
             validationUrl:
               'https://acme.atlassian.net/rest/api/3/issue/createmeta?projectKeys=COPS&expand=projects.issuetypes.fields',
             missingFields: [],
+            repairActions: [],
           });
         }
 
