@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
   materializeChannelWorkArtifactsForTemplate,
 } from './channelWorkArtifacts';
-import type { ChannelMessage } from './types';
+import type { ChannelDiscussion, ChannelMessage } from './types';
 
 describe('channel work artifacts', () => {
   it('materializes opportunity discovery canvas and signal list defaults', () => {
@@ -142,6 +143,82 @@ describe('channel work artifacts', () => {
     expect(duplicate).toEqual({
       created: false,
       item: result.item,
+    });
+  });
+
+  it('turns a discussion decision into an idempotent Canvas decision block with source refs', () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-28T10:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const canvas = artifacts.canvases[0];
+    const discussion: ChannelDiscussion = {
+      id: 'discussion-channel-sales-message-roi-decision',
+      closedAt: '2026-05-28T10:20:00.000Z',
+      createdAt: '2026-05-28T10:06:00.000Z',
+      createdBy: 'member-sales-owner',
+      linkedIdeaIds: ['idea-roi', 'idea-roi'],
+      linkedOpportunityIds: ['opp-roi'],
+      linkedSignalIds: ['signal-roi'],
+      outcome: 'decision_record',
+      parentChannelId: 'channel-sales',
+      participantIds: ['member-sales-owner', 'member-cs'],
+      sensitivity: 'internal',
+      sourceRefs: ['message:message-roi-proof'],
+      status: 'closed',
+      title: '预算委员会 ROI 材料推进决策',
+      topic: '确认先用一页 ROI 材料测试预算委员会复述和审批推进。',
+    };
+
+    const result = createChannelCanvasBlockFromDiscussion({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      canvas,
+      discussion,
+      existingBlocks: artifacts.canvasBlocks,
+      now: '2026-05-28T10:21:00.000Z',
+    });
+    const duplicate = createChannelCanvasBlockFromDiscussion({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      canvas,
+      discussion,
+      existingBlocks: [...artifacts.canvasBlocks, result.block],
+      now: '2026-05-28T10:22:00.000Z',
+    });
+
+    expect(result.created).toBe(true);
+    expect(result.block).toMatchObject({
+      id: 'canvas-block-canvas-channel-sales-idea_validation-discussion-discussion-channel-sales-message-roi-decision',
+      canvasId: canvas.id,
+      channelId: 'channel-sales',
+      kind: 'decision',
+      linkedIdeaIds: ['idea-roi'],
+      linkedSignalIds: ['signal-roi'],
+      order: 3,
+      sourceRefs: [
+        'channel:channel-sales',
+        'template:idea_validation',
+        'idea:idea-roi',
+        'canvas:canvas-channel-sales-idea_validation',
+        'discussion:discussion-channel-sales-message-roi-decision',
+        'message:message-roi-proof',
+        'opportunity:opp-roi',
+      ],
+      title: '决策：预算委员会 ROI 材料推进决策',
+    });
+    expect(result.block.body).toContain(discussion.topic);
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel_canvas.block_created',
+      targetId: result.block.id,
+      targetType: 'ChannelCanvasBlock',
+    });
+    expect(duplicate).toEqual({
+      block: result.block,
+      created: false,
     });
   });
 });

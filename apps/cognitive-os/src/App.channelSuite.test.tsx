@@ -95,6 +95,33 @@ describe('App channel collaboration suite', () => {
     expect(screen.getByRole('heading', { name: suiteMessage.content })).toBeTruthy();
   });
 
+  it('creates a Canvas decision block from a channel discussion', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
+    const discussionRegion = await screen.findByRole('region', { name: '频道讨论' });
+    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入 Canvas' }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    expect(within(canvasRegion).getByRole('textbox', { name: `编辑块：决策：${suiteMessage.content}` })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    expect(screen.getByRole('button', { name: '已写入 Canvas' }).hasAttribute('disabled')).toBe(true);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ kind?: string; sourceRefs?: string[] }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.kind === 'decision' &&
+            block.sourceRefs?.includes('discussion:discussion-channel-sales-message-message-sales-channel-suite') &&
+            block.sourceRefs?.includes(`message:${suiteMessage.id}`),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('pins a message and shows it in the right context rail', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

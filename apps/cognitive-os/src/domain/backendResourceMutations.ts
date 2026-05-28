@@ -19,7 +19,7 @@ import type {
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
 } from './types';
-import type { ChannelListItemCreationResult } from './channelWorkArtifacts';
+import type { ChannelCanvasBlockCreationResult, ChannelListItemCreationResult } from './channelWorkArtifacts';
 import type { WorkflowOutboxItem } from './workflowOutbox';
 
 export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'deleteResource' | 'patchResource' | 'upsertResource'> &
@@ -357,6 +357,30 @@ export async function persistChannelListItemCreationResources(
     id: `resource-batch-channel-list-item-${result.item.id}`,
     idempotencyKey: `resource-batch:channel-list-item:${result.item.id}`,
     operation: '创建频道工作表条目',
+    startedAt: options.startedAt,
+    steps,
+  });
+}
+
+export async function persistChannelCanvasBlockCreationResources(
+  api: BackendResourceMutationApi,
+  result: ChannelCanvasBlockCreationResult,
+  options: BackendResourceMutationOptions = {},
+) {
+  const steps = [
+    createUpsertResourceStep(
+      `upsert-channel-canvas-block-${result.block.id}`,
+      'channel_canvas_blocks',
+      result.block,
+      result.block.id,
+    ),
+    ...(result.auditEvent ? [createAuditEventStep(result.auditEvent)] : []),
+  ];
+
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-channel-canvas-block-${result.block.id}`,
+    idempotencyKey: `resource-batch:channel-canvas-block:${result.block.id}`,
+    operation: '创建频道 Canvas 内容块',
     startedAt: options.startedAt,
     steps,
   });

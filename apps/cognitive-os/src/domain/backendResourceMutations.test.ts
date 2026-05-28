@@ -16,6 +16,7 @@ import {
 } from './selectors';
 import {
   persistActionPromotionResources,
+  persistChannelCanvasBlockCreationResources,
   persistChannelCreationResources,
   persistChannelListItemCreationResources,
   persistChannelLifecycleMutationResources,
@@ -28,6 +29,7 @@ import {
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
 import {
+  createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
   materializeChannelWorkArtifactsForTemplate,
 } from './channelWorkArtifacts';
@@ -36,7 +38,7 @@ import type {
   CognitiveOsBackendResourceMutationBatchRequest,
   CognitiveOsBackendResourceTableName,
 } from './backendApi';
-import type { ActionItem, AuditEvent, ChannelMessage } from './types';
+import type { ActionItem, AuditEvent, ChannelDiscussion, ChannelMessage } from './types';
 
 const createRecordingApi = () => {
   const calls: Array<{
@@ -445,6 +447,77 @@ describe('backend resource mutations', () => {
             resourceId: result.item.id,
             row: result.item,
             tableName: 'channel_list_items',
+          },
+          {
+            id: `upsert-audit-event-${result.auditEvent?.id}`,
+            operation: 'upsert',
+            resourceId: result.auditEvent?.id,
+            row: result.auditEvent,
+            tableName: 'audit_events',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('persists discussion-to-Canvas output as a channel Canvas block resource batch', async () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-21T12:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const discussion: ChannelDiscussion = {
+      id: 'discussion-channel-sales-message-roi-decision',
+      closedAt: '2026-05-21T12:05:00.000Z',
+      createdAt: '2026-05-21T12:03:00.000Z',
+      createdBy: 'member-sales-owner',
+      linkedIdeaIds: ['idea-roi'],
+      linkedOpportunityIds: [],
+      linkedSignalIds: [],
+      outcome: 'decision_record',
+      parentChannelId: 'channel-sales',
+      participantIds: ['member-sales-owner'],
+      sensitivity: 'internal',
+      sourceRefs: ['message:message-roi-proof'],
+      status: 'closed',
+      title: '预算委员会 ROI 材料推进决策',
+      topic: '确认先用一页 ROI 材料测试预算委员会复述和审批推进。',
+    };
+    const result = createChannelCanvasBlockFromDiscussion({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      canvas: artifacts.canvases[0],
+      discussion,
+      existingBlocks: artifacts.canvasBlocks,
+      now: '2026-05-21T12:06:00.000Z',
+    });
+    const { api, batchRequests, fallbackCalls } = createBatchEndpointRecordingApi();
+
+    const receipt = await persistChannelCanvasBlockCreationResources(api, result, {
+      startedAt: '2026-05-21T12:06:00.000Z',
+    });
+
+    expect(fallbackCalls).toEqual([]);
+    expect(receipt).toMatchObject({
+      id: `resource-batch-channel-canvas-block-${result.block.id}`,
+      status: 'succeeded',
+      succeededCount: 2,
+    });
+    expect(batchRequests).toEqual([
+      {
+        id: `resource-batch-channel-canvas-block-${result.block.id}`,
+        idempotencyKey: `resource-batch:channel-canvas-block:${result.block.id}`,
+        operation: '创建频道 Canvas 内容块',
+        startedAt: '2026-05-21T12:06:00.000Z',
+        steps: [
+          {
+            id: `upsert-channel-canvas-block-${result.block.id}`,
+            operation: 'upsert',
+            resourceId: result.block.id,
+            row: result.block,
+            tableName: 'channel_canvas_blocks',
           },
           {
             id: `upsert-audit-event-${result.auditEvent?.id}`,

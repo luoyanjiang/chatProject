@@ -2,6 +2,7 @@ import type {
   AuditEvent,
   ChannelCanvas,
   ChannelCanvasBlock,
+  ChannelDiscussion,
   ChannelList,
   ChannelListItem,
   ChannelMessage,
@@ -38,6 +39,21 @@ export interface ChannelListItemCreationResult {
   auditEvent?: AuditEvent;
   created: boolean;
   item: ChannelListItem;
+}
+
+export interface CreateChannelCanvasBlockFromDiscussionInput {
+  actorId: string;
+  actorName: string;
+  canvas: ChannelCanvas;
+  discussion: ChannelDiscussion;
+  existingBlocks: ChannelCanvasBlock[];
+  now: string;
+}
+
+export interface ChannelCanvasBlockCreationResult {
+  auditEvent?: AuditEvent;
+  block: ChannelCanvasBlock;
+  created: boolean;
 }
 
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
@@ -349,5 +365,76 @@ export function createChannelListItemFromMessage({
     },
     created: true,
     item,
+  };
+}
+
+export function createChannelCanvasBlockFromDiscussion({
+  actorId,
+  actorName,
+  canvas,
+  discussion,
+  existingBlocks,
+  now,
+}: CreateChannelCanvasBlockFromDiscussionInput): ChannelCanvasBlockCreationResult {
+  const discussionRef = `discussion:${discussion.id}`;
+  const id = `canvas-block-${canvas.id}-discussion-${discussion.id}`;
+  const existingBlock = existingBlocks.find(
+    (block) =>
+      block.id === id ||
+      (block.canvasId === canvas.id && block.sourceRefs.includes(discussionRef)),
+  );
+
+  if (existingBlock) {
+    return {
+      block: existingBlock,
+      created: false,
+    };
+  }
+
+  const sourceRefs = uniqueStrings([
+    ...canvas.sourceRefs,
+    `channel:${discussion.parentChannelId}`,
+    `canvas:${canvas.id}`,
+    discussionRef,
+    ...discussion.sourceRefs,
+    ...discussion.linkedIdeaIds.map((ideaId) => `idea:${ideaId}`),
+    ...discussion.linkedOpportunityIds.map((opportunityId) => `opportunity:${opportunityId}`),
+  ]);
+  const order =
+    Math.max(0, ...existingBlocks.filter((block) => block.canvasId === canvas.id).map((block) => block.order)) + 1;
+  const block: ChannelCanvasBlock = {
+    id,
+    body: `${discussion.topic}\n\n结论状态：${discussion.outcome}`,
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind: 'decision',
+    linkedIdeaIds: uniqueStrings(discussion.linkedIdeaIds),
+    linkedSignalIds: uniqueStrings(discussion.linkedSignalIds),
+    order,
+    sourceRefs,
+    title: `决策：${truncateTitle(discussion.title, 40)}`,
+    updatedAt: now,
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-channel-canvas-block-created-${block.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: 'channel_canvas.block_created',
+      actor: actorName,
+      createdAt: now,
+      metadata: {
+        canvasId: canvas.id,
+        channelId: block.channelId,
+        discussionId: discussion.id,
+        sourceRefs,
+      },
+      summary: `${actorName} 将频道讨论沉淀到 Canvas：${canvas.title}`,
+      targetId: block.id,
+      targetType: 'ChannelCanvasBlock',
+    },
+    block,
+    created: true,
   };
 }

@@ -66,6 +66,7 @@ import {
 } from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
+  persistChannelCanvasBlockCreationResources,
   persistChannelCreationResources,
   persistChannelListItemCreationResources,
   persistChannelLifecycleMutationResources,
@@ -277,7 +278,7 @@ import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './doma
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
 import { buildChannelThread } from './domain/channelThreads';
-import { createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
+import { createChannelCanvasBlockFromDiscussion, createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
   applyApprovedActionIdeaPromotion,
@@ -326,6 +327,7 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDailyInsight,
+  ChannelDiscussion,
   ChannelGovernancePolicy,
   ChannelIdeaCandidate,
   ChannelList,
@@ -2350,6 +2352,46 @@ function App() {
     }
 
     setActiveChannelTab('lists');
+  };
+
+  const handleCreateCanvasBlockFromDiscussion = (discussion: ChannelDiscussion) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const canvas =
+      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
+      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
+      channelWorkspace.canvases[0];
+    if (!canvas) {
+      setActiveChannelTab('canvas');
+      return;
+    }
+
+    const result = createChannelCanvasBlockFromDiscussion({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      canvas,
+      discussion,
+      existingBlocks: channelCanvasBlocks,
+      now: new Date().toISOString(),
+    });
+
+    if (result.created) {
+      setChannelCanvasBlocks((current) =>
+        current.some((block) => block.id === result.block.id) ? current : [...current, result.block],
+      );
+      if (result.auditEvent) {
+        addAuditEvent(result.auditEvent, { openPanel: false });
+      }
+      persistBackendResourceMutation((api) => persistChannelCanvasBlockCreationResources(api, result), {
+        operation: '创建频道 Canvas 内容块',
+        resourceId: result.block.id,
+        resourceTable: 'channel_canvas_blocks',
+      });
+    }
+
+    setActiveChannelTab('canvas');
   };
 
   const handleCreateChannelListItem = (listId: string) => {
@@ -5189,6 +5231,7 @@ function App() {
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
+            onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
             onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateDiscussion={handleCreateChannelDiscussion}
             onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
@@ -5911,6 +5954,7 @@ function ChannelsView({
   summary,
   workspace,
   onAddAiRole,
+  onCreateCanvasBlockFromDiscussion,
   onCreateCanvasBlock,
   onCreateDailyDiff,
   onCreateDiscussion,
@@ -5956,6 +6000,7 @@ function ChannelsView({
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
+  onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
   onCreateCanvasBlock: (canvasId: string) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
@@ -6028,6 +6073,12 @@ function ChannelsView({
       .flatMap((item) => item.sourceRefs)
       .filter((ref) => ref.startsWith('message:'))
       .map((ref) => ref.slice('message:'.length)),
+  );
+  const canvasBlockDiscussionIds = new Set(
+    workspace.canvasBlocks
+      .flatMap((block) => block.sourceRefs)
+      .filter((ref) => ref.startsWith('discussion:'))
+      .map((ref) => ref.slice('discussion:'.length)),
   );
   const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
   const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
@@ -6436,15 +6487,30 @@ function ChannelsView({
                 <p className="empty-note">暂无由消息沉淀出的讨论。</p>
               ) : (
                 <div className="channel-discussion-list">
-                  {workspace.discussions.map((discussion) => (
-                    <article className="channel-discussion-item" key={discussion.id}>
-                      <div>
-                        <h4>{discussion.title}</h4>
-                        <p>{discussion.topic}</p>
-                      </div>
-                      <Badge tone={discussion.status === 'open' ? 'accent' : 'neutral'}>{discussion.status}</Badge>
-                    </article>
-                  ))}
+                  {workspace.discussions.map((discussion) => {
+                    const isCanvasBlockCreated = canvasBlockDiscussionIds.has(discussion.id);
+
+                    return (
+                      <article className="channel-discussion-item" key={discussion.id}>
+                        <div>
+                          <h4>{discussion.title}</h4>
+                          <p>{discussion.topic}</p>
+                        </div>
+                        <div className="channel-discussion-actions">
+                          <Badge tone={discussion.status === 'open' ? 'accent' : 'neutral'}>{discussion.status}</Badge>
+                          <button
+                            className="ghost-action"
+                            disabled={isCanvasBlockCreated}
+                            onClick={() => onCreateCanvasBlockFromDiscussion(discussion)}
+                            type="button"
+                          >
+                            {isCanvasBlockCreated ? '已写入 Canvas' : '写入 Canvas'}
+                            <FileText size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </section>
