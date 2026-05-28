@@ -1354,6 +1354,15 @@ describe('cognitive os backend service', () => {
           collapsedByUserIds: [],
           order: 1,
         },
+        {
+          id: 'section-shared',
+          workspaceId: 'ws-channel-suite-resource-rbac',
+          title: 'Shared focus',
+          kind: 'channel_collection',
+          channelIds: ['channel-sales', 'channel-owned'],
+          collapsedByUserIds: [],
+          order: 2,
+        },
       ],
       channelThreads: [
         {
@@ -1470,6 +1479,18 @@ describe('cognitive os backend service', () => {
             tenantId: 'tenant-acme',
             workspaceId: 'ws-channel-suite-resource-rbac',
           },
+          {
+            id: 'rb-suite-resource-workspace-admin',
+            principalId: 'workspace-admin',
+            principalType: 'user',
+            role: 'workspace_admin',
+            scope: {
+              id: 'ws-channel-suite-resource-rbac',
+              type: 'workspace',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-channel-suite-resource-rbac',
+          },
         ],
       },
       store: new MemoryWorkspaceStore({
@@ -1483,6 +1504,7 @@ describe('cognitive os backend service', () => {
     const readerHeaders = { 'x-cognitive-os-actor': 'sales-member' };
     const outsiderHeaders = { 'x-cognitive-os-actor': 'outsider' };
     const adminHeaders = { 'x-cognitive-os-actor': 'sales-admin' };
+    const workspaceAdminHeaders = { 'x-cognitive-os-actor': 'workspace-admin' };
     const [sections, threads, discussions, pins, outsiderPins] = await Promise.all([
       service.handle(
         jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections', undefined, {
@@ -1551,6 +1573,42 @@ describe('cognitive os backend service', () => {
         },
       ),
     );
+    const deniedSharedSectionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared',
+        {
+          title: 'Sales admin cannot manage every linked channel',
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSectionExpansionPatch = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-sales',
+        {
+          channelIds: ['channel-sales', 'channel-owned'],
+        },
+        {
+          headers: adminHeaders,
+          method: 'PATCH',
+        },
+      ),
+    );
+    const deniedSharedSectionDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared', undefined, {
+        headers: adminHeaders,
+        method: 'DELETE',
+      }),
+    );
+    const allowedSharedSectionDelete = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-suite-resource-rbac/resources/channel_sections/section-shared', undefined, {
+        headers: workspaceAdminHeaders,
+        method: 'DELETE',
+      }),
+    );
     const sectionsPayload = await readJson<Array<{ channelIds: string[]; id: string }>>(sections);
     const threadsPayload = await readJson<Array<{ channelId: string; id: string }>>(threads);
     const discussionsPayload = await readJson<Array<{ id: string; parentChannelId: string }>>(discussions);
@@ -1565,10 +1623,22 @@ describe('cognitive os backend service', () => {
     const deniedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
       deniedSectionPatch,
     );
+    const deniedSharedSectionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSharedSectionPatch,
+    );
+    const deniedSectionExpansionPatchPayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSectionExpansionPatch,
+    );
+    const deniedSharedSectionDeletePayload = await readJson<{ authorizationDecision: { reason: string } }>(
+      deniedSharedSectionDelete,
+    );
     const allowedSectionPayload = await readJson<{ resource: { title: string } }>(allowedSectionPatch);
+    const allowedSharedSectionDeletePayload = await readJson<{ resource: { id: string } }>(
+      allowedSharedSectionDelete,
+    );
 
     expect(sections.status).toBe(200);
-    expect(sectionsPayload.map((section) => section.id)).toEqual(['section-sales']);
+    expect(sectionsPayload.map((section) => section.id)).toEqual(['section-sales', 'section-shared']);
     expect(threads.status).toBe(200);
     expect(threadsPayload.map((thread) => thread.id)).toEqual(['thread-sales']);
     expect(discussions.status).toBe(200);
@@ -1591,6 +1661,20 @@ describe('cognitive os backend service', () => {
     );
     expect(allowedSectionPatch.status).toBe(200);
     expect(allowedSectionPayload.resource.title).toBe('Admin update');
+    expect(deniedSharedSectionPatch.status).toBe(403);
+    expect(deniedSharedSectionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(deniedSectionExpansionPatch.status).toBe(403);
+    expect(deniedSectionExpansionPatchPayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(deniedSharedSectionDelete.status).toBe(403);
+    expect(deniedSharedSectionDeletePayload.authorizationDecision.reason).toBe(
+      'No role binding permits channel.manage on channel:channel-owned.',
+    );
+    expect(allowedSharedSectionDelete.status).toBe(200);
+    expect(allowedSharedSectionDeletePayload.resource.id).toBe('section-shared');
   });
 
   it('accepts upstream verified JWT claims as the enterprise actor for resource writes', async () => {

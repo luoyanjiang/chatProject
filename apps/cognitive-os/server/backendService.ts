@@ -3910,20 +3910,6 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
-  if (tableName === 'channel_sections') {
-    const scopedChannelId = Array.isArray(record.channelIds)
-      ? record.channelIds.find((item): item is string => typeof item === 'string')
-      : undefined;
-
-    return {
-      action: 'channel.manage',
-      resource: {
-        id: scopedChannelId ?? channelId,
-        type: 'channel',
-      },
-    };
-  }
-
   if (tableName === 'channel_threads' || tableName === 'channel_pinned_items') {
     return {
       action: 'channel.write',
@@ -4165,6 +4151,25 @@ const enterpriseResourceWriteTargets = async ({
   workspaceId: string;
 }): Promise<EnterpriseResourceReadTarget[]> => {
   const record = isRecord(body) ? body : {};
+
+  if (tableName === 'channel_sections') {
+    const channelIds = Array.from(
+      new Set(
+        Array.isArray(record.channelIds)
+          ? record.channelIds.filter((item): item is string => typeof item === 'string' && !!item.trim())
+          : [],
+      ),
+    );
+    const scopedChannelIds = channelIds.length > 0 ? channelIds : [resourceId];
+
+    return scopedChannelIds.map((channelId) => ({
+      action: 'channel.manage',
+      resource: {
+        id: channelId,
+        type: 'channel',
+      },
+    }));
+  }
 
   if (tableName === 'knowledge_candidates' && typeof record.sourceChannelId === 'string') {
     return [{
@@ -5044,7 +5049,9 @@ const authorizeResourceWriteEndpointRequest = async ({
     return scopeAuthorization;
   }
 
+  let allowedAuthorization: EnterpriseBackendAuthorization;
   let deniedAuthorization: EnterpriseBackendAuthorization;
+  const requireAllTargets = tableName === 'channel_sections';
 
   for (const target of targets) {
     const authorization = await authorizeEnterpriseBackendAction({
@@ -5061,13 +5068,22 @@ const authorizeResourceWriteEndpointRequest = async ({
     });
 
     if (authorization?.decision.allowed) {
+      if (requireAllTargets) {
+        allowedAuthorization = allowedAuthorization ?? authorization;
+        continue;
+      }
+
       return authorization;
     }
 
     deniedAuthorization = deniedAuthorization ?? authorization;
+
+    if (requireAllTargets) {
+      return authorization;
+    }
   }
 
-  return deniedAuthorization;
+  return requireAllTargets ? allowedAuthorization : deniedAuthorization;
 };
 
 const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => {
