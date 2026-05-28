@@ -12,6 +12,7 @@ import { MemoryWorkspaceStore } from './workspaceStore';
 import {
   SnapshotResourceRepository,
   buildResourceDatabaseFromSnapshot,
+  resourceTableNames,
 } from './resourceRepository';
 import type { AgentRuntimeRun } from '../src/domain/types';
 import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
@@ -28,6 +29,10 @@ describe('resource repository', () => {
     expect(database.schemaVersion).toBe('cognitive-os.resource-db.v1');
     expect(database.workspaceId).toBe('ws-resources');
     expect(database.tables.channels.order).toContain('channel-sales');
+    expect(resourceTableNames).toEqual(
+      expect.arrayContaining(['channel_sections', 'channel_threads', 'channel_discussions', 'channel_pinned_items']),
+    );
+    expect(Object.keys(database.tables)).toEqual(expect.arrayContaining([...resourceTableNames]));
     expect(database.tables.ideas.order).toContain('idea-roi');
     expect(database.tables.project_initiation_packages.order).toContain('pip-idea-roi');
     expect(database.tables.external_information_sources.order).toContain('source-budget-report');
@@ -106,8 +111,19 @@ describe('resource repository', () => {
       tenantId: 'tenant-acme',
       workspaceId: 'ws-resources',
     };
+    const channelSection = {
+      id: 'section-sales-focus',
+      workspaceId: 'ws-resources',
+      title: 'Sales focus',
+      kind: 'channel_collection' as const,
+      channelIds: ['channel-sales'],
+      collapsedByUserIds: [],
+      order: 1,
+    };
     const upsertedRoleBinding = await repository.upsert('ws-resources', 'role_bindings', roleBinding);
+    const upsertedChannelSection = await repository.upsert('ws-resources', 'channel_sections', channelSection);
     const roleBindings = await repository.list('ws-resources', 'role_bindings');
+    const channelSections = await repository.list('ws-resources', 'channel_sections');
     const snapshotAfterRoleBinding = await store.getSnapshot('ws-resources');
 
     expect(updated).toMatchObject({
@@ -119,8 +135,11 @@ describe('resource repository', () => {
     expect(snapshot.channels[0].summary).toBe('已升级为真实资源集合的频道。');
     expect(snapshot.channelMembers.some((member) => member.id === 'member-product')).toBe(false);
     expect(upsertedRoleBinding).toEqual(roleBinding);
+    expect(upsertedChannelSection).toEqual(channelSection);
     expect(roleBindings).toEqual([roleBinding]);
+    expect(channelSections).toEqual([channelSection]);
     expect(snapshotAfterRoleBinding.roleBindings).toEqual([roleBinding]);
+    expect(snapshotAfterRoleBinding.channelSections).toEqual([channelSection]);
   });
 
   it('upserts connector runtime resources while keeping generated read models read-only', async () => {

@@ -32,9 +32,13 @@ import type {
   ActionItem,
   BackendWorkerCycleRun,
   Channel,
+  ChannelDiscussion,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelSection,
+  ChannelThread,
   ConnectorWorkerRun,
   ConnectorRemediationRecord,
   CognitiveDiff,
@@ -482,6 +486,10 @@ export type CognitiveOsBackendResourceMutationBatchResult = BackendResourceMutat
 
 export type CognitiveOsBackendResourceTableName =
   | 'channels'
+  | 'channel_sections'
+  | 'channel_threads'
+  | 'channel_discussions'
+  | 'channel_pinned_items'
   | 'channel_members'
   | 'channel_messages'
   | 'cognitive_diffs'
@@ -521,28 +529,36 @@ export type CognitiveOsBackendResourceTableName =
 export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendResourceTableName> =
   TableName extends 'channels'
     ? Channel
-    : TableName extends 'channel_members'
-      ? ChannelMember
-      : TableName extends 'channel_messages'
-        ? ChannelMessage
-        : TableName extends 'cognitive_diffs'
-          ? CognitiveDiff
-          : TableName extends 'signals'
-            ? Signal
-            : TableName extends 'opportunities'
-              ? Opportunity
-              : TableName extends 'ideas'
-                ? IdeaRecord
-                : TableName extends 'idea_research_dossiers'
-                  ? IdeaResearchDossier
-                  : TableName extends 'project_initiation_packages'
-                    ? ProjectInitiationPackage
-                    : TableName extends 'project_handoff_payloads'
-                      ? ProjectHandoffPayload
-                      : TableName extends 'post_launch_review_sessions'
-                        ? PostLaunchReviewSession
-                        : TableName extends 'actions'
-                          ? ActionItem
+    : TableName extends 'channel_sections'
+      ? ChannelSection
+      : TableName extends 'channel_threads'
+        ? ChannelThread
+        : TableName extends 'channel_discussions'
+          ? ChannelDiscussion
+          : TableName extends 'channel_pinned_items'
+            ? ChannelPinnedItem
+            : TableName extends 'channel_members'
+              ? ChannelMember
+              : TableName extends 'channel_messages'
+                ? ChannelMessage
+                : TableName extends 'cognitive_diffs'
+                  ? CognitiveDiff
+                  : TableName extends 'signals'
+                    ? Signal
+                    : TableName extends 'opportunities'
+                      ? Opportunity
+                      : TableName extends 'ideas'
+                        ? IdeaRecord
+                        : TableName extends 'idea_research_dossiers'
+                          ? IdeaResearchDossier
+                          : TableName extends 'project_initiation_packages'
+                            ? ProjectInitiationPackage
+                            : TableName extends 'project_handoff_payloads'
+                              ? ProjectHandoffPayload
+                              : TableName extends 'post_launch_review_sessions'
+                                ? PostLaunchReviewSession
+                                : TableName extends 'actions'
+                                  ? ActionItem
                           : TableName extends 'knowledge_interaction_records'
                             ? KnowledgeInteractionRecord
                             : TableName extends 'knowledge_candidates'

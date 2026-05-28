@@ -21,6 +21,62 @@ import type {
 describe('backend resource hydration', () => {
   it('merges resource API responses into the snapshot compatibility model', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const nextChannelSections = [
+      {
+        id: 'section-sales-focus',
+        workspaceId: 'default',
+        title: 'Sales focus',
+        kind: 'channel_collection' as const,
+        channelIds: ['channel-sales'],
+        collapsedByUserIds: [],
+        order: 1,
+      },
+    ];
+    const nextChannelThreads = [
+      {
+        id: 'thread-message-sales-1',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-sales-1',
+        participantIds: ['user-sales'],
+        followerIds: ['user-sales'],
+        replyCount: 0,
+        unreadByUserIds: [],
+        status: 'active' as const,
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-05-21T12:02:00.000Z',
+        updatedAt: '2026-05-21T12:02:00.000Z',
+      },
+    ];
+    const nextChannelDiscussions = [
+      {
+        id: 'discussion-channel-sales-channel-message-message-sales-1',
+        parentChannelId: 'channel-sales',
+        sourceRefs: ['channel:message:message-sales-1'],
+        title: 'ROI proof thread',
+        topic: '预算审批 ROI 证明',
+        sensitivity: 'internal' as const,
+        participantIds: ['user-sales'],
+        status: 'open' as const,
+        outcome: 'none' as const,
+        linkedSignalIds: [],
+        linkedOpportunityIds: [],
+        linkedIdeaIds: [],
+        createdBy: 'user-sales',
+        createdAt: '2026-05-21T12:03:00.000Z',
+      },
+    ];
+    const nextChannelPinnedItems = [
+      {
+        id: 'pin-channel-sales-channel-message-message-sales-1',
+        channelId: 'channel-sales',
+        sourceRef: 'channel:message:message-sales-1',
+        label: 'ROI proof message',
+        kind: 'message' as const,
+        pinnedBy: 'user-sales',
+        pinnedAt: '2026-05-21T12:04:00.000Z',
+      },
+    ];
     const nextChannels = snapshot.channels.map((channel) =>
       channel.id === 'channel-sales'
         ? {
@@ -89,6 +145,10 @@ describe('backend resource hydration', () => {
       ],
       connectorRequests: [connectorRequest],
       channels: nextChannels,
+      channelSections: nextChannelSections,
+      channelThreads: nextChannelThreads,
+      channelDiscussions: nextChannelDiscussions,
+      channelPinnedItems: nextChannelPinnedItems,
       ideas: snapshot.ideas.slice(0, 1),
       knowledgeCandidates: snapshot.knowledgeCandidates.slice(0, 1),
       workerOperations: {
@@ -133,6 +193,10 @@ describe('backend resource hydration', () => {
     expect(hydrated.channels.find((channel) => channel.id === 'channel-sales')?.summary).toBe(
       '从真实资源 API 刷新的频道摘要。',
     );
+    expect(hydrated.channelSections).toEqual(nextChannelSections);
+    expect(hydrated.channelThreads).toEqual(nextChannelThreads);
+    expect(hydrated.channelDiscussions).toEqual(nextChannelDiscussions);
+    expect(hydrated.channelPinnedItems).toEqual(nextChannelPinnedItems);
     expect(hydrated.channelMessages).toEqual(nextMessages);
     expect(hydrated.channelMembers).toHaveLength(2);
     expect(hydrated.actions).toHaveLength(1);
@@ -234,6 +298,10 @@ describe('backend resource hydration', () => {
         requestedTables.push(tableName);
         const resourcesByTable: Partial<Record<CognitiveOsBackendResourceTableName, unknown[]>> = {
           actions: snapshot.actions,
+          channel_sections: snapshot.channelSections,
+          channel_threads: snapshot.channelThreads,
+          channel_discussions: snapshot.channelDiscussions,
+          channel_pinned_items: snapshot.channelPinnedItems,
           channel_members: snapshot.channelMembers,
           channel_messages: snapshot.channelMessages,
           channels: snapshot.channels,
@@ -311,6 +379,10 @@ describe('backend resource hydration', () => {
     const resources = await loadBackendResourceHydrationInput(api);
 
     expect(resources.channels).toEqual(snapshot.channels);
+    expect(resources.channelSections).toEqual(snapshot.channelSections);
+    expect(resources.channelThreads).toEqual(snapshot.channelThreads);
+    expect(resources.channelDiscussions).toEqual(snapshot.channelDiscussions);
+    expect(resources.channelPinnedItems).toEqual(snapshot.channelPinnedItems);
     expect(resources.channelMembers).toEqual(snapshot.channelMembers);
     expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.actions).toEqual(snapshot.actions);
@@ -332,6 +404,10 @@ describe('backend resource hydration', () => {
     expect(resources.innovationOperations?.summary.signals.total).toBe(snapshot.signals.length);
     expect(requestedTables).toEqual([
       'channels',
+      'channel_sections',
+      'channel_threads',
+      'channel_discussions',
+      'channel_pinned_items',
       'channel_members',
       'channel_messages',
       'cognitive_diffs',

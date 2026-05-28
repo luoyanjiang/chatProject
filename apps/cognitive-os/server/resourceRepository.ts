@@ -19,9 +19,13 @@ import type {
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
+  ChannelDiscussion,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelPinnedItem,
+  ChannelSection,
+  ChannelThread,
   CognitiveDiff,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
@@ -53,6 +57,10 @@ import type {
 
 export const resourceTableNames = [
   'channels',
+  'channel_sections',
+  'channel_threads',
+  'channel_discussions',
+  'channel_pinned_items',
   'channel_members',
   'channel_messages',
   'cognitive_diffs',
@@ -94,6 +102,10 @@ export type ResourceTableName = (typeof resourceTableNames)[number];
 
 export type ResourceRowByTable = {
   channels: Channel;
+  channel_sections: ChannelSection;
+  channel_threads: ChannelThread;
+  channel_discussions: ChannelDiscussion;
+  channel_pinned_items: ChannelPinnedItem;
   channel_members: ChannelMember;
   channel_messages: ChannelMessage;
   cognitive_diffs: CognitiveDiff;
@@ -340,6 +352,10 @@ export function buildResourceDatabaseFromSnapshot({
         'backend_resource_mutation_receipts',
         resources.backendResourceMutationReceipts,
       ),
+      channel_sections: toTable('channel_sections', resources.channelSections),
+      channel_threads: toTable('channel_threads', resources.channelThreads),
+      channel_discussions: toTable('channel_discussions', resources.channelDiscussions),
+      channel_pinned_items: toTable('channel_pinned_items', resources.channelPinnedItems),
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
       cognitive_diffs: toTable('cognitive_diffs', resources.cognitiveDiffs),
@@ -450,6 +466,22 @@ const nativeCollectionAccessors = {
   channel_members: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMembers,
     set: (snapshot: CognitiveOsSnapshot, rows: ChannelMember[]) => ({ ...snapshot, channelMembers: rows }),
+  },
+  channel_sections: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelSections,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelSection[]) => ({ ...snapshot, channelSections: rows }),
+  },
+  channel_threads: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelThreads,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelThread[]) => ({ ...snapshot, channelThreads: rows }),
+  },
+  channel_discussions: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelDiscussions,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelDiscussion[]) => ({ ...snapshot, channelDiscussions: rows }),
+  },
+  channel_pinned_items: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelPinnedItems,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelPinnedItem[]) => ({ ...snapshot, channelPinnedItems: rows }),
   },
   channel_messages: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMessages,
