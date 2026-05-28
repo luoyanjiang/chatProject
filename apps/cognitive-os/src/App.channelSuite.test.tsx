@@ -82,6 +82,7 @@ describe('App channel collaboration suite', () => {
 
     expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '加入实验表' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '置顶' })).toBeTruthy();
   });
 
@@ -116,6 +117,27 @@ describe('App channel collaboration suite', () => {
     expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
     expect(within(listsRegion).getByRole('heading', { name: '验证决策表' })).toBeTruthy();
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
+  });
+
+  it('creates an experiment list item from a channel message', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getAllByText(suiteMessage.content).length).toBeGreaterThan(0);
+    expect(within(listsRegion).getByText('待定义成功指标')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    expect(screen.getByRole('button', { name: '已入实验表' }).hasAttribute('disabled')).toBe(true);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelListItems?: Array<{ sourceRefs?: string[] }>;
+      };
+      expect(saved.channelListItems?.some((item) => item.sourceRefs?.includes(`message:${suiteMessage.id}`))).toBe(
+        true,
+      );
+    });
   });
 
   it('restores persisted Canvas and Lists tab selection on reload', async () => {

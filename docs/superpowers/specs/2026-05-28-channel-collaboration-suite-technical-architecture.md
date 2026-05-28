@@ -290,7 +290,7 @@ Snapshot 已分两步升级：P1 从 `cognitive-os.snapshot.v2` 升到 `cognitiv
 
 P1 status: implemented. `cognitive-os.snapshot.v3` requires the channel suite arrays for sections, threads, discussions, and pinned items.
 
-P2 status: implemented for foundation plus read-only UI. `cognitive-os.snapshot.v4` additionally requires Canvas/List work artifact arrays for opportunity discovery and Idea validation templates, and the channel workspace exposes Canvas / Lists tabs. Workflow commands, huddles, DM rooms, and external rooms remain later-phase design targets.
+P2 status: implemented for foundation plus the first write interaction. `cognitive-os.snapshot.v4` additionally requires Canvas/List work artifact arrays for opportunity discovery and Idea validation templates, the channel workspace exposes Canvas / Lists tabs, and messages can be converted into experiment List items through an auditable resource mutation path. Workflow commands, huddles, DM rooms, and external rooms remain later-phase design targets.
 
 新增字段：
 
@@ -573,7 +573,7 @@ Status: implemented for sections, attention rail, thread/discussion/pin domain s
 
 目标：Canvas 和 Lists 成为频道内长期上下文和结构化工作表面。
 
-Status: foundation and read-only surface implemented. Current code includes `ChannelCanvas`/`ChannelCanvasBlock`/`ChannelList`/`ChannelListItem` types, snapshot v4 compatibility, Opportunity Discovery and Idea Validation template materialization, normalized resource projection/hydration/repository mappings, channel-scoped RBAC, channel workspace tabs, and Canvas/List read panels. Rich text collaboration, message-to-list actions, and command endpoints remain follow-on slices.
+Status: foundation, read surface, and message-to-list implemented. Current code includes `ChannelCanvas`/`ChannelCanvasBlock`/`ChannelList`/`ChannelListItem` types, snapshot v4 compatibility, Opportunity Discovery and Idea Validation template materialization, normalized resource projection/hydration/repository mappings, channel-scoped RBAC, channel workspace tabs, Canvas/List panels, and a message-to-experiment-list action with audit/resource persistence. Rich text collaboration, decision-to-canvas, and command endpoints remain follow-on slices.
 
 产出：
 

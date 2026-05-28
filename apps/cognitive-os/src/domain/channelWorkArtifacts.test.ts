@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
+import {
+  createChannelListItemFromMessage,
+  materializeChannelWorkArtifactsForTemplate,
+} from './channelWorkArtifacts';
+import type { ChannelMessage } from './types';
 
 describe('channel work artifacts', () => {
   it('materializes opportunity discovery canvas and signal list defaults', () => {
@@ -67,6 +71,77 @@ describe('channel work artifacts', () => {
       canvases: [],
       listItems: [],
       lists: [],
+    });
+  });
+
+  it('turns a channel message into an idempotent experiment list item with audit evidence', () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-28T10:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const experimentList = artifacts.lists.find((list) => list.kind === 'experiment_tracker') ?? artifacts.lists[0];
+    const message: ChannelMessage = {
+      id: 'message-roi-proof',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '验证 champion 是否愿意复用一页 ROI 材料推进预算审批。',
+      createdAt: '2026-05-28T10:05:00.000Z',
+      kind: 'message',
+    };
+
+    const result = createChannelListItemFromMessage({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingItems: [],
+      linkedIdeaIds: ['idea-roi', 'idea-roi'],
+      linkedSignalIds: ['signal-roi'],
+      list: experimentList,
+      message,
+      now: '2026-05-28T10:06:00.000Z',
+    });
+    const duplicate = createChannelListItemFromMessage({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingItems: [result.item],
+      list: experimentList,
+      message,
+      now: '2026-05-28T10:07:00.000Z',
+    });
+
+    expect(result.created).toBe(true);
+    expect(result.item).toMatchObject({
+      id: 'list-item-list-channel-sales-experiment_tracker-message-message-roi-proof',
+      listId: 'list-channel-sales-experiment_tracker',
+      fieldValues: {
+        hypothesis: message.content,
+        metric: '待定义成功指标',
+        owner: 'member-sales-owner',
+        status: 'planned',
+      },
+      linkedIdeaIds: ['idea-roi'],
+      linkedSignalIds: ['signal-roi'],
+      sourceRefs: [
+        'channel:channel-sales',
+        'template:idea_validation',
+        'idea:idea-roi',
+        'list:list-channel-sales-experiment_tracker',
+        'message:message-roi-proof',
+      ],
+    });
+    expect(result.auditEvent).toMatchObject({
+      action: 'channel_list.item_created',
+      targetId: result.item.id,
+      targetType: 'ChannelListItem',
+    });
+    expect(duplicate).toEqual({
+      created: false,
+      item: result.item,
     });
   });
 });

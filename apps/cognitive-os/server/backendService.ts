@@ -5134,6 +5134,59 @@ const getResourceMutationStepWriteBody = (step: BackendResourceMutationStep) => 
 const getResourceMutationStepResourceId = (step: BackendResourceMutationStep) =>
   step.resourceId ?? (step.operation === 'upsert' ? getResourceLikeId(step.row) : undefined);
 
+const getChannelListItemAuditBatchAuthorizationTarget = (
+  step: BackendResourceMutationStep,
+  steps: BackendResourceMutationStep[],
+):
+  | {
+      resourceId: string;
+      tableName: ResourceTableName;
+      targetBody: unknown;
+    }
+  | undefined => {
+  if (step.operation !== 'upsert' || step.tableName !== 'audit_events' || !isRecord(step.row)) {
+    return undefined;
+  }
+
+  const auditRow = step.row;
+  const metadata = isRecord(auditRow.metadata) ? auditRow.metadata : {};
+  const targetId = typeof auditRow.targetId === 'string' ? auditRow.targetId : undefined;
+  const channelId = typeof metadata.channelId === 'string' ? metadata.channelId : undefined;
+  const listId = typeof metadata.listId === 'string' ? metadata.listId : undefined;
+
+  if (
+    auditRow.action !== 'channel_list.item_created' ||
+    auditRow.targetType !== 'ChannelListItem' ||
+    !targetId ||
+    !channelId ||
+    !listId
+  ) {
+    return undefined;
+  }
+
+  const itemStep = steps.find((candidate) => {
+    if (candidate.operation !== 'upsert' || candidate.tableName !== 'channel_list_items' || !isRecord(candidate.row)) {
+      return false;
+    }
+
+    const itemResourceId = candidate.resourceId ?? getResourceLikeId(candidate.row);
+    return (
+      itemResourceId === targetId &&
+      candidate.row.id === targetId &&
+      candidate.row.channelId === channelId &&
+      candidate.row.listId === listId
+    );
+  });
+
+  return itemStep && itemStep.operation === 'upsert'
+    ? {
+        resourceId: targetId,
+        tableName: 'channel_list_items',
+        targetBody: itemStep.row,
+      }
+    : undefined;
+};
+
 interface ResourceMutationBatchAuthorization {
   authorizations: Array<NonNullable<EnterpriseBackendAuthorization>>;
   deniedAuthorization?: NonNullable<EnterpriseBackendAuthorization>;
@@ -5169,6 +5222,7 @@ const authorizeResourceMutationBatchRequest = async ({
       continue;
     }
 
+    const batchScopedAuditTarget = getChannelListItemAuditBatchAuthorizationTarget(step, steps);
     const authorization = await authorizeResourceWriteEndpointRequest({
       body,
       idempotencyKey: batchIdempotencyKey,
@@ -5177,13 +5231,13 @@ const authorizeResourceMutationBatchRequest = async ({
       options,
       repository,
       request,
-      resourceId,
+      resourceId: batchScopedAuditTarget?.resourceId ?? resourceId,
       sourceRefs: [
         ...(batchIdempotencyKey ? [batchIdempotencyKey] : []),
         `resource:${step.tableName}:${resourceId}`,
       ],
-      tableName: step.tableName as ResourceTableName,
-      targetBody: getResourceMutationStepWriteBody(step),
+      tableName: batchScopedAuditTarget?.tableName ?? (step.tableName as ResourceTableName),
+      targetBody: batchScopedAuditTarget?.targetBody ?? getResourceMutationStepWriteBody(step),
       workspaceId,
     });
 

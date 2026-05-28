@@ -4172,6 +4172,125 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('allows channel-scoped list item batches to persist their audit event with channel write permission', async () => {
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-list-item-batch-rbac': createInitialCognitiveOsSnapshot('2026-05-25T17:20:00.000Z'),
+      },
+    });
+    const service = createCognitiveOsBackendService({
+      enterpriseAccess: {
+        tenantId: 'tenant-acme',
+        roleBindings: [
+          {
+            id: 'rb-channel-member',
+            principalId: 'user-member',
+            principalType: 'user',
+            role: 'channel_member',
+            scope: {
+              id: 'channel-sales',
+              type: 'channel',
+            },
+            tenantId: 'tenant-acme',
+            workspaceId: 'ws-list-item-batch-rbac',
+          },
+        ],
+      },
+      store,
+      now: () => '2026-05-25T17:20:00.000Z',
+    });
+    const item = {
+      id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
+      channelId: 'channel-sales',
+      listId: 'list-channel-sales-experiment_tracker',
+      title: '验证 ROI 材料',
+      fieldValues: {
+        hypothesis: '验证 ROI 材料是否能推动预算审批。',
+        metric: '待定义成功指标',
+        owner: 'member-sales-owner',
+        status: 'planned',
+      },
+      sourceRefs: [
+        'channel:channel-sales',
+        'list:list-channel-sales-experiment_tracker',
+        'message:message-sales-1',
+      ],
+      linkedSignalIds: [],
+      linkedIdeaIds: ['idea-roi'],
+      createdBy: 'member-sales-owner',
+      createdAt: '2026-05-25T17:20:00.000Z',
+      updatedAt: '2026-05-25T17:20:00.000Z',
+      status: 'open',
+      order: 1,
+    };
+    const auditEvent: AuditEvent = {
+      id: `audit-channel-list-item-created-${item.id}`,
+      action: 'channel_list.item_created',
+      actor: 'user-member',
+      targetId: item.id,
+      targetType: 'ChannelListItem',
+      summary: 'user-member 将频道消息沉淀到工作表：验证实验表',
+      createdAt: '2026-05-25T17:20:00.000Z',
+      metadata: {
+        channelId: 'channel-sales',
+        listId: item.listId,
+        messageId: 'message-sales-1',
+      },
+    };
+
+    const auditOnlyDenied = await service.handle(
+      jsonRequest('/api/workspaces/ws-list-item-batch-rbac/resource-mutations/run-batch', {
+        actor: 'user-member',
+        id: 'resource-batch-channel-list-item-audit-only',
+        idempotencyKey: 'resource-batch:channel-list-item-audit-only',
+        operation: '伪造频道工作表审计',
+        startedAt: '2026-05-25T17:20:00.000Z',
+        steps: [
+          {
+            id: 'upsert-audit',
+            operation: 'upsert',
+            resourceId: auditEvent.id,
+            row: auditEvent,
+            tableName: 'audit_events',
+          },
+        ],
+      }),
+    );
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-list-item-batch-rbac/resource-mutations/run-batch', {
+        actor: 'user-member',
+        id: 'resource-batch-channel-list-item-rbac',
+        idempotencyKey: 'resource-batch:channel-list-item-rbac',
+        operation: '创建频道工作表条目',
+        startedAt: '2026-05-25T17:20:00.000Z',
+        steps: [
+          {
+            id: 'upsert-list-item',
+            operation: 'upsert',
+            resourceId: item.id,
+            row: item,
+            tableName: 'channel_list_items',
+          },
+          {
+            id: 'upsert-audit',
+            operation: 'upsert',
+            resourceId: auditEvent.id,
+            row: auditEvent,
+            tableName: 'audit_events',
+          },
+        ],
+      }),
+    );
+    const payload = await readJson<{ receipt: { status: string } }>(response);
+    const reloaded = await store.getSnapshot('ws-list-item-batch-rbac');
+
+    expect(auditOnlyDenied.status).toBe(403);
+    expect(response.status).toBe(200);
+    expect(payload.receipt.status).toBe('succeeded');
+    expect(reloaded.channelListItems).toContainEqual(item);
+    expect(reloaded.auditEvents).toContainEqual(auditEvent);
+  });
+
   it('runs normalized resource mutation batches with auditable receipts', async () => {
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {

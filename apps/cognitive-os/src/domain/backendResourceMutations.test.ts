@@ -17,6 +17,7 @@ import {
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
+  persistChannelListItemCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
   persistConnectorJobQueueResources,
@@ -26,12 +27,16 @@ import {
   runBackendResourceMutationBatch,
   type BackendResourceMutationApi,
 } from './backendResourceMutations';
+import {
+  createChannelListItemFromMessage,
+  materializeChannelWorkArtifactsForTemplate,
+} from './channelWorkArtifacts';
 import { createActionApprovalOutboxItem } from './workflowOutbox';
 import type {
   CognitiveOsBackendResourceMutationBatchRequest,
   CognitiveOsBackendResourceTableName,
 } from './backendApi';
-import type { ActionItem, AuditEvent } from './types';
+import type { ActionItem, AuditEvent, ChannelMessage } from './types';
 
 const createRecordingApi = () => {
   const calls: Array<{
@@ -379,6 +384,72 @@ describe('backend resource mutations', () => {
             id: `upsert-audit-event-${result.auditEvent.id}`,
             operation: 'upsert',
             resourceId: result.auditEvent.id,
+            row: result.auditEvent,
+            tableName: 'audit_events',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('persists message-to-list output as a channel list item resource batch', async () => {
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-21T12:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const experimentList = artifacts.lists.find((list) => list.kind === 'experiment_tracker') ?? artifacts.lists[0];
+    const message: ChannelMessage = {
+      id: 'message-roi-proof',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '验证 ROI 材料是否能推动预算审批。',
+      createdAt: '2026-05-21T12:05:00.000Z',
+      kind: 'message',
+    };
+    const result = createChannelListItemFromMessage({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingItems: [],
+      list: experimentList,
+      message,
+      now: '2026-05-21T12:06:00.000Z',
+    });
+    const { api, batchRequests, fallbackCalls } = createBatchEndpointRecordingApi();
+
+    const receipt = await persistChannelListItemCreationResources(api, result, {
+      startedAt: '2026-05-21T12:06:00.000Z',
+    });
+
+    expect(fallbackCalls).toEqual([]);
+    expect(receipt).toMatchObject({
+      id: `resource-batch-channel-list-item-${result.item.id}`,
+      status: 'succeeded',
+      succeededCount: 2,
+    });
+    expect(batchRequests).toEqual([
+      {
+        id: `resource-batch-channel-list-item-${result.item.id}`,
+        idempotencyKey: `resource-batch:channel-list-item:${result.item.id}`,
+        operation: '创建频道工作表条目',
+        startedAt: '2026-05-21T12:06:00.000Z',
+        steps: [
+          {
+            id: `upsert-channel-list-item-${result.item.id}`,
+            operation: 'upsert',
+            resourceId: result.item.id,
+            row: result.item,
+            tableName: 'channel_list_items',
+          },
+          {
+            id: `upsert-audit-event-${result.auditEvent?.id}`,
+            operation: 'upsert',
+            resourceId: result.auditEvent?.id,
             row: result.auditEvent,
             tableName: 'audit_events',
           },

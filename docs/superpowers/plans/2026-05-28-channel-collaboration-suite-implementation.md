@@ -919,6 +919,8 @@ Create a separate plan:
 docs/superpowers/plans/2026-05-29-channel-canvas-lists-implementation.md
 ```
 
+Status: plan created; template materialization, Canvas/List tabs, and message-to-list are implemented. Decision-to-canvas remains the next P2 slice.
+
 Scope:
 
 - `ChannelCanvas`

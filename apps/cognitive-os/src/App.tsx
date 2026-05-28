@@ -66,6 +66,7 @@ import {
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
+  persistChannelListItemCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
   persistConnectorJobQueueResources,
@@ -269,6 +270,7 @@ import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './doma
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
 import { buildChannelThread } from './domain/channelThreads';
+import { createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
   applyApprovedActionIdeaPromotion,
@@ -2250,6 +2252,53 @@ function App() {
     setChannelDiscussions((current) =>
       current.some((item) => item.id === discussion.id) ? current : [...current, discussion],
     );
+  };
+
+  const handleCreateExperimentListItemFromMessage = (message: ChannelMessage) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const experimentList = channelWorkspace.lists.find(
+      (list) => list.kind === 'experiment_tracker' && list.status === 'active',
+    );
+    if (!experimentList) {
+      setActiveChannelTab('lists');
+      return;
+    }
+
+    const linkedSignalIds = signalRows
+      .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
+      .map((signal) => signal.id);
+    const linkedIdeaIds = Array.from(
+      new Set(experimentList.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+    );
+    const result = createChannelListItemFromMessage({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      existingItems: channelListItems,
+      linkedIdeaIds,
+      linkedSignalIds,
+      list: experimentList,
+      message,
+      now: new Date().toISOString(),
+    });
+
+    if (result.created) {
+      setChannelListItems((current) =>
+        current.some((item) => item.id === result.item.id) ? current : [...current, result.item],
+      );
+      if (result.auditEvent) {
+        addAuditEvent(result.auditEvent, { openPanel: false });
+      }
+      persistBackendResourceMutation((api) => persistChannelListItemCreationResources(api, result), {
+        operation: '创建频道工作表条目',
+        resourceId: result.item.id,
+        resourceTable: 'channel_list_items',
+      });
+    }
+
+    setActiveChannelTab('lists');
   };
 
   const handlePinChannelMessage = (message: ChannelMessage) => {
@@ -4956,6 +5005,7 @@ function App() {
             onAddAiRole={handleAddChannelAiRole}
             onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateDiscussion={handleCreateChannelDiscussion}
+            onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
             onCreateExternalSource={handleCreateChannelExternalSource}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
@@ -5601,6 +5651,7 @@ function ChannelsView({
   onAddAiRole,
   onCreateDailyDiff,
   onCreateDiscussion,
+  onCreateExperimentListItem,
   onCreateExternalSource,
   onCreateThread,
   onDecideInvitation,
@@ -5639,6 +5690,7 @@ function ChannelsView({
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
+  onCreateExperimentListItem: (message: ChannelMessage) => void;
   onCreateExternalSource: () => void;
   onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
@@ -5696,6 +5748,14 @@ function ChannelsView({
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
+  const experimentList = workspace.lists.find((list) => list.kind === 'experiment_tracker' && list.status === 'active');
+  const experimentListMessageIds = new Set(
+    workspace.listItems
+      .filter((item) => item.listId === experimentList?.id)
+      .flatMap((item) => item.sourceRefs)
+      .filter((ref) => ref.startsWith('message:'))
+      .map((ref) => ref.slice('message:'.length)),
+  );
   const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
   const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
   const replyToMessage = replyToMessageId
@@ -6061,10 +6121,12 @@ function ChannelsView({
 
                 return (
                   <ChannelMessageBubble
+                    isExperimentItemCreated={experimentListMessageIds.has(message.id)}
                     isSignalMarked={isSignalLinked}
                     message={message}
                     key={message.id}
                     onCreateDiscussion={() => onCreateDiscussion(message)}
+                    onCreateExperimentListItem={experimentList ? () => onCreateExperimentListItem(message) : undefined}
                     onCreateThread={() => onCreateThread(message)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
@@ -12940,18 +13002,22 @@ function PanelHeader({ icon: Icon, title, detail }: { icon: typeof MessageSquare
 }
 
 function ChannelMessageBubble({
+  isExperimentItemCreated = false,
   isSignalMarked = false,
   message,
   onCreateDiscussion,
+  onCreateExperimentListItem,
   onCreateThread,
   onMarkSignal,
   onOpenSummary,
   onPin,
   onReply,
 }: {
+  isExperimentItemCreated?: boolean;
   isSignalMarked?: boolean;
   message: ChannelMessage;
   onCreateDiscussion?: () => void;
+  onCreateExperimentListItem?: () => void;
   onCreateThread?: () => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
@@ -12962,7 +13028,13 @@ function ChannelMessageBubble({
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
   const hasActions =
-    canOpenSummary || Boolean(onCreateDiscussion) || Boolean(onCreateThread) || Boolean(onMarkSignal) || Boolean(onPin) || Boolean(onReply);
+    canOpenSummary ||
+    Boolean(onCreateDiscussion) ||
+    Boolean(onCreateExperimentListItem) ||
+    Boolean(onCreateThread) ||
+    Boolean(onMarkSignal) ||
+    Boolean(onPin) ||
+    Boolean(onReply);
 
   return (
     <article
@@ -13017,6 +13089,16 @@ function ChannelMessageBubble({
             {onCreateDiscussion && (
               <button className="message-suite-action" onClick={onCreateDiscussion} type="button">
                 创建讨论
+              </button>
+            )}
+            {onCreateExperimentListItem && (
+              <button
+                className={isExperimentItemCreated ? 'ghost-action extracted' : 'message-suite-action'}
+                disabled={isExperimentItemCreated}
+                onClick={onCreateExperimentListItem}
+                type="button"
+              >
+                {isExperimentItemCreated ? '已入实验表' : '加入实验表'}
               </button>
             )}
             {onPin && (

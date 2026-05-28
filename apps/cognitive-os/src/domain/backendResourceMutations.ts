@@ -19,6 +19,7 @@ import type {
   ProjectManagementConnectorJob,
   ProjectManagementConnectorRequest,
 } from './types';
+import type { ChannelListItemCreationResult } from './channelWorkArtifacts';
 import type { WorkflowOutboxItem } from './workflowOutbox';
 
 export type BackendResourceMutationApi = Pick<CognitiveOsBackendResourceApi, 'deleteResource' | 'patchResource' | 'upsertResource'> &
@@ -334,6 +335,30 @@ export async function persistInactiveChannelArchiveResources(
       ),
       ...result.auditEvents.map(createAuditEventStep),
     ],
+  });
+}
+
+export async function persistChannelListItemCreationResources(
+  api: BackendResourceMutationApi,
+  result: ChannelListItemCreationResult,
+  options: BackendResourceMutationOptions = {},
+) {
+  const steps = [
+    createUpsertResourceStep(
+      `upsert-channel-list-item-${result.item.id}`,
+      'channel_list_items',
+      result.item,
+      result.item.id,
+    ),
+    ...(result.auditEvent ? [createAuditEventStep(result.auditEvent)] : []),
+  ];
+
+  return runBackendResourceMutationBatch(api, {
+    id: `resource-batch-channel-list-item-${result.item.id}`,
+    idempotencyKey: `resource-batch:channel-list-item:${result.item.id}`,
+    operation: '创建频道工作表条目',
+    startedAt: options.startedAt,
+    steps,
   });
 }
 

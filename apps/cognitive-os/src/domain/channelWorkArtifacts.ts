@@ -1,8 +1,10 @@
 import type {
+  AuditEvent,
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelList,
   ChannelListItem,
+  ChannelMessage,
   ChannelTemplateKind,
 } from './types';
 
@@ -21,7 +23,33 @@ export interface MaterializedChannelWorkArtifacts {
   listItems: ChannelListItem[];
 }
 
+export interface CreateChannelListItemFromMessageInput {
+  actorId: string;
+  actorName: string;
+  existingItems: ChannelListItem[];
+  linkedIdeaIds?: string[];
+  linkedSignalIds?: string[];
+  list: ChannelList;
+  message: ChannelMessage;
+  now: string;
+}
+
+export interface ChannelListItemCreationResult {
+  auditEvent?: AuditEvent;
+  created: boolean;
+  item: ChannelListItem;
+}
+
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
+const truncateTitle = (value: string, maxLength = 32) => {
+  const trimmed = value.trim();
+  if (trimmed.length <= maxLength) {
+    return trimmed || '消息实验条目';
+  }
+
+  return `${trimmed.slice(0, maxLength)}...`;
+};
 
 const baseCanvas = ({
   actorId,
@@ -250,4 +278,76 @@ export function materializeChannelWorkArtifactsForTemplate({
   }
 
   return empty();
+}
+
+export function createChannelListItemFromMessage({
+  actorId,
+  actorName,
+  existingItems,
+  linkedIdeaIds = [],
+  linkedSignalIds = [],
+  list,
+  message,
+  now,
+}: CreateChannelListItemFromMessageInput): ChannelListItemCreationResult {
+  const messageRef = `message:${message.id}`;
+  const id = `list-item-${list.id}-message-${message.id}`;
+  const existingItem = existingItems.find(
+    (item) => item.id === id || (item.listId === list.id && item.sourceRefs.includes(messageRef)),
+  );
+
+  if (existingItem) {
+    return {
+      created: false,
+      item: existingItem,
+    };
+  }
+
+  const sourceRefs = uniqueStrings([...list.sourceRefs, `channel:${message.channelId}`, `list:${list.id}`, messageRef]);
+  const defaultFieldValues: ChannelListItem['fieldValues'] = {
+    hypothesis: message.content,
+    metric: '待定义成功指标',
+    owner: actorId,
+    status: 'planned',
+  };
+  const fieldValues = Object.fromEntries(
+    list.fields.map((field) => [field.id, defaultFieldValues[field.id] ?? null]),
+  ) as ChannelListItem['fieldValues'];
+  const order =
+    Math.max(0, ...existingItems.filter((item) => item.listId === list.id).map((item) => item.order)) + 1;
+  const item: ChannelListItem = {
+    id,
+    channelId: message.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    fieldValues,
+    linkedIdeaIds: uniqueStrings(linkedIdeaIds),
+    linkedSignalIds: uniqueStrings(linkedSignalIds),
+    listId: list.id,
+    order,
+    sourceRefs,
+    status: 'open',
+    title: truncateTitle(message.content),
+    updatedAt: now,
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-channel-list-item-created-${item.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: 'channel_list.item_created',
+      actor: actorName,
+      createdAt: now,
+      metadata: {
+        channelId: item.channelId,
+        listId: list.id,
+        messageId: message.id,
+        sourceRefs,
+      },
+      summary: `${actorName} 将频道消息沉淀到工作表：${list.title}`,
+      targetId: item.id,
+      targetType: 'ChannelListItem',
+    },
+    created: true,
+    item,
+  };
 }
