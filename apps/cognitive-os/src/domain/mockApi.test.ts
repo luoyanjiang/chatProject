@@ -98,6 +98,18 @@ describe('cognitive os mock api', () => {
     expect(normalized.uiState.activeChannelTab).toBe('lists');
   });
 
+  it('migrates persisted lifecycle tabs into the split lifecycle stage state', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      uiState: {
+        activeView: 'channels',
+        activeChannelTab: 'package',
+      },
+    });
+
+    expect(normalized.uiState.activeChannelTab).toBe('package');
+    expect(normalized.uiState.activeChannelLifecycleStage).toBe('package');
+  });
+
   it('normalizes persisted idea candidate feedback counts', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       channelIdeaCandidateFeedbackCounts: {

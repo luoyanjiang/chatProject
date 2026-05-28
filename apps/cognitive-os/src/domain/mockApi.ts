@@ -20,7 +20,7 @@ import {
 } from './opportunitySignals';
 import { materializeChannelWorkArtifactsForTemplate } from './channelWorkArtifacts';
 import { buildKnowledgeCandidates } from './selectors';
-import type { ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
+import type { ChannelLifecycleStageKey, ChannelWorkspaceTabKey, UserChannelPreference } from './workspaceNavigation';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import {
@@ -98,6 +98,7 @@ export interface CognitiveOsUiState {
   selectedChannelId: string;
   selectedIdeaId: string;
   activeChannelTab: ChannelWorkspaceTabKey;
+  activeChannelLifecycleStage: ChannelLifecycleStageKey;
   activeChannelSmartLink: ChannelSmartLinkKey;
   handoffTargetSystem: ProjectManagementTargetSystem;
 }
@@ -287,12 +288,24 @@ const channelTabs: ChannelWorkspaceTabKey[] = [
   'canvas',
   'lists',
   'ideas',
+  'validation',
   'package',
   'handoff',
   'workOrders',
   'review',
   'knowledge',
   'governance',
+];
+
+const channelLifecycleStages: ChannelLifecycleStageKey[] = [
+  'summary',
+  'ideas',
+  'validation',
+  'package',
+  'handoff',
+  'workOrders',
+  'review',
+  'knowledge',
 ];
 
 const targetSystems: ProjectManagementTargetSystem[] = ['generic', 'plane', 'linear', 'jira', 'feishu'];
@@ -356,12 +369,19 @@ const normalizeConnectorJobs = (
 
 const normalizeUiState = (value: unknown, base: CognitiveOsUiState): CognitiveOsUiState => {
   const input = isObjectRecord(value) ? value : {};
+  const activeChannelTab = memberOf(input.activeChannelTab, channelTabs, base.activeChannelTab);
+  const activeLifecycleStageFallback = memberOf(activeChannelTab, channelLifecycleStages, base.activeChannelLifecycleStage);
 
   return {
     activeView: memberOf(input.activeView, workspaceViews, base.activeView),
     selectedChannelId: typeof input.selectedChannelId === 'string' ? input.selectedChannelId : base.selectedChannelId,
     selectedIdeaId: typeof input.selectedIdeaId === 'string' ? input.selectedIdeaId : base.selectedIdeaId,
-    activeChannelTab: memberOf(input.activeChannelTab, channelTabs, base.activeChannelTab),
+    activeChannelTab,
+    activeChannelLifecycleStage: memberOf(
+      input.activeChannelLifecycleStage,
+      channelLifecycleStages,
+      activeLifecycleStageFallback,
+    ),
     activeChannelSmartLink: memberOf(input.activeChannelSmartLink, smartLinks, base.activeChannelSmartLink),
     handoffTargetSystem: memberOf(input.handoffTargetSystem, targetSystems, base.handoffTargetSystem),
   };
@@ -423,6 +443,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
       selectedChannelId: channels[0].id,
       selectedIdeaId: ideas[0].id,
       activeChannelTab: 'summary',
+      activeChannelLifecycleStage: 'summary',
       activeChannelSmartLink: 'summary',
       handoffTargetSystem: 'generic',
     },

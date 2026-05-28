@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  channelGovernanceEntry,
+  channelLifecycleStages,
+  channelTools,
   channelWorkspaceTabs,
   createAllOrganizationScope,
   createFollowedOrganizationScope,
@@ -30,13 +33,34 @@ describe('workspace navigation model', () => {
     expect(resolvePrimaryWorkspaceFromView('settings')).toBe('settings');
   });
 
-  it('puts the opportunity lifecycle under the selected channel', () => {
+  it('separates channel tools, lifecycle stages, and governance entry', () => {
+    expect(channelTools.map((item) => item.label)).toEqual(['Canvas', 'Lists']);
+    expect(channelLifecycleStages.map((item) => item.label)).toEqual([
+      '每日洞察',
+      'Idea 池',
+      '可行性验证',
+      '立项包',
+      '项目交接',
+      '生产工单',
+      '复盘学习',
+      '知识资产',
+    ]);
+    expect(channelGovernanceEntry.label).toBe('频道治理');
+
+    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('Canvas');
+    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('Lists');
+    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('频道治理');
+    expect(channelTools.every((item) => item.view === 'channels')).toBe(true);
+  });
+
+  it('keeps a compatibility list for resolving channel surfaces', () => {
     expect(channelWorkspaceTabs.map((item) => item.label)).toEqual([
       '讨论',
       '每日洞察',
       'Canvas',
       'Lists',
       'Idea 池',
+      '可行性验证',
       '立项包',
       '项目交接',
       '生产工单',
@@ -50,6 +74,7 @@ describe('workspace navigation model', () => {
       'channels',
       'channels',
       'channels',
+      'ideas',
       'ideas',
       'package',
       'pipeline',

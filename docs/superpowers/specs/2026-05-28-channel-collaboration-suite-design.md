@@ -671,7 +671,7 @@ external_channel_orgs
 
 P1 implementation status: `channel_sections`, `channel_threads`, `channel_discussions`, and `channel_pinned_items` are implemented as snapshot v3 arrays and normalized resources.
 
-P2 implementation status: `channel_canvases`, `channel_canvas_blocks`, `channel_lists`, and `channel_list_items` are implemented as snapshot v4 arrays, template-materialized defaults, normalized resources, startup hydration, repository mappings, channel-scoped RBAC, current mixed channel workspace tabs, and message-to-experiment-list write interaction. The next product correction is to move Canvas/Lists from mixed tabs into a distinct channel tools area, while lifecycle items remain in the workflow/stage area. Dedicated Canvas/List route handlers, decision-to-canvas, workflow commands, DM/external rooms, search, AI answer, and huddle artifacts remain future work.
+P2 implementation status: `channel_canvases`, `channel_canvas_blocks`, `channel_lists`, and `channel_list_items` are implemented as snapshot v4 arrays, template-materialized defaults, normalized resources, startup hydration, repository mappings, channel-scoped RBAC, split channel tools/lifecycle navigation, and message-to-experiment-list write interaction. Canvas/Lists now appear in a distinct channel tools area, lifecycle items remain in the workflow/stage area, and governance is exposed as a separate channel governance entry. Dedicated Canvas/List route handlers, decision-to-canvas, workflow commands, DM/external rooms, search, AI answer, and huddle artifacts remain future work.
 
 Convenience endpoints:
 

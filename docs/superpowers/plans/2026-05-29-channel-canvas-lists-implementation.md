@@ -8,9 +8,9 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 
 - Implemented: `ChannelCanvas`, `ChannelCanvasBlock`, `ChannelList`, and `ChannelListItem` snapshot/resource model.
 - Implemented: Opportunity Discovery and Idea Validation template materialization.
-- Implemented: current mixed channel workspace `Canvas` and `Lists` tabs with read-only panels.
+- Implemented: split channel workspace navigation with `Canvas` and `Lists` in the tools area, lifecycle/workflow entries in a separate stage strip, and governance as its own entry.
 - Implemented: message-to-experiment-list action from channel messages, including idempotent source refs, audit event, local state update, and backend resource mutation batch persistence.
-- Product correction before the next UI slice: `Canvas` and `Lists` should move from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
+- Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
 - Remaining: decision-to-canvas action, rich text editing, dedicated Canvas/List command endpoints, and workflow command registry integration.
 
 ## Slices
@@ -39,7 +39,7 @@ Acceptance:
 
 ### P2.3 Decision To Canvas
 
-Status: planned, but should follow the tool/stage IA split so the write feedback opens the Canvas tool surface instead of a mixed channel tab.
+Status: planned; it should open the Canvas tool surface created by the tool/stage IA split.
 
 Acceptance:
 

@@ -21,12 +21,20 @@ export type ChannelWorkspaceTabKey =
   | 'canvas'
   | 'lists'
   | 'ideas'
+  | 'validation'
   | 'package'
   | 'handoff'
   | 'workOrders'
   | 'review'
   | 'knowledge'
   | 'governance';
+
+export type ChannelToolKey = Extract<ChannelWorkspaceTabKey, 'canvas' | 'lists'>;
+export type ChannelLifecycleStageKey = Exclude<
+  ChannelWorkspaceTabKey,
+  'discussion' | ChannelToolKey | 'governance'
+>;
+export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
 export type PrimaryWorkspaceKey = 'channels' | 'opportunities' | 'settings';
 
@@ -61,6 +69,18 @@ export interface ChannelWorkspaceTab {
   view: WorkspaceViewKey;
   smartLink?: ChannelSmartLinkKey;
 }
+
+export type ChannelTool = ChannelWorkspaceTab & {
+  key: ChannelToolKey;
+};
+
+export type ChannelLifecycleStage = ChannelWorkspaceTab & {
+  key: ChannelLifecycleStageKey;
+};
+
+export type ChannelGovernanceEntry = ChannelWorkspaceTab & {
+  key: ChannelGovernanceEntryKey;
+};
 
 export interface PrimaryWorkspaceItem {
   key: PrimaryWorkspaceKey;
@@ -111,6 +131,12 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     view: 'ideas',
   },
   {
+    key: 'validation',
+    label: '可行性验证',
+    description: '围绕研究任务、实验设计、假设验证和准入门推进 Idea。',
+    view: 'ideas',
+  },
+  {
     key: 'package',
     label: '立项包',
     description: '本频道 Idea 转入立项流程前的质量门。',
@@ -150,6 +176,47 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
     smartLink: 'governance',
   },
 ];
+
+export const channelTools: ChannelTool[] = channelWorkspaceTabs.filter((item): item is ChannelTool =>
+  item.key === 'canvas' || item.key === 'lists',
+);
+
+export const channelLifecycleStages: ChannelLifecycleStage[] = channelWorkspaceTabs.filter(
+  (item): item is ChannelLifecycleStage =>
+    item.key === 'summary' ||
+    item.key === 'ideas' ||
+    item.key === 'validation' ||
+    item.key === 'package' ||
+    item.key === 'handoff' ||
+    item.key === 'workOrders' ||
+    item.key === 'review' ||
+    item.key === 'knowledge',
+);
+
+export function isChannelToolTab(tab: ChannelWorkspaceTabKey): tab is ChannelToolKey {
+  return tab === 'canvas' || tab === 'lists';
+}
+
+export function isChannelLifecycleStageTab(tab: ChannelWorkspaceTabKey): tab is ChannelLifecycleStageKey {
+  return channelLifecycleStages.some((item) => item.key === tab);
+}
+
+export function resolveChannelLifecycleStageFromTab(
+  tab: ChannelWorkspaceTabKey | undefined,
+  fallback: ChannelLifecycleStageKey = 'summary',
+): ChannelLifecycleStageKey {
+  return tab && isChannelLifecycleStageTab(tab) ? tab : fallback;
+}
+
+export const channelGovernanceEntry: ChannelGovernanceEntry = channelWorkspaceTabs.find(
+  (item): item is ChannelGovernanceEntry => item.key === 'governance',
+) ?? {
+  key: 'governance',
+  label: '频道治理',
+  description: 'AI 角色、权限、跨频道推荐和高风险审批。',
+  view: 'channels',
+  smartLink: 'governance',
+};
 
 export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
   {

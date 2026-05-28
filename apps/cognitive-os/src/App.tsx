@@ -155,6 +155,9 @@ import {
 } from './domain/governanceApproval';
 import {
   buildChannelScopeOptions,
+  channelGovernanceEntry,
+  channelLifecycleStages,
+  channelTools,
   channelWorkspaceTabs,
   createAllOrganizationScope,
   createDefaultChannelPreference,
@@ -164,13 +167,16 @@ import {
   describeOrganizationScope,
   filterRowsByOrganizationScope,
   isChannelModuleView,
+  isChannelLifecycleStageTab,
   isChannelWorkspaceView,
   primaryWorkspaceItems,
   resolvePrimaryWorkspaceFromView,
+  resolveChannelLifecycleStageFromTab,
   resolveChannelTabFromSmartLink,
   resolveChannelTabFromView,
   resolveSmartLinkForChannelTab,
   resolveWorkspaceViewForChannelTab,
+  type ChannelLifecycleStageKey,
   type ChannelWorkspaceTabKey,
   type OrganizationScope,
   type PrimaryWorkspaceKey,
@@ -553,6 +559,7 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareTe
   lists: ListChecks,
   knowledge: DatabaseZap,
   ideas: Lightbulb,
+  validation: Search,
   package: PackageCheck,
   handoff: GitBranch,
   workOrders: ListChecks,
@@ -766,6 +773,12 @@ function App() {
   const [activeChannelTab, setActiveChannelTab] = useState<ChannelWorkspaceTabKey>(
     initialSnapshot.uiState.activeChannelTab,
   );
+  const [activeChannelLifecycleStage, setActiveChannelLifecycleStage] = useState<ChannelLifecycleStageKey>(
+    resolveChannelLifecycleStageFromTab(
+      initialSnapshot.uiState.activeChannelLifecycleStage,
+      resolveChannelLifecycleStageFromTab(initialSnapshot.uiState.activeChannelTab),
+    ),
+  );
   const [activeChannelNavigationGroup, setActiveChannelNavigationGroup] = useState<ChannelNavigationGroupKey>(
     initialSnapshot.uiState.activeView === 'channelManagement'
       ? 'management'
@@ -937,12 +950,18 @@ function App() {
       setChannelMessageRows(snapshot.channelMessages);
       setAuditEvents(snapshot.auditEvents);
       setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
-      setActiveChannelTab(
+      const nextActiveChannelTab =
         snapshot.uiState.activeView === 'channels'
           ? resolveWorkspaceViewForChannelTab(snapshot.uiState.activeChannelTab) === 'channels'
             ? snapshot.uiState.activeChannelTab
             : resolveChannelTabFromSmartLink(snapshot.uiState.activeChannelSmartLink)
-          : resolveChannelTabFromView(snapshot.uiState.activeView, snapshot.uiState.activeChannelTab),
+          : resolveChannelTabFromView(snapshot.uiState.activeView, snapshot.uiState.activeChannelTab);
+      setActiveChannelTab(nextActiveChannelTab);
+      setActiveChannelLifecycleStage(
+        resolveChannelLifecycleStageFromTab(
+          snapshot.uiState.activeChannelLifecycleStage,
+          resolveChannelLifecycleStageFromTab(nextActiveChannelTab),
+        ),
       );
       setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
       setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
@@ -1055,6 +1074,7 @@ function App() {
         selectedChannelId,
         selectedIdeaId,
         activeChannelTab,
+        activeChannelLifecycleStage,
         activeChannelSmartLink,
         handoffTargetSystem,
       },
@@ -1111,6 +1131,7 @@ function App() {
   }, [
     actions,
     agentRuntimeRuns,
+    activeChannelLifecycleStage,
     activeChannelTab,
     activeChannelSmartLink,
     activeView,
@@ -1172,7 +1193,11 @@ function App() {
   const isChannelPrimaryWorkspace = activePrimaryWorkspace === 'channels';
   const isChannelManagementView = activeView === 'channelManagement';
   const activeChannelTabForView =
-    activeView === 'channels' ? activeChannelTab : resolveChannelTabFromView(activeView, activeChannelTab);
+    activeView === 'channels'
+      ? activeChannelTab
+      : resolveWorkspaceViewForChannelTab(activeChannelTab) === activeView
+        ? activeChannelTab
+        : resolveChannelTabFromView(activeView, activeChannelTab);
   const activeChannelModuleLabel =
     channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
   const channelNavigationBuckets = buildChannelNavigationGroups(channelRows);
@@ -1549,6 +1574,7 @@ function App() {
         selectedChannelId,
         selectedIdeaId,
         activeChannelTab,
+        activeChannelLifecycleStage,
         activeChannelSmartLink,
         handoffTargetSystem,
       },
@@ -1677,6 +1703,7 @@ function App() {
     view: ViewKey,
     options: {
       focusIdeaId?: string;
+      channelTab?: ChannelWorkspaceTabKey;
       organizationScope?: OrganizationScope;
       preserveOrganizationScope?: boolean;
     } = {},
@@ -1705,11 +1732,14 @@ function App() {
       const nextScope =
         options.organizationScope ??
         (options.preserveOrganizationScope ? organizationScope : createSourceChannelOrganizationScope(selectedChannel.id));
-      const channelTab = resolveChannelTabFromView(view, activeChannelTab);
+      const channelTab = options.channelTab ?? resolveChannelTabFromView(view, activeChannelTab);
       const smartLink = resolveSmartLinkForChannelTab(channelTab);
 
       setActiveView(view);
       setActiveChannelTab(channelTab);
+      if (isChannelLifecycleStageTab(channelTab)) {
+        setActiveChannelLifecycleStage(channelTab);
+      }
       setOrganizationScope(nextScope);
       if (smartLink) {
         setActiveChannelSmartLink(smartLink);
@@ -1723,6 +1753,7 @@ function App() {
     if (view === 'actions' || view === 'diff') {
       setActiveView('channels');
       setActiveChannelTab('summary');
+      setActiveChannelLifecycleStage('summary');
       setActiveChannelSmartLink(view);
       focusChannelScope(selectedChannel.id);
       return;
@@ -1732,6 +1763,9 @@ function App() {
     const smartLink = resolveSmartLinkForChannelTab(channelTab);
     setActiveView('channels');
     setActiveChannelTab(channelTab);
+    if (isChannelLifecycleStageTab(channelTab)) {
+      setActiveChannelLifecycleStage(channelTab);
+    }
     if (smartLink) {
       setActiveChannelSmartLink(smartLink);
     }
@@ -1752,6 +1786,7 @@ function App() {
     setSelectedChannelId(channelId);
     setActiveView('channels');
     setActiveChannelTab('discussion');
+    setActiveChannelLifecycleStage('summary');
     setActiveChannelSmartLink('summary');
     focusChannelScope(channelId);
     markChannelVisited(channelId);
@@ -1766,8 +1801,12 @@ function App() {
     const nextView = resolveWorkspaceViewForChannelTab(tab);
     const smartLink = resolveSmartLinkForChannelTab(tab);
     setActiveChannelTab(tab);
+    if (isChannelLifecycleStageTab(tab)) {
+      setActiveChannelLifecycleStage(tab);
+    }
     if (nextView !== 'channels') {
       openWorkspaceView(nextView, {
+        channelTab: tab,
         organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
         preserveOrganizationScope: true,
       });
@@ -1800,13 +1839,18 @@ function App() {
     setActiveView('channels');
     setActiveChannelNavigationGroup(resolveChannelNavigationGroup(selectedChannel));
     setActiveChannelTab('discussion');
+    setActiveChannelLifecycleStage('summary');
     setActiveChannelSmartLink('summary');
     focusChannelScope(selectedChannel.id);
   };
 
   const handleChannelSmartLinkChange = (smartLink: ChannelSmartLinkKey) => {
+    const channelTab = resolveChannelTabFromSmartLink(smartLink);
     setActiveView('channels');
-    setActiveChannelTab(resolveChannelTabFromSmartLink(smartLink));
+    setActiveChannelTab(channelTab);
+    if (isChannelLifecycleStageTab(channelTab)) {
+      setActiveChannelLifecycleStage(channelTab);
+    }
     setActiveChannelSmartLink(smartLink);
   };
 
@@ -4716,6 +4760,7 @@ function App() {
       selectedChannelId,
       selectedIdeaId,
       activeChannelTab,
+      activeChannelLifecycleStage,
       activeChannelSmartLink,
       handoffTargetSystem,
     },
@@ -4954,7 +4999,9 @@ function App() {
         {activePrimaryWorkspace === 'channels' && !isChannelManagementView && (
           <ChannelWorkspaceTabs
             activeTab={activeChannelTabForView}
+            activeLifecycleStage={activeChannelLifecycleStage}
             smartLinks={channelWorkspace.smartLinks}
+            workspace={channelWorkspace}
             onSelectTab={handleChannelTabSelect}
           />
         )}
@@ -4983,6 +5030,7 @@ function App() {
         {activeView === 'channels' && (
           <ChannelsView
             activeTab={activeChannelTab}
+            activeLifecycleStage={activeChannelLifecycleStage}
             activeSmartLink={activeChannelSmartLink}
             actions={actions}
             ideaCandidate={channelIdeaCandidate}
@@ -5464,36 +5512,106 @@ function formatChannelPreferenceLabel(preference: UserChannelPreference) {
 }
 
 function ChannelWorkspaceTabs({
+  activeLifecycleStage,
   activeTab,
   smartLinks,
+  workspace,
   onSelectTab,
 }: {
+  activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
   smartLinks: ChannelWorkspace['smartLinks'];
+  workspace: ChannelWorkspace;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
+  const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
+    canvas: workspace.canvases.length,
+    lists: workspace.lists.length,
+  };
 
   return (
-    <div className="channel-tabbar" aria-label="频道内功能">
-      {channelWorkspaceTabs.map((tab) => {
-        const Icon = channelTabIconByKey[tab.key];
-        const count = tab.smartLink ? smartLinkCounts.get(tab.smartLink) : undefined;
+    <div className="channel-workspace-navigation" aria-label="频道工作区导航">
+      <button
+        aria-label="讨论"
+        className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
+        onClick={() => onSelectTab('discussion')}
+        title="频道 IM 讨论、参与人和即时 AI 介入。"
+        type="button"
+      >
+        <MessageSquareText size={16} aria-hidden="true" />
+        <span>讨论</span>
+      </button>
 
-        return (
+      <section className="channel-nav-group channel-tool-group" aria-label="频道工具">
+        <span className="channel-nav-label">工具</span>
+        <div className="channel-tabbar compact">
+          {channelTools.map((tool) => {
+            const Icon = channelTabIconByKey[tool.key];
+            const count = toolCounts[tool.key];
+
+            return (
+              <button
+                aria-label={typeof count === 'number' ? `${tool.label} ${count}` : tool.label}
+                className={activeTab === tool.key ? 'channel-tab tool active' : 'channel-tab tool'}
+                key={tool.key}
+                onClick={() => onSelectTab(tool.key)}
+                title={tool.description}
+                type="button"
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{tool.label}</span>
+                {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
+              </button>
+            );
+          })}
           <button
-            className={activeTab === tab.key ? 'channel-tab active' : 'channel-tab'}
-            key={tab.key}
-            onClick={() => onSelectTab(tab.key)}
-            title={tab.description}
+            aria-label="添加工具"
+            className="channel-tab add-tool"
+            disabled
+            title="后续支持添加文件夹、工作流命令和更多频道工具。"
             type="button"
           >
-            <Icon size={16} aria-hidden="true" />
-            <span>{tab.label}</span>
-            {typeof count === 'number' && <small>{count}</small>}
+            <Plus size={16} aria-hidden="true" />
           </button>
-        );
-      })}
+        </div>
+      </section>
+
+      <nav className="channel-nav-group channel-stage-group" aria-label="孵化流程阶段">
+        <span className="channel-nav-label">流程</span>
+        <div className="channel-tabbar stage">
+          {channelLifecycleStages.map((stage) => {
+            const Icon = channelTabIconByKey[stage.key];
+            const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
+
+            return (
+              <button
+                aria-label={typeof count === 'number' ? `${stage.label} ${count}` : stage.label}
+                className={activeLifecycleStage === stage.key ? 'channel-tab stage active' : 'channel-tab stage'}
+                key={stage.key}
+                onClick={() => onSelectTab(stage.key)}
+                title={stage.description}
+                type="button"
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{stage.label}</span>
+                {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <button
+        aria-label={channelGovernanceEntry.label}
+        className={activeTab === channelGovernanceEntry.key ? 'channel-tab governance active' : 'channel-tab governance'}
+        onClick={() => onSelectTab(channelGovernanceEntry.key)}
+        title={channelGovernanceEntry.description}
+        type="button"
+      >
+        <ShieldCheck size={16} aria-hidden="true" />
+        <span>{channelGovernanceEntry.label}</span>
+      </button>
     </div>
   );
 }
@@ -5631,6 +5749,7 @@ function MemberGovernanceProfileCard({ profile }: { profile: ChannelMemberGovern
 }
 
 function ChannelsView({
+  activeLifecycleStage,
   activeTab,
   activeSmartLink,
   actions,
@@ -5670,6 +5789,7 @@ function ChannelsView({
   onUpdateMemberRole,
   showTabbar = true,
 }: {
+  activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
   activeSmartLink: ChannelSmartLinkKey;
   actions: ActionItem[];
@@ -5939,7 +6059,15 @@ function ChannelsView({
 
   return (
     <section className="channel-workspace-shell" aria-label={`${workspace.channel.name} 频道工作区`}>
-      {showTabbar && <ChannelWorkspaceTabs activeTab={activeTab} smartLinks={workspace.smartLinks} onSelectTab={onSelectTab} />}
+      {showTabbar && (
+        <ChannelWorkspaceTabs
+          activeTab={activeTab}
+          activeLifecycleStage={activeLifecycleStage}
+          smartLinks={workspace.smartLinks}
+          workspace={workspace}
+          onSelectTab={onSelectTab}
+        />
+      )}
 
       <div className="channel-workspace">
       <div className="channel-main">

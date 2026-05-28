@@ -290,7 +290,7 @@ Snapshot 已分两步升级：P1 从 `cognitive-os.snapshot.v2` 升到 `cognitiv
 
 P1 status: implemented. `cognitive-os.snapshot.v3` requires the channel suite arrays for sections, threads, discussions, and pinned items.
 
-P2 status: implemented for foundation plus the first write interaction. `cognitive-os.snapshot.v4` additionally requires Canvas/List work artifact arrays for opportunity discovery and Idea validation templates, the current channel workspace exposes Canvas / Lists through mixed tabs, and messages can be converted into experiment List items through an auditable resource mutation path. The next IA slice should split Canvas/Lists into a dedicated channel tools area, separate from lifecycle stages, per [Channel Tools And Lifecycle Interaction Design](./2026-05-28-channel-tools-and-lifecycle-interaction-design.md). Workflow commands, huddles, DM rooms, and external rooms remain later-phase design targets.
+P2 status: implemented for foundation plus the first write interaction and the Phase A IA split. `cognitive-os.snapshot.v4` additionally requires Canvas/List work artifact arrays for opportunity discovery and Idea validation templates, the channel workspace exposes Canvas / Lists through a dedicated tools area, lifecycle stages through a separate workflow strip, and messages can be converted into experiment List items through an auditable resource mutation path. Workflow commands, huddles, DM rooms, and external rooms remain later-phase design targets.
 
 新增字段：
 
@@ -573,7 +573,7 @@ Status: implemented for sections, attention rail, thread/discussion/pin domain s
 
 目标：Canvas 和 Lists 成为频道内长期上下文和结构化工作表面。
 
-Status: foundation, read surface, and message-to-list implemented. Current code includes `ChannelCanvas`/`ChannelCanvasBlock`/`ChannelList`/`ChannelListItem` types, snapshot v4 compatibility, Opportunity Discovery and Idea Validation template materialization, normalized resource projection/hydration/repository mappings, channel-scoped RBAC, mixed channel workspace tabs, Canvas/List panels, and a message-to-experiment-list action with audit/resource persistence. The next UI architecture correction is to move Canvas/List panels behind a channel tools toolbar and keep lifecycle stages in a separate workflow strip. Rich text collaboration, decision-to-canvas, and command endpoints remain follow-on slices.
+Status: foundation, read surface, message-to-list, and the tools/lifecycle IA split are implemented. Current code includes `ChannelCanvas`/`ChannelCanvasBlock`/`ChannelList`/`ChannelListItem` types, snapshot v4 compatibility, Opportunity Discovery and Idea Validation template materialization, normalized resource projection/hydration/repository mappings, channel-scoped RBAC, dedicated Canvas/List tools navigation, lifecycle stage navigation, Canvas/List panels, and a message-to-experiment-list action with audit/resource persistence. Rich text collaboration, decision-to-canvas, and command endpoints remain follow-on slices.
 
 产出：
 

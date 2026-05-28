@@ -831,16 +831,48 @@
   gap: 12px;
 }
 
+.channel-workspace-navigation {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(230px, auto) minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.channel-nav-group {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.channel-tool-group {
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+}
+
+.channel-nav-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 780;
+  letter-spacing: 0;
+}
+
 .channel-tabbar {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
+}
+
+.channel-tabbar.stage {
+  justify-content: flex-start;
 }
 
 .channel-tab {
@@ -867,6 +899,44 @@
   border-color: #bde8df;
   background: #edf8f6;
   color: #0f766e;
+}
+
+.channel-tab.tool {
+  border-color: #dbeafe;
+  background: #f8fbff;
+  color: #1d4ed8;
+}
+
+.channel-tab.tool:hover,
+.channel-tab.tool.active {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.channel-tab.stage {
+  border-radius: 999px;
+}
+
+.channel-tab.governance {
+  border-color: #e5e7eb;
+  background: #f8fafc;
+  color: #334155;
+}
+
+.channel-tab.governance:hover,
+.channel-tab.governance.active {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.channel-tab.add-tool {
+  width: 38px;
+  padding: 0;
+  border-color: #dbeafe;
+  background: #f8fbff;
+  color: #64748b;
 }
 
 .channel-tab small {
@@ -4702,6 +4772,22 @@ button:focus-visible {
   .invite-grid,
   .composer-share-panel {
     grid-template-columns: 1fr;
+  }
+
+  .channel-workspace-navigation {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .channel-nav-group {
+    grid-template-columns: 1fr;
+  }
+
+  .channel-tool-group {
+    padding-right: 0;
+    padding-bottom: 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
   }
 
   .channel-tabbar {

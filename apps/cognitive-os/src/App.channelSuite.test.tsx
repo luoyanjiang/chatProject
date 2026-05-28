@@ -107,16 +107,49 @@ describe('App channel collaboration suite', () => {
   it('shows template materialized Canvas and Lists surfaces inside the channel', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Canvas' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
     const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
     expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
     expect(within(canvasRegion).getByText('验证假设')).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Lists' }));
+    await userEvent.click(screen.getByRole('button', { name: /Lists/ }));
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
     expect(within(listsRegion).getByRole('heading', { name: '验证决策表' })).toBeTruthy();
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
+  });
+
+  it('renders Canvas and Lists as tools apart from lifecycle stages', async () => {
+    await renderChannelSuiteApp();
+
+    const tools = await screen.findByRole('region', { name: '频道工具' });
+    expect(within(tools).getByRole('button', { name: /Canvas 1/ })).toBeTruthy();
+    expect(within(tools).getByRole('button', { name: /Lists 2/ })).toBeTruthy();
+
+    const stages = screen.getByRole('navigation', { name: '孵化流程阶段' });
+    expect(within(stages).getByRole('button', { name: /每日洞察 5/ })).toBeTruthy();
+    expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
+    expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
+    expect(within(stages).getByRole('button', { name: '立项包' })).toBeTruthy();
+    expect(within(stages).queryByRole('button', { name: /Canvas/ })).toBeNull();
+    expect(within(stages).queryByRole('button', { name: /Lists/ })).toBeNull();
+    expect(within(stages).queryByRole('button', { name: '频道治理' })).toBeNull();
+
+    expect(screen.getByRole('button', { name: '频道治理' })).toBeTruthy();
+  });
+
+  it('keeps the selected lifecycle stage visible when opening a channel tool', async () => {
+    await renderChannelSuiteApp();
+
+    const stages = await screen.findByRole('navigation', { name: '孵化流程阶段' });
+    await userEvent.click(within(stages).getByRole('button', { name: '立项包' }));
+    const packageStage = within(stages).getByRole('button', { name: '立项包' });
+    expect(packageStage.className).toContain('active');
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+
+    expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: '孵化流程阶段' })).getByRole('button', { name: '立项包' }).className).toContain('active');
   });
 
   it('creates an experiment list item from a channel message', async () => {
