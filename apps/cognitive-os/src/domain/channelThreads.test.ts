@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import type { ChannelMessage } from './types';
+import { buildChannelThread, followChannelThread, resolveChannelThread } from './channelThreads';
+
+const rootMessage: ChannelMessage = {
+  id: 'message-root',
+  channelId: 'channel-sales',
+  authorId: 'user-product',
+  authorName: '产品经理',
+  authorKind: 'human',
+  authorRole: '产品',
+  content: '客户希望 ROI 材料能被 champion 转发给预算委员会。',
+  createdAt: '2026-05-28T01:00:00.000Z',
+  kind: 'message',
+};
+
+describe('channel thread domain', () => {
+  it('creates a deterministic thread from a root message', () => {
+    const thread = buildChannelThread({
+      actorId: 'user-product',
+      now: '2026-05-28T01:05:00.000Z',
+      rootMessage,
+    });
+
+    expect(thread).toMatchObject({
+      id: 'thread-message-root',
+      channelId: 'channel-sales',
+      rootMessageId: 'message-root',
+      participantIds: ['user-product'],
+      followerIds: ['user-product'],
+      replyCount: 0,
+      status: 'active',
+    });
+  });
+
+  it('follows and resolves a thread without dropping existing followers', () => {
+    const thread = buildChannelThread({
+      actorId: 'user-product',
+      now: '2026-05-28T01:05:00.000Z',
+      rootMessage,
+    });
+
+    const followed = followChannelThread(thread, 'user-sales', '2026-05-28T01:06:00.000Z');
+    const resolved = resolveChannelThread(followed, '2026-05-28T01:07:00.000Z');
+
+    expect(followed.followerIds).toEqual(['user-product', 'user-sales']);
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.updatedAt).toBe('2026-05-28T01:07:00.000Z');
+  });
+});
