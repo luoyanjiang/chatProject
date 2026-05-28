@@ -1767,6 +1767,32 @@ export interface ProjectManagementConnectorConfig {
   configuredSecrets: string[];
   ownerRole: string;
   lastValidatedAt?: string;
+  jira?: {
+    authMode: 'api_token' | 'oauth_app' | 'pat';
+    deploymentKind: 'cloud' | 'data_center';
+    fieldMap: {
+      epicLink?: string;
+      epicName?: string;
+      labels?: string;
+      sourceId?: string;
+      traceability?: string;
+    };
+    issueTypeMap: {
+      epic: string;
+      subtask: string;
+      workItem: string;
+    };
+    secretRefs: {
+      apiToken?: string;
+      baseUrl?: string;
+      bearerToken?: string;
+      cloudId?: string;
+      email?: string;
+      personalAccessToken?: string;
+      projectKey?: string;
+      webhookSecret?: string;
+    };
+  };
 }
 
 export interface ProjectManagementConnectorReadiness {

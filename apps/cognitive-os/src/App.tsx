@@ -621,6 +621,49 @@ const lifecycleStepTargetView: Record<OpportunityLifecycleSpine['steps'][number]
   review: 'review',
 };
 
+type JiraConnectorSettings = NonNullable<ProjectManagementConnectorConfig['jira']>;
+
+const defaultJiraConnectorSettings: JiraConnectorSettings = {
+  authMode: 'api_token',
+  deploymentKind: 'cloud',
+  fieldMap: {
+    epicLink: '',
+    epicName: '',
+    labels: '',
+    sourceId: 'customfield_12000',
+    traceability: 'customfield_12001',
+  },
+  issueTypeMap: {
+    epic: 'Epic',
+    subtask: 'Sub-task',
+    workItem: 'Task',
+  },
+  secretRefs: {
+    apiToken: 'secret://jira/api-token',
+    baseUrl: 'secret://jira/base-url',
+    email: 'secret://jira/email',
+    projectKey: 'secret://jira/project-key',
+    webhookSecret: 'secret://jira/webhook-secret',
+  },
+};
+
+const buildJiraConnectorSettings = (config?: ProjectManagementConnectorConfig): JiraConnectorSettings => ({
+  authMode: config?.jira?.authMode ?? defaultJiraConnectorSettings.authMode,
+  deploymentKind: config?.jira?.deploymentKind ?? defaultJiraConnectorSettings.deploymentKind,
+  fieldMap: {
+    ...defaultJiraConnectorSettings.fieldMap,
+    ...config?.jira?.fieldMap,
+  },
+  issueTypeMap: {
+    ...defaultJiraConnectorSettings.issueTypeMap,
+    ...config?.jira?.issueTypeMap,
+  },
+  secretRefs: {
+    ...defaultJiraConnectorSettings.secretRefs,
+    ...config?.jira?.secretRefs,
+  },
+});
+
 const initialSnapshot = createInitialCognitiveOsSnapshot();
 const cognitiveOsApiOptions = {
   backendBaseUrl: import.meta.env.VITE_COGNITIVE_OS_API_BASE_URL,
@@ -3587,6 +3630,7 @@ function App() {
     }
 
     const nextConfig: ProjectManagementConnectorConfig = {
+      ...connectorConfigs[targetSystem],
       targetSystem,
       enabled: true,
       mode: 'live',
@@ -3650,18 +3694,20 @@ function App() {
   };
 
   const handleValidateJiraConnector = () => {
+    const jiraSettings = buildJiraConnectorSettings(connectorConfigs.jira);
     const jiraSecretRefConfig = {
-      apiTokenRef: 'secret://jira/api-token',
-      authMode: 'api_token' as const,
-      baseUrlRef: 'secret://jira/base-url',
-      deploymentKind: 'cloud' as const,
-      emailRef: 'secret://jira/email',
-      fieldMap: {
-        sourceId: 'customfield_12000',
-        traceability: 'customfield_12001',
-      },
-      projectKeyRef: 'secret://jira/project-key',
-      webhookSecretRef: 'secret://jira/webhook-secret',
+      apiTokenRef: jiraSettings.secretRefs.apiToken,
+      authMode: jiraSettings.authMode,
+      baseUrlRef: jiraSettings.secretRefs.baseUrl,
+      bearerTokenRef: jiraSettings.secretRefs.bearerToken,
+      cloudIdRef: jiraSettings.secretRefs.cloudId,
+      deploymentKind: jiraSettings.deploymentKind,
+      emailRef: jiraSettings.secretRefs.email,
+      fieldMap: jiraSettings.fieldMap,
+      issueTypeMap: jiraSettings.issueTypeMap,
+      personalAccessTokenRef: jiraSettings.secretRefs.personalAccessToken,
+      projectKeyRef: jiraSettings.secretRefs.projectKey,
+      webhookSecretRef: jiraSettings.secretRefs.webhookSecret,
     };
 
     if (!cognitiveOsResourceApi) {
@@ -3693,6 +3739,7 @@ function App() {
               'JIRA_API_TOKEN',
             ],
             enabled: true,
+            jira: jiraSettings,
             lastValidatedAt: validation.checkedAt,
             mode: 'live',
             targetSystem: 'jira',
@@ -3721,6 +3768,32 @@ function App() {
           repairActions: ['检查后端 /api/connectors/jira/validate 是否可访问后重试。'],
         });
       });
+  };
+
+  const handleUpdateJiraConnectorSettings = (jiraSettings: JiraConnectorSettings) => {
+    const currentConfig = connectorConfigs.jira;
+    const nextConfig: ProjectManagementConnectorConfig = {
+      ...(currentConfig ?? {
+        configuredSecrets: [],
+        enabled: true,
+        mode: 'mock' as const,
+        ownerRole: 'platform-admin',
+        targetSystem: 'jira' as const,
+      }),
+      enabled: true,
+      jira: jiraSettings,
+      targetSystem: 'jira',
+    };
+
+    setConnectorConfigs((current) => ({
+      ...current,
+      jira: nextConfig,
+    }));
+    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
+      operation: '更新 Jira Connector 字段映射',
+      resourceId: 'jira',
+      resourceTable: 'connector_configs',
+    });
   };
 
   const handleSetConnectorMode = (
@@ -4964,6 +5037,7 @@ function App() {
             onDeleteRoleBinding={handleDeleteRoleBinding}
             onOpenOperations={() => openWorkspaceView('jobs')}
             onToggleRoleBindingStatus={handleToggleRoleBindingStatus}
+            onUpdateJiraConnectorSettings={handleUpdateJiraConnectorSettings}
             onValidateJiraConnector={handleValidateJiraConnector}
             onValidatePlaneConnector={handleValidatePlaneConnector}
           />
@@ -9571,6 +9645,7 @@ function SettingsView({
   onDeleteRoleBinding,
   onOpenOperations,
   onToggleRoleBindingStatus,
+  onUpdateJiraConnectorSettings,
   onValidateJiraConnector,
   onValidatePlaneConnector,
 }: {
@@ -9599,6 +9674,7 @@ function SettingsView({
   onDeleteRoleBinding: (bindingId: string) => void;
   onOpenOperations: () => void;
   onToggleRoleBindingStatus: (bindingId: string, status: RoleBindingStatus) => void;
+  onUpdateJiraConnectorSettings: (settings: JiraConnectorSettings) => void;
   onValidateJiraConnector: () => void;
   onValidatePlaneConnector: () => void;
 }) {
@@ -9622,6 +9698,14 @@ function SettingsView({
   const [roleValue, setRoleValue] = useState<EnterpriseRole>('integration_admin');
   const [roleScopeType, setRoleScopeType] = useState<EnterpriseScope['type']>('workspace');
   const [roleScopeId, setRoleScopeId] = useState(apiMode.workspaceId);
+  const initialJiraSettings = buildJiraConnectorSettings(connectorConfigs.jira);
+  const [jiraEpicIssueType, setJiraEpicIssueType] = useState(initialJiraSettings.issueTypeMap.epic);
+  const [jiraWorkItemIssueType, setJiraWorkItemIssueType] = useState(initialJiraSettings.issueTypeMap.workItem);
+  const [jiraSubtaskIssueType, setJiraSubtaskIssueType] = useState(initialJiraSettings.issueTypeMap.subtask);
+  const [jiraEpicNameField, setJiraEpicNameField] = useState(initialJiraSettings.fieldMap.epicName ?? '');
+  const [jiraEpicLinkField, setJiraEpicLinkField] = useState(initialJiraSettings.fieldMap.epicLink ?? '');
+  const [jiraSourceIdField, setJiraSourceIdField] = useState(initialJiraSettings.fieldMap.sourceId ?? '');
+  const [jiraTraceabilityField, setJiraTraceabilityField] = useState(initialJiraSettings.fieldMap.traceability ?? '');
   const agentModelProviderById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
   const agentModelCredentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
   const auditActionOptions = Array.from(new Set(auditEvents.map((event) => event.action))).sort();
@@ -9681,6 +9765,26 @@ function SettingsView({
     setRoleScopeId(apiMode.workspaceId);
     setRoleScopeType('workspace');
   };
+  const submitJiraMapping = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const currentSettings = buildJiraConnectorSettings(connectorConfigs.jira);
+
+    onUpdateJiraConnectorSettings({
+      ...currentSettings,
+      fieldMap: {
+        ...currentSettings.fieldMap,
+        epicLink: jiraEpicLinkField.trim(),
+        epicName: jiraEpicNameField.trim(),
+        sourceId: jiraSourceIdField.trim(),
+        traceability: jiraTraceabilityField.trim(),
+      },
+      issueTypeMap: {
+        epic: jiraEpicIssueType.trim() || currentSettings.issueTypeMap.epic,
+        subtask: jiraSubtaskIssueType.trim() || currentSettings.issueTypeMap.subtask,
+        workItem: jiraWorkItemIssueType.trim() || currentSettings.issueTypeMap.workItem,
+      },
+    });
+  };
 
   return (
     <section className="content-grid two-column">
@@ -9720,6 +9824,7 @@ function SettingsView({
         <div className="connector-config-meta">
           {connectorDefinitions.map((definition) => {
             const config = connectorConfigs[definition.targetSystem];
+            const jiraSettings = definition.targetSystem === 'jira' ? buildJiraConnectorSettings(config) : undefined;
 
             return (
               <article className="connector-config-card" key={definition.targetSystem}>
@@ -9750,6 +9855,88 @@ function SettingsView({
                         ))}
                       </div>
                     )}
+                  {definition.targetSystem === 'jira' && jiraSettings && (
+                    <>
+                      <div className="connector-config-meta">
+                        <span>
+                          Issue Types {jiraSettings.issueTypeMap.epic} / {jiraSettings.issueTypeMap.workItem} /{' '}
+                          {jiraSettings.issueTypeMap.subtask}
+                        </span>
+                        <span>Epic Name {jiraSettings.fieldMap.epicName || '未配置'}</span>
+                        <span>Epic Link {jiraSettings.fieldMap.epicLink || '未配置'}</span>
+                        <span>Source {jiraSettings.fieldMap.sourceId || '未配置'}</span>
+                        <span>Trace {jiraSettings.fieldMap.traceability || '未配置'}</span>
+                      </div>
+                      <form className="connector-config-meta" onSubmit={submitJiraMapping}>
+                        <label>
+                          Jira Epic 类型
+                          <input
+                            aria-label="Jira Epic 类型"
+                            onChange={(event) => setJiraEpicIssueType(event.target.value)}
+                            type="text"
+                            value={jiraEpicIssueType}
+                          />
+                        </label>
+                        <label>
+                          Jira Work Item 类型
+                          <input
+                            aria-label="Jira Work Item 类型"
+                            onChange={(event) => setJiraWorkItemIssueType(event.target.value)}
+                            type="text"
+                            value={jiraWorkItemIssueType}
+                          />
+                        </label>
+                        <label>
+                          Jira Sub-task 类型
+                          <input
+                            aria-label="Jira Sub-task 类型"
+                            onChange={(event) => setJiraSubtaskIssueType(event.target.value)}
+                            type="text"
+                            value={jiraSubtaskIssueType}
+                          />
+                        </label>
+                        <label>
+                          Jira Epic Name 字段
+                          <input
+                            aria-label="Jira Epic Name 字段"
+                            onChange={(event) => setJiraEpicNameField(event.target.value)}
+                            type="text"
+                            value={jiraEpicNameField}
+                          />
+                        </label>
+                        <label>
+                          Jira Epic Link 字段
+                          <input
+                            aria-label="Jira Epic Link 字段"
+                            onChange={(event) => setJiraEpicLinkField(event.target.value)}
+                            type="text"
+                            value={jiraEpicLinkField}
+                          />
+                        </label>
+                        <label>
+                          Jira Source 字段
+                          <input
+                            aria-label="Jira Source 字段"
+                            onChange={(event) => setJiraSourceIdField(event.target.value)}
+                            type="text"
+                            value={jiraSourceIdField}
+                          />
+                        </label>
+                        <label>
+                          Jira Trace 字段
+                          <input
+                            aria-label="Jira Trace 字段"
+                            onChange={(event) => setJiraTraceabilityField(event.target.value)}
+                            type="text"
+                            value={jiraTraceabilityField}
+                          />
+                        </label>
+                        <button className="secondary-action" type="submit">
+                          保存 Jira 映射
+                        </button>
+                      </form>
+                    </>
+                  )}
                 </div>
                 <Badge tone={config?.enabled ? 'positive' : 'neutral'}>{config?.enabled ? 'enabled' : 'disabled'}</Badge>
                 {definition.targetSystem === 'plane' && (

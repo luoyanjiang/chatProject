@@ -260,6 +260,7 @@ export interface JiraConnectorValidationRequest {
   authMode?: 'api_token' | 'oauth_app' | 'pat';
   baseUrlRef?: string;
   bearerTokenRef?: string;
+  cloudIdRef?: string;
   deploymentKind?: 'cloud' | 'data_center';
   emailRef?: string;
   fieldMap?: {

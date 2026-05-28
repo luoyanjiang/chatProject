@@ -180,6 +180,29 @@ const defaultConnectorConfigs: Record<ProjectManagementTargetSystem, ProjectMana
     mode: 'live',
     configuredSecrets: ['JIRA_BASE_URL', 'JIRA_EMAIL'],
     ownerRole: 'platform-admin',
+    jira: {
+      authMode: 'api_token',
+      deploymentKind: 'cloud',
+      fieldMap: {
+        epicLink: '',
+        epicName: '',
+        labels: '',
+        sourceId: 'customfield_12000',
+        traceability: 'customfield_12001',
+      },
+      issueTypeMap: {
+        epic: 'Epic',
+        subtask: 'Sub-task',
+        workItem: 'Task',
+      },
+      secretRefs: {
+        apiToken: 'secret://jira/api-token',
+        baseUrl: 'secret://jira/base-url',
+        email: 'secret://jira/email',
+        projectKey: 'secret://jira/project-key',
+        webhookSecret: 'secret://jira/webhook-secret',
+      },
+    },
   },
   feishu: {
     targetSystem: 'feishu',
