@@ -7326,6 +7326,8 @@ function ChannelListsSurface({
 }) {
   const [activeListId, setActiveListId] = useState<string | null>(workspace.lists[0]?.id ?? null);
   const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
+  const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
+  const [deleteColumnCandidate, setDeleteColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
   const [newColumnLabel, setNewColumnLabel] = useState('');
   const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
@@ -7391,6 +7393,8 @@ function ChannelListsSurface({
     }
 
     onUpdateList(activeList.id, { fields: activeList.fields.filter((field) => field.id !== fieldId) });
+    setActiveColumnMenuFieldId(null);
+    setDeleteColumnCandidate(undefined);
   };
 
   return (
@@ -7431,6 +7435,10 @@ function ChannelListsSurface({
                     key={list.id}
                     onClick={() => {
                       setActiveListId(list.id);
+                      setActiveColumnMenuFieldId(null);
+                      setDeleteColumnCandidate(undefined);
+                      setIsColumnFormOpen(false);
+                      setColumnFormError(undefined);
                     }}
                     role="tab"
                     type="button"
@@ -7452,94 +7460,117 @@ function ChannelListsSurface({
                 <button className="slack-list-icon-button" type="button" aria-label="筛选列表">
                   <Gauge aria-hidden="true" size={16} />
                 </button>
-                <button
-                  aria-expanded={isColumnFormOpen}
-                  className="slack-list-add-column-button"
-                  onClick={() => {
-                    setColumnFormError(undefined);
-                    setIsColumnFormOpen((isOpen) => !isOpen);
-                  }}
-                  type="button"
-                >
-                  <Plus aria-hidden="true" size={15} />
-                  添加列
-                </button>
               </div>
 
-              {isColumnFormOpen && (
-                <form className="slack-list-column-form" onSubmit={handleAddColumn}>
-                  <label>
-                    <span>列名称</span>
-                    <input
-                      aria-label="列名称"
-                      autoFocus
-                      onChange={(event) => {
-                        setNewColumnLabel(event.target.value);
-                        setColumnFormError(undefined);
-                      }}
-                      placeholder="例如：预算状态"
-                      value={newColumnLabel}
-                    />
-                  </label>
-                  <label>
-                    <span>列类型</span>
-                    <select
-                      aria-label="列类型"
-                      onChange={(event) => setNewColumnType(event.target.value as ChannelListFieldType)}
-                      value={newColumnType}
-                    >
-                      {channelListFieldTypeOptions.map((option) => (
-                        <option key={option.type} value={option.type}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button className="primary-action compact" type="submit">
-                    保存列
-                  </button>
+              <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">
+                <div className="slack-list-editing-actions">
                   <button
-                    className="ghost-action compact-action"
+                    aria-expanded={isColumnFormOpen}
+                    className="slack-list-add-column-button"
                     onClick={() => {
-                      setIsColumnFormOpen(false);
-                      setNewColumnLabel('');
-                      setNewColumnType('text');
+                      setActiveColumnMenuFieldId(null);
                       setColumnFormError(undefined);
+                      setIsColumnFormOpen((isOpen) => !isOpen);
                     }}
                     type="button"
                   >
-                    取消
+                    <Plus aria-hidden="true" size={15} />
+                    添加列
                   </button>
-                  {columnFormError && <p className="inline-error">{columnFormError}</p>}
-                </form>
-              )}
+                </div>
 
-              <div className="channel-list-table-layout">
-                <div className="channel-list-table-wrap slack-list-grid-table">
-                  <table className="channel-list-table slack-list-table" aria-label="Lists 记录表">
-                    <thead>
-                      <tr>
-                        <th scope="col">完成</th>
-                        <th scope="col">名称</th>
-                        {editableFields.map((field) => (
-                          <th aria-label={field.label} key={field.id} scope="col">
-                            <span className="slack-list-column-header">
-                              <span>{field.label}</span>
-                              <button
-                                aria-label={`删除列：${field.label}`}
-                                className="slack-list-column-delete"
-                                onClick={() => handleDeleteColumn(field.id)}
-                                title={`删除列：${field.label}`}
-                                type="button"
-                              >
-                                <X aria-hidden="true" size={13} />
-                              </button>
-                            </span>
-                          </th>
+                {isColumnFormOpen && (
+                  <form className="slack-list-column-form" onSubmit={handleAddColumn}>
+                    <label>
+                      <span>列名称</span>
+                      <input
+                        aria-label="列名称"
+                        autoFocus
+                        onChange={(event) => {
+                          setNewColumnLabel(event.target.value);
+                          setColumnFormError(undefined);
+                        }}
+                        placeholder="例如：预算状态"
+                        value={newColumnLabel}
+                      />
+                    </label>
+                    <label>
+                      <span>列类型</span>
+                      <select
+                        aria-label="列类型"
+                        onChange={(event) => setNewColumnType(event.target.value as ChannelListFieldType)}
+                        value={newColumnType}
+                      >
+                        {channelListFieldTypeOptions.map((option) => (
+                          <option key={option.type} value={option.type}>
+                            {option.label}
+                          </option>
                         ))}
-                        <th scope="col">截止日期</th>
-                      </tr>
-                    </thead>
+                      </select>
+                    </label>
+                    <button className="primary-action compact" type="submit">
+                      保存列
+                    </button>
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => {
+                        setIsColumnFormOpen(false);
+                        setNewColumnLabel('');
+                        setNewColumnType('text');
+                        setColumnFormError(undefined);
+                      }}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                    {columnFormError && <p className="inline-error">{columnFormError}</p>}
+                  </form>
+                )}
+
+                <div className="channel-list-table-layout">
+                  <div className="channel-list-table-wrap slack-list-grid-table">
+                    <table className="channel-list-table slack-list-table" aria-label="Lists 记录表">
+                      <thead>
+                        <tr>
+                          <th scope="col">完成</th>
+                          <th scope="col">名称</th>
+                          {editableFields.map((field) => (
+                            <th aria-label={field.label} key={field.id} scope="col">
+                              <span className="slack-list-column-header">
+                                <button
+                                  aria-expanded={activeColumnMenuFieldId === field.id}
+                                  aria-haspopup="menu"
+                                  className="slack-list-column-trigger"
+                                  onClick={() => {
+                                    setIsColumnFormOpen(false);
+                                    setActiveColumnMenuFieldId((current) => (current === field.id ? null : field.id));
+                                  }}
+                                  type="button"
+                                >
+                                  <span>{field.label}</span>
+                                  <ChevronDown aria-hidden="true" size={12} />
+                                </button>
+                                {activeColumnMenuFieldId === field.id && (
+                                  <div className="slack-list-column-menu" role="menu" aria-label={`${field.label} 列设置`}>
+                                    <button
+                                      onClick={() => {
+                                        setDeleteColumnCandidate(field);
+                                        setActiveColumnMenuFieldId(null);
+                                      }}
+                                      role="menuitem"
+                                      type="button"
+                                    >
+                                      <X aria-hidden="true" size={13} />
+                                      删除列
+                                    </button>
+                                  </div>
+                                )}
+                              </span>
+                            </th>
+                          ))}
+                          <th scope="col">截止日期</th>
+                        </tr>
+                      </thead>
                     <tbody>
                       {activeListRows.length === 0 ? (
                         <tr>
@@ -7639,6 +7670,36 @@ function ChannelListsSurface({
                     </tfoot>
                   </table>
                 </div>
+              </div>
+                {deleteColumnCandidate && (
+                  <div className="slack-list-confirmation-layer">
+                    <div
+                      aria-label={`确认删除列：${deleteColumnCandidate.label}`}
+                      aria-modal="true"
+                      className="slack-list-confirmation-dialog"
+                      role="dialog"
+                    >
+                      <h4>删除“{deleteColumnCandidate.label}”列？</h4>
+                      <p>删除后，这一列会从当前工作表移除，并清理所有条目里的对应字段值。</p>
+                      <div className="slack-list-confirmation-actions">
+                        <button
+                          className="ghost-action compact-action"
+                          onClick={() => setDeleteColumnCandidate(undefined)}
+                          type="button"
+                        >
+                          取消
+                        </button>
+                        <button
+                          className="slack-list-danger-button"
+                          onClick={() => handleDeleteColumn(deleteColumnCandidate.id)}
+                          type="button"
+                        >
+                          确认删除
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )}

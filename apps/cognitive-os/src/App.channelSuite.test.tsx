@@ -293,14 +293,18 @@ describe('App channel collaboration suite', () => {
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const toolbar = within(listsRegion).getByRole('toolbar', { name: 'List 操作' });
+    expect(within(toolbar).queryByRole('button', { name: '添加列' })).toBeNull();
 
-    await userEvent.click(within(listsRegion).getByRole('button', { name: '添加列' }));
+    const editingArea = within(listsRegion).getByRole('region', { name: 'List 编辑区' });
+    await userEvent.click(within(editingArea).getByRole('button', { name: '添加列' }));
     const columnNameInput = within(listsRegion).getByRole('textbox', { name: '列名称' }) as HTMLInputElement;
     await userEvent.type(columnNameInput, '预算状态');
     await userEvent.selectOptions(within(listsRegion).getByRole('combobox', { name: '列类型' }), 'status');
     await userEvent.click(within(listsRegion).getByRole('button', { name: '保存列' }));
 
     expect(await within(table).findByRole('columnheader', { name: '预算状态' })).toBeTruthy();
+    expect(within(table).queryByRole('button', { name: '删除列：预算状态' })).toBeNull();
     const budgetStatusSelect = within(table).getByRole('combobox', { name: `编辑预算状态：${suiteMessage.content}` });
     await userEvent.selectOptions(budgetStatusSelect, 'planned');
     expect((budgetStatusSelect as HTMLSelectElement).value).toBe('planned');
@@ -321,7 +325,17 @@ describe('App channel collaboration suite', () => {
       );
     });
 
-    await userEvent.click(within(table).getByRole('button', { name: '删除列：预算状态' }));
+    await userEvent.click(within(table).getByRole('button', { name: '预算状态' }));
+    const fieldMenu = within(table).getByRole('menu', { name: '预算状态 列设置' });
+    await userEvent.click(within(fieldMenu).getByRole('menuitem', { name: '删除列' }));
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认删除列：预算状态' });
+    await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
+    expect(within(table).getByRole('columnheader', { name: '预算状态' })).toBeTruthy();
+
+    await userEvent.click(within(table).getByRole('button', { name: '预算状态' }));
+    await userEvent.click(within(table).getByRole('menuitem', { name: '删除列' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除列：预算状态' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
     expect(within(table).queryByRole('columnheader', { name: '预算状态' })).toBeNull();
     expect(within(table).queryByRole('combobox', { name: `编辑预算状态：${suiteMessage.content}` })).toBeNull();
 
