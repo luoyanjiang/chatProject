@@ -2450,6 +2450,45 @@
   width: 104px;
 }
 
+.slack-list-row-action-cell {
+  position: relative;
+  text-align: right;
+}
+
+.slack-list-row-action {
+  position: relative;
+  display: inline-flex;
+  justify-content: flex-end;
+  padding-right: 8px;
+}
+
+.slack-list-row-menu-button {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+}
+
+.slack-list-row-menu-button:hover,
+.slack-list-row-menu-button:focus-visible,
+.slack-list-row-menu-button[aria-expanded='true'] {
+  border-color: #334155;
+  background: #172033;
+  color: #e5e7eb;
+  outline: 0;
+}
+
+.slack-list-row-menu {
+  top: calc(100% + 6px);
+  right: 8px;
+  left: auto;
+  min-width: 142px;
+}
+
 .slack-list-table tr.selected td {
   background: #102b2b;
 }

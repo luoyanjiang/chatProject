@@ -314,6 +314,42 @@ describe('App channel collaboration suite', () => {
     expect(within(table).getByRole('textbox', { name: '编辑名称：第二条连续录入' })).toBeTruthy();
   });
 
+  it('deletes Lists rows from a row menu after confirmation', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const newItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(newItemInput);
+    await userEvent.type(newItemInput, '待删除实验');
+
+    await userEvent.click(within(table).getByRole('button', { name: '更多操作：待删除实验' }));
+    const rowMenu = within(table).getByRole('menu', { name: '待删除实验 行操作' });
+    await userEvent.click(within(rowMenu).getByRole('menuitem', { name: '删除项目' }));
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认删除项目：待删除实验' });
+    await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
+    expect(within(table).getByRole('textbox', { name: '编辑名称：待删除实验' })).toBeTruthy();
+
+    await userEvent.click(within(table).getByRole('button', { name: '更多操作：待删除实验' }));
+    await userEvent.click(within(table).getByRole('menuitem', { name: '删除项目' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除项目：待删除实验' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+    expect(within(table).queryByRole('textbox', { name: '编辑名称：待删除实验' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelListItems?: Array<{ title?: string }>;
+      };
+      expect(saved.channelListItems?.some((item) => item.title === '待删除实验')).toBe(false);
+    });
+  });
+
   it('lets Lists columns be added and deleted inline like Slack fields', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

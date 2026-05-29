@@ -2472,6 +2472,10 @@ function App() {
     );
   };
 
+  const handleDeleteChannelListItem = (itemId: string) => {
+    setChannelListItems((current) => current.filter((item) => item.id !== itemId));
+  };
+
   const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
     const now = new Date().toISOString();
     const currentList = channelLists.find((list) => list.id === listId);
@@ -5309,6 +5313,7 @@ function App() {
             onCreateExternalSource={handleCreateChannelExternalSource}
             onCreateCanvasBlock={handleCreateChannelCanvasBlock}
             onCreateListItem={handleCreateChannelListItem}
+            onDeleteListItem={handleDeleteChannelListItem}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
             onInviteMember={handleInviteChannelMember}
@@ -6033,6 +6038,7 @@ function ChannelsView({
   onCreateExperimentListItem,
   onCreateExternalSource,
   onCreateListItem,
+  onDeleteListItem,
   onCreateThread,
   onDecideInvitation,
   onInviteMember,
@@ -6080,6 +6086,7 @@ function ChannelsView({
   onCreateExperimentListItem: (message: ChannelMessage) => void;
   onCreateExternalSource: () => void;
   onCreateListItem: (listId: string) => string | undefined;
+  onDeleteListItem: (itemId: string) => void;
   onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
     memberId: string,
@@ -6526,6 +6533,7 @@ function ChannelsView({
           <ChannelListsSurface
             workspace={workspace}
             onCreateItem={onCreateListItem}
+            onDeleteItem={onDeleteListItem}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
           />
@@ -7404,11 +7412,13 @@ function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
 function ChannelListsSurface({
   workspace,
   onCreateItem,
+  onDeleteItem,
   onUpdateList,
   onUpdateItem,
 }: {
   workspace: ChannelWorkspace;
   onCreateItem: (listId: string) => string | undefined;
+  onDeleteItem: (itemId: string) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
@@ -7417,6 +7427,8 @@ function ChannelListsSurface({
   const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
   const [deleteColumnCandidate, setDeleteColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
   const [editColumnCandidate, setEditColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
+  const [activeRowMenuItemId, setActiveRowMenuItemId] = useState<string | null>(null);
+  const [deleteItemCandidate, setDeleteItemCandidate] = useState<ChannelListItem | undefined>();
   const [editColumnLabel, setEditColumnLabel] = useState('');
   const [editColumnType, setEditColumnType] = useState<ChannelListFieldType>('text');
   const [editColumnOptions, setEditColumnOptions] = useState('');
@@ -7542,7 +7554,9 @@ function ChannelListsSurface({
     setEditColumnOptions(getChannelListFieldOptionsText(field));
     setEditColumnError(undefined);
     setActiveColumnMenuFieldId(null);
+    setActiveRowMenuItemId(null);
     setDeleteColumnCandidate(undefined);
+    setDeleteItemCandidate(undefined);
     setIsColumnFormOpen(false);
   };
 
@@ -7558,6 +7572,8 @@ function ChannelListsSurface({
       return;
     }
 
+    setActiveRowMenuItemId(null);
+    setDeleteItemCandidate(undefined);
     const createdItemId = onCreateItem(activeList.id);
     if (createdItemId) {
       setPendingFocusItemId(createdItemId);
@@ -7605,6 +7621,12 @@ function ChannelListsSurface({
     onUpdateList(activeList.id, { fields: activeList.fields.filter((field) => field.id !== fieldId) });
     setActiveColumnMenuFieldId(null);
     setDeleteColumnCandidate(undefined);
+  };
+
+  const handleDeleteItem = (itemId: string) => {
+    onDeleteItem(itemId);
+    setActiveRowMenuItemId(null);
+    setDeleteItemCandidate(undefined);
   };
 
   const handleEditColumnTypeChange = (type: ChannelListFieldType) => {
@@ -7707,6 +7729,8 @@ function ChannelListsSurface({
                       setActiveListId(list.id);
                       setActiveColumnMenuFieldId(null);
                       setDeleteColumnCandidate(undefined);
+                      setActiveRowMenuItemId(null);
+                      setDeleteItemCandidate(undefined);
                       resetEditColumnState();
                       setIsColumnFormOpen(false);
                       setColumnFormError(undefined);
@@ -7985,6 +8009,8 @@ function ChannelListsSurface({
                                   onClick={() => {
                                     setIsColumnFormOpen(false);
                                     resetEditColumnState();
+                                    setActiveRowMenuItemId(null);
+                                    setDeleteItemCandidate(undefined);
                                     setActiveColumnMenuFieldId((current) => (current === field.id ? null : field.id));
                                   }}
                                   type="button"
@@ -8054,6 +8080,8 @@ function ChannelListsSurface({
                               className="slack-list-add-column-button"
                               onClick={() => {
                                 setActiveColumnMenuFieldId(null);
+                                setActiveRowMenuItemId(null);
+                                setDeleteItemCandidate(undefined);
                                 resetEditColumnState();
                                 setColumnFormError(undefined);
                                 setIsColumnFormOpen((isOpen) => !isOpen);
@@ -8152,7 +8180,48 @@ function ChannelListsSurface({
                                   value={formatChannelListEditableValue(item.fieldValues.dueDate)}
                                 />
                               </td>
-                              <td className="slack-list-add-column-cell" aria-hidden="true" />
+                              <td className="slack-list-add-column-cell slack-list-row-action-cell">
+                                <span className="slack-list-row-action">
+                                  <button
+                                    aria-expanded={activeRowMenuItemId === item.id}
+                                    aria-haspopup="menu"
+                                    aria-label={`更多操作：${itemLabel}`}
+                                    className="slack-list-row-menu-button"
+                                    onClick={() => {
+                                      setActiveColumnMenuFieldId(null);
+                                      setDeleteColumnCandidate(undefined);
+                                      resetEditColumnState();
+                                      setIsColumnFormOpen(false);
+                                      setColumnFormError(undefined);
+                                      setDeleteItemCandidate(undefined);
+                                      setActiveRowMenuItemId((current) => (current === item.id ? null : item.id));
+                                    }}
+                                    type="button"
+                                  >
+                                    <MoreVertical aria-hidden="true" size={14} />
+                                  </button>
+                                  {activeRowMenuItemId === item.id && (
+                                    <div
+                                      aria-label={`${itemLabel} 行操作`}
+                                      className="slack-list-column-menu slack-list-row-menu"
+                                      role="menu"
+                                    >
+                                      <button
+                                        className="slack-list-column-menu-item danger"
+                                        onClick={() => {
+                                          setDeleteItemCandidate(item);
+                                          setActiveRowMenuItemId(null);
+                                        }}
+                                        role="menuitem"
+                                        type="button"
+                                      >
+                                        <X aria-hidden="true" size={13} />
+                                        删除项目
+                                      </button>
+                                    </div>
+                                  )}
+                                </span>
+                              </td>
                             </tr>
                           );
                         })
@@ -8254,6 +8323,35 @@ function ChannelListsSurface({
                         <button
                           className="slack-list-danger-button"
                           onClick={() => handleDeleteColumn(deleteColumnCandidate.id)}
+                          type="button"
+                        >
+                          确认删除
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {deleteItemCandidate && (
+                  <div className="slack-list-confirmation-layer">
+                    <div
+                      aria-label={`确认删除项目：${getChannelListItemLabel(deleteItemCandidate)}`}
+                      aria-modal="true"
+                      className="slack-list-confirmation-dialog"
+                      role="dialog"
+                    >
+                      <h4>删除“{getChannelListItemLabel(deleteItemCandidate)}”项目？</h4>
+                      <p>删除后，这条记录会从当前工作表移除。关联讨论和证据引用仍会保留在频道原始记录里。</p>
+                      <div className="slack-list-confirmation-actions">
+                        <button
+                          className="ghost-action compact-action"
+                          onClick={() => setDeleteItemCandidate(undefined)}
+                          type="button"
+                        >
+                          取消
+                        </button>
+                        <button
+                          className="slack-list-danger-button"
+                          onClick={() => handleDeleteItem(deleteItemCandidate.id)}
                           type="button"
                         >
                           确认删除
