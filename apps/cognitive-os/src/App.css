@@ -1874,6 +1874,49 @@
   white-space: nowrap;
 }
 
+.slack-list-view-control {
+  position: relative;
+  display: inline-flex;
+}
+
+.slack-list-view-menu {
+  position: absolute;
+  z-index: 18;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 150px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
+}
+
+.slack-list-view-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-align: left;
+}
+
+.slack-list-view-menu button.active,
+.slack-list-view-menu button:hover,
+.slack-list-view-menu button:focus-visible {
+  background: #ecfdf5;
+  color: #0f766e;
+  outline: 0;
+}
+
 .slack-list-icon-button {
   width: 34px;
   min-height: 34px;

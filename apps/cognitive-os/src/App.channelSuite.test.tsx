@@ -470,6 +470,39 @@ describe('App channel collaboration suite', () => {
     expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
   });
 
+  it('switches Lists views between all, open, and completed items', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const newItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' }) as HTMLInputElement;
+    await userEvent.clear(newItemInput);
+    await userEvent.type(newItemInput, '已完成实验复盘');
+    await userEvent.click(within(table).getByRole('checkbox', { name: '完成：已完成实验复盘' }));
+
+    const toolbar = within(listsRegion).getByRole('toolbar', { name: 'List 操作' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '所有项目' }));
+    const viewMenu = within(listsRegion).getByRole('menu', { name: 'List 视图' });
+    await userEvent.click(within(viewMenu).getByRole('menuitem', { name: '已完成项目' }));
+
+    expect(within(toolbar).getByRole('button', { name: '已完成项目' })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：已完成实验复盘' })).toBeTruthy();
+    expect(within(table).queryByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeNull();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '已完成项目' }));
+    await userEvent.click(within(listsRegion).getByRole('menuitem', { name: '未完成项目' }));
+    expect(within(table).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    expect(within(table).queryByRole('textbox', { name: '编辑名称：已完成实验复盘' })).toBeNull();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '未完成项目' }));
+    await userEvent.click(within(listsRegion).getByRole('menuitem', { name: '所有项目' }));
+    expect(within(table).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：已完成实验复盘' })).toBeTruthy();
+  });
+
   it('shows channel governance context only on the discussion tab', async () => {
     await renderChannelSuiteApp();
 

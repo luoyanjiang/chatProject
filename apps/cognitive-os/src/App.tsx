@@ -387,6 +387,7 @@ type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> &
 };
 type ChannelListPatch = Partial<Pick<ChannelList, 'fields' | 'title'>>;
 type ChannelListFieldType = ChannelList['fields'][number]['type'];
+type ChannelListViewFilter = 'all' | 'done' | 'open';
 type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'title'>>;
 type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
 
@@ -7036,6 +7037,12 @@ const channelListDefaultFieldOptions: Partial<Record<ChannelListFieldType, strin
   status: ['planned', 'running', 'done', 'blocked'],
 };
 
+const channelListViewOptions: Array<{ id: ChannelListViewFilter; label: string }> = [
+  { id: 'all', label: '所有项目' },
+  { id: 'open', label: '未完成项目' },
+  { id: 'done', label: '已完成项目' },
+];
+
 function channelListFieldTypeHasOptions(type: ChannelListFieldType) {
   return type === 'select' || type === 'status';
 }
@@ -7367,6 +7374,8 @@ function ChannelListsSurface({
   const [newColumnLabel, setNewColumnLabel] = useState('');
   const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
+  const [isListViewMenuOpen, setIsListViewMenuOpen] = useState(false);
+  const [listViewFilter, setListViewFilter] = useState<ChannelListViewFilter>('all');
   const [isListSearchOpen, setIsListSearchOpen] = useState(false);
   const [listSearchQuery, setListSearchQuery] = useState('');
   const [isListFilterOpen, setIsListFilterOpen] = useState(false);
@@ -7387,8 +7396,17 @@ function ChannelListsSurface({
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
   const activeListFilterCount = filterableFields.filter((field) => Boolean(listFieldFilters[field.id])).length;
+  const activeListViewLabel =
+    channelListViewOptions.find((option) => option.id === listViewFilter)?.label ?? channelListViewOptions[0].label;
   const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
   const visibleListRows = activeListRows.filter(({ item }) => {
+    if (listViewFilter === 'done' && item.status !== 'done') {
+      return false;
+    }
+    if (listViewFilter === 'open' && item.status === 'done') {
+      return false;
+    }
+
     const matchesFilters = filterableFields.every((field) => {
       const filterValue = listFieldFilters[field.id];
       if (!filterValue) {
@@ -7595,6 +7613,8 @@ function ChannelListsSurface({
                       setListSearchQuery('');
                       setListFieldFilters({});
                       setIsListFilterOpen(false);
+                      setIsListViewMenuOpen(false);
+                      setListViewFilter('all');
                     }}
                     role="tab"
                     type="button"
@@ -7606,10 +7626,37 @@ function ChannelListsSurface({
               </div>
 
               <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">
-                <button className="slack-list-view-select" type="button">
-                  所有项目
-                  <ChevronDown aria-hidden="true" size={14} />
-                </button>
+                <span className="slack-list-view-control">
+                  <button
+                    aria-expanded={isListViewMenuOpen}
+                    aria-haspopup="menu"
+                    className="slack-list-view-select"
+                    onClick={() => setIsListViewMenuOpen((isOpen) => !isOpen)}
+                    type="button"
+                  >
+                    {activeListViewLabel}
+                    <ChevronDown aria-hidden="true" size={14} />
+                  </button>
+                  {isListViewMenuOpen && (
+                    <div className="slack-list-view-menu" role="menu" aria-label="List 视图">
+                      {channelListViewOptions.map((option) => (
+                        <button
+                          aria-checked={option.id === listViewFilter}
+                          className={option.id === listViewFilter ? 'active' : undefined}
+                          key={option.id}
+                          onClick={() => {
+                            setListViewFilter(option.id);
+                            setIsListViewMenuOpen(false);
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </span>
                 <div className={`slack-list-search-control${isListSearchOpen ? ' open' : ''}`}>
                   <button
                     aria-expanded={isListSearchOpen}
