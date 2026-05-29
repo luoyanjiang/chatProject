@@ -272,11 +272,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, '预算 ROI 一页纸');
     expect(nameInput.value).toBe('预算 ROI 一页纸');
-
-    const detail = within(listsRegion).getByRole('complementary', { name: 'List 记录详情' });
-    expect(within(detail).getByRole('textbox', { name: '详情名称' })).toBeTruthy();
-    expect(within(detail).getByText('可行性验证')).toBeTruthy();
-    expect(within(detail).getByText(`message:${suiteMessage.id}`)).toBeTruthy();
+    expect(within(listsRegion).queryByRole('complementary', { name: 'List 记录详情' })).toBeNull();
+    expect(within(listsRegion).queryByRole('textbox', { name: '详情名称' })).toBeNull();
 
     await userEvent.click(within(listsRegion).getByRole('button', { name: '添加项目' }));
     const newItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' }) as HTMLInputElement;
@@ -287,6 +284,25 @@ describe('App channel collaboration suite', () => {
     const completionCheckbox = within(table).getByRole('checkbox', { name: '完成：跟进预算委员访谈' }) as HTMLInputElement;
     await userEvent.click(completionCheckbox);
     expect(completionCheckbox.checked).toBe(true);
+  });
+
+  it('shows channel governance context only on the discussion tab', async () => {
+    await renderChannelSuiteApp();
+
+    expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+    expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: /Canvas/ }));
+    expect(await screen.findByRole('region', { name: '频道 Canvas' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
   });
 
   it('restores persisted Canvas and Lists tab selection on reload', async () => {
