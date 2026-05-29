@@ -297,11 +297,11 @@ describe('App channel collaboration suite', () => {
     expect(within(toolbar).queryByRole('button', { name: '添加列' })).toBeNull();
 
     const editingArea = within(listsRegion).getByRole('region', { name: 'List 编辑区' });
-    await userEvent.click(within(editingArea).getByRole('button', { name: '添加列' }));
-    const columnNameInput = within(listsRegion).getByRole('textbox', { name: '列名称' }) as HTMLInputElement;
+    await userEvent.click(within(table).getByRole('button', { name: '添加列' }));
+    const columnNameInput = within(editingArea).getByRole('textbox', { name: '列名称' }) as HTMLInputElement;
     await userEvent.type(columnNameInput, '预算状态');
-    await userEvent.selectOptions(within(listsRegion).getByRole('combobox', { name: '列类型' }), 'status');
-    await userEvent.click(within(listsRegion).getByRole('button', { name: '保存列' }));
+    await userEvent.selectOptions(within(editingArea).getByRole('combobox', { name: '列类型' }), 'status');
+    await userEvent.click(within(editingArea).getByRole('button', { name: '保存列' }));
 
     expect(await within(table).findByRole('columnheader', { name: '预算状态' })).toBeTruthy();
     expect(within(table).queryByRole('button', { name: '删除列：预算状态' })).toBeNull();

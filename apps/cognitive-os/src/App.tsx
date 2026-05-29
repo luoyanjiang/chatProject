@@ -7346,6 +7346,7 @@ function ChannelListsSurface({
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const tableColumnCount = editableFields.length + 3;
+  const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
 
   const handleTitleChange = (item: ChannelListItem, value: string) => {
@@ -7463,72 +7464,55 @@ function ChannelListsSurface({
               </div>
 
               <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">
-                <div className="slack-list-editing-actions">
-                  <button
-                    aria-expanded={isColumnFormOpen}
-                    className="slack-list-add-column-button"
-                    onClick={() => {
-                      setActiveColumnMenuFieldId(null);
-                      setColumnFormError(undefined);
-                      setIsColumnFormOpen((isOpen) => !isOpen);
-                    }}
-                    type="button"
-                  >
-                    <Plus aria-hidden="true" size={15} />
-                    添加列
-                  </button>
-                </div>
-
-                {isColumnFormOpen && (
-                  <form className="slack-list-column-form" onSubmit={handleAddColumn}>
-                    <label>
-                      <span>列名称</span>
-                      <input
-                        aria-label="列名称"
-                        autoFocus
-                        onChange={(event) => {
-                          setNewColumnLabel(event.target.value);
-                          setColumnFormError(undefined);
-                        }}
-                        placeholder="例如：预算状态"
-                        value={newColumnLabel}
-                      />
-                    </label>
-                    <label>
-                      <span>列类型</span>
-                      <select
-                        aria-label="列类型"
-                        onChange={(event) => setNewColumnType(event.target.value as ChannelListFieldType)}
-                        value={newColumnType}
-                      >
-                        {channelListFieldTypeOptions.map((option) => (
-                          <option key={option.type} value={option.type}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button className="primary-action compact" type="submit">
-                      保存列
-                    </button>
-                    <button
-                      className="ghost-action compact-action"
-                      onClick={() => {
-                        setIsColumnFormOpen(false);
-                        setNewColumnLabel('');
-                        setNewColumnType('text');
-                        setColumnFormError(undefined);
-                      }}
-                      type="button"
-                    >
-                      取消
-                    </button>
-                    {columnFormError && <p className="inline-error">{columnFormError}</p>}
-                  </form>
-                )}
-
                 <div className="channel-list-table-layout">
                   <div className="channel-list-table-wrap slack-list-grid-table">
+                    {isColumnFormOpen && (
+                      <form className="slack-list-column-form" onSubmit={handleAddColumn}>
+                        <label>
+                          <span>列名称</span>
+                          <input
+                            aria-label="列名称"
+                            autoFocus
+                            onChange={(event) => {
+                              setNewColumnLabel(event.target.value);
+                              setColumnFormError(undefined);
+                            }}
+                            placeholder="例如：预算状态"
+                            value={newColumnLabel}
+                          />
+                        </label>
+                        <label>
+                          <span>列类型</span>
+                          <select
+                            aria-label="列类型"
+                            onChange={(event) => setNewColumnType(event.target.value as ChannelListFieldType)}
+                            value={newColumnType}
+                          >
+                            {channelListFieldTypeOptions.map((option) => (
+                              <option key={option.type} value={option.type}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button className="primary-action compact" type="submit">
+                          保存列
+                        </button>
+                        <button
+                          className="ghost-action compact-action"
+                          onClick={() => {
+                            setIsColumnFormOpen(false);
+                            setNewColumnLabel('');
+                            setNewColumnType('text');
+                            setColumnFormError(undefined);
+                          }}
+                          type="button"
+                        >
+                          取消
+                        </button>
+                        {columnFormError && <p className="inline-error">{columnFormError}</p>}
+                      </form>
+                    )}
                     <table className="channel-list-table slack-list-table" aria-label="Lists 记录表">
                       <thead>
                         <tr>
@@ -7569,12 +7553,27 @@ function ChannelListsSurface({
                             </th>
                           ))}
                           <th scope="col">截止日期</th>
+                          <th className="slack-list-add-column-heading" scope="col">
+                            <button
+                              aria-expanded={isColumnFormOpen}
+                              className="slack-list-add-column-button"
+                              onClick={() => {
+                                setActiveColumnMenuFieldId(null);
+                                setColumnFormError(undefined);
+                                setIsColumnFormOpen((isOpen) => !isOpen);
+                              }}
+                              type="button"
+                            >
+                              <Plus aria-hidden="true" size={15} />
+                              添加列
+                            </button>
+                          </th>
                         </tr>
                       </thead>
                     <tbody>
                       {activeListRows.length === 0 ? (
                         <tr>
-                          <td colSpan={tableColumnCount}>
+                          <td colSpan={renderedTableColumnCount}>
                             <p className="empty-note">暂无条目。在下方点击添加项目，直接开始录入。</p>
                           </td>
                         </tr>
@@ -7653,6 +7652,7 @@ function ChannelListsSurface({
                                   value={formatChannelListEditableValue(item.fieldValues.dueDate)}
                                 />
                               </td>
+                              <td className="slack-list-add-column-cell" aria-hidden="true" />
                             </tr>
                           );
                         })
@@ -7660,7 +7660,7 @@ function ChannelListsSurface({
                     </tbody>
                     <tfoot>
                       <tr>
-                        <td colSpan={tableColumnCount}>
+                        <td colSpan={renderedTableColumnCount}>
                           <button className="slack-list-add-row" onClick={handleAddItem} type="button">
                             <Plus aria-hidden="true" size={15} />
                             添加项目

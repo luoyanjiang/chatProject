@@ -1899,12 +1899,11 @@
   min-width: 0;
 }
 
-.slack-list-editing-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .slack-list-column-form {
+  position: absolute;
+  z-index: 16;
+  top: 46px;
+  right: 10px;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -1958,6 +1957,7 @@
 }
 
 .slack-list-grid-table {
+  position: relative;
   border-color: #d6dde8;
   background: #0b1119;
 }
@@ -1984,6 +1984,30 @@
   background: #0b1119;
   color: #9ca3af;
   font-size: 11px;
+}
+
+.slack-list-add-column-heading {
+  width: 104px;
+  text-align: right;
+}
+
+.slack-list-table .slack-list-add-column-button {
+  min-height: 30px;
+  padding: 0 8px;
+  border-color: #334155;
+  background: #111827;
+  color: #cbd5e1;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.slack-list-table .slack-list-add-column-button:hover,
+.slack-list-table .slack-list-add-column-button:focus-visible,
+.slack-list-table .slack-list-add-column-button[aria-expanded='true'] {
+  border-color: #2dd4bf;
+  background: #0f2a2d;
+  color: #a7f3d0;
+  outline: 0;
 }
 
 .slack-list-column-header {
@@ -2130,6 +2154,10 @@
   background: #111827;
   color: #e5e7eb;
   vertical-align: middle;
+}
+
+.slack-list-add-column-cell {
+  width: 104px;
 }
 
 .slack-list-table tr.selected td {
