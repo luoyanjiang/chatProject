@@ -6921,17 +6921,6 @@ const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
   project_handoff: '立项交接',
 };
 
-const channelCanvasBlockKindLabel: Record<ChannelCanvasBlock['kind'], string> = {
-  assumption: '假设',
-  decision: '决策',
-  evidence: '证据',
-  experiment: '实验',
-  note: '说明',
-  package_ref: '立项引用',
-};
-
-const channelCanvasBlockKindOptions = Object.keys(channelCanvasBlockKindLabel) as ChannelCanvasBlock['kind'][];
-
 const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], string> = {
   assumption: '无标题假设',
   decision: '无标题决策',
@@ -7121,21 +7110,6 @@ function ChannelCanvasSurface({
                       key={block.id}
                     >
                       <div className="slack-canvas-block-content">
-                        <div className="slack-canvas-block-toolbar">
-                          <select
-                            aria-label={`块类型：${blockTitle}`}
-                            onChange={(event) =>
-                              onUpdateBlock(block.id, { kind: event.target.value as ChannelCanvasBlock['kind'] })
-                            }
-                            value={block.kind}
-                          >
-                            {channelCanvasBlockKindOptions.map((kind) => (
-                              <option key={kind} value={kind}>
-                                {channelCanvasBlockKindLabel[kind]}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
                         <label className="slack-canvas-block-title-field">
                           <span>块标题</span>
                           <input

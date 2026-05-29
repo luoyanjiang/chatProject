@@ -164,6 +164,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(assumptionBlock, '补齐预算委员会的复述材料和成功标准。');
     expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
     expect(within(canvasRegion).queryByRole('button', { name: '选择块：验证假设' })).toBeNull();
+    expect(within(canvasRegion).queryByRole('combobox', { name: '块类型：验证假设' })).toBeNull();
     expect(within(canvasRegion).queryByText('#1')).toBeNull();
     expect(within(canvasRegion).queryByText('#2')).toBeNull();
 
