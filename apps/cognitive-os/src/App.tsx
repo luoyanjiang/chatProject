@@ -7015,18 +7015,22 @@ const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], s
   package_ref: '无标题立项引用',
 };
 
-const channelCanvasSlashCommandOptions: Array<{
+type ChannelCanvasSlashCommandOption = {
   kind: ChannelCanvasBlock['kind'];
   label: string;
   hint: string;
-}> = [
+  defaultBody?: string;
+  defaultTitle?: string;
+};
+
+const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
-  { kind: 'note', label: '标题 1', hint: '一级标题' },
-  { kind: 'note', label: '标题 2', hint: '二级标题' },
-  { kind: 'note', label: '项目符号列表', hint: '记录并列要点' },
-  { kind: 'note', label: '编号列表', hint: '整理步骤顺序' },
-  { kind: 'note', label: '待办事项', hint: '勾选式行动项' },
-  { kind: 'note', label: '引用', hint: '强调原话或结论' },
+  { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },
+  { kind: 'note', label: '标题 2', hint: '二级标题', defaultTitle: '标题 2' },
+  { kind: 'note', label: '项目符号列表', hint: '记录并列要点', defaultBody: '- ', defaultTitle: '项目符号列表' },
+  { kind: 'note', label: '编号列表', hint: '整理步骤顺序', defaultBody: '1. ', defaultTitle: '编号列表' },
+  { kind: 'note', label: '待办事项', hint: '勾选式行动项', defaultBody: '- [ ] ', defaultTitle: '待办事项' },
+  { kind: 'note', label: '引用', hint: '强调原话或结论', defaultBody: '> ', defaultTitle: '引用' },
 ];
 
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
@@ -7143,13 +7147,23 @@ function ChannelCanvasSurface({
   const visibleSlashCommandOptions =
     filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
 
-  const handleCreateBlockByKind = (kind: ChannelCanvasBlock['kind']) => {
+  const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption) => {
     if (!activeCanvas) {
       return;
     }
 
-    const createdBlockId = onCreateBlock(activeCanvas.id, kind);
+    const createdBlockId = onCreateBlock(activeCanvas.id, option.kind);
     if (createdBlockId) {
+      const patch: ChannelCanvasBlockPatch = {};
+      if (option.defaultTitle) {
+        patch.title = option.defaultTitle;
+      }
+      if (option.defaultBody !== undefined) {
+        patch.body = option.defaultBody;
+      }
+      if (Object.keys(patch).length > 0) {
+        onUpdateBlock(createdBlockId, patch);
+      }
       setSelectedBlockId(createdBlockId);
     }
     setSlashCommandValue('');
@@ -7170,7 +7184,7 @@ function ChannelCanvasSurface({
 
     if (event.key === 'Enter' && isSlashCommandMenuOpen) {
       event.preventDefault();
-      handleCreateBlockByKind(visibleSlashCommandOptions[0]?.kind ?? 'note');
+      handleCreateBlockByOption(visibleSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0]);
     }
   };
 
@@ -7294,7 +7308,7 @@ function ChannelCanvasSurface({
                       <button
                         aria-label={option.label}
                         key={option.label}
-                        onClick={() => handleCreateBlockByKind(option.kind)}
+                        onClick={() => handleCreateBlockByOption(option)}
                         role="menuitem"
                         type="button"
                       >

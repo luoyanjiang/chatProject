@@ -196,6 +196,37 @@ describe('App channel collaboration suite', () => {
     expect(newBlock.value).toBe('新增访谈纪要和下一步行动。');
   });
 
+  it('creates typed Canvas blocks from the slash menu', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '待办事项' }));
+
+    const todoBlock = (await within(canvasRegion).findByRole('textbox', {
+      name: '编辑块：待办事项',
+    })) as HTMLTextAreaElement;
+    expect(todoBlock.value).toBe('- [ ] ');
+    await userEvent.type(todoBlock, '跟进预算委员会访谈');
+    expect(todoBlock.value).toBe('- [ ] 跟进预算委员会访谈');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) => block.title === '待办事项' && block.body === '- [ ] 跟进预算委员会访谈',
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('renders Canvas and Lists as tools apart from lifecycle stages', async () => {
     await renderChannelSuiteApp();
 
