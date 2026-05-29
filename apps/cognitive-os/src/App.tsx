@@ -781,6 +781,7 @@ function App() {
   const [channelListItems, setChannelListItems] = useState<CognitiveOsSnapshot['channelListItems']>(
     initialSnapshot.channelListItems,
   );
+  const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
   const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
@@ -2369,6 +2370,7 @@ function App() {
       });
     }
 
+    setPendingChannelListFocusItemId(result.item.id);
     setActiveChannelTab('lists');
   };
 
@@ -5333,6 +5335,10 @@ function App() {
             onUpdateList={handleUpdateChannelList}
             onUpdateListItem={handleUpdateChannelListItem}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
+            pendingListFocusItemId={pendingChannelListFocusItemId}
+            onListFocusSettled={(itemId) => {
+              setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));
+            }}
             showTabbar={false}
           />
         )}
@@ -6058,6 +6064,8 @@ function ChannelsView({
   onUpdateList,
   onUpdateListItem,
   onUpdateMemberRole,
+  pendingListFocusItemId,
+  onListFocusSettled,
   showTabbar = true,
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
@@ -6117,6 +6125,8 @@ function ChannelsView({
     role: string,
     aiMode?: Channel['aiMode'],
   ) => string | undefined | Promise<string | undefined>;
+  pendingListFocusItemId?: string;
+  onListFocusSettled?: (itemId: string) => void;
   showTabbar?: boolean;
 }) {
   const [draftMessage, setDraftMessage] = useState('');
@@ -6531,9 +6541,11 @@ function ChannelsView({
           />
         ) : activeTab === 'lists' ? (
           <ChannelListsSurface
+            focusItemId={pendingListFocusItemId}
             workspace={workspace}
             onCreateItem={onCreateListItem}
             onDeleteItem={onDeleteListItem}
+            onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
           />
@@ -7424,15 +7436,19 @@ function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
 }
 
 function ChannelListsSurface({
+  focusItemId,
   workspace,
   onCreateItem,
   onDeleteItem,
+  onFocusItemSettled,
   onUpdateList,
   onUpdateItem,
 }: {
+  focusItemId?: string;
   workspace: ChannelWorkspace;
   onCreateItem: (listId: string) => string | undefined;
   onDeleteItem: (itemId: string) => void;
+  onFocusItemSettled?: (itemId: string) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
@@ -7460,6 +7476,7 @@ function ChannelListsSurface({
   const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
   const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
   const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
+  const lastFocusedItemIdRef = useRef<string | undefined>(undefined);
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7537,21 +7554,27 @@ function ChannelListsSurface({
         }
 
         return listSort.direction === 'asc' ? compareResult : -compareResult;
-      })
+    })
     : filteredListRows;
   const tableColumnCount = editableFields.length + 3;
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
+  const targetFocusItemId = pendingFocusItemId ?? focusItemId;
 
   useEffect(() => {
-    if (!pendingFocusItemId || !pendingFocusInputRef.current) {
+    if (
+      !targetFocusItemId ||
+      !pendingFocusInputRef.current ||
+      lastFocusedItemIdRef.current === targetFocusItemId
+    ) {
       return;
     }
 
     pendingFocusInputRef.current.focus();
     pendingFocusInputRef.current.select();
-    setPendingFocusItemId(undefined);
-  }, [pendingFocusItemId, visibleListRows.length]);
+    lastFocusedItemIdRef.current = targetFocusItemId;
+    onFocusItemSettled?.(targetFocusItemId);
+  }, [onFocusItemSettled, targetFocusItemId, visibleListRows.length]);
 
   const resetEditColumnState = () => {
     setEditColumnCandidate(undefined);
@@ -8140,7 +8163,7 @@ function ChannelListsSurface({
                                   onKeyDown={handleNameInputKeyDown}
                                   onChange={(event) => handleTitleChange(item, event.target.value)}
                                   placeholder="无标题项目"
-                                  ref={item.id === pendingFocusItemId ? pendingFocusInputRef : undefined}
+                                  ref={item.id === targetFocusItemId ? pendingFocusInputRef : undefined}
                                   value={item.title}
                                 />
                               </td>

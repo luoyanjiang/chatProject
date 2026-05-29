@@ -266,7 +266,11 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
-    expect(within(listsRegion).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    const createdItemInput = within(listsRegion).getByRole('textbox', {
+      name: `编辑名称：${suiteMessage.content}`,
+    }) as HTMLInputElement;
+    expect(createdItemInput).toBeTruthy();
+    expect(document.activeElement).toBe(createdItemInput);
     expect(within(listsRegion).getAllByDisplayValue('待定义成功指标').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
     expect(screen.getByRole('button', { name: '已入实验表' }).hasAttribute('disabled')).toBe(true);
