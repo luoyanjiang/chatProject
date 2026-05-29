@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -56,6 +56,12 @@ async function renderChannelSuiteApp(snapshotOverrides: ChannelSuiteSnapshotOver
   return screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
 }
 
+async function addMessageToChannelList(messageBubble: HTMLElement, listName = '项目任务表') {
+  await userEvent.click(within(messageBubble).getByRole('button', { name: '加入 List' }));
+  const picker = await screen.findByRole('dialog', { name: `选择 List：${suiteMessage.content}` });
+  await userEvent.click(within(picker).getByRole('button', { name: `加入 ${listName}` }));
+}
+
 describe('App channel collaboration suite', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -82,7 +88,7 @@ describe('App channel collaboration suite', () => {
 
     expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '加入实验表' })).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '置顶' })).toBeTruthy();
   });
 
@@ -141,8 +147,10 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /Lists/ }));
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
-    expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
-    expect(within(listsRegion).getByRole('tab', { name: '验证决策表' })).toBeTruthy();
+    expect((within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement).value).toBe(
+      '项目任务表',
+    );
+    expect(within(listsRegion).getByRole('tab', { name: '决策记录表' })).toBeTruthy();
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
   });
 
@@ -263,7 +271,7 @@ describe('App channel collaboration suite', () => {
   it('creates an experiment list item from a channel message', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const createdItemInput = within(listsRegion).getByRole('textbox', {
@@ -273,7 +281,8 @@ describe('App channel collaboration suite', () => {
     expect(document.activeElement).toBe(createdItemInput);
     expect(within(listsRegion).getAllByDisplayValue('待定义成功指标').length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
-    expect(screen.getByRole('button', { name: '已入实验表' }).hasAttribute('disabled')).toBe(true);
+    const updatedMessageBubble = screen.getByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    expect(within(updatedMessageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -288,7 +297,7 @@ describe('App channel collaboration suite', () => {
   it('renders Lists as an inline editable Slack-like list tool', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     expect(within(listsRegion).getByRole('button', { name: '所有项目' })).toBeTruthy();
@@ -322,10 +331,103 @@ describe('App channel collaboration suite', () => {
     expect(completionCheckbox.checked).toBe(true);
   });
 
+  it('lets users rename the current List and create another named List', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).queryByText('在此处添加项目任务')).toBeNull();
+    const listNameInput = within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement;
+    await userEvent.clear(listNameInput);
+    await userEvent.type(listNameInput, '客户访谈表');
+    expect(listNameInput.value).toBe('客户访谈表');
+    expect(within(listsRegion).getByRole('tab', { name: '客户访谈表' })).toBeTruthy();
+
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '新建 List' }));
+    const newListNameInput = within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement;
+    expect(newListNameInput.value).toBe('未命名表格');
+    await userEvent.clear(newListNameInput);
+    await userEvent.type(newListNameInput, '售前任务表');
+    expect(within(listsRegion).getByRole('tab', { name: '售前任务表' })).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ title?: string }>;
+      };
+      expect(saved.channelLists?.some((list) => list.title === '客户访谈表')).toBe(true);
+      expect(saved.channelLists?.some((list) => list.title === '售前任务表')).toBe(true);
+    });
+  });
+
+  it('uses a date picker input for due dates and allows the due date to be cleared', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await addMessageToChannelList(messageBubble);
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const dueDateInput = within(table).getByLabelText(`编辑截止日期：${suiteMessage.content}`) as HTMLInputElement;
+    expect(dueDateInput.type).toBe('date');
+
+    fireEvent.change(dueDateInput, { target: { value: '2026-06-01' } });
+    expect(dueDateInput.value).toBe('2026-06-01');
+    fireEvent.change(dueDateInput, { target: { value: '' } });
+    expect(dueDateInput.value).toBe('');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown>; sourceRefs?: string[] }>;
+      };
+      const createdItem = saved.channelListItems?.find((item) => item.sourceRefs?.includes(`message:${suiteMessage.id}`));
+      expect(createdItem?.fieldValues?.dueDate).toBe('');
+    });
+  });
+
+  it('closes an open List column menu when users click outside it', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await addMessageToChannelList(messageBubble);
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    await userEvent.click(within(table).getByRole('button', { name: '状态' }));
+    expect(within(table).getByRole('menu', { name: '状态 列设置' })).toBeTruthy();
+
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '搜索列表' }));
+    expect(within(table).queryByRole('menu', { name: '状态 列设置' })).toBeNull();
+  });
+
+  it('lets users pick which List receives an item created from a channel message', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入 List' }));
+    const picker = await screen.findByRole('dialog', { name: `选择 List：${suiteMessage.content}` });
+    expect(within(picker).getByRole('button', { name: '加入 项目任务表' })).toBeTruthy();
+    await userEvent.click(within(picker).getByRole('button', { name: '加入 决策记录表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect(within(listsRegion).getByRole('tab', { name: '决策记录表' }).getAttribute('aria-selected')).toBe('true');
+    expect(within(listsRegion).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ id?: string; title?: string }>;
+        channelListItems?: Array<{ listId?: string; sourceRefs?: string[] }>;
+      };
+      const targetListId = saved.channelLists?.find((list) => list.title === '决策记录表')?.id;
+      expect(
+        saved.channelListItems?.some(
+          (item) => item.listId === targetListId && item.sourceRefs?.includes(`message:${suiteMessage.id}`),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('adds the next Lists row when Enter is pressed in a name cell', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -352,7 +454,7 @@ describe('App channel collaboration suite', () => {
   it('deletes Lists rows from a row menu after confirmation', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -388,7 +490,7 @@ describe('App channel collaboration suite', () => {
   it('lets Lists columns be added and deleted inline like Slack fields', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -451,7 +553,7 @@ describe('App channel collaboration suite', () => {
   it('lets Lists fields be edited from the column menu without losing row values', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -515,7 +617,7 @@ describe('App channel collaboration suite', () => {
   it('filters Lists rows through the toolbar search control', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -542,7 +644,7 @@ describe('App channel collaboration suite', () => {
   it('filters Lists rows by selectable fields from the filter control', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -572,7 +674,7 @@ describe('App channel collaboration suite', () => {
   it('switches Lists views between all, open, and completed items', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -605,7 +707,7 @@ describe('App channel collaboration suite', () => {
   it('sorts Lists rows from the toolbar sort control', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -653,7 +755,7 @@ describe('App channel collaboration suite', () => {
   it('sorts Lists rows from a field column menu', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+    await addMessageToChannelList(messageBubble);
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
     const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
@@ -735,7 +837,9 @@ describe('App channel collaboration suite', () => {
     );
 
     const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
-    expect(within(listsRegion).getByRole('heading', { name: '验证实验表' })).toBeTruthy();
+    expect((within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement).value).toBe(
+      '项目任务表',
+    );
 
     cleanup();
 

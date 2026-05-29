@@ -53,6 +53,39 @@ describe('cognitive os mock api', () => {
     });
   });
 
+  it('renames legacy template List titles to user-owned table names during normalization', () => {
+    const normalized = normalizeCognitiveOsSnapshot({
+      channelLists: [
+        {
+          id: 'list-channel-sales-experiment_tracker',
+          channelId: 'channel-sales',
+          title: '验证实验表',
+          kind: 'experiment_tracker',
+          fields: [],
+          status: 'active',
+          sourceRefs: [],
+          createdBy: 'member-sales-owner',
+          createdAt: '2026-05-28T00:00:00.000Z',
+          updatedAt: '2026-05-28T00:00:00.000Z',
+        },
+        {
+          id: 'list-channel-sales-decision_tracker',
+          channelId: 'channel-sales',
+          title: '验证决策表',
+          kind: 'decision_tracker',
+          fields: [],
+          status: 'active',
+          sourceRefs: [],
+          createdBy: 'member-sales-owner',
+          createdAt: '2026-05-28T00:00:00.000Z',
+          updatedAt: '2026-05-28T00:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(normalized.channelLists.map((list) => list.title)).toEqual(['项目任务表', '决策记录表']);
+  });
+
   it('normalizes legacy snapshots into channel collaboration suite v4', () => {
     const normalized = normalizeCognitiveOsSnapshot({
       schemaVersion: 'cognitive-os.snapshot.v2',

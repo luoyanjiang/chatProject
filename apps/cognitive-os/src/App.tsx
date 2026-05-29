@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -2326,15 +2327,15 @@ function App() {
     );
   };
 
-  const handleCreateExperimentListItemFromMessage = (message: ChannelMessage) => {
+  const handleCreateExperimentListItemFromMessage = (message: ChannelMessage, listId?: string) => {
     if (!channelActor) {
       return;
     }
 
-    const experimentList = channelWorkspace.lists.find(
-      (list) => list.kind === 'experiment_tracker' && list.status === 'active',
-    );
-    if (!experimentList) {
+    const targetList =
+      channelWorkspace.lists.find((list) => list.id === listId && list.status === 'active') ??
+      channelWorkspace.lists.find((list) => list.status === 'active');
+    if (!targetList) {
       setActiveChannelTab('lists');
       return;
     }
@@ -2343,7 +2344,7 @@ function App() {
       .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
       .map((signal) => signal.id);
     const linkedIdeaIds = Array.from(
-      new Set(experimentList.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+      new Set(targetList.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
     );
     const result = createChannelListItemFromMessage({
       actorId: channelActor.id,
@@ -2351,7 +2352,7 @@ function App() {
       existingItems: channelListItems,
       linkedIdeaIds,
       linkedSignalIds,
-      list: experimentList,
+      list: targetList,
       message,
       now: new Date().toISOString(),
     });
@@ -2372,6 +2373,37 @@ function App() {
 
     setPendingChannelListFocusItemId(result.item.id);
     setActiveChannelTab('lists');
+  };
+
+  const handleCreateChannelList = () => {
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const listId = `list-${selectedChannel.id}-custom-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const list: ChannelList = {
+      id: listId,
+      channelId: selectedChannel.id,
+      createdAt: now,
+      createdBy: actor.id,
+      fields: [
+        { id: 'name', label: '名称', type: 'text', required: true },
+        { id: 'owner', label: '负责人', type: 'user' },
+        { id: 'status', label: '状态', type: 'status', options: ['todo', 'doing', 'done', 'blocked'] },
+      ],
+      kind: 'custom',
+      sourceRefs: [`channel:${selectedChannel.id}`, 'manual:list-created'],
+      status: 'active',
+      title: '未命名表格',
+      updatedAt: now,
+    };
+
+    setChannelLists((current) => [...current, list]);
+    setActiveChannelTab('lists');
+
+    return list.id;
   };
 
   const handleCreateCanvasBlockFromDiscussion = (discussion: ChannelDiscussion) => {
@@ -5314,6 +5346,7 @@ function App() {
             onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
             onCreateExternalSource={handleCreateChannelExternalSource}
             onCreateCanvasBlock={handleCreateChannelCanvasBlock}
+            onCreateList={handleCreateChannelList}
             onCreateListItem={handleCreateChannelListItem}
             onDeleteListItem={handleDeleteChannelListItem}
             onCreateThread={handleCreateChannelThread}
@@ -6043,6 +6076,7 @@ function ChannelsView({
   onCreateDiscussion,
   onCreateExperimentListItem,
   onCreateExternalSource,
+  onCreateList,
   onCreateListItem,
   onDeleteListItem,
   onCreateThread,
@@ -6091,8 +6125,9 @@ function ChannelsView({
   onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
-  onCreateExperimentListItem: (message: ChannelMessage) => void;
+  onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
   onCreateExternalSource: () => void;
+  onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteListItem: (itemId: string) => void;
   onCreateThread: (message: ChannelMessage) => void;
@@ -6155,16 +6190,21 @@ function ChannelsView({
   const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
+  const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
-  const experimentList = workspace.lists.find((list) => list.kind === 'experiment_tracker' && list.status === 'active');
-  const experimentListMessageIds = new Set(
-    workspace.listItems
-      .filter((item) => item.listId === experimentList?.id)
-      .flatMap((item) => item.sourceRefs)
-      .filter((ref) => ref.startsWith('message:'))
-      .map((ref) => ref.slice('message:'.length)),
-  );
+  const activeLists = workspace.lists.filter((list) => list.status === 'active');
+  const listIdsByMessageId = new Map<string, Set<string>>();
+  for (const item of workspace.listItems) {
+    const messageRefs = item.sourceRefs.filter((ref) => ref.startsWith('message:'));
+    for (const ref of messageRefs) {
+      const messageId = ref.slice('message:'.length);
+      const listIds = listIdsByMessageId.get(messageId) ?? new Set<string>();
+      listIds.add(item.listId);
+      listIdsByMessageId.set(messageId, listIds);
+    }
+  }
+  const listInsertionMessage = workspace.messages.find((message) => message.id === listInsertionMessageId);
   const canvasBlockDiscussionIds = new Set(
     workspace.canvasBlocks
       .flatMap((block) => block.sourceRefs)
@@ -6543,6 +6583,7 @@ function ChannelsView({
           <ChannelListsSurface
             focusItemId={pendingListFocusItemId}
             workspace={workspace}
+            onCreateList={onCreateList}
             onCreateItem={onCreateListItem}
             onDeleteItem={onDeleteListItem}
             onFocusItemSettled={onListFocusSettled}
@@ -6554,15 +6595,20 @@ function ChannelsView({
             <div className="message-stream im-stream">
               {workspace.messages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
+                const linkedListIds = listIdsByMessageId.get(message.id) ?? new Set<string>();
+                const isMessageInAllLists =
+                  activeLists.length > 0 && activeLists.every((list) => linkedListIds.has(list.id));
 
                 return (
                   <ChannelMessageBubble
-                    isExperimentItemCreated={experimentListMessageIds.has(message.id)}
+                    isExperimentItemCreated={isMessageInAllLists}
                     isSignalMarked={isSignalLinked}
                     message={message}
                     key={message.id}
                     onCreateDiscussion={() => onCreateDiscussion(message)}
-                    onCreateExperimentListItem={experimentList ? () => onCreateExperimentListItem(message) : undefined}
+                    onCreateExperimentListItem={
+                      activeLists.length > 0 ? () => setListInsertionMessageId(message.id) : undefined
+                    }
                     onCreateThread={() => onCreateThread(message)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
@@ -6572,6 +6618,53 @@ function ChannelsView({
                 );
               })}
             </div>
+
+            {listInsertionMessage && (
+              <div className="slack-list-confirmation-layer">
+                <div
+                  aria-label={`选择 List：${listInsertionMessage.content}`}
+                  aria-modal="true"
+                  className="slack-list-confirmation-dialog channel-list-picker-dialog"
+                  role="dialog"
+                >
+                  <h4>添加到哪个 List？</h4>
+                  <p>选择一个当前频道内的 List，新条目会带上这条消息的来源引用。</p>
+                  <div className="channel-list-picker-options">
+                    {activeLists.map((list) => {
+                      const existingListIds = listIdsByMessageId.get(listInsertionMessage.id) ?? new Set<string>();
+                      const alreadyAdded = existingListIds.has(list.id);
+                      const listItemCount = workspace.listItems.filter((item) => item.listId === list.id).length;
+                      const listTitle = list.title.trim() || '未命名表格';
+
+                      return (
+                        <button
+                          aria-label={alreadyAdded ? `已加入 ${listTitle}` : `加入 ${listTitle}`}
+                          disabled={alreadyAdded}
+                          key={list.id}
+                          onClick={() => {
+                            onCreateExperimentListItem(listInsertionMessage, list.id);
+                            setListInsertionMessageId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <span>{alreadyAdded ? `已加入 ${listTitle}` : `加入 ${listTitle}`}</span>
+                          <small>{listItemCount} 项</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="slack-list-confirmation-actions">
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => setListInsertionMessageId(undefined)}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <section className="channel-discussion-panel" aria-label="频道讨论">
               <div className="channel-panel-heading">
@@ -7438,6 +7531,7 @@ function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
 function ChannelListsSurface({
   focusItemId,
   workspace,
+  onCreateList,
   onCreateItem,
   onDeleteItem,
   onFocusItemSettled,
@@ -7446,13 +7540,17 @@ function ChannelListsSurface({
 }: {
   focusItemId?: string;
   workspace: ChannelWorkspace;
+  onCreateList: () => string | undefined;
   onCreateItem: (listId: string) => string | undefined;
   onDeleteItem: (itemId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
-  const [activeListId, setActiveListId] = useState<string | null>(workspace.lists[0]?.id ?? null);
+  const initialFocusedListId = focusItemId
+    ? workspace.listItems.find((item) => item.id === focusItemId)?.listId
+    : undefined;
+  const [activeListId, setActiveListId] = useState<string | null>(initialFocusedListId ?? workspace.lists[0]?.id ?? null);
   const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
   const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
   const [deleteColumnCandidate, setDeleteColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
@@ -7559,7 +7657,12 @@ function ChannelListsSurface({
   const tableColumnCount = editableFields.length + 3;
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
+  const activeListTitle = activeList?.title.trim() || '未命名表格';
   const targetFocusItemId = pendingFocusItemId ?? focusItemId;
+  const closeOpenListMenus = useCallback(() => {
+    setActiveColumnMenuFieldId(null);
+    setActiveRowMenuItemId(null);
+  }, []);
 
   useEffect(() => {
     if (
@@ -7575,6 +7678,30 @@ function ChannelListsSurface({
     lastFocusedItemIdRef.current = targetFocusItemId;
     onFocusItemSettled?.(targetFocusItemId);
   }, [onFocusItemSettled, targetFocusItemId, visibleListRows.length]);
+
+  useEffect(() => {
+    if (!activeColumnMenuFieldId && !activeRowMenuItemId) {
+      return;
+    }
+
+    const handleDocumentPointerDown = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
+      if (target.closest('.slack-list-column-header, .slack-list-column-menu, .slack-list-row-action')) {
+        return;
+      }
+
+      closeOpenListMenus();
+    };
+
+    document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+
+    return () => {
+      document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+    };
+  }, [activeColumnMenuFieldId, activeRowMenuItemId, closeOpenListMenus]);
 
   const resetEditColumnState = () => {
     setEditColumnCandidate(undefined);
@@ -7615,6 +7742,34 @@ function ChannelListsSurface({
     if (createdItemId) {
       setPendingFocusItemId(createdItemId);
     }
+  };
+
+  const handleListSurfacePointerDown = (event: PointerEvent<HTMLElement>) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+    if (target.closest('.slack-list-column-header, .slack-list-column-menu, .slack-list-row-action')) {
+      return;
+    }
+
+    closeOpenListMenus();
+  };
+
+  const handleCreateList = () => {
+    const createdListId = onCreateList();
+    if (!createdListId) {
+      return;
+    }
+
+    setActiveListId(createdListId);
+    setListSearchQuery('');
+    setListFieldFilters({});
+    setListSort(undefined);
+    setListViewFilter('all');
+    setIsColumnFormOpen(false);
+    closeOpenListMenus();
+    resetEditColumnState();
   };
 
   const handleNameInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -7727,27 +7882,30 @@ function ChannelListsSurface({
   };
 
   return (
-    <section className="channel-work-artifacts" aria-label="频道 Lists">
+    <section className="channel-work-artifacts" aria-label="频道 Lists" onPointerDown={handleListSurfacePointerDown}>
       {workspace.lists.length === 0 ? (
-        <p className="empty-note">当前频道还没有工作表。后续可从模板、消息或 workflow command 创建。</p>
+        <div className="slack-list-empty-state">
+          <p className="empty-note">当前频道还没有 List。</p>
+          <button className="primary-action compact" onClick={handleCreateList} type="button">
+            新建 List
+            <Plus aria-hidden="true" size={15} />
+          </button>
+        </div>
       ) : (
         <div className="slack-list-page">
-          <div className="slack-list-setup-banner">
-            <div>
-              <strong>在此处添加项目任务</strong>
-              <p>这个列表将对加入此频道的所有人可见。像 Slack Lists 一样在表格里直接添加、编辑和完成条目。</p>
-            </div>
-            <button className="ghost-action square" type="button" aria-label="列表更多操作">
-              <MoreVertical aria-hidden="true" size={16} />
-            </button>
-          </div>
-
           {activeList && (
             <>
               <div className="slack-list-title-header">
                 <div>
                   <span>{channelListKindLabel[activeList.kind]}</span>
-                  <h3>{activeList.title}</h3>
+                  <h3 aria-label={activeListTitle}>
+                    <input
+                      aria-label="List 名称"
+                      className="slack-list-title-input"
+                      onChange={(event) => onUpdateList(activeList.id, { title: event.target.value })}
+                      value={activeList.title}
+                    />
+                  </h3>
                   <p>描述你的团队会如何使用这个列表</p>
                 </div>
                 <Badge tone="accent">
@@ -7755,37 +7913,47 @@ function ChannelListsSurface({
                 </Badge>
               </div>
 
-              <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
-                {workspace.lists.map((list) => (
-                  <button
-                    aria-label={list.title}
-                    aria-selected={list.id === activeList.id}
-                    className={list.id === activeList.id ? 'active' : undefined}
-                    key={list.id}
-                    onClick={() => {
-                      setActiveListId(list.id);
-                      setActiveColumnMenuFieldId(null);
-                      setDeleteColumnCandidate(undefined);
-                      setActiveRowMenuItemId(null);
-                      setDeleteItemCandidate(undefined);
-                      resetEditColumnState();
-                      setIsColumnFormOpen(false);
-                      setColumnFormError(undefined);
-                      setListSearchQuery('');
-                      setListFieldFilters({});
-                      setIsListFilterOpen(false);
-                      setListSort(undefined);
-                      setIsListSortOpen(false);
-                      setIsListViewMenuOpen(false);
-                      setListViewFilter('all');
-                    }}
-                    role="tab"
-                    type="button"
-                  >
-                    {list.title}
-                    <span>{itemsByListId.get(list.id)?.length ?? 0}</span>
-                  </button>
-                ))}
+              <div className="slack-list-tabs-row">
+                <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
+                  {workspace.lists.map((list) => {
+                    const listTitle = list.title.trim() || '未命名表格';
+
+                    return (
+                      <button
+                        aria-label={listTitle}
+                        aria-selected={list.id === activeList.id}
+                        className={list.id === activeList.id ? 'active' : undefined}
+                        key={list.id}
+                        onClick={() => {
+                          setActiveListId(list.id);
+                          setActiveColumnMenuFieldId(null);
+                          setDeleteColumnCandidate(undefined);
+                          setActiveRowMenuItemId(null);
+                          setDeleteItemCandidate(undefined);
+                          resetEditColumnState();
+                          setIsColumnFormOpen(false);
+                          setColumnFormError(undefined);
+                          setListSearchQuery('');
+                          setListFieldFilters({});
+                          setIsListFilterOpen(false);
+                          setListSort(undefined);
+                          setIsListSortOpen(false);
+                          setIsListViewMenuOpen(false);
+                          setListViewFilter('all');
+                        }}
+                        role="tab"
+                        type="button"
+                      >
+                        {listTitle}
+                        <span>{itemsByListId.get(list.id)?.length ?? 0}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button className="slack-list-create-button" onClick={handleCreateList} type="button">
+                  <Plus aria-hidden="true" size={14} />
+                  新建 List
+                </button>
               </div>
 
               <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">
@@ -7794,7 +7962,10 @@ function ChannelListsSurface({
                     aria-expanded={isListViewMenuOpen}
                     aria-haspopup="menu"
                     className="slack-list-view-select"
-                    onClick={() => setIsListViewMenuOpen((isOpen) => !isOpen)}
+                    onClick={() => {
+                      closeOpenListMenus();
+                      setIsListViewMenuOpen((isOpen) => !isOpen);
+                    }}
                     type="button"
                   >
                     {activeListViewLabel}
@@ -7824,7 +7995,10 @@ function ChannelListsSurface({
                   <button
                     aria-expanded={isListSearchOpen}
                     className="slack-list-icon-button"
-                    onClick={() => setIsListSearchOpen((isOpen) => !isOpen)}
+                    onClick={() => {
+                      closeOpenListMenus();
+                      setIsListSearchOpen((isOpen) => !isOpen);
+                    }}
                     type="button"
                     aria-label="搜索列表"
                   >
@@ -7857,7 +8031,10 @@ function ChannelListsSurface({
                 <button
                   aria-expanded={isListFilterOpen}
                   className={`slack-list-icon-button${activeListFilterCount > 0 ? ' active' : ''}`}
-                  onClick={() => setIsListFilterOpen((isOpen) => !isOpen)}
+                  onClick={() => {
+                    closeOpenListMenus();
+                    setIsListFilterOpen((isOpen) => !isOpen);
+                  }}
                   type="button"
                   aria-label="筛选列表"
                 >
@@ -7866,7 +8043,10 @@ function ChannelListsSurface({
                 <button
                   aria-expanded={isListSortOpen}
                   className={`slack-list-icon-button${listSort ? ' active' : ''}`}
-                  onClick={() => setIsListSortOpen((isOpen) => !isOpen)}
+                  onClick={() => {
+                    closeOpenListMenus();
+                    setIsListSortOpen((isOpen) => !isOpen);
+                  }}
                   type="button"
                   aria-label="排序列表"
                 >
@@ -8110,7 +8290,7 @@ function ChannelListsSurface({
                               </span>
                             </th>
                           ))}
-                          <th scope="col">截止日期</th>
+                          <th className="slack-list-due-date-heading" scope="col">截止日期</th>
                           <th className="slack-list-add-column-heading" scope="col">
                             <button
                               aria-expanded={isColumnFormOpen}
@@ -8156,7 +8336,7 @@ function ChannelListsSurface({
                                   type="checkbox"
                                 />
                               </td>
-                              <td>
+                              <td className="slack-list-name-cell">
                                 <input
                                   aria-label={`编辑名称：${itemLabel}`}
                                   className="slack-list-cell-input slack-list-name-input"
@@ -8200,13 +8380,13 @@ function ChannelListsSurface({
                                         onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
                                       }}
                                       placeholder={getChannelListFieldPlaceholder(field)}
-                                      type={field.type === 'number' ? 'number' : 'text'}
+                                      type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
                                       value={value}
                                     />
                                   </td>
                                 );
                               })}
-                              <td>
+                              <td className="slack-list-due-date-cell">
                                 <input
                                   aria-label={`编辑截止日期：${itemLabel}`}
                                   className="slack-list-cell-input"
@@ -8214,6 +8394,7 @@ function ChannelListsSurface({
                                     onUpdateItem(item.id, { fieldValues: { dueDate: event.target.value } });
                                   }}
                                   placeholder="添加日期"
+                                  type="date"
                                   value={formatChannelListEditableValue(item.fieldValues.dueDate)}
                                 />
                               </td>
@@ -14772,7 +14953,7 @@ function ChannelMessageBubble({
                 onClick={onCreateExperimentListItem}
                 type="button"
               >
-                {isExperimentItemCreated ? '已入实验表' : '加入实验表'}
+                {isExperimentItemCreated ? '已加入全部 List' : '加入 List'}
               </button>
             )}
             {onPin && (

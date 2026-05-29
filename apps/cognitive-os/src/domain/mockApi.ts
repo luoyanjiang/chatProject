@@ -329,6 +329,16 @@ const normalizeChannelSuiteFields = (channel: Channel): Channel => ({
   aiMemoryMode: channel.aiMemoryMode ?? 'standard',
 });
 
+const normalizeChannelList = (list: ChannelList): ChannelList => ({
+  ...list,
+  title:
+    list.title === '验证实验表'
+      ? '项目任务表'
+      : list.title === '验证决策表'
+        ? '决策记录表'
+        : list.title,
+});
+
 const normalizeConnectorReceipt = (value: unknown): ProjectManagementConnectorReceipt | undefined => {
   if (!isObjectRecord(value)) {
     return undefined;
@@ -515,7 +525,7 @@ export function normalizeCognitiveOsSnapshot(
     channelPinnedItems: arrayOr<ChannelPinnedItem>(input.channelPinnedItems, base.channelPinnedItems),
     channelCanvases: arrayOr<ChannelCanvas>(input.channelCanvases, []),
     channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
-    channelLists: arrayOr<ChannelList>(input.channelLists, []),
+    channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),

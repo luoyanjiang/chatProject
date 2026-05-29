@@ -245,7 +245,7 @@ export function materializeChannelWorkArtifactsForTemplate({
       kind: 'experiment_tracker',
       now,
       sourceRefs: refs,
-      title: '验证实验表',
+      title: '项目任务表',
     });
     const decisionList = list({
       actorId,
@@ -259,7 +259,7 @@ export function materializeChannelWorkArtifactsForTemplate({
       kind: 'decision_tracker',
       now,
       sourceRefs: refs,
-      title: '验证决策表',
+      title: '决策记录表',
     });
 
     return {
@@ -320,14 +320,22 @@ export function createChannelListItemFromMessage({
   }
 
   const sourceRefs = uniqueStrings([...list.sourceRefs, `channel:${message.channelId}`, `list:${list.id}`, messageRef]);
+  const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
   const defaultFieldValues: ChannelListItem['fieldValues'] = {
-    hypothesis: message.content,
     metric: '待定义成功指标',
     owner: actorId,
-    status: 'planned',
   };
   const fieldValues = Object.fromEntries(
-    list.fields.map((field) => [field.id, defaultFieldValues[field.id] ?? null]),
+    list.fields.map((field) => {
+      if (field.id === primaryField?.id) {
+        return [field.id, message.content];
+      }
+      if (field.type === 'status' || field.type === 'select') {
+        return [field.id, defaultFieldValues[field.id] ?? field.options?.[0] ?? null];
+      }
+
+      return [field.id, defaultFieldValues[field.id] ?? null];
+    }),
   ) as ChannelListItem['fieldValues'];
   const order =
     Math.max(0, ...existingItems.filter((item) => item.listId === list.id).map((item) => item.order)) + 1;
