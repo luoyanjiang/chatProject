@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type Keyboar
 import {
   Activity,
   Archive,
+  ArrowUpDown,
   ArrowRight,
   Bot,
   BrainCircuit,
@@ -388,6 +389,11 @@ type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> &
 type ChannelListPatch = Partial<Pick<ChannelList, 'fields' | 'title'>>;
 type ChannelListFieldType = ChannelList['fields'][number]['type'];
 type ChannelListViewFilter = 'all' | 'done' | 'open';
+type ChannelListSortDirection = 'asc' | 'desc';
+type ChannelListSortState = {
+  direction: ChannelListSortDirection;
+  fieldId: string;
+};
 type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'title'>>;
 type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
 
@@ -7043,6 +7049,11 @@ const channelListViewOptions: Array<{ id: ChannelListViewFilter; label: string }
   { id: 'done', label: '已完成项目' },
 ];
 
+const channelListSortDirectionOptions: Array<{ direction: ChannelListSortDirection; label: string }> = [
+  { direction: 'asc', label: '升序' },
+  { direction: 'desc', label: '降序' },
+];
+
 function channelListFieldTypeHasOptions(type: ChannelListFieldType) {
   return type === 'select' || type === 'status';
 }
@@ -7293,6 +7304,36 @@ function formatChannelListEditableValue(value: ChannelListItem['fieldValues'][st
   return String(value);
 }
 
+function getChannelListSortValue(item: ChannelListItem, fieldId: string) {
+  if (fieldId === 'name') {
+    return item.title;
+  }
+  if (fieldId === 'completion') {
+    return item.status;
+  }
+
+  return item.fieldValues[fieldId];
+}
+
+function compareChannelListSortValues(
+  left: ChannelListItem['fieldValues'][string] | string | undefined,
+  right: ChannelListItem['fieldValues'][string] | string | undefined,
+) {
+  const leftValue = left ?? '';
+  const rightValue = right ?? '';
+  const leftNumber = typeof leftValue === 'number' ? leftValue : Number.NaN;
+  const rightNumber = typeof rightValue === 'number' ? rightValue : Number.NaN;
+
+  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
+    return leftNumber - rightNumber;
+  }
+
+  return String(leftValue).localeCompare(String(rightValue), 'zh-Hans-CN', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+}
+
 function getChannelListItemLabel(item: ChannelListItem) {
   return item.title.trim() || '无标题项目';
 }
@@ -7380,6 +7421,8 @@ function ChannelListsSurface({
   const [listSearchQuery, setListSearchQuery] = useState('');
   const [isListFilterOpen, setIsListFilterOpen] = useState(false);
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
+  const [isListSortOpen, setIsListSortOpen] = useState(false);
+  const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7398,8 +7441,19 @@ function ChannelListsSurface({
   const activeListFilterCount = filterableFields.filter((field) => Boolean(listFieldFilters[field.id])).length;
   const activeListViewLabel =
     channelListViewOptions.find((option) => option.id === listViewFilter)?.label ?? channelListViewOptions[0].label;
+  const sortableFields = [
+    { id: 'completion', label: '完成' },
+    { id: 'name', label: '名称' },
+    ...editableFields.map((field) => ({ id: field.id, label: field.label })),
+    { id: 'dueDate', label: '截止日期' },
+  ];
+  const activeListSortFieldLabel = sortableFields.find((field) => field.id === listSort?.fieldId)?.label;
+  const activeListSortLabel =
+    listSort && activeListSortFieldLabel
+      ? `按${activeListSortFieldLabel}${listSort.direction === 'asc' ? '升序' : '降序'}`
+      : undefined;
   const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
-  const visibleListRows = activeListRows.filter(({ item }) => {
+  const filteredListRows = activeListRows.filter(({ item }) => {
     if (listViewFilter === 'done' && item.status !== 'done') {
       return false;
     }
@@ -7435,6 +7489,19 @@ function ChannelListsSurface({
 
     return true;
   });
+  const visibleListRows = listSort
+    ? [...filteredListRows].sort((left, right) => {
+        const compareResult = compareChannelListSortValues(
+          getChannelListSortValue(left.item, listSort.fieldId),
+          getChannelListSortValue(right.item, listSort.fieldId),
+        );
+        if (compareResult === 0) {
+          return left.item.order - right.item.order;
+        }
+
+        return listSort.direction === 'asc' ? compareResult : -compareResult;
+      })
+    : filteredListRows;
   const tableColumnCount = editableFields.length + 3;
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
@@ -7613,6 +7680,8 @@ function ChannelListsSurface({
                       setListSearchQuery('');
                       setListFieldFilters({});
                       setIsListFilterOpen(false);
+                      setListSort(undefined);
+                      setIsListSortOpen(false);
                       setIsListViewMenuOpen(false);
                       setListViewFilter('all');
                     }}
@@ -7700,9 +7769,23 @@ function ChannelListsSurface({
                 >
                   <Gauge aria-hidden="true" size={16} />
                 </button>
+                <button
+                  aria-expanded={isListSortOpen}
+                  className={`slack-list-icon-button${listSort ? ' active' : ''}`}
+                  onClick={() => setIsListSortOpen((isOpen) => !isOpen)}
+                  type="button"
+                  aria-label="排序列表"
+                >
+                  <ArrowUpDown aria-hidden="true" size={16} />
+                </button>
                 {activeListFilterCount > 0 && (
                   <span className="slack-list-filter-count" aria-live="polite">
                     {activeListFilterCount} 个筛选
+                  </span>
+                )}
+                {activeListSortLabel && (
+                  <span className="slack-list-sort-summary" aria-live="polite">
+                    {activeListSortLabel}
                   </span>
                 )}
                 {normalizedListSearchQuery && (
@@ -7746,6 +7829,60 @@ function ChannelListsSurface({
                     type="button"
                   >
                     清除筛选
+                  </button>
+                </div>
+              )}
+
+              {isListSortOpen && (
+                <div className="slack-list-sort-panel" role="region" aria-label="排序列表">
+                  <label>
+                    <span>排序字段</span>
+                    <select
+                      aria-label="排序字段"
+                      onChange={(event) => {
+                        const fieldId = event.target.value;
+                        setListSort(fieldId ? { direction: listSort?.direction ?? 'asc', fieldId } : undefined);
+                      }}
+                      value={listSort?.fieldId ?? ''}
+                    >
+                      <option value="">选择字段</option>
+                      {sortableFields.map((field) => (
+                        <option key={field.id} value={field.id}>
+                          {field.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>排序方向</span>
+                    <select
+                      aria-label="排序方向"
+                      disabled={!listSort}
+                      onChange={(event) => {
+                        if (!listSort) {
+                          return;
+                        }
+
+                        setListSort({
+                          ...listSort,
+                          direction: event.target.value as ChannelListSortDirection,
+                        });
+                      }}
+                      value={listSort?.direction ?? 'asc'}
+                    >
+                      {channelListSortDirectionOptions.map((option) => (
+                        <option key={option.direction} value={option.direction}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="ghost-action compact-action"
+                    onClick={() => setListSort(undefined)}
+                    type="button"
+                  >
+                    清除排序
                   </button>
                 </div>
               )}

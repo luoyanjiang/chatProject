@@ -503,6 +503,54 @@ describe('App channel collaboration suite', () => {
     expect(within(table).getByRole('textbox', { name: '编辑名称：已完成实验复盘' })).toBeTruthy();
   });
 
+  it('sorts Lists rows from the toolbar sort control', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const firstItemInput = within(table).getByRole('textbox', {
+      name: `编辑名称：${suiteMessage.content}`,
+    }) as HTMLInputElement;
+    await userEvent.clear(firstItemInput);
+    await userEvent.type(firstItemInput, 'M 原始假设');
+
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const secondItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(secondItemInput);
+    await userEvent.type(secondItemInput, 'Z 预算访谈');
+
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const thirdItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(thirdItemInput);
+    await userEvent.type(thirdItemInput, 'A 快速验证');
+
+    const toolbar = within(listsRegion).getByRole('toolbar', { name: 'List 操作' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '排序列表' }));
+    const sortPanel = within(listsRegion).getByRole('region', { name: '排序列表' });
+    await userEvent.selectOptions(within(sortPanel).getByRole('combobox', { name: '排序字段' }), 'name');
+
+    expect(
+      within(table)
+        .getAllByRole('textbox', { name: /^编辑名称：/ })
+        .map((input) => (input as HTMLInputElement).value),
+    ).toEqual(['A 快速验证', 'M 原始假设', 'Z 预算访谈']);
+    expect(within(listsRegion).getByText('按名称升序')).toBeTruthy();
+
+    await userEvent.selectOptions(within(sortPanel).getByRole('combobox', { name: '排序方向' }), 'desc');
+    expect(
+      within(table)
+        .getAllByRole('textbox', { name: /^编辑名称：/ })
+        .map((input) => (input as HTMLInputElement).value),
+    ).toEqual(['Z 预算访谈', 'M 原始假设', 'A 快速验证']);
+    expect(within(listsRegion).getByText('按名称降序')).toBeTruthy();
+  });
+
   it('shows channel governance context only on the discussion tab', async () => {
     await renderChannelSuiteApp();
 
