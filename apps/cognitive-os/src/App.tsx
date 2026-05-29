@@ -7963,6 +7963,32 @@ function ChannelListsSurface({
                                   <div className="slack-list-column-menu" role="menu" aria-label={`${field.label} 列设置`}>
                                     <button
                                       className="slack-list-column-menu-item"
+                                      onClick={() => {
+                                        setListSort({ direction: 'asc', fieldId: field.id });
+                                        setActiveColumnMenuFieldId(null);
+                                        setIsListSortOpen(false);
+                                      }}
+                                      role="menuitem"
+                                      type="button"
+                                    >
+                                      <ArrowUpDown aria-hidden="true" size={13} />
+                                      按此列升序
+                                    </button>
+                                    <button
+                                      className="slack-list-column-menu-item"
+                                      onClick={() => {
+                                        setListSort({ direction: 'desc', fieldId: field.id });
+                                        setActiveColumnMenuFieldId(null);
+                                        setIsListSortOpen(false);
+                                      }}
+                                      role="menuitem"
+                                      type="button"
+                                    >
+                                      <ArrowUpDown aria-hidden="true" size={13} />
+                                      按此列降序
+                                    </button>
+                                    <button
+                                      className="slack-list-column-menu-item"
                                       onClick={() => openEditColumnDialog(field)}
                                       role="menuitem"
                                       type="button"
