@@ -7367,6 +7367,8 @@ function ChannelListsSurface({
   const [newColumnLabel, setNewColumnLabel] = useState('');
   const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
+  const [isListSearchOpen, setIsListSearchOpen] = useState(false);
+  const [listSearchQuery, setListSearchQuery] = useState('');
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7379,6 +7381,23 @@ function ChannelListsSurface({
     item,
     list: activeList,
   }));
+  const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
+  const visibleListRows = normalizedListSearchQuery
+    ? activeListRows.filter(({ item }) => {
+        const searchableText = [
+          item.title,
+          item.status,
+          ...Object.values(item.fieldValues).map((value) => formatChannelListEditableValue(value)),
+          ...item.sourceRefs,
+          ...item.linkedIdeaIds,
+          ...item.linkedSignalIds,
+        ]
+          .join(' ')
+          .toLowerCase();
+
+        return searchableText.includes(normalizedListSearchQuery);
+      })
+    : activeListRows;
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
   const tableColumnCount = editableFields.length + 3;
@@ -7556,6 +7575,7 @@ function ChannelListsSurface({
                       resetEditColumnState();
                       setIsColumnFormOpen(false);
                       setColumnFormError(undefined);
+                      setListSearchQuery('');
                     }}
                     role="tab"
                     type="button"
@@ -7571,12 +7591,48 @@ function ChannelListsSurface({
                   所有项目
                   <ChevronDown aria-hidden="true" size={14} />
                 </button>
-                <button className="slack-list-icon-button" type="button" aria-label="搜索列表">
-                  <Search aria-hidden="true" size={16} />
-                </button>
+                <div className={`slack-list-search-control${isListSearchOpen ? ' open' : ''}`}>
+                  <button
+                    aria-expanded={isListSearchOpen}
+                    className="slack-list-icon-button"
+                    onClick={() => setIsListSearchOpen((isOpen) => !isOpen)}
+                    type="button"
+                    aria-label="搜索列表"
+                  >
+                    <Search aria-hidden="true" size={16} />
+                  </button>
+                  {isListSearchOpen && (
+                    <>
+                      <input
+                        aria-label="搜索列表内容"
+                        autoFocus
+                        onChange={(event) => setListSearchQuery(event.target.value)}
+                        placeholder="搜索当前列表"
+                        role="searchbox"
+                        type="text"
+                        value={listSearchQuery}
+                      />
+                      {listSearchQuery.trim() && (
+                        <button
+                          aria-label="清除搜索"
+                          className="slack-list-search-clear"
+                          onClick={() => setListSearchQuery('')}
+                          type="button"
+                        >
+                          <X aria-hidden="true" size={14} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
                 <button className="slack-list-icon-button" type="button" aria-label="筛选列表">
                   <Gauge aria-hidden="true" size={16} />
                 </button>
+                {normalizedListSearchQuery && (
+                  <span className="slack-list-search-count" aria-live="polite">
+                    {visibleListRows.length} 项匹配
+                  </span>
+                )}
               </div>
 
               <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">
@@ -7700,14 +7756,16 @@ function ChannelListsSurface({
                         </tr>
                       </thead>
                     <tbody>
-                      {activeListRows.length === 0 ? (
+                      {visibleListRows.length === 0 ? (
                         <tr>
                           <td colSpan={renderedTableColumnCount}>
-                            <p className="empty-note">暂无条目。在下方点击添加项目，直接开始录入。</p>
+                            <p className="empty-note">
+                              {normalizedListSearchQuery ? '没有匹配的条目。' : '暂无条目。在下方点击添加项目，直接开始录入。'}
+                            </p>
                           </td>
                         </tr>
                       ) : (
-                        activeListRows.map(({ item }) => {
+                        visibleListRows.map(({ item }) => {
                           const itemLabel = getChannelListItemLabel(item);
 
                           return (
