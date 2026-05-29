@@ -349,6 +349,70 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('lets Lists fields be edited from the column menu without losing row values', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const statusSelect = within(table).getByRole('combobox', {
+      name: `编辑状态：${suiteMessage.content}`,
+    }) as HTMLSelectElement;
+    await userEvent.selectOptions(statusSelect, 'planned');
+    expect(statusSelect.value).toBe('planned');
+
+    let statusFieldId = '';
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string }> }>;
+      };
+      const statusField = saved.channelLists
+        ?.flatMap((list) => list.fields ?? [])
+        .find((field) => field.label === '状态');
+      expect(statusField).toBeTruthy();
+      statusFieldId = statusField?.id ?? '';
+    });
+
+    await userEvent.click(within(table).getByRole('button', { name: '状态' }));
+    const fieldMenu = within(table).getByRole('menu', { name: '状态 列设置' });
+    await userEvent.click(within(fieldMenu).getByRole('menuitem', { name: '编辑列' }));
+
+    const editDialog = await screen.findByRole('dialog', { name: '编辑列：状态' });
+    const columnNameInput = within(editDialog).getByRole('textbox', { name: '列名称' }) as HTMLInputElement;
+    await userEvent.clear(columnNameInput);
+    await userEvent.type(columnNameInput, '推进状态');
+    await userEvent.selectOptions(within(editDialog).getByRole('combobox', { name: '列类型' }), 'select');
+    const optionsInput = within(editDialog).getByRole('textbox', { name: '选项' }) as HTMLTextAreaElement;
+    await userEvent.clear(optionsInput);
+    await userEvent.type(optionsInput, 'planned\nblocked\napproved');
+    await userEvent.click(within(editDialog).getByRole('button', { name: '保存列' }));
+
+    expect(await within(table).findByRole('columnheader', { name: '推进状态' })).toBeTruthy();
+    expect(within(table).queryByRole('columnheader', { name: '状态' })).toBeNull();
+    const editedStatusSelect = within(table).getByRole('combobox', {
+      name: `编辑推进状态：${suiteMessage.content}`,
+    }) as HTMLSelectElement;
+    expect(editedStatusSelect.value).toBe('planned');
+    expect(within(editedStatusSelect).getByRole('option', { name: 'approved' })).toBeTruthy();
+    await userEvent.selectOptions(editedStatusSelect, 'approved');
+    expect(editedStatusSelect.value).toBe('approved');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string; options?: string[]; type: string }> }>;
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown> }>;
+      };
+      const editedField = saved.channelLists
+        ?.flatMap((list) => list.fields ?? [])
+        .find((field) => field.id === statusFieldId);
+      expect(editedField?.label).toBe('推进状态');
+      expect(editedField?.type).toBe('select');
+      expect(editedField?.options).toEqual(['planned', 'blocked', 'approved']);
+      expect(saved.channelListItems?.some((item) => item.fieldValues?.[statusFieldId] === 'approved')).toBe(true);
+    });
+  });
+
   it('shows channel governance context only on the discussion tab', async () => {
     await renderChannelSuiteApp();
 

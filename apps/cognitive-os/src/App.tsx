@@ -7036,6 +7036,37 @@ const channelListDefaultFieldOptions: Partial<Record<ChannelListFieldType, strin
   status: ['planned', 'running', 'done', 'blocked'],
 };
 
+function channelListFieldTypeHasOptions(type: ChannelListFieldType) {
+  return type === 'select' || type === 'status';
+}
+
+function getChannelListFieldOptionsText(field: ChannelList['fields'][number]) {
+  const options = field.options && field.options.length > 0 ? field.options : channelListDefaultFieldOptions[field.type] ?? [];
+
+  return options.join('\n');
+}
+
+function parseChannelListFieldOptions(value: string) {
+  const seenOptions = new Set<string>();
+
+  return value
+    .split(/[\n,，]/)
+    .map((option) => option.trim())
+    .filter((option) => {
+      if (!option) {
+        return false;
+      }
+
+      const optionKey = option.toLowerCase();
+      if (seenOptions.has(optionKey)) {
+        return false;
+      }
+
+      seenOptions.add(optionKey);
+      return true;
+    });
+}
+
 function ChannelCanvasSurface({
   workspace,
   onCreateBlock,
@@ -7328,6 +7359,11 @@ function ChannelListsSurface({
   const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
   const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
   const [deleteColumnCandidate, setDeleteColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
+  const [editColumnCandidate, setEditColumnCandidate] = useState<ChannelList['fields'][number] | undefined>();
+  const [editColumnLabel, setEditColumnLabel] = useState('');
+  const [editColumnType, setEditColumnType] = useState<ChannelListFieldType>('text');
+  const [editColumnOptions, setEditColumnOptions] = useState('');
+  const [editColumnError, setEditColumnError] = useState<string | undefined>();
   const [newColumnLabel, setNewColumnLabel] = useState('');
   const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
@@ -7348,6 +7384,25 @@ function ChannelListsSurface({
   const tableColumnCount = editableFields.length + 3;
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
+
+  const resetEditColumnState = () => {
+    setEditColumnCandidate(undefined);
+    setEditColumnLabel('');
+    setEditColumnType('text');
+    setEditColumnOptions('');
+    setEditColumnError(undefined);
+  };
+
+  const openEditColumnDialog = (field: ChannelList['fields'][number]) => {
+    setEditColumnCandidate(field);
+    setEditColumnLabel(field.label);
+    setEditColumnType(field.type);
+    setEditColumnOptions(getChannelListFieldOptionsText(field));
+    setEditColumnError(undefined);
+    setActiveColumnMenuFieldId(null);
+    setDeleteColumnCandidate(undefined);
+    setIsColumnFormOpen(false);
+  };
 
   const handleTitleChange = (item: ChannelListItem, value: string) => {
     onUpdateItem(item.id, {
@@ -7398,6 +7453,66 @@ function ChannelListsSurface({
     setDeleteColumnCandidate(undefined);
   };
 
+  const handleEditColumnTypeChange = (type: ChannelListFieldType) => {
+    setEditColumnType(type);
+    setEditColumnError(undefined);
+
+    if (channelListFieldTypeHasOptions(type) && !editColumnOptions.trim()) {
+      setEditColumnOptions((channelListDefaultFieldOptions[type] ?? []).join('\n'));
+    }
+  };
+
+  const handleSaveEditedColumn = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeList || !editColumnCandidate) {
+      return;
+    }
+
+    const label = editColumnLabel.trim();
+    if (!label) {
+      setEditColumnError('请输入列名称');
+      return;
+    }
+    if (
+      activeList.fields.some(
+        (field) => field.id !== editColumnCandidate.id && field.label.trim().toLowerCase() === label.toLowerCase(),
+      )
+    ) {
+      setEditColumnError('列名称已存在');
+      return;
+    }
+
+    const options = channelListFieldTypeHasOptions(editColumnType)
+      ? parseChannelListFieldOptions(editColumnOptions)
+      : undefined;
+    if (channelListFieldTypeHasOptions(editColumnType) && options?.length === 0) {
+      setEditColumnError('请至少保留一个选项');
+      return;
+    }
+
+    const nextFields = activeList.fields.map((field) => {
+      if (field.id !== editColumnCandidate.id) {
+        return field;
+      }
+
+      const nextField: ChannelList['fields'][number] = {
+        ...field,
+        label,
+        type: editColumnType,
+      };
+      if (options) {
+        nextField.options = options;
+      } else {
+        delete nextField.options;
+      }
+
+      return nextField;
+    });
+
+    onUpdateList(activeList.id, { fields: nextFields });
+    resetEditColumnState();
+  };
+
   return (
     <section className="channel-work-artifacts" aria-label="频道 Lists">
       {workspace.lists.length === 0 ? (
@@ -7438,6 +7553,7 @@ function ChannelListsSurface({
                       setActiveListId(list.id);
                       setActiveColumnMenuFieldId(null);
                       setDeleteColumnCandidate(undefined);
+                      resetEditColumnState();
                       setIsColumnFormOpen(false);
                       setColumnFormError(undefined);
                     }}
@@ -7527,6 +7643,7 @@ function ChannelListsSurface({
                                   className="slack-list-column-trigger"
                                   onClick={() => {
                                     setIsColumnFormOpen(false);
+                                    resetEditColumnState();
                                     setActiveColumnMenuFieldId((current) => (current === field.id ? null : field.id));
                                   }}
                                   type="button"
@@ -7537,9 +7654,20 @@ function ChannelListsSurface({
                                 {activeColumnMenuFieldId === field.id && (
                                   <div className="slack-list-column-menu" role="menu" aria-label={`${field.label} 列设置`}>
                                     <button
+                                      className="slack-list-column-menu-item"
+                                      onClick={() => openEditColumnDialog(field)}
+                                      role="menuitem"
+                                      type="button"
+                                    >
+                                      <Cog aria-hidden="true" size={13} />
+                                      编辑列
+                                    </button>
+                                    <button
+                                      className="slack-list-column-menu-item danger"
                                       onClick={() => {
                                         setDeleteColumnCandidate(field);
                                         setActiveColumnMenuFieldId(null);
+                                        resetEditColumnState();
                                       }}
                                       role="menuitem"
                                       type="button"
@@ -7559,6 +7687,7 @@ function ChannelListsSurface({
                               className="slack-list-add-column-button"
                               onClick={() => {
                                 setActiveColumnMenuFieldId(null);
+                                resetEditColumnState();
                                 setColumnFormError(undefined);
                                 setIsColumnFormOpen((isOpen) => !isOpen);
                               }}
@@ -7671,6 +7800,68 @@ function ChannelListsSurface({
                   </table>
                 </div>
               </div>
+                {editColumnCandidate && (
+                  <div className="slack-list-confirmation-layer">
+                    <form
+                      aria-label={`编辑列：${editColumnCandidate.label}`}
+                      aria-modal="true"
+                      className="slack-list-field-dialog"
+                      onSubmit={handleSaveEditedColumn}
+                      role="dialog"
+                    >
+                      <h4>编辑列</h4>
+                      <label>
+                        <span>列名称</span>
+                        <input
+                          aria-label="列名称"
+                          autoFocus
+                          onChange={(event) => {
+                            setEditColumnLabel(event.target.value);
+                            setEditColumnError(undefined);
+                          }}
+                          value={editColumnLabel}
+                        />
+                      </label>
+                      <label>
+                        <span>列类型</span>
+                        <select
+                          aria-label="列类型"
+                          onChange={(event) => handleEditColumnTypeChange(event.target.value as ChannelListFieldType)}
+                          value={editColumnType}
+                        >
+                          {channelListFieldTypeOptions.map((option) => (
+                            <option key={option.type} value={option.type}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {channelListFieldTypeHasOptions(editColumnType) && (
+                        <label className="slack-list-field-dialog-wide">
+                          <span>选项</span>
+                          <textarea
+                            aria-label="选项"
+                            onChange={(event) => {
+                              setEditColumnOptions(event.target.value);
+                              setEditColumnError(undefined);
+                            }}
+                            rows={4}
+                            value={editColumnOptions}
+                          />
+                        </label>
+                      )}
+                      {editColumnError && <p className="inline-error">{editColumnError}</p>}
+                      <div className="slack-list-confirmation-actions">
+                        <button className="ghost-action compact-action" onClick={resetEditColumnState} type="button">
+                          取消
+                        </button>
+                        <button className="primary-action compact" type="submit">
+                          保存列
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
                 {deleteColumnCandidate && (
                   <div className="slack-list-confirmation-layer">
                     <div
