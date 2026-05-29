@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   Activity,
   Archive,
@@ -7423,6 +7432,8 @@ function ChannelListsSurface({
   const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
   const [isListSortOpen, setIsListSortOpen] = useState(false);
   const [listSort, setListSort] = useState<ChannelListSortState | undefined>();
+  const [pendingFocusItemId, setPendingFocusItemId] = useState<string | undefined>();
+  const pendingFocusInputRef = useRef<HTMLInputElement | null>(null);
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7506,6 +7517,16 @@ function ChannelListsSurface({
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
 
+  useEffect(() => {
+    if (!pendingFocusItemId || !pendingFocusInputRef.current) {
+      return;
+    }
+
+    pendingFocusInputRef.current.focus();
+    pendingFocusInputRef.current.select();
+    setPendingFocusItemId(undefined);
+  }, [pendingFocusItemId, visibleListRows.length]);
+
   const resetEditColumnState = () => {
     setEditColumnCandidate(undefined);
     setEditColumnLabel('');
@@ -7537,7 +7558,10 @@ function ChannelListsSurface({
       return;
     }
 
-    onCreateItem(activeList.id);
+    const createdItemId = onCreateItem(activeList.id);
+    if (createdItemId) {
+      setPendingFocusItemId(createdItemId);
+    }
   };
 
   const handleAddColumn = (event: FormEvent<HTMLFormElement>) => {
@@ -8064,6 +8088,7 @@ function ChannelListsSurface({
                                   className="slack-list-cell-input slack-list-name-input"
                                   onChange={(event) => handleTitleChange(item, event.target.value)}
                                   placeholder="无标题项目"
+                                  ref={item.id === pendingFocusItemId ? pendingFocusInputRef : undefined}
                                   value={item.title}
                                 />
                               </td>

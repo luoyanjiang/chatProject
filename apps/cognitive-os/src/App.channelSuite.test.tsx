@@ -277,6 +277,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(listsRegion).getByRole('button', { name: '添加项目' }));
     const newItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' }) as HTMLInputElement;
+    expect(document.activeElement).toBe(newItemInput);
     await userEvent.clear(newItemInput);
     await userEvent.type(newItemInput, '跟进预算委员访谈');
     expect(newItemInput.value).toBe('跟进预算委员访谈');
