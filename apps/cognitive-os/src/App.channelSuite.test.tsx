@@ -440,6 +440,36 @@ describe('App channel collaboration suite', () => {
     expect(searchInput.value).toBe('');
   });
 
+  it('filters Lists rows by selectable fields from the filter control', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const newItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' }) as HTMLInputElement;
+    await userEvent.clear(newItemInput);
+    await userEvent.type(newItemInput, '处理阻塞实验');
+    await userEvent.selectOptions(
+      within(table).getByRole('combobox', { name: '编辑状态：处理阻塞实验' }),
+      'blocked',
+    );
+
+    const toolbar = within(listsRegion).getByRole('toolbar', { name: 'List 操作' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '筛选列表' }));
+    const filterPanel = within(listsRegion).getByRole('region', { name: '筛选列表' });
+    await userEvent.selectOptions(within(filterPanel).getByRole('combobox', { name: '状态筛选' }), 'blocked');
+
+    expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
+    expect(within(table).queryByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeNull();
+    expect(within(listsRegion).getByText('1 个筛选')).toBeTruthy();
+
+    await userEvent.click(within(filterPanel).getByRole('button', { name: '清除筛选' }));
+    expect(within(table).getByRole('textbox', { name: `编辑名称：${suiteMessage.content}` })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：处理阻塞实验' })).toBeTruthy();
+  });
+
   it('shows channel governance context only on the discussion tab', async () => {
     await renderChannelSuiteApp();
 

@@ -7369,6 +7369,8 @@ function ChannelListsSurface({
   const [columnFormError, setColumnFormError] = useState<string | undefined>();
   const [isListSearchOpen, setIsListSearchOpen] = useState(false);
   const [listSearchQuery, setListSearchQuery] = useState('');
+  const [isListFilterOpen, setIsListFilterOpen] = useState(false);
+  const [listFieldFilters, setListFieldFilters] = useState<Record<string, string>>({});
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7381,25 +7383,40 @@ function ChannelListsSurface({
     item,
     list: activeList,
   }));
-  const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
-  const visibleListRows = normalizedListSearchQuery
-    ? activeListRows.filter(({ item }) => {
-        const searchableText = [
-          item.title,
-          item.status,
-          ...Object.values(item.fieldValues).map((value) => formatChannelListEditableValue(value)),
-          ...item.sourceRefs,
-          ...item.linkedIdeaIds,
-          ...item.linkedSignalIds,
-        ]
-          .join(' ')
-          .toLowerCase();
-
-        return searchableText.includes(normalizedListSearchQuery);
-      })
-    : activeListRows;
   const primaryField = activeList ? getChannelListPrimaryField(activeList) : undefined;
   const editableFields = activeList ? activeList.fields.filter((field) => field.id !== primaryField?.id) : [];
+  const filterableFields = editableFields.filter((field) => channelListFieldTypeHasOptions(field.type));
+  const activeListFilterCount = filterableFields.filter((field) => Boolean(listFieldFilters[field.id])).length;
+  const normalizedListSearchQuery = listSearchQuery.trim().toLowerCase();
+  const visibleListRows = activeListRows.filter(({ item }) => {
+    const matchesFilters = filterableFields.every((field) => {
+      const filterValue = listFieldFilters[field.id];
+      if (!filterValue) {
+        return true;
+      }
+
+      return formatChannelListEditableValue(item.fieldValues[field.id]) === filterValue;
+    });
+    if (!matchesFilters) {
+      return false;
+    }
+    if (normalizedListSearchQuery) {
+      const searchableText = [
+        item.title,
+        item.status,
+        ...Object.values(item.fieldValues).map((value) => formatChannelListEditableValue(value)),
+        ...item.sourceRefs,
+        ...item.linkedIdeaIds,
+        ...item.linkedSignalIds,
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      return searchableText.includes(normalizedListSearchQuery);
+    }
+
+    return true;
+  });
   const tableColumnCount = editableFields.length + 3;
   const renderedTableColumnCount = tableColumnCount + 1;
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
@@ -7576,6 +7593,8 @@ function ChannelListsSurface({
                       setIsColumnFormOpen(false);
                       setColumnFormError(undefined);
                       setListSearchQuery('');
+                      setListFieldFilters({});
+                      setIsListFilterOpen(false);
                     }}
                     role="tab"
                     type="button"
@@ -7625,15 +7644,64 @@ function ChannelListsSurface({
                     </>
                   )}
                 </div>
-                <button className="slack-list-icon-button" type="button" aria-label="筛选列表">
+                <button
+                  aria-expanded={isListFilterOpen}
+                  className={`slack-list-icon-button${activeListFilterCount > 0 ? ' active' : ''}`}
+                  onClick={() => setIsListFilterOpen((isOpen) => !isOpen)}
+                  type="button"
+                  aria-label="筛选列表"
+                >
                   <Gauge aria-hidden="true" size={16} />
                 </button>
+                {activeListFilterCount > 0 && (
+                  <span className="slack-list-filter-count" aria-live="polite">
+                    {activeListFilterCount} 个筛选
+                  </span>
+                )}
                 {normalizedListSearchQuery && (
                   <span className="slack-list-search-count" aria-live="polite">
                     {visibleListRows.length} 项匹配
                   </span>
                 )}
               </div>
+
+              {isListFilterOpen && (
+                <div className="slack-list-filter-panel" role="region" aria-label="筛选列表">
+                  {filterableFields.length === 0 ? (
+                    <p>当前列表还没有可筛选的选择字段。</p>
+                  ) : (
+                    filterableFields.map((field) => (
+                      <label key={field.id}>
+                        <span>{field.label}</span>
+                        <select
+                          aria-label={`${field.label}筛选`}
+                          onChange={(event) =>
+                            setListFieldFilters((current) => ({
+                              ...current,
+                              [field.id]: event.target.value,
+                            }))
+                          }
+                          value={listFieldFilters[field.id] ?? ''}
+                        >
+                          <option value="">全部</option>
+                          {(field.options ?? []).map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))
+                  )}
+                  <button
+                    className="ghost-action compact-action"
+                    onClick={() => setListFieldFilters({})}
+                    type="button"
+                  >
+                    清除筛选
+                  </button>
+                </div>
+              )}
 
               <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">
                 <div className="channel-list-table-layout">
