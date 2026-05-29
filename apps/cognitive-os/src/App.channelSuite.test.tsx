@@ -163,6 +163,9 @@ describe('App channel collaboration suite', () => {
     await userEvent.clear(assumptionBlock);
     await userEvent.type(assumptionBlock, '补齐预算委员会的复述材料和成功标准。');
     expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
+    expect(within(canvasRegion).queryByRole('button', { name: '选择块：验证假设' })).toBeNull();
+    expect(within(canvasRegion).queryByText('#1')).toBeNull();
+    expect(within(canvasRegion).queryByText('#2')).toBeNull();
 
     const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -175,6 +178,7 @@ describe('App channel collaboration suite', () => {
       expect(within(blockMenu).getByRole('menuitem', { name: '待办事项' })).toBeTruthy();
       expect(within(blockMenu).queryByRole('menuitem', { name: '假设块' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '实验块' })).toBeNull();
+      expect(within(blockMenu).queryByRole('menuitem', { name: '分割线' })).toBeNull();
       expect(
         consoleErrorSpy.mock.calls.filter(([message]) =>
           String(message).includes('Encountered two children with the same key'),

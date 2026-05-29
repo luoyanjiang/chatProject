@@ -6953,7 +6953,6 @@ const channelCanvasSlashCommandOptions: Array<{
   { kind: 'note', label: '编号列表', hint: '整理步骤顺序' },
   { kind: 'note', label: '待办事项', hint: '勾选式行动项' },
   { kind: 'note', label: '引用', hint: '强调原话或结论' },
-  { kind: 'note', label: '分割线', hint: '分隔上下文' },
 ];
 
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
@@ -7121,14 +7120,6 @@ function ChannelCanvasSurface({
                       className={`slack-canvas-block-shell${block.id === selectedBlockId ? ' selected' : ''}`}
                       key={block.id}
                     >
-                      <button
-                        aria-label={`选择块：${blockTitle}`}
-                        className="slack-canvas-block-handle"
-                        onClick={() => setSelectedBlockId(block.id)}
-                        type="button"
-                      >
-                        {block.order}
-                      </button>
                       <div className="slack-canvas-block-content">
                         <div className="slack-canvas-block-toolbar">
                           <select
@@ -7144,7 +7135,6 @@ function ChannelCanvasSurface({
                               </option>
                             ))}
                           </select>
-                          <span>#{block.order}</span>
                         </div>
                         <label className="slack-canvas-block-title-field">
                           <span>块标题</span>
