@@ -7564,6 +7564,15 @@ function ChannelListsSurface({
     }
   };
 
+  const handleNameInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') {
+      return;
+    }
+
+    event.preventDefault();
+    handleAddItem();
+  };
+
   const handleAddColumn = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!activeList) {
@@ -8086,6 +8095,7 @@ function ChannelListsSurface({
                                 <input
                                   aria-label={`编辑名称：${itemLabel}`}
                                   className="slack-list-cell-input slack-list-name-input"
+                                  onKeyDown={handleNameInputKeyDown}
                                   onChange={(event) => handleTitleChange(item, event.target.value)}
                                   placeholder="无标题项目"
                                   ref={item.id === pendingFocusItemId ? pendingFocusInputRef : undefined}

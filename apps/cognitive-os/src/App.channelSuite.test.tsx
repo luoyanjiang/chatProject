@@ -287,6 +287,33 @@ describe('App channel collaboration suite', () => {
     expect(completionCheckbox.checked).toBe(true);
   });
 
+  it('adds the next Lists row when Enter is pressed in a name cell', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const firstNewItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(firstNewItemInput);
+    await userEvent.type(firstNewItemInput, '第一条连续录入');
+    await userEvent.keyboard('{Enter}');
+
+    const secondNewItemInput = (await within(table).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    expect(document.activeElement).toBe(secondNewItemInput);
+    await userEvent.clear(secondNewItemInput);
+    await userEvent.type(secondNewItemInput, '第二条连续录入');
+
+    expect(within(table).getByRole('textbox', { name: '编辑名称：第一条连续录入' })).toBeTruthy();
+    expect(within(table).getByRole('textbox', { name: '编辑名称：第二条连续录入' })).toBeTruthy();
+  });
+
   it('lets Lists columns be added and deleted inline like Slack fields', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
