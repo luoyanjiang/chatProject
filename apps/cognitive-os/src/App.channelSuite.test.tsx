@@ -286,6 +286,55 @@ describe('App channel collaboration suite', () => {
     expect(completionCheckbox.checked).toBe(true);
   });
 
+  it('lets Lists columns be added and deleted inline like Slack fields', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '加入实验表' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '添加列' }));
+    const columnNameInput = within(listsRegion).getByRole('textbox', { name: '列名称' }) as HTMLInputElement;
+    await userEvent.type(columnNameInput, '预算状态');
+    await userEvent.selectOptions(within(listsRegion).getByRole('combobox', { name: '列类型' }), 'status');
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '保存列' }));
+
+    expect(await within(table).findByRole('columnheader', { name: '预算状态' })).toBeTruthy();
+    const budgetStatusSelect = within(table).getByRole('combobox', { name: `编辑预算状态：${suiteMessage.content}` });
+    await userEvent.selectOptions(budgetStatusSelect, 'planned');
+    expect((budgetStatusSelect as HTMLSelectElement).value).toBe('planned');
+
+    let addedFieldId = '';
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string }> }>;
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown> }>;
+      };
+      const addedField = saved.channelLists
+        ?.flatMap((list) => list.fields ?? [])
+        .find((field) => field.label === '预算状态');
+      expect(addedField).toBeTruthy();
+      addedFieldId = addedField?.id ?? '';
+      expect(saved.channelListItems?.some((item) => item.fieldValues?.[addedField?.id ?? ''] === 'planned')).toBe(
+        true,
+      );
+    });
+
+    await userEvent.click(within(table).getByRole('button', { name: '删除列：预算状态' }));
+    expect(within(table).queryByRole('columnheader', { name: '预算状态' })).toBeNull();
+    expect(within(table).queryByRole('combobox', { name: `编辑预算状态：${suiteMessage.content}` })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string }> }>;
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown> }>;
+      };
+      expect(saved.channelLists?.some((list) => list.fields?.some((field) => field.label === '预算状态'))).toBe(false);
+      expect(saved.channelListItems?.some((item) => addedFieldId in (item.fieldValues ?? {}))).toBe(false);
+    });
+  });
+
   it('shows channel governance context only on the discussion tab', async () => {
     await renderChannelSuiteApp();
 

@@ -385,6 +385,8 @@ import type {
 type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> & {
   fieldValues?: ChannelListItem['fieldValues'];
 };
+type ChannelListPatch = Partial<Pick<ChannelList, 'fields' | 'title'>>;
+type ChannelListFieldType = ChannelList['fields'][number]['type'];
 type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'title'>>;
 type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
 
@@ -2452,6 +2454,59 @@ function App() {
         };
       }),
     );
+  };
+
+  const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
+    const now = new Date().toISOString();
+    const currentList = channelLists.find((list) => list.id === listId);
+    const nextFields = patch.fields ?? currentList?.fields ?? [];
+    const previousFieldIds = new Set(currentList?.fields.map((field) => field.id) ?? []);
+    const nextFieldIds = new Set(nextFields.map((field) => field.id));
+    const addedFieldIds = patch.fields
+      ? nextFields.filter((field) => !previousFieldIds.has(field.id)).map((field) => field.id)
+      : [];
+    const removedFieldIds = patch.fields
+      ? (currentList?.fields ?? []).filter((field) => !nextFieldIds.has(field.id)).map((field) => field.id)
+      : [];
+
+    setChannelLists((current) =>
+      current.map((list) => {
+        if (list.id !== listId) {
+          return list;
+        }
+
+        return {
+          ...list,
+          ...patch,
+          fields: nextFields,
+          updatedAt: now,
+        };
+      }),
+    );
+
+    if (addedFieldIds.length > 0 || removedFieldIds.length > 0) {
+      setChannelListItems((current) =>
+        current.map((item) => {
+          if (item.listId !== listId) {
+            return item;
+          }
+
+          const fieldValues = { ...item.fieldValues };
+          for (const fieldId of addedFieldIds) {
+            fieldValues[fieldId] ??= null;
+          }
+          for (const fieldId of removedFieldIds) {
+            delete fieldValues[fieldId];
+          }
+
+          return {
+            ...item,
+            fieldValues,
+            updatedAt: now,
+          };
+        }),
+      );
+    }
   };
 
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
@@ -5254,6 +5309,7 @@ function App() {
             onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
             onUpdateCanvas={handleUpdateChannelCanvas}
             onUpdateCanvasBlock={handleUpdateChannelCanvasBlock}
+            onUpdateList={handleUpdateChannelList}
             onUpdateListItem={handleUpdateChannelListItem}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
             showTabbar={false}
@@ -5977,6 +6033,7 @@ function ChannelsView({
   onSendMessage,
   onUpdateCanvas,
   onUpdateCanvasBlock,
+  onUpdateList,
   onUpdateListItem,
   onUpdateMemberRole,
   showTabbar = true,
@@ -6030,6 +6087,7 @@ function ChannelsView({
   ) => ChannelSmartLinkKey | undefined;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateCanvasBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
   onUpdateMemberRole: (
     memberId: string,
@@ -6452,6 +6510,7 @@ function ChannelsView({
           <ChannelListsSurface
             workspace={workspace}
             onCreateItem={onCreateListItem}
+            onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
           />
         ) : (
@@ -6962,6 +7021,21 @@ const channelListPrimaryFieldIdByKind: Record<ChannelList['kind'], string> = {
   signal_tracker: 'source',
 };
 
+const channelListFieldTypeOptions: Array<{ label: string; type: ChannelListFieldType }> = [
+  { label: '文本', type: 'text' },
+  { label: '状态', type: 'status' },
+  { label: '选择', type: 'select' },
+  { label: '人员', type: 'user' },
+  { label: '日期', type: 'date' },
+  { label: '数字', type: 'number' },
+  { label: '链接', type: 'url' },
+];
+
+const channelListDefaultFieldOptions: Partial<Record<ChannelListFieldType, string[]>> = {
+  select: ['选项 1', '选项 2'],
+  status: ['planned', 'running', 'done', 'blocked'],
+};
+
 function ChannelCanvasSurface({
   workspace,
   onCreateBlock,
@@ -7193,6 +7267,38 @@ function getChannelListPrimaryField(list: ChannelList) {
   );
 }
 
+function createChannelListFieldId(label: string, fields: ChannelList['fields']) {
+  const normalized = label
+    .trim()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const baseId = normalized || `field_${fields.length + 1}`;
+  const existingIds = new Set(fields.map((field) => field.id));
+  let id = baseId;
+  let suffix = 2;
+
+  while (existingIds.has(id)) {
+    id = `${baseId}_${suffix}`;
+    suffix += 1;
+  }
+
+  return id;
+}
+
+function createChannelListField(label: string, type: ChannelListFieldType, fields: ChannelList['fields']) {
+  const options = channelListDefaultFieldOptions[type];
+
+  return {
+    id: createChannelListFieldId(label, fields),
+    label,
+    type,
+    ...(options ? { options } : {}),
+  } satisfies ChannelList['fields'][number];
+}
+
 function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
   if (field.type === 'user') {
     return '添加负责人';
@@ -7210,13 +7316,19 @@ function getChannelListFieldPlaceholder(field: ChannelList['fields'][number]) {
 function ChannelListsSurface({
   workspace,
   onCreateItem,
+  onUpdateList,
   onUpdateItem,
 }: {
   workspace: ChannelWorkspace;
   onCreateItem: (listId: string) => string | undefined;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
   const [activeListId, setActiveListId] = useState<string | null>(workspace.lists[0]?.id ?? null);
+  const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
+  const [newColumnLabel, setNewColumnLabel] = useState('');
+  const [newColumnType, setNewColumnType] = useState<ChannelListFieldType>('text');
+  const [columnFormError, setColumnFormError] = useState<string | undefined>();
   const activeList = workspace.lists.find((list) => list.id === activeListId) ?? workspace.lists[0];
   const itemsByListId = new Map<string, ChannelListItem[]>();
   for (const item of workspace.listItems) {
@@ -7247,6 +7359,38 @@ function ChannelListsSurface({
     }
 
     onCreateItem(activeList.id);
+  };
+
+  const handleAddColumn = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeList) {
+      return;
+    }
+
+    const label = newColumnLabel.trim();
+    if (!label) {
+      setColumnFormError('请输入列名称');
+      return;
+    }
+    if (activeList.fields.some((field) => field.label.trim().toLowerCase() === label.toLowerCase())) {
+      setColumnFormError('列名称已存在');
+      return;
+    }
+
+    const field = createChannelListField(label, newColumnType, activeList.fields);
+    onUpdateList(activeList.id, { fields: [...activeList.fields, field] });
+    setNewColumnLabel('');
+    setNewColumnType('text');
+    setColumnFormError(undefined);
+    setIsColumnFormOpen(false);
+  };
+
+  const handleDeleteColumn = (fieldId: string) => {
+    if (!activeList || fieldId === primaryField?.id) {
+      return;
+    }
+
+    onUpdateList(activeList.id, { fields: activeList.fields.filter((field) => field.id !== fieldId) });
   };
 
   return (
@@ -7308,7 +7452,67 @@ function ChannelListsSurface({
                 <button className="slack-list-icon-button" type="button" aria-label="筛选列表">
                   <Gauge aria-hidden="true" size={16} />
                 </button>
+                <button
+                  aria-expanded={isColumnFormOpen}
+                  className="slack-list-add-column-button"
+                  onClick={() => {
+                    setColumnFormError(undefined);
+                    setIsColumnFormOpen((isOpen) => !isOpen);
+                  }}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" size={15} />
+                  添加列
+                </button>
               </div>
+
+              {isColumnFormOpen && (
+                <form className="slack-list-column-form" onSubmit={handleAddColumn}>
+                  <label>
+                    <span>列名称</span>
+                    <input
+                      aria-label="列名称"
+                      autoFocus
+                      onChange={(event) => {
+                        setNewColumnLabel(event.target.value);
+                        setColumnFormError(undefined);
+                      }}
+                      placeholder="例如：预算状态"
+                      value={newColumnLabel}
+                    />
+                  </label>
+                  <label>
+                    <span>列类型</span>
+                    <select
+                      aria-label="列类型"
+                      onChange={(event) => setNewColumnType(event.target.value as ChannelListFieldType)}
+                      value={newColumnType}
+                    >
+                      {channelListFieldTypeOptions.map((option) => (
+                        <option key={option.type} value={option.type}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="primary-action compact" type="submit">
+                    保存列
+                  </button>
+                  <button
+                    className="ghost-action compact-action"
+                    onClick={() => {
+                      setIsColumnFormOpen(false);
+                      setNewColumnLabel('');
+                      setNewColumnType('text');
+                      setColumnFormError(undefined);
+                    }}
+                    type="button"
+                  >
+                    取消
+                  </button>
+                  {columnFormError && <p className="inline-error">{columnFormError}</p>}
+                </form>
+              )}
 
               <div className="channel-list-table-layout">
                 <div className="channel-list-table-wrap slack-list-grid-table">
@@ -7318,8 +7522,19 @@ function ChannelListsSurface({
                         <th scope="col">完成</th>
                         <th scope="col">名称</th>
                         {editableFields.map((field) => (
-                          <th key={field.id} scope="col">
-                            {field.label}
+                          <th aria-label={field.label} key={field.id} scope="col">
+                            <span className="slack-list-column-header">
+                              <span>{field.label}</span>
+                              <button
+                                aria-label={`删除列：${field.label}`}
+                                className="slack-list-column-delete"
+                                onClick={() => handleDeleteColumn(field.id)}
+                                title={`删除列：${field.label}`}
+                                type="button"
+                              >
+                                <X aria-hidden="true" size={13} />
+                              </button>
+                            </span>
                           </th>
                         ))}
                         <th scope="col">截止日期</th>

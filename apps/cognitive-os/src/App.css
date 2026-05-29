@@ -1853,6 +1853,7 @@
 
 .slack-list-view-select,
 .slack-list-icon-button,
+.slack-list-add-column-button,
 .slack-list-add-row {
   display: inline-flex;
   align-items: center;
@@ -1876,6 +1877,72 @@
   min-height: 34px;
   padding: 0;
   color: var(--text-muted);
+}
+
+.slack-list-add-column-button {
+  min-height: 34px;
+  padding: 0 11px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.slack-list-add-column-button[aria-expanded='true'] {
+  border-color: #9ddbd2;
+  background: #ecfdf5;
+  color: #0f766e;
+}
+
+.slack-list-column-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 14px 35px rgba(15, 23, 42, 0.12);
+}
+
+.slack-list-column-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.slack-list-column-form label > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.slack-list-column-form input,
+.slack-list-column-form select {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.slack-list-column-form input:focus,
+.slack-list-column-form select:focus {
+  border-color: #2dd4bf;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
+}
+
+.inline-error {
+  margin: 0;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 760;
 }
 
 .slack-list-grid-table {
@@ -1905,6 +1972,40 @@
   background: #0b1119;
   color: #9ca3af;
   font-size: 11px;
+}
+
+.slack-list-column-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 4px;
+}
+
+.slack-list-column-header > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slack-list-column-delete {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+}
+
+.slack-list-column-delete:hover,
+.slack-list-column-delete:focus-visible {
+  border-color: #334155;
+  background: #172033;
+  color: #e5e7eb;
+  outline: 0;
 }
 
 .slack-list-table td {
