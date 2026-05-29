@@ -6946,12 +6946,14 @@ const channelCanvasSlashCommandOptions: Array<{
   label: string;
   hint: string;
 }> = [
-  { kind: 'note', label: '说明块', hint: '纪要、背景、行动补充' },
-  { kind: 'decision', label: '决策块', hint: '记录结论和 owner' },
-  { kind: 'evidence', label: '证据块', hint: '挂载访谈、数据和链接' },
-  { kind: 'assumption', label: '假设块', hint: '验证前提和反证条件' },
-  { kind: 'experiment', label: '实验块', hint: '设计验证动作' },
-  { kind: 'package_ref', label: '立项引用块', hint: '连接立项包材料' },
+  { kind: 'note', label: '文本', hint: '普通段落内容' },
+  { kind: 'note', label: '标题 1', hint: '一级标题' },
+  { kind: 'note', label: '标题 2', hint: '二级标题' },
+  { kind: 'note', label: '项目符号列表', hint: '记录并列要点' },
+  { kind: 'note', label: '编号列表', hint: '整理步骤顺序' },
+  { kind: 'note', label: '待办事项', hint: '勾选式行动项' },
+  { kind: 'note', label: '引用', hint: '强调原话或结论' },
+  { kind: 'note', label: '分割线', hint: '分隔上下文' },
 ];
 
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
@@ -7193,7 +7195,7 @@ function ChannelCanvasSurface({
                     {visibleSlashCommandOptions.map((option) => (
                       <button
                         aria-label={option.label}
-                        key={option.kind}
+                        key={option.label}
                         onClick={() => handleCreateBlockByKind(option.kind)}
                         role="menuitem"
                         type="button"

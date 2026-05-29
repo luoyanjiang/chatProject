@@ -165,9 +165,25 @@ describe('App channel collaboration suite', () => {
     expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
 
     const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
-    await userEvent.type(slashCommandInput, '/');
-    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
-    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '说明块' }));
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await userEvent.type(slashCommandInput, '/');
+      const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+      expect(within(blockMenu).getByRole('menuitem', { name: '文本' })).toBeTruthy();
+      expect(within(blockMenu).getByRole('menuitem', { name: '标题 1' })).toBeTruthy();
+      expect(within(blockMenu).getByRole('menuitem', { name: '项目符号列表' })).toBeTruthy();
+      expect(within(blockMenu).getByRole('menuitem', { name: '待办事项' })).toBeTruthy();
+      expect(within(blockMenu).queryByRole('menuitem', { name: '假设块' })).toBeNull();
+      expect(within(blockMenu).queryByRole('menuitem', { name: '实验块' })).toBeNull();
+      expect(
+        consoleErrorSpy.mock.calls.filter(([message]) =>
+          String(message).includes('Encountered two children with the same key'),
+        ),
+      ).toHaveLength(0);
+      await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '文本' }));
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
 
     const newBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' }) as HTMLTextAreaElement;
     expect(slashCommandInput.value).toBe('');
