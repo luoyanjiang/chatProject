@@ -350,6 +350,54 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('executes /decision slash commands by creating a decision discussion and Canvas block', async () => {
+    await renderChannelSuiteApp();
+
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '/decision 采用 ROI champion 口径');
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    expect(
+      within(canvasRegion).getByRole('textbox', { name: '编辑块：决策：采用 ROI champion 口径' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '频道消息输入' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: AuditEvent[];
+        channelCanvasBlocks?: ChannelCanvasBlock[];
+        channelDiscussions?: ChannelDiscussion[];
+        channelMessages?: ChannelMessage[];
+      };
+      const slashMessage = saved.channelMessages?.find((message) => message.content === '采用 ROI champion 口径');
+      expect(slashMessage).toBeDefined();
+      const decisionDiscussion = saved.channelDiscussions?.find((discussion) =>
+        discussion.sourceRefs.includes(`message:${slashMessage?.id}`),
+      );
+      expect(decisionDiscussion).toMatchObject({
+        outcome: 'decision_record',
+        status: 'decision_pending',
+        title: '采用 ROI champion 口径',
+      });
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.kind === 'decision' &&
+            block.sourceRefs.includes(`discussion:${decisionDiscussion?.id}`) &&
+            block.sourceRefs.includes(`message:${slashMessage?.id}`),
+        ),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'channel_canvas.block_created' &&
+            event.summary.includes('Canvas'),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('creates an experiment list item from a channel message', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

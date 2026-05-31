@@ -2269,18 +2269,14 @@ function App() {
     markChannelMessageAsSignal(message);
   };
 
-  const handleExecuteChannelWorkflowCommand = (
-    preview: ChannelWorkflowCommandPreview,
+  const createLocalChannelCommandMessage = (
+    content: string,
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
   ) => {
-    if (preview.commandId !== 'signal') {
-      return handleChannelMessageSend(preview.payload, replyToMessageId, sharedPost);
-    }
-
     const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     const aiActor = channelWorkspace.aiParticipants[0];
-    const trimmedContent = preview.payload.trim();
+    const trimmedContent = content.trim();
     if (!trimmedContent || !humanActor) {
       return undefined;
     }
@@ -2289,11 +2285,6 @@ function App() {
           (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
         )
       : undefined;
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      return handleChannelMessageSend(trimmedContent, replyToMessageId, sharedPost);
-    }
-
     const now = new Date().toISOString();
     const result = composeChannelMessage({
       channel: selectedChannel,
@@ -2310,12 +2301,92 @@ function App() {
       addAuditEvent(result.auditEvent);
     }
 
-    const humanMessage = result.messages.find((message) => message.authorKind === 'human') ?? result.messages[0];
-    if (humanMessage) {
-      markChannelMessageAsSignal(humanMessage, now);
+    return {
+      humanMessage: result.messages.find((message) => message.authorKind === 'human') ?? result.messages[0],
+      now,
+      openSmartLink: result.openSmartLink,
+    };
+  };
+
+  const handleExecuteChannelWorkflowCommand = (
+    preview: ChannelWorkflowCommandPreview,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => {
+    if (preview.commandId !== 'signal' && preview.commandId !== 'decision') {
+      return handleChannelMessageSend(preview.payload, replyToMessageId, sharedPost);
     }
 
-    return result.openSmartLink;
+    const trimmedContent = preview.payload.trim();
+    if (!trimmedContent) {
+      return undefined;
+    }
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      return handleChannelMessageSend(trimmedContent, replyToMessageId, sharedPost);
+    }
+
+    const commandMessage = createLocalChannelCommandMessage(trimmedContent, replyToMessageId, sharedPost);
+    if (!commandMessage?.humanMessage) {
+      return undefined;
+    }
+
+    if (preview.commandId === 'signal') {
+      markChannelMessageAsSignal(commandMessage.humanMessage, commandMessage.now);
+      return commandMessage.openSmartLink;
+    }
+
+    if (!channelActor) {
+      return commandMessage.openSmartLink;
+    }
+
+    const sourceRefs = [`message:${commandMessage.humanMessage.id}`];
+    const title = commandMessage.humanMessage.content.slice(0, 48);
+    const discussion: ChannelDiscussion = {
+      ...buildChannelDiscussion({
+        actorId: channelActor.id,
+        channelId: commandMessage.humanMessage.channelId,
+        now: commandMessage.now,
+        participantIds: [commandMessage.humanMessage.authorId],
+        sourceRefs,
+        title,
+        topic: title,
+      }),
+      outcome: 'decision_record',
+      status: 'decision_pending',
+    };
+    setChannelDiscussions((current) =>
+      current.some((item) => item.id === discussion.id) ? current : [...current, discussion],
+    );
+
+    const canvas =
+      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
+      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
+      channelWorkspace.canvases[0];
+    if (!canvas) {
+      setActiveChannelTab('discussion');
+      return commandMessage.openSmartLink;
+    }
+
+    const blockResult = createChannelCanvasBlockFromDiscussion({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      canvas,
+      discussion,
+      existingBlocks: channelCanvasBlocks,
+      now: commandMessage.now,
+    });
+    if (blockResult.created) {
+      setChannelCanvasBlocks((current) =>
+        current.some((block) => block.id === blockResult.block.id) ? current : [...current, blockResult.block],
+      );
+      if (blockResult.auditEvent) {
+        addAuditEvent(blockResult.auditEvent, { openPanel: false });
+      }
+    }
+    setActiveChannelTab('canvas');
+
+    return commandMessage.openSmartLink;
   };
 
   const handleCreateChannelThread = (message: ChannelMessage) => {
