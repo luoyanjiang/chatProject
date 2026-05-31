@@ -45,6 +45,7 @@ import type {
   ProjectInitiationPackage,
   ProjectManagementTargetSystem,
   ProductionWorkOrderTransition,
+  Signal,
 } from '../src/domain/types';
 import {
   createGovernanceApprovalOutboxItem,
@@ -130,6 +131,7 @@ import {
   applyProjectManagementStatusCallback,
   type ProjectManagementStatusCallback,
 } from '../src/domain/projectManagementStatusCallback';
+import { createManualSignalFromChannelMessage } from '../src/domain/opportunitySignals';
 import {
   runGenericProjectManagementAdapter,
   type GenericProjectManagementAdapterConfig,
@@ -822,23 +824,35 @@ const loadChannelWorkflowCommandSnapshot = async (
     snapshot,
     actions,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelListItems,
+    channelLists,
     channelMembers,
     channelMessages,
     channels,
     cognitiveDiffs,
     ideas,
     knowledgeCandidates,
+    signals,
     workflowOutboxItems,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'actions'),
     repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_canvas_blocks'),
+    repository.list(workspaceId, 'channel_canvases'),
+    repository.list(workspaceId, 'channel_discussions'),
+    repository.list(workspaceId, 'channel_list_items'),
+    repository.list(workspaceId, 'channel_lists'),
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
     repository.list(workspaceId, 'cognitive_diffs'),
     repository.list(workspaceId, 'ideas'),
     repository.list(workspaceId, 'knowledge_candidates'),
+    repository.list(workspaceId, 'signals'),
     repository.list(workspaceId, 'workflow_outbox_items'),
   ]);
 
@@ -846,12 +860,18 @@ const loadChannelWorkflowCommandSnapshot = async (
     ...snapshot,
     actions,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelListItems,
+    channelLists,
     channelMembers,
     channelMessages,
     channels,
     cognitiveDiffs,
     ideas,
     knowledgeCandidates,
+    signals,
     workflowOutboxItems,
   };
 };
@@ -1745,6 +1765,95 @@ const persistChannelWorkflowResearchCommandResources = async ({
         'audit_events',
         result.auditEvent,
         result.auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelWorkflowArtifactCommandResources = async ({
+  auditEvents,
+  blocks = [],
+  commandId,
+  discussions = [],
+  items = [],
+  messageAuditEvent,
+  message,
+  repository,
+  signals = [],
+  workspaceId,
+}: {
+  auditEvents: AuditEvent[];
+  blocks?: ChannelCanvasBlock[];
+  commandId: ChannelWorkflowCommandId;
+  discussions?: ChannelDiscussion[];
+  items?: ChannelListItem[];
+  messageAuditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  signals?: Signal[];
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-workflow-${commandId}-command-${message.id}`,
+    idempotencyKey: `resource-batch:channel-workflow-command:${commandId}:${workspaceId}:${message.id}`,
+    operation: `频道命令执行 ${commandId}`,
+    startedAt: message.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-workflow-${commandId}-command-message-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-workflow-${commandId}-command-message-audit-${messageAuditEvent.id}`,
+        'audit_events',
+        messageAuditEvent,
+        messageAuditEvent.id,
+      ),
+      ...signals.map((signal) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-workflow-${commandId}-command-signal-${signal.id}`,
+          'signals',
+          signal,
+          signal.id,
+        ),
+      ),
+      ...discussions.map((discussion) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-workflow-${commandId}-command-discussion-${discussion.id}`,
+          'channel_discussions',
+          discussion,
+          discussion.id,
+        ),
+      ),
+      ...blocks.map((block) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-workflow-${commandId}-command-canvas-block-${block.id}`,
+          'channel_canvas_blocks',
+          block,
+          block.id,
+        ),
+      ),
+      ...items.map((item) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-workflow-${commandId}-command-list-item-${item.id}`,
+          'channel_list_items',
+          item,
+          item.id,
+        ),
+      ),
+      ...auditEvents.map((auditEvent) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-workflow-${commandId}-command-audit-${auditEvent.id}`,
+          'audit_events',
+          auditEvent,
+          auditEvent.id,
+        ),
       ),
     ],
   });
@@ -7098,10 +7207,6 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: 'actorId, commandId and payload are required.' }, 400);
         }
 
-        if (body.commandId !== 'idea' && body.commandId !== 'research') {
-          return jsonResponse({ error: `Channel workflow command ${body.commandId} is not supported by this endpoint yet.` }, 400);
-        }
-
         const [workspaceId, channelId] = [channelWorkflowCommandMatch[1], channelWorkflowCommandMatch[2]];
         const snapshot = await loadChannelWorkflowCommandSnapshot(resourceRepository, store, workspaceId);
         const channel = snapshot.channels.find((item) => item.id === channelId);
@@ -7131,8 +7236,10 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Reply target ${body.replyToMessageId} was not found in channel ${channelId}.` }, 404);
         }
 
+        const commandAuthorizationAction: EnterprisePermissionAction =
+          body.commandId === 'idea' ? 'idea.promote' : body.commandId === 'research' ? 'idea.write' : 'channel.write';
         const authorization = await authorizeEnterpriseRequestAction({
-          action: body.commandId === 'idea' ? 'idea.promote' : 'idea.write',
+          action: commandAuthorizationAction,
           body,
           idempotencyKey: `channel-workflow-command:${channelId}:${body.actorId}:${body.commandId}:${body.payload.trim()}`,
           now: now(),
@@ -7181,6 +7288,207 @@ export function createCognitiveOsBackendService(
             ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
           ],
         };
+
+        if (body.commandId === 'signal') {
+          const signal = createManualSignalFromChannelMessage({
+            actor: actor.name,
+            channels: snapshot.channels,
+            message: messageResult.message,
+            now: commandNow,
+            topics: snapshot.topics,
+          });
+          const signalAuditEvent: AuditEvent = {
+            id: `audit-signal-manual-marked-${signal.id}-${commandNow.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+            action: 'signal.manual_marked',
+            actor: actor.name,
+            targetId: signal.id,
+            targetType: 'Signal',
+            summary: `${actor.name} 将频道消息标记为机会信号：${signal.title}`,
+            createdAt: commandNow,
+          };
+
+          try {
+            const receipt = await persistChannelWorkflowArtifactCommandResources({
+              auditEvents: [signalAuditEvent],
+              commandId: body.commandId,
+              messageAuditEvent: messageResult.auditEvent,
+              message: messageResult.message,
+              repository: resourceRepository,
+              signals: [signal],
+              workspaceId,
+            });
+            const updatedSnapshot = {
+              ...snapshotWithMessage,
+              auditEvents: pushAuditEvent(snapshotWithMessage.auditEvents, signalAuditEvent),
+              signals: [signal, ...snapshot.signals.filter((item) => item.id !== signal.id)],
+            };
+
+            return jsonResponse({
+              snapshot: updatedSnapshot,
+              auditEvents: [messageResult.auditEvent, signalAuditEvent],
+              effects: [],
+              message: messageResult.message,
+              outboxItems: [],
+              receipts: [receipt],
+            });
+          } catch (error) {
+            if (error instanceof BackendResourceMutationBatchError) {
+              await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+              return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+            }
+
+            return jsonResponse({ error: error instanceof Error ? error.message : 'Channel signal command failed.' }, 400);
+          }
+        }
+
+        if (body.commandId === 'decision') {
+          const sourceRefs = [`message:${messageResult.message.id}`];
+          const title = messageResult.message.content.slice(0, 48);
+          const discussion: ChannelDiscussion = {
+            ...buildChannelDiscussion({
+              actorId: actor.id,
+              channelId,
+              now: commandNow,
+              participantIds: [messageResult.message.authorId],
+              sourceRefs,
+              title,
+              topic: title,
+            }),
+            outcome: 'decision_record',
+            status: 'decision_pending',
+          };
+          const canvas =
+            snapshot.channelCanvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
+            snapshot.channelCanvases.find((candidate) => candidate.status === 'active') ??
+            snapshot.channelCanvases[0];
+          const blockResult = canvas
+            ? createChannelCanvasBlockFromDiscussion({
+                actorId: actor.id,
+                actorName: actor.name,
+                canvas,
+                discussion,
+                existingBlocks: snapshot.channelCanvasBlocks,
+                now: commandNow,
+              })
+            : undefined;
+          const blocks = blockResult ? [blockResult.block] : [];
+          const auditEvents = blockResult?.created && blockResult.auditEvent ? [blockResult.auditEvent] : [];
+
+          try {
+            const receipt = await persistChannelWorkflowArtifactCommandResources({
+              auditEvents,
+              blocks,
+              commandId: body.commandId,
+              discussions: [discussion],
+              messageAuditEvent: messageResult.auditEvent,
+              message: messageResult.message,
+              repository: resourceRepository,
+              workspaceId,
+            });
+            const updatedSnapshot = {
+              ...snapshotWithMessage,
+              auditEvents: auditEvents.reduce(
+                (events, auditEvent) => pushAuditEvent(events, auditEvent),
+                snapshotWithMessage.auditEvents,
+              ),
+              channelCanvasBlocks: [
+                ...blocks,
+                ...snapshot.channelCanvasBlocks.filter((block) => !blocks.some((item) => item.id === block.id)),
+              ],
+              channelDiscussions: [
+                discussion,
+                ...snapshot.channelDiscussions.filter((item) => item.id !== discussion.id),
+              ],
+            };
+
+            return jsonResponse({
+              snapshot: updatedSnapshot,
+              auditEvents: [messageResult.auditEvent, ...auditEvents],
+              effects: [],
+              message: messageResult.message,
+              outboxItems: [],
+              receipts: [receipt],
+            });
+          } catch (error) {
+            if (error instanceof BackendResourceMutationBatchError) {
+              await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+              return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+            }
+
+            return jsonResponse({ error: error instanceof Error ? error.message : 'Channel decision command failed.' }, 400);
+          }
+        }
+
+        if (body.commandId === 'experiment') {
+          const list =
+            snapshot.channelLists.find((candidate) => candidate.kind === 'experiment_tracker' && candidate.status === 'active') ??
+            snapshot.channelLists.find((candidate) => candidate.status === 'active') ??
+            snapshot.channelLists[0];
+
+          if (!list) {
+            return jsonResponse({ error: `No active List was found in channel ${channelId}.` }, 404);
+          }
+
+          const linkedSignalIds = snapshot.signals
+            .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === messageResult.message.id)
+            .map((signal) => signal.id);
+          const linkedIdeaIds = Array.from(
+            new Set(list.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+          );
+          const result = createChannelListItemFromMessage({
+            actorId: actor.id,
+            actorName: actor.name,
+            existingItems: snapshot.channelListItems,
+            linkedIdeaIds,
+            linkedSignalIds,
+            list,
+            message: messageResult.message,
+            now: commandNow,
+          });
+          const auditEvents = result.created && result.auditEvent ? [result.auditEvent] : [];
+
+          try {
+            const receipt = await persistChannelWorkflowArtifactCommandResources({
+              auditEvents,
+              commandId: body.commandId,
+              items: [result.item],
+              messageAuditEvent: messageResult.auditEvent,
+              message: messageResult.message,
+              repository: resourceRepository,
+              workspaceId,
+            });
+            const updatedSnapshot = {
+              ...snapshotWithMessage,
+              auditEvents: auditEvents.reduce(
+                (events, auditEvent) => pushAuditEvent(events, auditEvent),
+                snapshotWithMessage.auditEvents,
+              ),
+              channelListItems: [
+                result.item,
+                ...snapshot.channelListItems.filter((item) => item.id !== result.item.id),
+              ],
+            };
+
+            return jsonResponse({
+              snapshot: updatedSnapshot,
+              auditEvents: [messageResult.auditEvent, ...auditEvents],
+              effects: [],
+              message: messageResult.message,
+              outboxItems: [],
+              receipts: [receipt],
+            });
+          } catch (error) {
+            if (error instanceof BackendResourceMutationBatchError) {
+              await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+              return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+            }
+
+            return jsonResponse({ error: error instanceof Error ? error.message : 'Channel experiment command failed.' }, 400);
+          }
+        }
 
         if (body.commandId === 'idea') {
           const governanceDecision = evaluateGovernanceEnforcement({

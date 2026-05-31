@@ -2335,11 +2335,7 @@ function App() {
     if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
       const humanActor =
         channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-      if (
-        cognitiveOsCommandApi &&
-        humanActor &&
-        (preview.commandId === 'idea' || preview.commandId === 'research')
-      ) {
+      if (cognitiveOsCommandApi && humanActor) {
         void cognitiveOsCommandApi
           .executeChannelWorkflowCommand(selectedChannel.id, {
             actorId: humanActor.id,

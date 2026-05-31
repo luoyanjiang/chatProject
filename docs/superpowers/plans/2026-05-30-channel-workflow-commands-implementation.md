@@ -15,8 +15,8 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: local `/experiment` execution sends the channel message and writes the payload into the active validation List.
 - Implemented: local `/idea` execution sends the channel message, confirms the generated Idea candidate into `Researching`, and writes the candidate knowledge item.
 - Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item.
-- Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/idea` and `/research`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
-- Remaining: `/signal`, `/decision`, and `/experiment` migration to the unified backend command endpoint, plus broader risk-to-approval routing polish.
+- Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
+- Remaining: broader risk-to-approval routing polish and richer command-specific approval UX.
 
 ## Slices
 
@@ -38,7 +38,7 @@ Status: partially implemented.
 
 Acceptance:
 
-- `/signal` creates the same domain outcome as the message action for marking a signal. Implemented for local snapshot mode; backend mode still needs the unified channel command endpoint.
+- `/signal` creates the same domain outcome as the message action for marking a signal. Implemented for local snapshot mode and backend unified channel command mode.
 - `/idea` creates a channel Idea candidate and keeps human confirmation.
 - `/decision` creates or updates a focused discussion/decision artifact. Implemented for local snapshot mode as message -> `decision_pending` discussion -> Canvas decision block.
 - `/experiment` writes to the selected validation List or opens a target List selection flow. Implemented for local snapshot mode as message -> validation List item.

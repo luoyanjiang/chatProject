@@ -10922,6 +10922,27 @@ describe('cognitive os backend service', () => {
         payload: '预算委员会反证',
       }),
     );
+    const signalResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-command/channels/channel-sales/commands', {
+        actorId: 'member-sales-owner',
+        commandId: 'signal',
+        payload: '预算审批材料缺口',
+      }),
+    );
+    const decisionResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-command/channels/channel-sales/commands', {
+        actorId: 'member-sales-owner',
+        commandId: 'decision',
+        payload: '采用 ROI champion 口径',
+      }),
+    );
+    const experimentResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-command/channels/channel-sales/commands', {
+        actorId: 'member-sales-owner',
+        commandId: 'experiment',
+        payload: '访谈 10 个 champion 用户',
+      }),
+    );
     const ideaPayload = await readJson<{
       auditEvents: AuditEvent[];
       message: ChannelMessage;
@@ -10933,7 +10954,26 @@ describe('cognitive os backend service', () => {
       outboxItems: WorkflowOutboxItem[];
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(researchResponse);
+    const signalPayload = await readJson<{
+      auditEvents: AuditEvent[];
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(signalResponse);
+    const decisionPayload = await readJson<{
+      auditEvents: AuditEvent[];
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(decisionResponse);
+    const experimentPayload = await readJson<{
+      auditEvents: AuditEvent[];
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(experimentResponse);
     const resourceMessages = await resourceRepository.list('ws-channel-workflow-command', 'channel_messages');
+    const resourceSignals = await resourceRepository.list('ws-channel-workflow-command', 'signals');
+    const resourceDiscussions = await resourceRepository.list('ws-channel-workflow-command', 'channel_discussions');
+    const resourceCanvasBlocks = await resourceRepository.list('ws-channel-workflow-command', 'channel_canvas_blocks');
+    const resourceListItems = await resourceRepository.list('ws-channel-workflow-command', 'channel_list_items');
     const resourceIdeas = await resourceRepository.list('ws-channel-workflow-command', 'ideas');
     const resourceActions = await resourceRepository.list('ws-channel-workflow-command', 'actions');
     const resourceOutboxItems = await resourceRepository.list('ws-channel-workflow-command', 'workflow_outbox_items');
@@ -10941,6 +10981,9 @@ describe('cognitive os backend service', () => {
 
     expect(ideaResponse.status).toBe(200);
     expect(researchResponse.status).toBe(200);
+    expect(signalResponse.status).toBe(200);
+    expect(decisionResponse.status).toBe(200);
+    expect(experimentResponse.status).toBe(200);
     expect(ideaPayload.message).toMatchObject({
       channelId: 'channel-sales',
       content: 'ROI 证据助手',
@@ -10957,9 +11000,35 @@ describe('cognitive os backend service', () => {
       kind: 'agent_run',
       sourceType: 'ActionItem',
     });
+    expect(signalPayload.snapshot.signals.some((signal) => signal.sourceRef.id === signalPayload.message.id)).toBe(true);
+    expect(
+      decisionPayload.snapshot.channelCanvasBlocks.some(
+        (block) =>
+          block.kind === 'decision' &&
+          block.title === '决策：采用 ROI champion 口径' &&
+          block.sourceRefs.includes(`message:${decisionPayload.message.id}`),
+      ),
+    ).toBe(true);
+    expect(
+      experimentPayload.snapshot.channelListItems.some(
+        (item) =>
+          item.title === '访谈 10 个 champion 用户' &&
+          item.sourceRefs.includes(`message:${experimentPayload.message.id}`),
+      ),
+    ).toBe(true);
     expect(resourceMessages.map((message) => message.content)).toEqual(
-      expect.arrayContaining(['ROI 证据助手', '预算委员会反证']),
+      expect.arrayContaining([
+        'ROI 证据助手',
+        '预算委员会反证',
+        '预算审批材料缺口',
+        '采用 ROI champion 口径',
+        '访谈 10 个 champion 用户',
+      ]),
     );
+    expect(resourceSignals.some((signal) => signal.sourceRef.id === signalPayload.message.id)).toBe(true);
+    expect(resourceDiscussions.some((discussion) => discussion.sourceRefs.includes(`message:${decisionPayload.message.id}`))).toBe(true);
+    expect(resourceCanvasBlocks.some((block) => block.sourceRefs.includes(`message:${decisionPayload.message.id}`))).toBe(true);
+    expect(resourceListItems.some((item) => item.sourceRefs.includes(`message:${experimentPayload.message.id}`))).toBe(true);
     expect(resourceIdeas.some((idea) => idea.title === 'ROI 证据助手')).toBe(true);
     expect(
       resourceActions.some(
@@ -10973,6 +11042,9 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toEqual(
       expect.arrayContaining([
         'channel.message_sent',
+        'signal.manual_marked',
+        'channel_canvas.block_created',
+        'channel_list.item_created',
         'idea_candidate.accepted',
         'research_playbook_task.action_queued',
       ]),

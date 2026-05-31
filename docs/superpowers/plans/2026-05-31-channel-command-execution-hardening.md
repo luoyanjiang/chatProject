@@ -47,7 +47,8 @@
 
 - [x] Write failing backend API and service tests for `POST /api/workspaces/:workspaceId/channels/:channelId/commands`.
 - [x] Implement command API client and backend route for `/idea` and `/research` using existing domain helpers.
-- [x] Wire App backend mode to call the unified command endpoint for `/idea` and `/research` before falling back to legacy message send.
+- [x] Extend the unified backend route and App backend mode to cover `/signal`, `/decision`, and `/experiment` as the follow-on continuation.
+- [x] Wire App backend mode to call the unified command endpoint for all registered channel slash commands before falling back to legacy message send.
 - [x] Run targeted backend API, backend service, and App channel tests.
 
 ### Task 4: Docs And Verification

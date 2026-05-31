@@ -1451,4 +1451,101 @@ describe('App channel collaboration suite', () => {
       expect(textboxValues).not.toContain(responseListItem.title);
     });
   });
+
+  it('routes backend slash workflow commands through the unified channel command endpoint', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-slash-backend');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const commandRequests: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-slash-backend/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-slash-backend/channels/channel-sales/commands') &&
+        method === 'POST'
+      ) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        commandRequests.push(body);
+
+        return jsonResponse({
+          auditEvents: [],
+          effects: [],
+          message: {
+            id: `message-backend-command-${commandRequests.length}`,
+            channelId: 'channel-sales',
+            content: body.payload,
+            kind: 'message',
+          },
+          outboxItems: [],
+          snapshot: backendSnapshot,
+        });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+
+    await userEvent.type(messageInput, '/signal 预算审批材料缺口');
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+    await waitFor(() => expect(commandRequests).toHaveLength(1));
+
+    await userEvent.type(messageInput, '/decision 采用 ROI champion 口径');
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+    await waitFor(() => expect(commandRequests).toHaveLength(2));
+
+    await userEvent.type(messageInput, '/experiment 访谈 10 个 champion 用户');
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+    await waitFor(() => expect(commandRequests).toHaveLength(3));
+
+    expect(commandRequests).toEqual([
+      {
+        actorId: 'member-sales-owner',
+        commandId: 'signal',
+        payload: '预算审批材料缺口',
+      },
+      {
+        actorId: 'member-sales-owner',
+        commandId: 'decision',
+        payload: '采用 ROI champion 口径',
+      },
+      {
+        actorId: 'member-sales-owner',
+        commandId: 'experiment',
+        payload: '访谈 10 个 champion 用户',
+      },
+    ]);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) => String(input).endsWith('/channels/channel-sales/messages') && init?.method === 'POST',
+      ),
+    ).toBe(false);
+  });
 });
