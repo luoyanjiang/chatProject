@@ -64,7 +64,7 @@ type WorkflowEffect =
 
 ## 频道 Slash Command Registry
 
-频道 composer 已加入轻量 command registry，用于把 Slack/Notion 风格的输入命令先解析为稳定预览，再逐步接入真实执行路径。
+频道 composer 已加入轻量 command registry，用于把 Slack/Notion 风格的输入命令先解析为稳定预览，再逐步接入真实执行路径。当前 `/signal` 已接入执行：提交后会先生成频道消息，再复用“标记为信号”的领域逻辑创建 `Signal` 和 `signal.manual_marked` 审计事件。
 
 当前 registry 支持：
 
@@ -79,10 +79,10 @@ type WorkflowEffect =
 实现位置：
 
 - 代码：[channelWorkflowCommands.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.ts)
-- 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts)
+- 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts) 和 [App.channelSuite.test.tsx](../apps/cognitive-os/src/App.channelSuite.test.tsx)
 - 计划：[2026-05-30-channel-workflow-commands-implementation.md](./superpowers/plans/2026-05-30-channel-workflow-commands-implementation.md)
 
-当前 slice 只负责 registry、parser 和 composer preview。后续执行 slice 会让 `/signal` 与消息上的“标记为信号”按钮进入同一领域命令，让 L2+ 命令接入现有 approval/outbox/agent runtime 边界。
+当前 slice 已覆盖 registry、parser、composer preview 和本地 `/signal` 执行。后续执行 slice 会继续把 `/idea`、`/decision`、`/experiment` 接入具体产物命令，并让 L2+ 命令进入现有 approval/outbox/agent runtime 边界；后端模式还需要统一 command endpoint 承接 `/signal` 的同构写入。
 
 ## 与 UI 的关系
 

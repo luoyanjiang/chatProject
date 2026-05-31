@@ -13,6 +13,7 @@ import type {
   ChannelMessage,
   ChannelPinnedItem,
   ChannelThread,
+  Signal,
 } from './domain/types';
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -311,6 +312,42 @@ describe('App channel collaboration suite', () => {
     expect(within(commandPreview).getByText('标记为信号')).toBeTruthy();
     expect(within(commandPreview).getByText('预算审批材料缺口')).toBeTruthy();
     expect(screen.getByRole('button', { name: '执行命令' })).toBeTruthy();
+  });
+
+  it('executes /signal slash commands by sending a message and marking it as a signal', async () => {
+    await renderChannelSuiteApp();
+
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '/signal 预算审批材料缺口');
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+
+    const commandMessage = await screen.findByRole('article', { name: '频道消息：预算审批材料缺口' });
+    expect(within(commandMessage).getByRole('button', { name: '已标记信号' }).hasAttribute('disabled')).toBe(true);
+    expect((messageInput as HTMLTextAreaElement).value).toBe('');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: AuditEvent[];
+        channelMessages?: ChannelMessage[];
+        signals?: Signal[];
+      };
+      const slashMessage = saved.channelMessages?.find((message) => message.content === '预算审批材料缺口');
+      expect(slashMessage).toBeDefined();
+      expect(
+        saved.signals?.some(
+          (signal) =>
+            signal.sourceRef.type === 'channel_message' &&
+            signal.sourceRef.id === slashMessage?.id &&
+            signal.tags.includes('manual'),
+        ),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'signal.manual_marked' && event.summary.includes('预算审批材料缺口'),
+        ),
+      ).toBe(true);
+    });
   });
 
   it('creates an experiment list item from a channel message', async () => {

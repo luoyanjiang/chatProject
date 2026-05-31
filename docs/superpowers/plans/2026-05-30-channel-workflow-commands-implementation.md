@@ -10,7 +10,8 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: deterministic parser and preview builder with command label, target, risk level, readiness, and summary.
 - Implemented: channel composer preview panel for registered slash commands.
 - Implemented: composer send button switches to command language when a registered slash command is recognized.
-- Remaining: command execution handlers, button/command unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
+- Implemented: local `/signal` execution sends the channel message and creates the same manual `Signal` / audit outcome as the message action.
+- Remaining: `/idea`, `/decision`, `/experiment`, `/research` execution handlers, backend command endpoint unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
 
 ## Slices
 
@@ -28,11 +29,11 @@ Acceptance:
 
 ### P3.2 Command Execution
 
-Status: planned.
+Status: partially implemented.
 
 Acceptance:
 
-- `/signal` creates the same domain outcome as the message action for marking a signal.
+- `/signal` creates the same domain outcome as the message action for marking a signal. Implemented for local snapshot mode; backend mode still needs the unified channel command endpoint.
 - `/idea` creates a channel Idea candidate and keeps human confirmation.
 - `/decision` creates or updates a focused discussion/decision artifact.
 - `/experiment` writes to the selected validation List or opens a target List selection flow.

@@ -290,7 +290,10 @@ import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './doma
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
 import { buildChannelThread } from './domain/channelThreads';
-import { buildChannelWorkflowCommandPreview } from './domain/channelWorkflowCommands';
+import {
+  buildChannelWorkflowCommandPreview,
+  type ChannelWorkflowCommandPreview,
+} from './domain/channelWorkflowCommands';
 import { createChannelCanvasBlockFromDiscussion, createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
@@ -2229,12 +2232,11 @@ function App() {
     return result.openSmartLink;
   };
 
-  const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
+  const markChannelMessageAsSignal = (message: ChannelMessage, now = new Date().toISOString()) => {
     if (signalLinkedChannelMessageIds.has(message.id)) {
       return;
     }
 
-    const now = new Date().toISOString();
     const actorName = channelWorkspace.admins[0]?.name ?? '频道管理员';
     const signal = createManualSignalFromChannelMessage({
       actor: actorName,
@@ -2261,6 +2263,59 @@ function App() {
       },
       { openPanel: false },
     );
+  };
+
+  const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
+    markChannelMessageAsSignal(message);
+  };
+
+  const handleExecuteChannelWorkflowCommand = (
+    preview: ChannelWorkflowCommandPreview,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => {
+    if (preview.commandId !== 'signal') {
+      return handleChannelMessageSend(preview.payload, replyToMessageId, sharedPost);
+    }
+
+    const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    const aiActor = channelWorkspace.aiParticipants[0];
+    const trimmedContent = preview.payload.trim();
+    if (!trimmedContent || !humanActor) {
+      return undefined;
+    }
+    const replyToMessage = replyToMessageId
+      ? channelMessageRows.find(
+          (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
+        )
+      : undefined;
+
+    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
+      return handleChannelMessageSend(trimmedContent, replyToMessageId, sharedPost);
+    }
+
+    const now = new Date().toISOString();
+    const result = composeChannelMessage({
+      channel: selectedChannel,
+      content: trimmedContent,
+      currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
+      humanActor,
+      aiActor,
+      now,
+      replyToMessage,
+      sharedPost,
+    });
+    setChannelMessageRows((current) => [...current, ...result.messages]);
+    if (result.auditEvent) {
+      addAuditEvent(result.auditEvent);
+    }
+
+    const humanMessage = result.messages.find((message) => message.authorKind === 'human') ?? result.messages[0];
+    if (humanMessage) {
+      markChannelMessageAsSignal(humanMessage, now);
+    }
+
+    return result.openSmartLink;
   };
 
   const handleCreateChannelThread = (message: ChannelMessage) => {
@@ -5374,6 +5429,7 @@ function App() {
             onDeleteListItem={handleDeleteChannelListItem}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
+            onExecuteWorkflowCommand={handleExecuteChannelWorkflowCommand}
             onInviteMember={handleInviteChannelMember}
             onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
             onPinMessage={handlePinChannelMessage}
@@ -6104,6 +6160,7 @@ function ChannelsView({
   onDeleteListItem,
   onCreateThread,
   onDecideInvitation,
+  onExecuteWorkflowCommand,
   onInviteMember,
   onMarkMessageAsSignal,
   onPinMessage,
@@ -6158,6 +6215,11 @@ function ChannelsView({
     memberId: string,
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
+  onExecuteWorkflowCommand: (
+    preview: ChannelWorkflowCommandPreview,
+    replyToMessageId?: string,
+    sharedPost?: ChannelMessage['sharedPost'],
+  ) => ChannelSmartLinkKey | undefined;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onMarkMessageAsSignal: (message: ChannelMessage) => void;
   onPinMessage: (message: ChannelMessage) => void;
@@ -6266,8 +6328,10 @@ function ChannelsView({
       return;
     }
 
-    const outgoingContent = commandPreview?.payload || draftMessage.trim() || sharedPost?.title || '';
-    const smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
+    const outgoingContent = draftMessage.trim() || sharedPost?.title || '';
+    const smartLink = commandPreview
+      ? onExecuteWorkflowCommand(commandPreview, replyToMessage?.id, sharedPost)
+      : onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
     setDraftMessage('');
     setReplyToMessageId(undefined);
     setSharedPostTitle('');
