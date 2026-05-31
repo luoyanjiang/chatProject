@@ -2313,7 +2313,7 @@ function App() {
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
   ) => {
-    if (preview.commandId !== 'signal' && preview.commandId !== 'decision') {
+    if (preview.commandId !== 'signal' && preview.commandId !== 'decision' && preview.commandId !== 'experiment') {
       return handleChannelMessageSend(preview.payload, replyToMessageId, sharedPost);
     }
 
@@ -2333,6 +2333,11 @@ function App() {
 
     if (preview.commandId === 'signal') {
       markChannelMessageAsSignal(commandMessage.humanMessage, commandMessage.now);
+      return commandMessage.openSmartLink;
+    }
+
+    if (preview.commandId === 'experiment') {
+      handleCreateExperimentListItemFromMessage(commandMessage.humanMessage);
       return commandMessage.openSmartLink;
     }
 
@@ -2462,6 +2467,7 @@ function App() {
 
     const targetList =
       channelWorkspace.lists.find((list) => list.id === listId && list.status === 'active') ??
+      channelWorkspace.lists.find((list) => list.kind === 'experiment_tracker' && list.status === 'active') ??
       channelWorkspace.lists.find((list) => list.status === 'active');
     if (!targetList) {
       setActiveChannelTab('lists');

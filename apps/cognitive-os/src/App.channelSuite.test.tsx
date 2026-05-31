@@ -398,6 +398,47 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('executes /experiment slash commands by creating a validation List item', async () => {
+    await renderChannelSuiteApp();
+
+    const experimentTitle = '访谈 10 个 champion 用户';
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, `/experiment ${experimentTitle}`);
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const createdItemInput = within(listsRegion).getByRole('textbox', {
+      name: `编辑名称：${experimentTitle}`,
+    }) as HTMLInputElement;
+    expect(createdItemInput).toBeTruthy();
+    expect(document.activeElement).toBe(createdItemInput);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: AuditEvent[];
+        channelListItems?: ChannelListItem[];
+        channelMessages?: ChannelMessage[];
+      };
+      const slashMessage = saved.channelMessages?.find((message) => message.content === experimentTitle);
+      expect(slashMessage).toBeDefined();
+      expect(
+        saved.channelListItems?.some(
+          (item) =>
+            item.title === experimentTitle &&
+            item.sourceRefs.includes(`message:${slashMessage?.id}`) &&
+            item.sourceRefs.includes('list:list-channel-sales-experiment_tracker'),
+        ),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'channel_list.item_created' &&
+            event.summary.includes('工作表'),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('creates an experiment list item from a channel message', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

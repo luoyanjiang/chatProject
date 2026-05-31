@@ -12,7 +12,8 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: composer send button switches to command language when a registered slash command is recognized.
 - Implemented: local `/signal` execution sends the channel message and creates the same manual `Signal` / audit outcome as the message action.
 - Implemented: local `/decision` execution sends the channel message, creates a `decision_pending` discussion, and writes a decision block into Canvas.
-- Remaining: `/idea`, `/experiment`, `/research` execution handlers, backend command endpoint unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
+- Implemented: local `/experiment` execution sends the channel message and writes the payload into the active validation List.
+- Remaining: `/idea`, `/research` execution handlers, backend command endpoint unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
 
 ## Slices
 
@@ -37,7 +38,7 @@ Acceptance:
 - `/signal` creates the same domain outcome as the message action for marking a signal. Implemented for local snapshot mode; backend mode still needs the unified channel command endpoint.
 - `/idea` creates a channel Idea candidate and keeps human confirmation.
 - `/decision` creates or updates a focused discussion/decision artifact. Implemented for local snapshot mode as message -> `decision_pending` discussion -> Canvas decision block.
-- `/experiment` writes to the selected validation List or opens a target List selection flow.
+- `/experiment` writes to the selected validation List or opens a target List selection flow. Implemented for local snapshot mode as message -> validation List item.
 - Repeated command execution is idempotent by command idempotency key.
 
 ### P3.3 Approval And Outbox Routing
