@@ -79,7 +79,6 @@ import {
   persistActionPromotionResources,
   persistChannelCanvasBlockCreationResources,
   persistChannelCreationResources,
-  persistChannelListItemCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
   persistConnectorJobQueueResources,
@@ -2340,6 +2339,22 @@ function App() {
       return;
     }
 
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      setActiveChannelTab('lists');
+      void cognitiveOsCommandApi
+        .createChannelListItemFromMessage(selectedChannel.id, targetList.id, {
+          actorId: channelActor.id,
+          messageId: message.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          setActiveChannelTab('lists');
+          setPendingChannelListFocusItemId(response.item.id);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const linkedSignalIds = signalRows
       .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
       .map((signal) => signal.id);
@@ -2364,11 +2379,6 @@ function App() {
       if (result.auditEvent) {
         addAuditEvent(result.auditEvent, { openPanel: false });
       }
-      persistBackendResourceMutation((api) => persistChannelListItemCreationResources(api, result), {
-        operation: '创建频道工作表条目',
-        resourceId: result.item.id,
-        resourceTable: 'channel_list_items',
-      });
     }
 
     setPendingChannelListFocusItemId(result.item.id);

@@ -138,6 +138,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/threads', summary: 'Create or replay a channel thread from a root channel message.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/discussions', summary: 'Create a focused channel discussion from selected message, thread, or evidence references.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/pins', summary: 'Pin a channel message, thread, discussion, decision, idea, package, or review artifact.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message', summary: 'Create or replay a channel List item from a channel message into a selected List.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },

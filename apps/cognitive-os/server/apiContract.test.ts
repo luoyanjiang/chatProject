@@ -32,6 +32,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/threads',
         '/api/workspaces/:workspaceId/channels/:channelId/discussions',
         '/api/workspaces/:workspaceId/channels/:channelId/pins',
+        '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message',
         '/api/workspaces/:workspaceId/resources/:tableName/:resourceId',
         '/api/workspaces/:workspaceId/resource-mutations/run-batch',
         '/api/workspaces/:workspaceId/resources/agent_traces',

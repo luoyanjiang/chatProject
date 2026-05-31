@@ -10816,6 +10816,78 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('creates channel list items from messages through a list command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T15:00:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-list-command', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-list-command': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T15:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-list-command/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/from-message',
+        {
+          actorId: 'member-sales-owner',
+          messageId: 'message-sales-1',
+        },
+      ),
+    );
+    const replayResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-list-command/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/from-message',
+        {
+          actorId: 'member-sales-owner',
+          messageId: 'message-sales-1',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string };
+      idempotentReplay?: boolean;
+      item: { channelId: string; id: string; listId: string; sourceRefs: string[] };
+      receipt?: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      item: { id: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceItems = await resourceRepository.list('ws-channel-list-command', 'channel_list_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-list-command', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.item).toMatchObject({
+      channelId: 'channel-sales',
+      listId: 'list-channel-sales-experiment_tracker',
+    });
+    expect(payload.item.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        'list:list-channel-sales-experiment_tracker',
+        'message:message-sales-1',
+      ]),
+    );
+    expect(payload.snapshot.channelListItems.find((item) => item.id === payload.item.id)).toEqual(payload.item);
+    expect(payload.auditEvent?.action).toBe('channel_list.item_created');
+    expect(payload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.item.id).toBe(payload.item.id);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.channelListItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
+    expect(resourceItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_list.item_created');
+  });
+
   it('rejects malformed channel discussion arrays without creating resources', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:10:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

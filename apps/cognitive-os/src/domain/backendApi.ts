@@ -257,6 +257,14 @@ export interface CognitiveOsBackendChannelPinnedItemResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelListItemResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent?: AuditEvent;
+  idempotentReplay?: boolean;
+  item: ChannelListItem;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendDailyCognitiveDiffResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -468,6 +476,14 @@ export interface CognitiveOsBackendCommandApi {
       sourceRef: string;
     },
   ) => Promise<CognitiveOsBackendChannelPinnedItemResponse>;
+  createChannelListItemFromMessage: (
+    channelId: string,
+    listId: string,
+    input: {
+      actorId: string;
+      messageId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelListItemResponse>;
   inviteChannelMember: (
     channelId: string,
     input: {
@@ -900,6 +916,11 @@ const channelPinPath = (baseUrl: string, workspaceId: string, channelId: string)
     channelId,
   )}/pins`;
 
+const channelListItemFromMessagePath = (baseUrl: string, workspaceId: string, channelId: string, listId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/lists/${encodeURIComponent(listId)}/items/from-message`;
+
 const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -1262,6 +1283,19 @@ export function createCognitiveOsBackendCommandApi(
     pinChannelItem: async (channelId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelPinnedItemResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelPinPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelListItemFromMessage: async (channelId, listId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelListItemResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelListItemFromMessagePath(options.baseUrl, workspaceId, channelId, listId), {
           method: 'POST',
           ...writeJson(input),
         }),

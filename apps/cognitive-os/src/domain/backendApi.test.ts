@@ -838,7 +838,7 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
-  it('creates channel threads, discussions, and pinned items through backend command endpoints', async () => {
+  it('creates channel threads, discussions, pinned items, and list items through backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
@@ -879,6 +879,20 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/lists/list-channel-sales-experiment_tracker/items/from-message')) {
+          return jsonResponse({
+            snapshot,
+            item: {
+              id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
+              channelId: 'channel-sales',
+              listId: 'list-channel-sales-experiment_tracker',
+              sourceRefs: ['message:message-sales-1'],
+              title: '最近三个中型客户不是卡在价格',
+            },
+            auditEvent: { id: 'audit-channel-list-item-created', action: 'channel_list.item_created' },
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -911,6 +925,10 @@ describe('cognitive os backend api client', () => {
       label: '预算委员会阻塞证据',
       kind: 'message',
     });
+    const listItem = await commandApi.createChannelListItemFromMessage('channel-sales', 'list-channel-sales-experiment_tracker', {
+      actorId: 'member-sales-owner',
+      messageId: 'message-sales-1',
+    });
 
     expect(thread.thread).toMatchObject({
       id: 'thread-message-sales-1',
@@ -923,6 +941,11 @@ describe('cognitive os backend api client', () => {
     expect(pin.pinnedItem).toMatchObject({
       id: 'pin-channel-sales-message-message-sales-1',
       sourceRef: 'message:message-sales-1',
+    });
+    expect(listItem.item).toMatchObject({
+      id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
+      listId: 'list-channel-sales-experiment_tracker',
+      sourceRefs: ['message:message-sales-1'],
     });
     expect(requests).toEqual([
       {
@@ -953,6 +976,14 @@ describe('cognitive os backend api client', () => {
           sourceRef: 'message:message-sales-1',
           label: '预算委员会阻塞证据',
           kind: 'message',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/from-message',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          messageId: 'message-sales-1',
         },
       },
     ]);

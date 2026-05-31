@@ -9,9 +9,9 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 - Implemented: `ChannelCanvas`, `ChannelCanvasBlock`, `ChannelList`, and `ChannelListItem` snapshot/resource model.
 - Implemented: Opportunity Discovery and Idea Validation template materialization.
 - Implemented: split channel workspace navigation with `Canvas` and `Lists` in the tools area, lifecycle/workflow entries in a separate stage strip, and governance as its own entry.
-- Implemented: message-to-experiment-list action from channel messages, including idempotent source refs, audit event, local state update, and backend resource mutation batch persistence.
+- Implemented: message-to-List action from channel messages, including target List selection, idempotent source refs, audit event, local state update, and backend command persistence.
 - Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
-- Remaining: rich text editing, dedicated Canvas/List command endpoints, and workflow command registry integration.
+- Remaining: rich text editing, dedicated Canvas command endpoints, and workflow command registry integration.
 
 ## Slices
 
@@ -31,11 +31,12 @@ Status: implemented.
 
 Acceptance:
 
-- A channel message can be added to the active experiment tracker.
+- A channel message can be added to a selected channel List.
 - The generated List item uses a stable id and source refs: `message:*`, `channel:*`, `list:*`, plus inherited template/idea refs.
 - Repeated clicks do not create duplicates.
 - Local mode persists the item in the snapshot.
-- Backend mode writes `channel_list_items` and `audit_events` through resource mutation batch.
+- Backend mode writes `channel_list_items` and `audit_events` through `POST /channels/:channelId/lists/:listId/items/from-message`.
+- Backend responses apply the returned snapshot as the authoritative state and keep the user in the Lists editing surface.
 
 ### P2.3 Decision To Canvas
 

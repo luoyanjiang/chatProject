@@ -5,7 +5,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
-import type { AuditEvent, ChannelDiscussion, ChannelMessage, ChannelPinnedItem, ChannelThread } from './domain/types';
+import type {
+  AuditEvent,
+  ChannelDiscussion,
+  ChannelListItem,
+  ChannelMessage,
+  ChannelPinnedItem,
+  ChannelThread,
+} from './domain/types';
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -913,7 +920,7 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('uses backend snapshots as the authoritative state for discussion and pin commands', async () => {
+  it('uses backend snapshots as the authoritative state for discussion, pin, and List item commands', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -959,6 +966,30 @@ describe('App channel collaboration suite', () => {
     const responsePin: ChannelPinnedItem = {
       ...canonicalPin,
       label: '响应对象置顶标签',
+    };
+    const canonicalListItem: ChannelListItem = {
+      id: `list-item-list-channel-sales-experiment_tracker-message-${suiteMessage.id}-canonical`,
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:14:00.000Z',
+      createdBy: 'member-sales-owner',
+      fieldValues: {
+        hypothesis: suiteMessage.content,
+        metric: '后端定义成功指标',
+        owner: 'member-sales-owner',
+        status: 'planned',
+      },
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      listId: 'list-channel-sales-experiment_tracker',
+      order: 1,
+      sourceRefs: [`message:${suiteMessage.id}`, 'channel:channel-sales', 'list:list-channel-sales-experiment_tracker'],
+      status: 'open',
+      title: '后端权威 List 条目',
+      updatedAt: '2026-05-24T08:14:00.000Z',
+    };
+    const responseListItem: ChannelListItem = {
+      ...canonicalListItem,
+      title: '响应对象 List 条目',
     };
     const discussionAuditEvent: AuditEvent = {
       id: 'audit-backend-discussion-canonical',
@@ -1015,6 +1046,31 @@ describe('App channel collaboration suite', () => {
           },
         });
       }
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-channel-suite-backend/channels/channel-sales/lists/list-channel-sales-experiment_tracker/items/from-message',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-backend-list-item-canonical',
+            action: 'channel_list.item_created',
+            actor: '销售负责人',
+            createdAt: '2026-05-24T08:14:00.000Z',
+            summary: '后端创建 List 条目',
+            targetId: canonicalListItem.id,
+            targetType: 'ChannelListItem',
+          },
+          item: responseListItem,
+          snapshot: {
+            ...backendSnapshot,
+            channelDiscussions: [canonicalDiscussion],
+            channelListItems: [canonicalListItem],
+            channelPinnedItems: [canonicalPin],
+          },
+        });
+      }
       if (url.endsWith('/api/health')) {
         return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
       }
@@ -1042,5 +1098,23 @@ describe('App channel collaboration suite', () => {
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(canonicalPin.label)).toBeTruthy();
     expect(within(pinnedRail).queryByText(responsePin.label)).toBeNull();
+
+    const updatedMessageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    await addMessageToChannelList(updatedMessageBubble, '项目任务表');
+
+    const listCommandRequest = fetchMock.mock.calls.find(([input]) => String(input).endsWith('/items/from-message'));
+    expect(listCommandRequest).toBeDefined();
+    expect(JSON.parse(String(listCommandRequest?.[1]?.body))).toEqual({
+      actorId: 'member-sales-owner',
+      messageId: suiteMessage.id,
+    });
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/resource-mutations/run-batch'))).toBe(false);
+    await waitFor(() => {
+      const textboxValues = screen
+        .getAllByRole('textbox')
+        .map((textbox) => (textbox as HTMLInputElement).value);
+      expect(textboxValues).toContain(canonicalListItem.title);
+      expect(textboxValues).not.toContain(responseListItem.title);
+    });
   });
 });
