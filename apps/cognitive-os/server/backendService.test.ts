@@ -31,6 +31,7 @@ import type {
   ActionItem,
   AgentRuntimeResearchArtifact,
   AuditEvent,
+  ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelMember,
   ChannelMessage,
@@ -10886,6 +10887,100 @@ describe('cognitive os backend service', () => {
     expect(replayPayload.snapshot.channelListItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
     expect(resourceItems.filter((item) => item.id === payload.item.id)).toHaveLength(1);
     expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_list.item_created');
+  });
+
+  it('creates channel canvas blocks from discussions through a canvas command endpoint', async () => {
+    const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:20:00.000Z');
+    const discussion: ChannelDiscussion = {
+      id: 'discussion-channel-sales-message-message-sales-1',
+      parentChannelId: 'channel-sales',
+      sourceRefs: ['message:message-sales-1'],
+      title: '预算委员会 ROI 证明',
+      topic: '梳理 champion 向预算委员会转述价值的证据缺口',
+      sensitivity: 'internal',
+      participantIds: ['member-sales-owner'],
+      status: 'decision_pending',
+      outcome: 'signal_cluster',
+      linkedSignalIds: ['signal-sales-budget'],
+      linkedOpportunityIds: ['opportunity-budget-roi'],
+      linkedIdeaIds: ['idea-roi-proof'],
+      createdBy: 'member-sales-owner',
+      createdAt: '2026-05-25T15:10:00.000Z',
+    };
+    const snapshot = {
+      ...baseSnapshot,
+      channelDiscussions: [discussion, ...baseSnapshot.channelDiscussions],
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T15:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-canvas-command', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-canvas-command': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T15:20:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-canvas-command/channels/channel-sales/canvases/canvas-channel-sales-idea_validation/blocks/from-discussion',
+        {
+          actorId: 'member-sales-owner',
+          discussionId: discussion.id,
+        },
+      ),
+    );
+    const replayResponse = await service.handle(
+      jsonRequest(
+        '/api/workspaces/ws-channel-canvas-command/channels/channel-sales/canvases/canvas-channel-sales-idea_validation/blocks/from-discussion',
+        {
+          actorId: 'member-sales-owner',
+          discussionId: discussion.id,
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string };
+      block: ChannelCanvasBlock;
+      idempotentReplay?: boolean;
+      receipt?: { status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const replayPayload = await readJson<{
+      block: ChannelCanvasBlock;
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceBlocks = await resourceRepository.list('ws-channel-canvas-command', 'channel_canvas_blocks');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-canvas-command', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.block).toMatchObject({
+      canvasId: 'canvas-channel-sales-idea_validation',
+      channelId: 'channel-sales',
+      kind: 'decision',
+    });
+    expect(payload.block.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'canvas:canvas-channel-sales-idea_validation',
+        'channel:channel-sales',
+        `discussion:${discussion.id}`,
+        'message:message-sales-1',
+      ]),
+    );
+    expect(payload.snapshot.channelCanvasBlocks.find((block) => block.id === payload.block.id)).toEqual(payload.block);
+    expect(payload.auditEvent?.action).toBe('channel_canvas.block_created');
+    expect(payload.receipt).toMatchObject({ status: 'succeeded' });
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.block.id).toBe(payload.block.id);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.snapshot.channelCanvasBlocks.filter((block) => block.id === payload.block.id)).toHaveLength(1);
+    expect(resourceBlocks.filter((block) => block.id === payload.block.id)).toHaveLength(1);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_canvas.block_created');
   });
 
   it('rejects malformed channel discussion arrays without creating resources', async () => {

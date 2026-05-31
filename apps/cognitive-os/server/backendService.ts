@@ -25,6 +25,7 @@ import type {
   AuditEvent,
   AgentRuntimeResearchArtifact,
   Channel,
+  ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelKnowledgePacket,
   ChannelListItem,
@@ -112,7 +113,12 @@ import { createBackendChannelMessage } from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread } from '../src/domain/channelThreads';
-import { createChannelListItemFromMessage, type ChannelListItemCreationResult } from '../src/domain/channelWorkArtifacts';
+import {
+  createChannelCanvasBlockFromDiscussion,
+  createChannelListItemFromMessage,
+  type ChannelCanvasBlockCreationResult,
+  type ChannelListItemCreationResult,
+} from '../src/domain/channelWorkArtifacts';
 import { createDailyCognitiveDiff } from '../src/domain/dailyCognitiveDiffs';
 import { evaluateGovernanceEnforcement, type GovernanceEnforcementDecision } from '../src/domain/governanceEnforcement';
 import {
@@ -754,6 +760,9 @@ const loadChannelWorkArtifactMutationSnapshot = async (
   const [
     snapshot,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
     channelListItems,
     channelLists,
     channelMembers,
@@ -763,6 +772,9 @@ const loadChannelWorkArtifactMutationSnapshot = async (
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
     repository.list(workspaceId, 'audit_events'),
+    repository.list(workspaceId, 'channel_canvas_blocks'),
+    repository.list(workspaceId, 'channel_canvases'),
+    repository.list(workspaceId, 'channel_discussions'),
     repository.list(workspaceId, 'channel_list_items'),
     repository.list(workspaceId, 'channel_lists'),
     repository.list(workspaceId, 'channel_members'),
@@ -774,6 +786,9 @@ const loadChannelWorkArtifactMutationSnapshot = async (
   return {
     ...snapshot,
     auditEvents,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
     channelListItems,
     channelLists,
     channelMembers,
@@ -1749,6 +1764,63 @@ const persistChannelListItemCreationResources = async ({
         ? [
             createUpsertResourceMutationStep(
               `upsert-channel-list-item-audit-${result.auditEvent.id}`,
+              'audit_events',
+              result.auditEvent,
+              result.auditEvent.id,
+            ),
+          ]
+        : []),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return { receipt };
+};
+
+const persistChannelCanvasBlockCreationResources = async ({
+  idempotencyKey,
+  repository,
+  result,
+  workspaceId,
+}: {
+  idempotencyKey: string;
+  repository: CognitiveOsResourceRepository;
+  result: ChannelCanvasBlockCreationResult;
+  workspaceId: string;
+}) => {
+  const batchId = `resource-batch-channel-canvas-block-${result.block.id}`;
+  const existingReceipt = await findResourceMutationReceiptByIdempotencyKey(repository, workspaceId, idempotencyKey);
+
+  if (existingReceipt) {
+    return {
+      idempotentReplay: true,
+      receipt: await recordResourceMutationReceiptReplay({
+        batchId,
+        now: result.block.updatedAt,
+        repository,
+        receipt: existingReceipt,
+        workspaceId,
+      }),
+    };
+  }
+
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: batchId,
+    idempotencyKey,
+    operation: '创建频道 Canvas 内容块',
+    startedAt: result.block.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-canvas-block-${result.block.id}`,
+        'channel_canvas_blocks',
+        result.block,
+        result.block.id,
+      ),
+      ...(result.auditEvent
+        ? [
+            createUpsertResourceMutationStep(
+              `upsert-channel-canvas-block-audit-${result.auditEvent.id}`,
               'audit_events',
               result.auditEvent,
               result.auditEvent.id,
@@ -7335,6 +7407,139 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel list item creation failed.' }, 400);
+        }
+      }
+
+      const channelCanvasBlockFromDiscussionCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/canvases\/([^/]+)\/blocks\/from-discussion$/,
+      );
+      if (channelCanvasBlockFromDiscussionCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          discussionId?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.discussionId) {
+          return jsonResponse({ error: 'actorId and discussionId are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, canvasId] = [
+          channelCanvasBlockFromDiscussionCreateMatch[1],
+          channelCanvasBlockFromDiscussionCreateMatch[2],
+          channelCanvasBlockFromDiscussionCreateMatch[3],
+        ];
+        const snapshot = await loadChannelWorkArtifactMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const canvas = snapshot.channelCanvases.find(
+          (item) => item.id === canvasId && item.channelId === channelId && item.status === 'active',
+        );
+        const discussion = snapshot.channelDiscussions.find(
+          (item) => item.id === body.discussionId && item.parentChannelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!canvas) {
+          return jsonResponse({ error: `Channel canvas ${canvasId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        if (!discussion) {
+          return jsonResponse({ error: `Discussion ${body.discussionId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-canvas-block:${channelId}:${canvasId}:${body.discussionId}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [
+            `channel:${channelId}`,
+            `channel-member:${body.actorId}`,
+            `canvas:${canvasId}`,
+            `discussion:${body.discussionId}`,
+            ...discussion.sourceRefs,
+          ],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const result = createChannelCanvasBlockFromDiscussion({
+            actorId: actor.id,
+            actorName: actor.name,
+            canvas,
+            discussion,
+            existingBlocks: snapshot.channelCanvasBlocks,
+            now: now(),
+          });
+          const persistence = await persistChannelCanvasBlockCreationResources({
+            idempotencyKey,
+            repository: resourceRepository,
+            result,
+            workspaceId,
+          });
+          const responseBlock = result.block;
+          const nextBlocks = [
+            responseBlock,
+            ...snapshot.channelCanvasBlocks.filter((block) => block.id !== responseBlock.id),
+          ] as ChannelCanvasBlock[];
+          const idempotentReplay = Boolean(persistence.idempotentReplay || !result.created);
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            block: responseBlock,
+            idempotentReplay,
+            receipt: persistence.receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents:
+                idempotentReplay || !result.auditEvent
+                  ? snapshot.auditEvents
+                  : pushAuditEvent(snapshot.auditEvents, result.auditEvent),
+              channelCanvasBlocks: nextBlocks,
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel canvas block creation failed.' }, 400);
         }
       }
 

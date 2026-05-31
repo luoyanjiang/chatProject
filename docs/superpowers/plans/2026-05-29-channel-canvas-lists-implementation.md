@@ -10,8 +10,9 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 - Implemented: Opportunity Discovery and Idea Validation template materialization.
 - Implemented: split channel workspace navigation with `Canvas` and `Lists` in the tools area, lifecycle/workflow entries in a separate stage strip, and governance as its own entry.
 - Implemented: message-to-List action from channel messages, including target List selection, idempotent source refs, audit event, local state update, and backend command persistence.
+- Implemented: discussion-to-Canvas action through a dedicated backend command endpoint, with idempotent source refs, audit event, local state update, and backend snapshot authority.
 - Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
-- Remaining: rich text editing, dedicated Canvas command endpoints, and workflow command registry integration.
+- Remaining: rich text editing and workflow command registry integration.
 
 ## Slices
 
@@ -47,7 +48,8 @@ Acceptance:
 - A discussion/decision can become a `decision` Canvas block.
 - The Canvas block links back to source message/discussion/idea refs.
 - Repeated actions are idempotent.
-- Backend mode persists `channel_canvas_blocks` and audit events through the same resource mutation path.
+- Backend mode writes `channel_canvas_blocks` and `audit_events` through `POST /channels/:channelId/canvases/:canvasId/blocks/from-discussion`.
+- Backend responses apply the returned snapshot as the authoritative state and keep the user in the Canvas editing surface.
 
 ## Verification
 

@@ -265,6 +265,14 @@ export interface CognitiveOsBackendChannelListItemResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelCanvasBlockResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent?: AuditEvent;
+  block: ChannelCanvasBlock;
+  idempotentReplay?: boolean;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendDailyCognitiveDiffResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
@@ -484,6 +492,14 @@ export interface CognitiveOsBackendCommandApi {
       messageId: string;
     },
   ) => Promise<CognitiveOsBackendChannelListItemResponse>;
+  createChannelCanvasBlockFromDiscussion: (
+    channelId: string,
+    canvasId: string,
+    input: {
+      actorId: string;
+      discussionId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelCanvasBlockResponse>;
   inviteChannelMember: (
     channelId: string,
     input: {
@@ -921,6 +937,16 @@ const channelListItemFromMessagePath = (baseUrl: string, workspaceId: string, ch
     channelId,
   )}/lists/${encodeURIComponent(listId)}/items/from-message`;
 
+const channelCanvasBlockFromDiscussionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  canvasId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/canvases/${encodeURIComponent(canvasId)}/blocks/from-discussion`;
+
 const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -1296,6 +1322,21 @@ export function createCognitiveOsBackendCommandApi(
     createChannelListItemFromMessage: async (channelId, listId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelListItemResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelListItemFromMessagePath(options.baseUrl, workspaceId, channelId, listId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelCanvasBlockFromDiscussion: async (channelId, canvasId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelCanvasBlockResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelCanvasBlockFromDiscussionPath(options.baseUrl, workspaceId, channelId, canvasId), {
           method: 'POST',
           ...writeJson(input),
         }),

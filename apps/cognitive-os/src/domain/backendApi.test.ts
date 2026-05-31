@@ -838,7 +838,7 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
-  it('creates channel threads, discussions, pinned items, and list items through backend command endpoints', async () => {
+  it('creates channel threads, discussions, pinned items, list items, and canvas blocks through backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
@@ -893,6 +893,20 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/canvases/canvas-channel-sales-idea_validation/blocks/from-discussion')) {
+          return jsonResponse({
+            snapshot,
+            block: {
+              id: 'canvas-block-canvas-channel-sales-idea_validation-discussion-discussion-channel-sales-thread-thread-message-sales-1',
+              channelId: 'channel-sales',
+              canvasId: 'canvas-channel-sales-idea_validation',
+              sourceRefs: ['discussion:discussion-channel-sales-thread-thread-message-sales-1'],
+              title: '决策：预算委员会 ROI 证明',
+            },
+            auditEvent: { id: 'audit-channel-canvas-block-created', action: 'channel_canvas.block_created' },
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -929,6 +943,14 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       messageId: 'message-sales-1',
     });
+    const canvasBlock = await commandApi.createChannelCanvasBlockFromDiscussion(
+      'channel-sales',
+      'canvas-channel-sales-idea_validation',
+      {
+        actorId: 'member-sales-owner',
+        discussionId: 'discussion-channel-sales-thread-thread-message-sales-1',
+      },
+    );
 
     expect(thread.thread).toMatchObject({
       id: 'thread-message-sales-1',
@@ -946,6 +968,11 @@ describe('cognitive os backend api client', () => {
       id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
       listId: 'list-channel-sales-experiment_tracker',
       sourceRefs: ['message:message-sales-1'],
+    });
+    expect(canvasBlock.block).toMatchObject({
+      id: 'canvas-block-canvas-channel-sales-idea_validation-discussion-discussion-channel-sales-thread-thread-message-sales-1',
+      canvasId: 'canvas-channel-sales-idea_validation',
+      sourceRefs: ['discussion:discussion-channel-sales-thread-thread-message-sales-1'],
     });
     expect(requests).toEqual([
       {
@@ -984,6 +1011,14 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
           messageId: 'message-sales-1',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/canvases/canvas-channel-sales-idea_validation/blocks/from-discussion',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          discussionId: 'discussion-channel-sales-thread-thread-message-sales-1',
         },
       },
     ]);

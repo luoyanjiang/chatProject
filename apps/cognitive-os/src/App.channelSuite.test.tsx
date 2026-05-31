@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import type {
   AuditEvent,
+  ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelListItem,
   ChannelMessage,
@@ -920,7 +921,7 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('uses backend snapshots as the authoritative state for discussion, pin, and List item commands', async () => {
+  it('uses backend snapshots as the authoritative state for discussion, pin, List item, and Canvas block commands', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -990,6 +991,31 @@ describe('App channel collaboration suite', () => {
     const responseListItem: ChannelListItem = {
       ...canonicalListItem,
       title: '响应对象 List 条目',
+    };
+    const canonicalCanvasBlock: ChannelCanvasBlock = {
+      id: `canvas-block-canvas-channel-sales-idea_validation-discussion-${canonicalDiscussion.id}-canonical`,
+      body: '后端权威 Canvas 正文',
+      canvasId: 'canvas-channel-sales-idea_validation',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:15:00.000Z',
+      createdBy: 'member-sales-owner',
+      kind: 'decision',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      order: 3,
+      sourceRefs: [
+        `discussion:${canonicalDiscussion.id}`,
+        `message:${suiteMessage.id}`,
+        'channel:channel-sales',
+        'canvas:canvas-channel-sales-idea_validation',
+      ],
+      title: '后端权威 Canvas 决策',
+      updatedAt: '2026-05-24T08:15:00.000Z',
+    };
+    const responseCanvasBlock: ChannelCanvasBlock = {
+      ...canonicalCanvasBlock,
+      body: '响应对象 Canvas 正文',
+      title: '响应对象 Canvas 决策',
     };
     const discussionAuditEvent: AuditEvent = {
       id: 'audit-backend-discussion-canonical',
@@ -1065,8 +1091,34 @@ describe('App channel collaboration suite', () => {
           item: responseListItem,
           snapshot: {
             ...backendSnapshot,
+            channelCanvasBlocks: [canonicalCanvasBlock],
             channelDiscussions: [canonicalDiscussion],
             channelListItems: [canonicalListItem],
+            channelPinnedItems: [canonicalPin],
+          },
+        });
+      }
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-channel-suite-backend/channels/channel-sales/canvases/canvas-channel-sales-idea_validation/blocks/from-discussion',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-backend-canvas-block-canonical',
+            action: 'channel_canvas.block_created',
+            actor: '销售负责人',
+            createdAt: '2026-05-24T08:15:00.000Z',
+            summary: '后端创建 Canvas 块',
+            targetId: canonicalCanvasBlock.id,
+            targetType: 'ChannelCanvasBlock',
+          },
+          block: responseCanvasBlock,
+          snapshot: {
+            ...backendSnapshot,
+            channelCanvasBlocks: [canonicalCanvasBlock],
+            channelDiscussions: [canonicalDiscussion],
             channelPinnedItems: [canonicalPin],
           },
         });
@@ -1098,6 +1150,30 @@ describe('App channel collaboration suite', () => {
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(canonicalPin.label)).toBeTruthy();
     expect(within(pinnedRail).queryByText(responsePin.label)).toBeNull();
+
+    const discussionRegion = await screen.findByRole('region', { name: '频道讨论' });
+    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入 Canvas' }));
+
+    const canvasCommandRequest = await waitFor(() => {
+      const request = fetchMock.mock.calls.find(([input]) => String(input).endsWith('/blocks/from-discussion'));
+      expect(request).toBeDefined();
+      return request;
+    });
+    expect(JSON.parse(String(canvasCommandRequest?.[1]?.body))).toEqual({
+      actorId: 'member-sales-owner',
+      discussionId: canonicalDiscussion.id,
+    });
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasBlockInput = within(canvasRegion).getByRole('textbox', {
+      name: `编辑块：${canonicalCanvasBlock.title}`,
+    }) as HTMLTextAreaElement;
+    expect(canvasBlockInput.value).toBe(canonicalCanvasBlock.body);
+    expect(
+      within(canvasRegion).queryByRole('textbox', {
+        name: `编辑块：${responseCanvasBlock.title}`,
+      }),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
 
     const updatedMessageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
     await addMessageToChannelList(updatedMessageBubble, '项目任务表');

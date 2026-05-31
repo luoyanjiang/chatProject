@@ -77,7 +77,6 @@ import {
 } from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
-  persistChannelCanvasBlockCreationResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
   persistConnectorConfigResource,
@@ -2430,6 +2429,21 @@ function App() {
       return;
     }
 
+    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
+      setActiveChannelTab('canvas');
+      void cognitiveOsCommandApi
+        .createChannelCanvasBlockFromDiscussion(selectedChannel.id, canvas.id, {
+          actorId: channelActor.id,
+          discussionId: discussion.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+          setActiveChannelTab('canvas');
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     const result = createChannelCanvasBlockFromDiscussion({
       actorId: channelActor.id,
       actorName: channelActor.name,
@@ -2446,11 +2460,6 @@ function App() {
       if (result.auditEvent) {
         addAuditEvent(result.auditEvent, { openPanel: false });
       }
-      persistBackendResourceMutation((api) => persistChannelCanvasBlockCreationResources(api, result), {
-        operation: '创建频道 Canvas 内容块',
-        resourceId: result.block.id,
-        resourceTable: 'channel_canvas_blocks',
-      });
     }
 
     setActiveChannelTab('canvas');

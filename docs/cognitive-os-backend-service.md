@@ -160,6 +160,7 @@ POST /api/workspaces/:workspaceId/channels/:channelId/threads
 POST /api/workspaces/:workspaceId/channels/:channelId/discussions
 POST /api/workspaces/:workspaceId/channels/:channelId/pins
 POST /api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message
+POST /api/workspaces/:workspaceId/channels/:channelId/canvases/:canvasId/blocks/from-discussion
 GET  /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
 POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs
 GET  /api/workspaces/:workspaceId/resources/external_scanner_jobs
@@ -187,7 +188,7 @@ POST /api/connector-jobs/:jobId/run
 
 频道消息写入支持 `{ actorId, content, kind?, replyToMessageId?, sharedPost? }`。引用回复只能指向同频道内已有消息；后端会把被引用作者和内容预览固化到新消息中，便于审计、知识抽取和复盘回放。`sharedPost` 用于分享帖子或链接，包含标题、URL 和可选来源标签，并以 `kind=shared_post` 追加到频道消息流。
 
-频道协作和工作产物也有专用命令入口：线程、讨论、置顶项和 `lists/:listId/items/from-message` 都按频道权限授权，写入 normalized resources，并返回包含权威 snapshot、领域对象、审计事件和 mutation receipt 的响应。List item 命令 body 为 `{ actorId, messageId }`，用于把某条频道消息幂等沉淀到用户选中的 List。
+频道协作和工作产物也有专用命令入口：线程、讨论、置顶项、`lists/:listId/items/from-message` 和 `canvases/:canvasId/blocks/from-discussion` 都按频道权限授权，写入 normalized resources，并返回包含权威 snapshot、领域对象、审计事件和 mutation receipt 的响应。List item 命令 body 为 `{ actorId, messageId }`，用于把某条频道消息幂等沉淀到用户选中的 List；Canvas block 命令 body 为 `{ actorId, discussionId }`，用于把某个频道讨论幂等沉淀为选定 Canvas 的 decision block。
 
 命令接口会复用前端同一套领域命令，写回 snapshot，并返回：
 
