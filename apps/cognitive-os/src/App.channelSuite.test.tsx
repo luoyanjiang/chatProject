@@ -243,6 +243,30 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('formats selected Canvas blocks with the inline editing toolbar', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' }) as HTMLTextAreaElement;
+    await userEvent.click(assumptionBlock);
+
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '预算委员会材料');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '加粗：验证假设' }));
+    expect(assumptionBlock.value).toBe('**预算委员会材料**');
+
+    fireEvent.change(assumptionBlock, { target: { value: '访谈 A\n访谈 B' } });
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '项目符号：验证假设' }));
+    expect(assumptionBlock.value).toBe('- 访谈 A\n- 访谈 B');
+
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '跟进预算委员会访谈');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '待办事项：验证假设' }));
+    expect(assumptionBlock.value).toBe('- [ ] 跟进预算委员会访谈');
+  });
+
   it('renders Canvas and Lists as tools apart from lifecycle stages', async () => {
     await renderChannelSuiteApp();
 

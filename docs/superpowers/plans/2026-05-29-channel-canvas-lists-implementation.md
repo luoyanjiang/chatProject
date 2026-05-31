@@ -11,8 +11,9 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 - Implemented: split channel workspace navigation with `Canvas` and `Lists` in the tools area, lifecycle/workflow entries in a separate stage strip, and governance as its own entry.
 - Implemented: message-to-List action from channel messages, including target List selection, idempotent source refs, audit event, local state update, and backend command persistence.
 - Implemented: discussion-to-Canvas action through a dedicated backend command endpoint, with idempotent source refs, audit event, local state update, and backend snapshot authority.
+- Implemented: lightweight Canvas block formatting toolbar for bold, italic, bullet list, and todo list Markdown shortcuts.
 - Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
-- Remaining: rich text editing and workflow command registry integration.
+- Remaining: collaborative rich text persistence and workflow command registry integration.
 
 ## Slices
 
@@ -50,6 +51,16 @@ Acceptance:
 - Repeated actions are idempotent.
 - Backend mode writes `channel_canvas_blocks` and `audit_events` through `POST /channels/:channelId/canvases/:canvasId/blocks/from-discussion`.
 - Backend responses apply the returned snapshot as the authoritative state and keep the user in the Canvas editing surface.
+
+### P2.4 Canvas Editing Polish
+
+Status: implemented for lightweight local formatting; collaborative rich text persistence remains future work.
+
+Acceptance:
+
+- Selecting a Canvas block exposes compact formatting controls.
+- Bold, italic, bullet list, and todo list controls update the block body with Markdown-compatible shortcuts.
+- The toolbar stays scoped to the selected block and preserves the inline document editing surface.
 
 ## Verification
 

@@ -14,6 +14,7 @@ import {
   Archive,
   ArrowUpDown,
   ArrowRight,
+  Bold,
   Bot,
   BrainCircuit,
   CheckCircle2,
@@ -25,7 +26,9 @@ import {
   FileText,
   Gauge,
   GitBranch,
+  Italic,
   Lightbulb,
+  List,
   ListChecks,
   MessageSquareText,
   MoreVertical,
@@ -7147,6 +7150,8 @@ type ChannelCanvasSlashCommandOption = {
   defaultTitle?: string;
 };
 
+type ChannelCanvasFormatAction = 'bold' | 'italic' | 'bullet' | 'todo';
+
 const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
   { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },
@@ -7156,6 +7161,54 @@ const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '待办事项', hint: '勾选式行动项', defaultBody: '- [ ] ', defaultTitle: '待办事项' },
   { kind: 'note', label: '引用', hint: '强调原话或结论', defaultBody: '> ', defaultTitle: '引用' },
 ];
+
+const formatInlineCanvasBlockBody = (body: string, marker: '**' | '_', placeholder: string) => {
+  const normalizedBody = body.trim().length > 0 ? body : placeholder;
+  const trimmedBody = normalizedBody.trim();
+
+  if (trimmedBody.startsWith(marker) && trimmedBody.endsWith(marker) && trimmedBody.length > marker.length * 2) {
+    return trimmedBody.slice(marker.length, -marker.length);
+  }
+
+  return `${marker}${normalizedBody}${marker}`;
+};
+
+const prefixCanvasBlockLines = (body: string, prefix: '- ' | '- [ ] ', placeholder: string) => {
+  const normalizedBody = body.trim().length > 0 ? body : placeholder;
+
+  return normalizedBody
+    .split('\n')
+    .map((line) => {
+      const trimmedLine = line.trimStart();
+
+      if (prefix === '- ' && (trimmedLine.startsWith('- ') || trimmedLine.startsWith('- [ ] '))) {
+        return line;
+      }
+
+      if (prefix === '- [ ] ' && trimmedLine.startsWith('- [ ] ')) {
+        return line;
+      }
+
+      return `${prefix}${line}`;
+    })
+    .join('\n');
+};
+
+const formatChannelCanvasBlockBody = (body: string, action: ChannelCanvasFormatAction) => {
+  if (action === 'bold') {
+    return formatInlineCanvasBlockBody(body, '**', '加粗文本');
+  }
+
+  if (action === 'italic') {
+    return formatInlineCanvasBlockBody(body, '_', '斜体文本');
+  }
+
+  if (action === 'bullet') {
+    return prefixCanvasBlockLines(body, '- ', '列表项');
+  }
+
+  return prefixCanvasBlockLines(body, '- [ ] ', '待办事项');
+};
 
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
   custom: '自定义表',
@@ -7312,6 +7365,13 @@ function ChannelCanvasSurface({
     }
   };
 
+  const handleFormatBlock = (block: ChannelCanvasBlock, action: ChannelCanvasFormatAction) => {
+    onUpdateBlock(block.id, {
+      body: formatChannelCanvasBlockBody(block.body, action),
+    });
+    setSelectedBlockId(block.id);
+  };
+
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道 Canvas">
       {workspace.canvases.length === 0 ? (
@@ -7380,6 +7440,7 @@ function ChannelCanvasSurface({
                     <section
                       className={`slack-canvas-block-shell${block.id === selectedBlockId ? ' selected' : ''}`}
                       key={block.id}
+                      onPointerDown={() => setSelectedBlockId(block.id)}
                     >
                       <div className="slack-canvas-block-content">
                         <label className="slack-canvas-block-title-field">
@@ -7387,17 +7448,59 @@ function ChannelCanvasSurface({
                           <input
                             aria-label={`块标题：${blockTitle}`}
                             onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                            onFocus={() => setSelectedBlockId(block.id)}
                             value={block.title}
                           />
                         </label>
                         <textarea
                           aria-label={`编辑块：${blockTitle}`}
                           className="slack-canvas-block-body"
+                          onClick={() => setSelectedBlockId(block.id)}
                           onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
                           onFocus={() => setSelectedBlockId(block.id)}
                           rows={4}
                           value={block.body}
                         />
+                        {block.id === selectedBlockId && (
+                          <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
+                            <button
+                              aria-label={`加粗：${blockTitle}`}
+                              onClick={() => handleFormatBlock(block, 'bold')}
+                              onMouseDown={(event) => event.preventDefault()}
+                              title="加粗"
+                              type="button"
+                            >
+                              <Bold size={14} aria-hidden="true" />
+                            </button>
+                            <button
+                              aria-label={`斜体：${blockTitle}`}
+                              onClick={() => handleFormatBlock(block, 'italic')}
+                              onMouseDown={(event) => event.preventDefault()}
+                              title="斜体"
+                              type="button"
+                            >
+                              <Italic size={14} aria-hidden="true" />
+                            </button>
+                            <button
+                              aria-label={`项目符号：${blockTitle}`}
+                              onClick={() => handleFormatBlock(block, 'bullet')}
+                              onMouseDown={(event) => event.preventDefault()}
+                              title="项目符号"
+                              type="button"
+                            >
+                              <List size={14} aria-hidden="true" />
+                            </button>
+                            <button
+                              aria-label={`待办事项：${blockTitle}`}
+                              onClick={() => handleFormatBlock(block, 'todo')}
+                              onMouseDown={(event) => event.preventDefault()}
+                              title="待办事项"
+                              type="button"
+                            >
+                              <ListChecks size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
                         {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
                           <div className="artifact-ref-row">
                             {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
