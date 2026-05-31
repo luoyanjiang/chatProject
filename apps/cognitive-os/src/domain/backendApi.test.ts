@@ -838,7 +838,7 @@ describe('cognitive os backend api client', () => {
     ]);
   });
 
-  it('creates channel threads, discussions, pinned items, list items, and canvas blocks through backend command endpoints', async () => {
+  it('creates channel threads, discussions, pinned items, list items, canvas blocks, and workflow commands through backend command endpoints', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
     const requests: Array<{ url: string; method: string; body?: unknown }> = [];
     const commandApi = createCognitiveOsBackendCommandApi({
@@ -907,6 +907,20 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/channels/channel-sales/commands')) {
+          return jsonResponse({
+            snapshot,
+            auditEvents: [{ id: 'audit-channel-workflow-command', action: 'research_playbook_task.action_queued' }],
+            effects: [],
+            message: {
+              id: 'message-channel-sales-member-sales-owner-command',
+              channelId: 'channel-sales',
+              content: '预算委员会反证',
+            },
+            outboxItems: [],
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -951,6 +965,13 @@ describe('cognitive os backend api client', () => {
         discussionId: 'discussion-channel-sales-thread-thread-message-sales-1',
       },
     );
+    const workflowCommand = await commandApi.executeChannelWorkflowCommand('channel-sales', {
+      actorId: 'member-sales-owner',
+      commandId: 'research',
+      ideaId: 'idea-roi',
+      payload: '预算委员会反证',
+      replyToMessageId: 'message-sales-1',
+    });
 
     expect(thread.thread).toMatchObject({
       id: 'thread-message-sales-1',
@@ -973,6 +994,10 @@ describe('cognitive os backend api client', () => {
       id: 'canvas-block-canvas-channel-sales-idea_validation-discussion-discussion-channel-sales-thread-thread-message-sales-1',
       canvasId: 'canvas-channel-sales-idea_validation',
       sourceRefs: ['discussion:discussion-channel-sales-thread-thread-message-sales-1'],
+    });
+    expect(workflowCommand.message).toMatchObject({
+      channelId: 'channel-sales',
+      content: '预算委员会反证',
     });
     expect(requests).toEqual([
       {
@@ -1019,6 +1044,17 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
           discussionId: 'discussion-channel-sales-thread-thread-message-sales-1',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/commands',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          commandId: 'research',
+          ideaId: 'idea-roi',
+          payload: '预算委员会反证',
+          replyToMessageId: 'message-sales-1',
         },
       },
     ]);

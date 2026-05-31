@@ -7,12 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 import type {
   AuditEvent,
+  ActionItem,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelIdeaCandidate,
   ChannelListItem,
   ChannelMessage,
   ChannelPinnedItem,
   ChannelThread,
+  IdeaRecord,
+  KnowledgeCandidate,
   Signal,
 } from './domain/types';
 
@@ -434,6 +438,97 @@ describe('App channel collaboration suite', () => {
           (event) =>
             event.action === 'channel_list.item_created' &&
             event.summary.includes('工作表'),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('executes /idea slash commands by confirming a channel Idea candidate', async () => {
+    await renderChannelSuiteApp();
+
+    const ideaTitle = 'ROI 证据助手';
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, `/idea ${ideaTitle}`);
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        auditEvents?: AuditEvent[];
+        channelIdeaCandidateStatuses?: Record<string, ChannelIdeaCandidate['reviewStatus']>;
+        channelMessages?: ChannelMessage[];
+        ideas?: IdeaRecord[];
+        knowledgeCandidates?: KnowledgeCandidate[];
+      };
+      const slashMessage = saved.channelMessages?.find((message) => message.content === ideaTitle);
+      const ideaId = 'idea-channel-sales-command-roi-证据助手';
+
+      expect(slashMessage).toBeDefined();
+      expect(
+        saved.ideas?.some(
+          (idea) =>
+            idea.id === ideaId &&
+            idea.title === ideaTitle &&
+            idea.sourceChannelId === 'channel-sales' &&
+            idea.knowledgeLinks.includes(`channel-message:${slashMessage?.id}`),
+        ),
+      ).toBe(true);
+      expect(
+        Object.entries(saved.channelIdeaCandidateStatuses ?? {}).some(
+          ([candidateId, status]) =>
+            candidateId.startsWith('cic-channel-sales-command-') && status === 'accepted_for_research',
+        ),
+      ).toBe(true);
+      expect(saved.knowledgeCandidates?.some((candidate) => candidate.id === `kc-${ideaId}`)).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) => event.action === 'idea_candidate.accepted' && event.summary.includes(ideaTitle),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('executes /research slash commands by queueing a Playbook action and agent outbox item', async () => {
+    await renderChannelSuiteApp();
+
+    const researchQuery = '预算委员会反证';
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, `/research ${researchQuery}`);
+    await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: ActionItem[];
+        auditEvents?: AuditEvent[];
+        channelMessages?: ChannelMessage[];
+        workflowOutboxItems?: Array<{
+          kind?: string;
+          payload?: Record<string, unknown>;
+        }>;
+      };
+      const slashMessage = saved.channelMessages?.find((message) => message.content === researchQuery);
+      const queuedAction = saved.actions?.find(
+        (action) =>
+          action.origin?.type === 'ResearchPlaybookTask' &&
+          action.title.includes(researchQuery) &&
+          action.origin.sourceRefs.includes(`channel-message:${slashMessage?.id}`),
+      );
+
+      expect(slashMessage).toBeDefined();
+      expect(queuedAction).toBeDefined();
+      expect(queuedAction?.origin?.sourceRefs).toContain('channel-command:/research');
+      expect(queuedAction?.riskLevel).toBe('L2');
+      expect(
+        saved.workflowOutboxItems?.some(
+          (item) =>
+            item.kind === 'agent_run' &&
+            item.payload?.researchTaskId === queuedAction?.origin?.researchTaskId,
+        ),
+      ).toBe(true);
+      expect(
+        saved.auditEvents?.some(
+          (event) =>
+            event.action === 'research_playbook_task.action_queued' &&
+            event.summary.includes(researchQuery),
         ),
       ).toBe(true);
     });

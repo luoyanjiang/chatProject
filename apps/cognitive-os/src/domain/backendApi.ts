@@ -10,6 +10,7 @@ import type { WorkflowEffect } from './workflowCommands';
 import type { ResearchPlaybookTask } from './researchPlaybooks';
 import type { ExperimentCard } from './validationLab';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type { ChannelWorkflowCommandId } from './channelWorkflowCommands';
 import type { AdminApprovalToken } from './identityAccess';
 import type { BackendResourceMutationBatchReceipt } from './backendResourceMutations';
 import type { EnterpriseRoleBinding } from './enterpriseAccess';
@@ -231,6 +232,25 @@ export interface CognitiveOsBackendChannelMessageResponse {
   auditEvent: AuditEvent;
   message: ChannelMessage;
   receipt?: BackendResourceMutationBatchReceipt;
+}
+
+export interface CognitiveOsBackendChannelWorkflowCommandRequest {
+  actorId: string;
+  commandId: ChannelWorkflowCommandId;
+  ideaId?: string;
+  payload: string;
+  replyToMessageId?: string;
+  sharedPost?: ChannelMessage['sharedPost'];
+}
+
+export interface CognitiveOsBackendChannelWorkflowCommandResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvents: AuditEvent[];
+  effects: WorkflowEffect[];
+  idempotentReplay?: boolean;
+  message: ChannelMessage;
+  outboxItems: WorkflowOutboxItem[];
+  receipts?: BackendResourceMutationBatchReceipt[];
 }
 
 export interface CognitiveOsBackendChannelThreadResponse {
@@ -457,6 +477,10 @@ export interface CognitiveOsBackendCommandApi {
     ideaId?: string;
     kind: 'discussion_intervention' | 'daily_summary' | 'idea_research';
   }) => Promise<CognitiveOsBackendAgentRuntimeRunResponse>;
+  executeChannelWorkflowCommand: (
+    channelId: string,
+    input: CognitiveOsBackendChannelWorkflowCommandRequest,
+  ) => Promise<CognitiveOsBackendChannelWorkflowCommandResponse>;
   createChannelThread: (
     channelId: string,
     input: {
@@ -917,6 +941,11 @@ const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: str
     channelId,
   )}/messages`;
 
+const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/commands`;
+
 const channelThreadPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
@@ -1272,6 +1301,21 @@ export function createCognitiveOsBackendCommandApi(
         await fetchFn(agentRuntimeRunPath(options.baseUrl, workspaceId), {
           method: 'POST',
           ...writeJson(task),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    executeChannelWorkflowCommand: async (channelId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowCommandResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowCommandPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
         }),
       );
 

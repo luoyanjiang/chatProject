@@ -10889,6 +10889,96 @@ describe('cognitive os backend service', () => {
     expect(resourceAuditEvents.map((event) => event.action)).toContain('channel_list.item_created');
   });
 
+  it('executes channel workflow slash commands through a unified backend command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-31T09:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-31T09:00:00.000Z',
+    });
+    let tick = 0;
+    const serviceNow = () => `2026-05-31T09:00:${String(tick++).padStart(2, '0')}.000Z`;
+    await resourceRepository.seedWorkspace('ws-channel-workflow-command', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-workflow-command': snapshot,
+        },
+      }),
+      now: serviceNow,
+    });
+
+    const ideaResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-command/channels/channel-sales/commands', {
+        actorId: 'member-sales-owner',
+        commandId: 'idea',
+        payload: 'ROI 证据助手',
+      }),
+    );
+    const researchResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-command/channels/channel-sales/commands', {
+        actorId: 'member-sales-owner',
+        commandId: 'research',
+        ideaId: 'idea-roi',
+        payload: '预算委员会反证',
+      }),
+    );
+    const ideaPayload = await readJson<{
+      auditEvents: AuditEvent[];
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(ideaResponse);
+    const researchPayload = await readJson<{
+      auditEvents: AuditEvent[];
+      message: ChannelMessage;
+      outboxItems: WorkflowOutboxItem[];
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(researchResponse);
+    const resourceMessages = await resourceRepository.list('ws-channel-workflow-command', 'channel_messages');
+    const resourceIdeas = await resourceRepository.list('ws-channel-workflow-command', 'ideas');
+    const resourceActions = await resourceRepository.list('ws-channel-workflow-command', 'actions');
+    const resourceOutboxItems = await resourceRepository.list('ws-channel-workflow-command', 'workflow_outbox_items');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-workflow-command', 'audit_events');
+
+    expect(ideaResponse.status).toBe(200);
+    expect(researchResponse.status).toBe(200);
+    expect(ideaPayload.message).toMatchObject({
+      channelId: 'channel-sales',
+      content: 'ROI 证据助手',
+    });
+    expect(ideaPayload.snapshot.ideas.find((idea) => idea.title === 'ROI 证据助手')).toMatchObject({
+      sourceChannelId: 'channel-sales',
+      status: 'Researching',
+    });
+    expect(researchPayload.message).toMatchObject({
+      channelId: 'channel-sales',
+      content: '预算委员会反证',
+    });
+    expect(researchPayload.outboxItems[0]).toMatchObject({
+      kind: 'agent_run',
+      sourceType: 'ActionItem',
+    });
+    expect(resourceMessages.map((message) => message.content)).toEqual(
+      expect.arrayContaining(['ROI 证据助手', '预算委员会反证']),
+    );
+    expect(resourceIdeas.some((idea) => idea.title === 'ROI 证据助手')).toBe(true);
+    expect(
+      resourceActions.some(
+        (action) =>
+          action.origin?.type === 'ResearchPlaybookTask' &&
+          action.origin.sourceRefs.includes('channel-command:/research') &&
+          action.origin.sourceRefs.some((ref) => ref.startsWith('channel-message:')),
+      ),
+    ).toBe(true);
+    expect(resourceOutboxItems.some((item) => item.kind === 'agent_run')).toBe(true);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining([
+        'channel.message_sent',
+        'idea_candidate.accepted',
+        'research_playbook_task.action_queued',
+      ]),
+    );
+  });
+
   it('creates channel canvas blocks from discussions through a canvas command endpoint', async () => {
     const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:20:00.000Z');
     const discussion: ChannelDiscussion = {

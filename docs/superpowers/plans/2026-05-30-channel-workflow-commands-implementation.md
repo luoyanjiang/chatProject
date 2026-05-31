@@ -13,7 +13,10 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: local `/signal` execution sends the channel message and creates the same manual `Signal` / audit outcome as the message action.
 - Implemented: local `/decision` execution sends the channel message, creates a `decision_pending` discussion, and writes a decision block into Canvas.
 - Implemented: local `/experiment` execution sends the channel message and writes the payload into the active validation List.
-- Remaining: `/idea`, `/research` execution handlers, backend command endpoint unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
+- Implemented: local `/idea` execution sends the channel message, confirms the generated Idea candidate into `Researching`, and writes the candidate knowledge item.
+- Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item.
+- Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/idea` and `/research`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
+- Remaining: `/signal`, `/decision`, and `/experiment` migration to the unified backend command endpoint, plus broader risk-to-approval routing polish.
 
 ## Slices
 

@@ -82,7 +82,7 @@ type WorkflowEffect =
 - 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts) 和 [App.channelSuite.test.tsx](../apps/cognitive-os/src/App.channelSuite.test.tsx)
 - 计划：[2026-05-30-channel-workflow-commands-implementation.md](./superpowers/plans/2026-05-30-channel-workflow-commands-implementation.md)
 
-当前 slice 已覆盖 registry、parser、composer preview，以及本地 `/signal`、`/decision` 和 `/experiment` 执行。后续执行 slice 会继续把 `/idea` 接入候选确认流，并让 L2+ 命令进入现有 approval/outbox/agent runtime 边界；后端模式还需要统一 command endpoint 承接这些组合写入。
+当前 slice 已覆盖 registry、parser、composer preview，本地 `/signal`、`/decision`、`/experiment` 执行，以及 `/idea`、`/research` 的领域执行器。`/idea` 会把频道命令消息转成 accepted-for-research Idea 和候选知识条目；`/research` 会把频道命令消息转成 `ResearchPlaybookTask` 行动与 `agent_run` outbox。后端模式已新增 `POST /api/workspaces/:workspaceId/channels/:channelId/commands`，先承接 `/idea`、`/research` 的组合写入，保证源消息、衍生 workflow 资源和审计在同一命令边界内落库。
 
 ## 与 UI 的关系
 
