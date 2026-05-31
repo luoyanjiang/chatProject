@@ -1,0 +1,67 @@
+# Channel Workflow Commands Implementation Plan
+
+## Goal
+
+Unify channel buttons and slash commands behind a small internal command registry. The registry should make `/signal`, `/idea`, `/research`, `/decision`, and `/experiment` deterministic enough for preview, audit, permission checks, approval routing, and outbox execution.
+
+## Current Status
+
+- Implemented: domain-level channel workflow command registry for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`.
+- Implemented: deterministic parser and preview builder with command label, target, risk level, readiness, and summary.
+- Implemented: channel composer preview panel for registered slash commands.
+- Implemented: composer send button switches to command language when a registered slash command is recognized.
+- Remaining: command execution handlers, button/command unification, risk-to-approval routing, and Agent Runtime / Workflow Outbox integration.
+
+## Slices
+
+### P3.1 Registry And Preview
+
+Status: implemented.
+
+Acceptance:
+
+- The registry exposes only supported channel slash commands.
+- Unknown slash commands are ignored rather than guessed.
+- Registered commands produce deterministic previews.
+- Empty command payloads show waiting summaries and cannot be submitted.
+- Composer preview shows slash command, action label, payload, target, and risk level.
+
+### P3.2 Command Execution
+
+Status: planned.
+
+Acceptance:
+
+- `/signal` creates the same domain outcome as the message action for marking a signal.
+- `/idea` creates a channel Idea candidate and keeps human confirmation.
+- `/decision` creates or updates a focused discussion/decision artifact.
+- `/experiment` writes to the selected validation List or opens a target List selection flow.
+- Repeated command execution is idempotent by command idempotency key.
+
+### P3.3 Approval And Outbox Routing
+
+Status: planned.
+
+Acceptance:
+
+- L2+ commands route through existing approval/outbox boundaries.
+- `/research` creates an Agent Runtime task or research playbook task outbox item.
+- Command execution writes audit events with source refs back to the originating channel message.
+- Backend mode applies returned snapshots as authoritative state.
+
+## Verification
+
+Targeted checks:
+
+```bash
+npm test -- src/domain/channelWorkflowCommands.test.ts src/App.channelSuite.test.tsx
+```
+
+Before merge:
+
+```bash
+npm test
+npm run build
+npm run lint
+git diff --check
+```

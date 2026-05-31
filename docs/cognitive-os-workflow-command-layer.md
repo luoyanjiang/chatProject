@@ -62,6 +62,28 @@ type WorkflowEffect =
 | `applyProductionWorkOrderTransition` | 批准/启动/完成 AI 工单 | 更新 `workOrderOverrides` | 工单启动后生成 Agent runtime outbox |
 | `applyWorkOrderLearningSync` | 知识管理员同步执行学习 | 更新 `learningEntryOverrides` | 生成知识库同步 outbox，回到知识输出视图 |
 
+## 频道 Slash Command Registry
+
+频道 composer 已加入轻量 command registry，用于把 Slack/Notion 风格的输入命令先解析为稳定预览，再逐步接入真实执行路径。
+
+当前 registry 支持：
+
+| Slash command | 预览动作 | 风险等级 | 目标对象 |
+| --- | --- | --- | --- |
+| `/signal` | 标记为信号 | L1 | 频道信号 |
+| `/idea` | 生成 Idea | L1 | Idea 候选 |
+| `/research` | 发起调研 | L2 | AI 调研任务 |
+| `/decision` | 记录决策 | L2 | 频道决策 |
+| `/experiment` | 设计实验 | L2 | 验证实验 |
+
+实现位置：
+
+- 代码：[channelWorkflowCommands.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.ts)
+- 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts)
+- 计划：[2026-05-30-channel-workflow-commands-implementation.md](./superpowers/plans/2026-05-30-channel-workflow-commands-implementation.md)
+
+当前 slice 只负责 registry、parser 和 composer preview。后续执行 slice 会让 `/signal` 与消息上的“标记为信号”按钮进入同一领域命令，让 L2+ 命令接入现有 approval/outbox/agent runtime 边界。
+
 ## 与 UI 的关系
 
 App 现在只做四件事：

@@ -290,6 +290,7 @@ import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './doma
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
 import { buildChannelThread } from './domain/channelThreads';
+import { buildChannelWorkflowCommandPreview } from './domain/channelWorkflowCommands';
 import { createChannelCanvasBlockFromDiscussion, createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
@@ -6246,7 +6247,8 @@ function ChannelsView({
         ...(sharedPostUrl.trim() ? { url: sharedPostUrl.trim() } : {}),
       }
     : undefined;
-  const canSend = draftMessage.trim().length > 0 || Boolean(sharedPost);
+  const commandPreview = useMemo(() => buildChannelWorkflowCommandPreview(draftMessage), [draftMessage]);
+  const canSend = commandPreview ? commandPreview.isReady : draftMessage.trim().length > 0 || Boolean(sharedPost);
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
 
@@ -6264,7 +6266,7 @@ function ChannelsView({
       return;
     }
 
-    const outgoingContent = draftMessage.trim() || sharedPost?.title || '';
+    const outgoingContent = commandPreview?.payload || draftMessage.trim() || sharedPost?.title || '';
     const smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
     setDraftMessage('');
     setReplyToMessageId(undefined);
@@ -6784,6 +6786,20 @@ function ChannelsView({
                 rows={2}
                 value={draftMessage}
               />
+              {commandPreview && (
+                <div className="composer-command-preview" role="status" aria-label="频道命令预览">
+                  <div className="composer-command-preview-main">
+                    <span>{commandPreview.slash}</span>
+                    <strong>{commandPreview.label}</strong>
+                    <em>{commandPreview.payload || '等待输入内容'}</em>
+                  </div>
+                  <p>{commandPreview.summary}</p>
+                  <div className="composer-command-preview-meta">
+                    <span>{commandPreview.target}</span>
+                    <span>{commandPreview.riskLevel}</span>
+                  </div>
+                </div>
+              )}
               <div className="composer-tools">
                 <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
                 <button
@@ -6795,7 +6811,7 @@ function ChannelsView({
                   <FileText size={15} aria-hidden="true" />
                 </button>
                 <button className="primary-action" disabled={!canSend} type="submit">
-                  发送
+                  {commandPreview ? '执行命令' : '发送'}
                   <Send size={15} aria-hidden="true" />
                 </button>
               </div>

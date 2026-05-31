@@ -300,6 +300,19 @@ describe('App channel collaboration suite', () => {
     expect(within(screen.getByRole('navigation', { name: '孵化流程阶段' })).getByRole('button', { name: '立项包' }).className).toContain('active');
   });
 
+  it('previews registered slash commands in the channel composer', async () => {
+    await renderChannelSuiteApp();
+
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '/signal 预算审批材料缺口');
+
+    const commandPreview = await screen.findByRole('status', { name: '频道命令预览' });
+    expect(within(commandPreview).getByText('/signal')).toBeTruthy();
+    expect(within(commandPreview).getByText('标记为信号')).toBeTruthy();
+    expect(within(commandPreview).getByText('预算审批材料缺口')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '执行命令' })).toBeTruthy();
+  });
+
   it('creates an experiment list item from a channel message', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
