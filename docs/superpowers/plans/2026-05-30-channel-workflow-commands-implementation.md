@@ -17,7 +17,8 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item; L2/L3/L4 research tasks are marked `NeedsHuman` and emit a human approval outbox item.
 - Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
 - Implemented: backend command business audit events include `metadata.sourceRefs` back to the command, channel, and originating channel message.
-- Remaining: richer command-specific approval UX and source-ref surfacing in audit/detail views.
+- Implemented: AI event drawer surfaces audit `metadata.sourceRefs` as trace chips for command-derived events.
+- Remaining: richer command-specific approval UX.
 
 ## Slices
 
@@ -53,7 +54,7 @@ Acceptance:
 
 - L2+ `/research` commands route through existing approval/outbox boundaries. Implemented for backend unified channel commands and the shared workflow command.
 - `/research` creates an Agent Runtime task or research playbook task outbox item. Implemented.
-- Command execution writes audit events with source refs back to the originating channel message. Implemented for backend unified channel commands.
+- Command execution writes audit events with source refs back to the originating channel message. Implemented for backend unified channel commands; the AI event drawer now surfaces those refs.
 - Backend mode applies returned snapshots as authoritative state. Implemented for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`.
 
 ## Verification

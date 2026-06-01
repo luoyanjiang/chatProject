@@ -502,6 +502,11 @@ const resolveIdeaDiscussionExtractionState = (
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
 
+const getAuditEventSourceRefs = (event: AuditEvent) =>
+  Array.isArray(event.metadata?.sourceRefs)
+    ? event.metadata.sourceRefs.filter((ref): ref is string => typeof ref === 'string' && ref.trim().length > 0)
+    : [];
+
 const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
   const actorFilter = filters.actor?.trim().toLowerCase();
   const from = parseAuditExportDate(filters.from);
@@ -15216,12 +15221,23 @@ function AiRail({
           <p>尚无人工确认动作。</p>
         ) : (
           <div className="audit-list">
-            {auditEvents.map((event) => (
-              <article className="audit-row" key={event.id}>
-                <strong>{event.action}</strong>
-                <span>{event.summary}</span>
-              </article>
-            ))}
+            {auditEvents.map((event) => {
+              const sourceRefs = getAuditEventSourceRefs(event);
+
+              return (
+                <article className="audit-row" key={event.id}>
+                  <strong>{event.action}</strong>
+                  <span>{event.summary}</span>
+                  {sourceRefs.length > 0 && (
+                    <div className="action-origin-chain audit-source-refs" aria-label={`审计来源 ${event.id}`}>
+                      {sourceRefs.slice(0, 4).map((sourceRef) => (
+                        <span className="source-ref-chip" key={sourceRef}>{sourceRef}</span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

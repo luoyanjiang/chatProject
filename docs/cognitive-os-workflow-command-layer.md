@@ -82,7 +82,7 @@ type WorkflowEffect =
 - 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts) 和 [App.channelSuite.test.tsx](../apps/cognitive-os/src/App.channelSuite.test.tsx)
 - 计划：[2026-05-30-channel-workflow-commands-implementation.md](./superpowers/plans/2026-05-30-channel-workflow-commands-implementation.md)
 
-当前 slice 已覆盖 registry、parser、composer preview，本地 `/signal`、`/decision`、`/experiment` 执行，以及 `/idea`、`/research` 的领域执行器。`/idea` 会把频道命令消息转成 accepted-for-research Idea 和候选知识条目；`/research` 会把频道命令消息转成 `ResearchPlaybookTask` 行动与 `agent_run` outbox，L2/L3/L4 调研任务会同步进入 `NeedsHuman` 和 human approval outbox。后端模式已通过 `POST /api/workspaces/:workspaceId/channels/:channelId/commands` 承接 `/signal`、`/idea`、`/research`、`/decision`、`/experiment` 的组合写入，保证源消息、衍生 workflow 资源和审计在同一命令边界内落库；每个业务审计事件都会在 `metadata.sourceRefs` 保留 `channel:*`、`channel-command:/*` 和 `channel-message:*`，便于从审计、详情页或后续 AI 复盘追回原始频道消息。
+当前 slice 已覆盖 registry、parser、composer preview，本地 `/signal`、`/decision`、`/experiment` 执行，以及 `/idea`、`/research` 的领域执行器。`/idea` 会把频道命令消息转成 accepted-for-research Idea 和候选知识条目；`/research` 会把频道命令消息转成 `ResearchPlaybookTask` 行动与 `agent_run` outbox，L2/L3/L4 调研任务会同步进入 `NeedsHuman` 和 human approval outbox。后端模式已通过 `POST /api/workspaces/:workspaceId/channels/:channelId/commands` 承接 `/signal`、`/idea`、`/research`、`/decision`、`/experiment` 的组合写入，保证源消息、衍生 workflow 资源和审计在同一命令边界内落库；每个业务审计事件都会在 `metadata.sourceRefs` 保留 `channel:*`、`channel-command:/*` 和 `channel-message:*`，AI 事件抽屉会直接展示这些引用，便于从审计、详情页或后续 AI 复盘追回原始频道消息。
 
 ## 与 UI 的关系
 
