@@ -57,6 +57,8 @@ Idea 池
 
 Opportunity Discovery P0 负责补齐 SignalCandidate 与 OntoCore Opportunity 之间的关键中轴：Signal Radar、Opportunity Hub、Opportunity Canvas、Argument Board、Business Case Draft、Decision Draft，以及 DeliveryHub/结果接口。专题设计见 [SignalHub Opportunity Discovery Overview](./opportunity-management/00-overview-and-boundaries.md)，实施拆解见 [SignalHub Opportunity Discovery P0 Implementation Plan](./superpowers/plans/2026-06-01-opportunity-management-p0.md)。该部分明确保持职责边界：SignalHub 只保存发现过程状态、证据引用、草案、治理入口、交接意图和回流结果；知识抽取、本体管理、正式 BusinessCase/Decision、动作治理和公司级记忆由 OntoCore 负责；项目执行由 DeliveryHub 或 Plane、Jira、飞书、Linear 等外部系统负责。
 
+新的模块级需求基线已按 SignalHub / OntoCore / DeliveryHub 分工拆到 [SignalHub Module Requirements Index](./signalhub-requirements/00-index.md)。后续产品设计和研发拆解优先使用该目录；旧 `docs/product-modules/*` 作为历史设计参考保留。
+
 ## 4. 7 段创新闭环
 
 ### 4.1 Signal Intake 机会信号入口
