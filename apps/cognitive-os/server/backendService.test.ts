@@ -11032,6 +11032,50 @@ describe('cognitive os backend service', () => {
           item.sourceRefs.includes(`message:${experimentPayload.message.id}`),
       ),
     ).toBe(true);
+    const expectCommandAuditSourceRefs = ({
+      commandId,
+      event,
+      message,
+    }: {
+      commandId: string;
+      event: AuditEvent | undefined;
+      message: ChannelMessage;
+    }) => {
+      const expectedRefs = [
+        `channel:${message.channelId}`,
+        `channel-command:/${commandId}`,
+        `channel-message:${message.id}`,
+      ];
+      expect(event?.metadata?.sourceRefs).toEqual(expect.arrayContaining(expectedRefs));
+      expect(resourceAuditEvents.find((item) => item.id === event?.id)?.metadata?.sourceRefs).toEqual(
+        expect.arrayContaining(expectedRefs),
+      );
+    };
+    expectCommandAuditSourceRefs({
+      commandId: 'idea',
+      event: ideaPayload.auditEvents.find((event) => event.action === 'idea_candidate.accepted'),
+      message: ideaPayload.message,
+    });
+    expectCommandAuditSourceRefs({
+      commandId: 'research',
+      event: researchPayload.auditEvents.find((event) => event.action === 'research_playbook_task.action_queued'),
+      message: researchPayload.message,
+    });
+    expectCommandAuditSourceRefs({
+      commandId: 'signal',
+      event: signalPayload.auditEvents.find((event) => event.action === 'signal.manual_marked'),
+      message: signalPayload.message,
+    });
+    expectCommandAuditSourceRefs({
+      commandId: 'decision',
+      event: decisionPayload.auditEvents.find((event) => event.action === 'channel_canvas.block_created'),
+      message: decisionPayload.message,
+    });
+    expectCommandAuditSourceRefs({
+      commandId: 'experiment',
+      event: experimentPayload.auditEvents.find((event) => event.action === 'channel_list.item_created'),
+      message: experimentPayload.message,
+    });
     expect(resourceMessages.map((message) => message.content)).toEqual(
       expect.arrayContaining([
         'ROI 证据助手',

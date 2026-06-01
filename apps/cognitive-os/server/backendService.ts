@@ -507,6 +507,31 @@ const isAgentRuntimeResearchArtifact = (value: unknown): value is AgentRuntimeRe
 const pushAuditEvent = (auditEvents: AuditEvent[], event: AuditEvent) =>
   [event, ...auditEvents.filter((item) => item.id !== event.id)].slice(0, 50);
 
+const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.trim().length > 0))];
+
+const buildChannelWorkflowCommandAuditSourceRefs = (
+  commandId: ChannelWorkflowCommandId,
+  message: ChannelMessage,
+  extraRefs: string[] = [],
+) =>
+  uniqueStrings([
+    `channel:${message.channelId}`,
+    `channel-command:/${commandId}`,
+    `channel-message:${message.id}`,
+    ...extraRefs,
+  ]);
+
+const withAuditSourceRefs = (event: AuditEvent, sourceRefs: string[]): AuditEvent => ({
+  ...event,
+  metadata: {
+    ...event.metadata,
+    sourceRefs: uniqueStrings([
+      ...(isStringArray(event.metadata?.sourceRefs) ? event.metadata.sourceRefs : []),
+      ...sourceRefs,
+    ]),
+  },
+});
+
 const getResourceLikeId = (row: unknown) => {
   const candidate = row as {
     id?: string;
@@ -7288,6 +7313,14 @@ export function createCognitiveOsBackendService(
             ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
           ],
         };
+        const commandAuditSourceRefs = buildChannelWorkflowCommandAuditSourceRefs(
+          body.commandId,
+          messageResult.message,
+          [
+            ...(body.ideaId ? [`idea:${body.ideaId}`] : []),
+            ...(body.replyToMessageId ? [`channel-message:${body.replyToMessageId}`] : []),
+          ],
+        );
 
         if (body.commandId === 'signal') {
           const signal = createManualSignalFromChannelMessage({
@@ -7297,15 +7330,18 @@ export function createCognitiveOsBackendService(
             now: commandNow,
             topics: snapshot.topics,
           });
-          const signalAuditEvent: AuditEvent = {
-            id: `audit-signal-manual-marked-${signal.id}-${commandNow.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
-            action: 'signal.manual_marked',
-            actor: actor.name,
-            targetId: signal.id,
-            targetType: 'Signal',
-            summary: `${actor.name} 将频道消息标记为机会信号：${signal.title}`,
-            createdAt: commandNow,
-          };
+          const signalAuditEvent = withAuditSourceRefs(
+            {
+              id: `audit-signal-manual-marked-${signal.id}-${commandNow.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+              action: 'signal.manual_marked',
+              actor: actor.name,
+              targetId: signal.id,
+              targetType: 'Signal',
+              summary: `${actor.name} 将频道消息标记为机会信号：${signal.title}`,
+              createdAt: commandNow,
+            },
+            commandAuditSourceRefs,
+          );
 
           try {
             const receipt = await persistChannelWorkflowArtifactCommandResources({
@@ -7373,7 +7409,10 @@ export function createCognitiveOsBackendService(
               })
             : undefined;
           const blocks = blockResult ? [blockResult.block] : [];
-          const auditEvents = blockResult?.created && blockResult.auditEvent ? [blockResult.auditEvent] : [];
+          const auditEvents =
+            blockResult?.created && blockResult.auditEvent
+              ? [withAuditSourceRefs(blockResult.auditEvent, commandAuditSourceRefs)]
+              : [];
 
           try {
             const receipt = await persistChannelWorkflowArtifactCommandResources({
@@ -7447,7 +7486,10 @@ export function createCognitiveOsBackendService(
             message: messageResult.message,
             now: commandNow,
           });
-          const auditEvents = result.created && result.auditEvent ? [result.auditEvent] : [];
+          const auditEvents =
+            result.created && result.auditEvent
+              ? [withAuditSourceRefs(result.auditEvent, commandAuditSourceRefs)]
+              : [];
 
           try {
             const receipt = await persistChannelWorkflowArtifactCommandResources({
@@ -7515,30 +7557,34 @@ export function createCognitiveOsBackendService(
             ideaRows: snapshot.ideas,
             knowledgeCandidates: snapshot.knowledgeCandidates,
           });
+          const tracedResult = {
+            ...result,
+            auditEvent: withAuditSourceRefs(result.auditEvent, commandAuditSourceRefs),
+          };
 
           try {
             const receipt = await persistChannelWorkflowIdeaCommandResources({
               messageAuditEvent: messageResult.auditEvent,
               message: messageResult.message,
               repository: resourceRepository,
-              result,
+              result: tracedResult,
               snapshot,
               workspaceId,
             });
-            const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+            const snapshotPatch = normalizeWorkflowPatchForSnapshot(tracedResult.patch);
             const updatedSnapshot = {
               ...snapshotWithMessage,
               ...snapshotPatch,
-              workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-              auditEvents: pushAuditEvent(snapshotWithMessage.auditEvents, result.auditEvent),
+              workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, tracedResult.outboxItems),
+              auditEvents: pushAuditEvent(snapshotWithMessage.auditEvents, tracedResult.auditEvent),
             };
 
             return jsonResponse({
               snapshot: updatedSnapshot,
-              auditEvents: [messageResult.auditEvent, result.auditEvent],
-              effects: result.effects,
+              auditEvents: [messageResult.auditEvent, tracedResult.auditEvent],
+              effects: tracedResult.effects,
               message: messageResult.message,
-              outboxItems: result.outboxItems,
+              outboxItems: tracedResult.outboxItems,
               receipts: [receipt],
             });
           } catch (error) {
@@ -7579,6 +7625,10 @@ export function createCognitiveOsBackendService(
           now: commandNow,
           task,
         });
+        const tracedResult = {
+          ...result,
+          auditEvent: withAuditSourceRefs(result.auditEvent, [...commandAuditSourceRefs, `idea:${idea.id}`]),
+        };
         const actionId = `action-${task.id}`;
 
         try {
@@ -7587,24 +7637,24 @@ export function createCognitiveOsBackendService(
             messageAuditEvent: messageResult.auditEvent,
             message: messageResult.message,
             repository: resourceRepository,
-            result,
+            result: tracedResult,
             workspaceId,
           });
-          const snapshotPatch = normalizeWorkflowPatchForSnapshot(result.patch);
+          const snapshotPatch = normalizeWorkflowPatchForSnapshot(tracedResult.patch);
           const updatedSnapshot = {
             ...snapshotWithMessage,
             ...snapshotPatch,
-            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, result.outboxItems),
-            auditEvents: pushAuditEvent(snapshotWithMessage.auditEvents, result.auditEvent),
+            workflowOutboxItems: enqueueWorkflowOutboxItems(snapshot.workflowOutboxItems, tracedResult.outboxItems),
+            auditEvents: pushAuditEvent(snapshotWithMessage.auditEvents, tracedResult.auditEvent),
           };
 
           return jsonResponse({
             snapshot: updatedSnapshot,
-            auditEvents: [messageResult.auditEvent, result.auditEvent],
-            effects: result.effects,
-            idempotentReplay: result.idempotentReplay,
+            auditEvents: [messageResult.auditEvent, tracedResult.auditEvent],
+            effects: tracedResult.effects,
+            idempotentReplay: tracedResult.idempotentReplay,
             message: messageResult.message,
-            outboxItems: result.outboxItems,
+            outboxItems: tracedResult.outboxItems,
             receipts: [receipt],
           });
         } catch (error) {
