@@ -1,17 +1,17 @@
-# Argument Board And Business Case Product Design
+# SignalHub Argument Board And Business Case Draft Product Design
 
 ## 1. Goal
 
-Argument Board helps humans decide whether an Opportunity is worth turning into an Idea, experiment, or project candidate. It separates claims from evidence, assumptions from facts, and disagreement from noise.
+Argument Board helps humans decide whether an OntoCore Opportunity is worth turning into an Idea, experiment, BusinessCase, Decision, or delivery handoff. It separates claims from evidence, assumptions from facts, and disagreement from noise inside SignalHub before canonical decisioning in OntoCore.
 
 ## 2. Current Fit
 
-Current Idea pages already hold assumptions, evidence, counter-evidence, risks, feedback, and research artifacts. P0 moves the earliest version of that reasoning one step earlier, onto Opportunity, so teams can argue before solutioning.
+Current Idea pages already hold assumptions, evidence, counter-evidence, risks, feedback, and research artifacts. P0 moves the earliest version of that reasoning one step earlier, onto an Opportunity workspace projection, so teams can argue before solutioning.
 
 ## 3. Argument Model
 
 ```ts
-interface OpportunityClaim {
+interface OpportunityClaimDraft {
   id: string;
   opportunityId: string;
   statement: string;
@@ -24,7 +24,7 @@ interface OpportunityClaim {
   status: 'draft' | 'supported' | 'challenged' | 'resolved' | 'rejected';
 }
 
-interface OpportunityDecisionCriterion {
+interface OpportunityDecisionCriterionDraft {
   id: string;
   opportunityId: string;
   label: string;
@@ -34,7 +34,7 @@ interface OpportunityDecisionCriterion {
 }
 ```
 
-These records are Cognitive OS reasoning artifacts. They may reference ontology or knowledge records but do not become canonical ontology objects.
+These records are SignalHub reasoning drafts. They may reference OntoCore ontology, knowledge, evidence, and Opportunity records, but they do not become canonical BusinessCase or Decision objects until accepted by OntoCore.
 
 ## 4. Screens
 
@@ -58,7 +58,7 @@ Shows whether each claim is supported by:
 ```text
 Channel evidence
 External scan
-Knowledge platform ref
+OntoCore knowledge/evidence ref
 Metric
 Historical project/review
 AI research artifact
@@ -69,7 +69,7 @@ Evidence strength should be visible as weak/medium/strong with explanation.
 
 ### 4.3 Business Case Draft
 
-The business case is a draft generated from the Canvas and Argument Board.
+The business case is a draft generated from the Canvas and Argument Board. The canonical BusinessCase belongs to OntoCore.
 
 Sections:
 
@@ -99,9 +99,9 @@ Allowed:
 
 Not allowed:
 
-- Mark business case approved.
+- Mark business case approved as canonical truth.
 - Suppress disagreement.
-- Convert a recommendation into official knowledge or external project work.
+- Convert a recommendation into official knowledge, OntoCore Decision, or DeliveryHub project work.
 
 ## 6. Human Checkpoint
 
@@ -119,5 +119,5 @@ Whether to proceed, pause, experiment, or reject
 - Opportunity owner can add/edit claims, assumptions, counterarguments, risks, and questions.
 - Each claim can link to source refs and evidence strength.
 - AI can draft but not approve a business case.
-- Business case readiness shows blockers before Decision Record can be approved.
+- Business case readiness shows blockers before a Decision Draft can be submitted to OntoCore.
 - Argument Board can produce a recommendation without creating an Idea or project automatically.

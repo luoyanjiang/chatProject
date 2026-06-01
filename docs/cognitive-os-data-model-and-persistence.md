@@ -1,11 +1,13 @@
-# Cognitive OS 数据模型与持久化设计
+# SignalHub 数据模型与持久化设计
 
 ## 设计目标
 
-Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它要把讨论、AI 观察、每日变化、Idea、论证、立项、生产执行和复盘学习串成一个可追踪的认知闭环。因此数据模型按“可被 AI 继续推理”和“可被人治理确认”两个原则组织：
+SignalHub 是 NexaOS 的企业沟通、信号发现和机会识别平台。旧文档和代码路径仍可能使用 `Cognitive OS`，但产品边界已校正为 [NexaOS Platform Boundary And Naming](./nexaos-platform-boundary-and-naming.md) 中的 `SignalHub`。
+
+SignalHub 不是普通的协作 IM，也不是 OntoCore 的知识/本体前端。它要把讨论、AI 观察、每日变化、SignalCandidate、机会工作空间、论证草案、交付交接意图和复盘反馈串成一个可追踪的发现闭环。因此数据模型按“可被 AI 继续推理”和“可被人治理确认”两个原则组织：
 
 - 每个关键对象都保留来源、状态、证据和审计事件，避免 AI 生成内容脱离上下文。
-- 频道讨论是默会知识捕获入口，知识库是沉淀系统，项目管理系统是生产执行系统。
+- 频道讨论是默会知识捕获入口，OntoCore 是语义、知识、决策、动作与治理核心，DeliveryHub 或外部项目管理系统是生产执行系统。
 - 前端当前先用本地 mock API 持久化，后续替换为真实后端时保持同一组聚合根和 API 语义。
 
 ## 聚合根
@@ -26,16 +28,16 @@ Cognitive OS 不是普通的协作 IM，也不是单纯的知识库前端。它�
 | 主题 | `Topic` | 跨频道主题生命周期与热度 | 可关联多个频道，是检索和总结的结构化线索 |
 | 认知变化 | `CognitiveDiff` | 每日与历史对比后的变化信号 | 绑定频道；进入知识候选和 Idea 论证 |
 | 行动项 | `ActionItem` | AI 触发或复盘产生的后续动作 | 受风险等级和人工审批约束；通过 `origin` 追溯到 Idea、验证实验、Daily Diff 或复盘来源 |
-| 频道知识包 | `ChannelKnowledgePacket` | 面向外部知识库的同步单元 | 从频道总结生成；需管理员确认 |
+| 频道知识包 | `ChannelKnowledgePacket` | 面向 OntoCore 的同步单元 | 从频道总结生成；需管理员确认 |
 | 频道 Idea 候选 | `ChannelIdeaCandidate` | 从讨论/知识包启发出的新机会 | 确认后进入 Idea 中心 |
 | Idea | `IdeaRecord` | 机会、假设、证据、反证、指标和风险的业务对象 | 可生成调研论证、立项包、生产 pipeline |
 | Idea 调研论证 | `IdeaResearchDossier` | 内外部信号、可行性建议、实验建议和当次 Research Playbook 快照 | 完成后允许创建立项草案 |
-| 立项包 | `ProjectInitiationPackage` | 一键转入项目管理系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
+| 立项包 | `ProjectInitiationPackage` | 一键转入 DeliveryHub 或外部项目系统前的产品/服务拆解入口 | 经质量门和人类批准后进入生产 |
 | 生产 Pipeline | `ProductionPipeline` | 按业务领域知识自动拆出的工作流 | 生成 AI 工单、阶段门和交付物 |
 | AI 工单 | `ProductionWorkOrder` | 可被 AI 执行或请求人类批准的生产任务 | 状态变化进入审计和复盘学习 |
 | Agent 运行记录 | `AgentRuntimeRun` | AI 每次总结、插话、调研和工具调用的事实流水 | 绑定频道或 Idea；连接输入引用、输出引用和审计事件 |
-| 学习条目 | `WorkOrderLearningEntry` | 从执行结果抽取的经验教训 | 可同步到知识库 |
-| 连接器作业 | `ProjectManagementConnectorJob` | 与外部项目管理系统的交接任务 | 绑定目标系统、请求 payload 和回执 |
+| 学习条目 | `WorkOrderLearningEntry` | 从执行结果抽取的经验教训 | 可同步到 OntoCore |
+| 连接器作业 | `ProjectManagementConnectorJob` | 与 DeliveryHub 或外部项目系统的交接任务 | 绑定目标系统、请求 payload 和回执 |
 | Workflow Outbox | `WorkflowOutboxItem` | 知识同步、项目交接、Agent 执行等异步意图 | 由 command 产生，由 worker 消费 |
 | Worker 执行记录 | `WorkflowOutboxWorkerRun` | 每次 outbox worker 批量执行的运行流水和逐项回执 | 绑定 outbox item、幂等键和执行结果 |
 | 审计事件 | `AuditEvent` | 所有 AI/人类关键动作的事实日志 | 触发 AI 事件抽屉，也支撑追溯 |
@@ -88,9 +90,9 @@ interface CognitiveOsSnapshot {
 
 P1 已将频道分组、线程、讨论和置顶项落到 snapshot 与 normalized resources；P2 foundation 已将 snapshot 升级到 `cognitive-os.snapshot.v4`，并把 `channelCanvases`、`channelCanvasBlocks`、`channelLists`、`channelListItems` 加入必备数组。旧 snapshot 通过 `normalizeCognitiveOsSnapshot()` 水合时会补齐这些数组和频道默认治理字段，再投影到 normalized resources：`channel_sections`、`channel_threads`、`channel_discussions`、`channel_pinned_items`、`channel_canvases`、`channel_canvas_blocks`、`channel_lists`、`channel_list_items`。DM、Workflow Commands、External Rooms、Search、AI Answer 和 Huddle artifacts 仍属于后续阶段。
 
-`ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和知识平台回链。
+`ActionItem.origin` 是行动队列的来源元数据，至少包含 `type`、`label` 和 `sourceRefs`。Validation Lab 生成的实验动作会写入 `idea:*`、`validation-dossier:*`、`validation-experiment:*`，如有关联假设还会写入 `hypothesis:*`，用于审批、运营排查、复盘和 OntoCore 回链。
 
-`uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标项目管理系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
+`uiState` 只保存工作连续性所需的轻量状态，包括当前视图、选中频道、选中 Idea、频道内智能链接和目标 DeliveryHub/项目系统。它不替代业务状态，但能保证刷新后人继续停留在刚刚推进的业务上下文中。
 
 `ChannelMessage` 支持 IM 式引用回复：`replyToMessageId` 指向同频道内被引用消息，`replyToAuthorName` 和 `replyToContentPreview` 保存发送当时的轻量上下文快照。这样后续知识抽取、Idea 调研和复盘可以保留人类对话中的“针对哪句话回应”的默会结构，即使原消息后来被归档或迁移也能保留审计上下文。
 
@@ -106,7 +108,7 @@ P1 已将频道分组、线程、讨论和置顶项落到 snapshot 与 normalize
 - 用户/AI 动作：React state 更新后通过 `saveSnapshot()` 写回 snapshot。
 - 兼容旧结构：`normalizeCognitiveOsSnapshot()` 对缺失字段补默认值，不丢弃已有 workflow 状态。
 - 审计事件：保留最新事件，用于 AI 事件抽屉、追溯和后续统计。
-- Workflow Outbox：保留外部副作用意图，例如知识库同步、项目系统交接、Agent 运行和人工审批归档；AI 工单启动后会生成 agent runtime 作业，执行学习确认同步后会生成知识库同步作业，高风险行动审批后会生成 human approval 作业，避免刷新后丢失自动化任务。
+- Workflow Outbox：保留外部副作用意图，例如 OntoCore 同步、DeliveryHub/项目系统交接、Agent 运行和人工审批归档；AI 工单启动后会生成 agent runtime 作业，执行学习确认同步后会生成 OntoCore 同步作业，高风险行动审批后会生成 human approval 作业，避免刷新后丢失自动化任务。
 - Worker 执行记录：每次批量执行 outbox 都会生成 `WorkflowOutboxWorkerRun`，保留 processed/succeeded/failed/blocked 计数、每个 item 的回执和 `auditTrail`，方便之后接真实任务队列、重试和审计。
 - Dead-letter：`WorkflowOutboxItem` 支持 `dead_letter` 状态、`deadLetteredAt`、`blockedReason` 和 `nextAttemptAt`。失败未达上限时进入 `failed` 并计算下次重试时间，达到 `maxAttempts` 后进入 dead-letter，避免无限重试污染外部系统。
 - Worker lease：Postgres outbox worker 认领 item 时写入 `claimedBy`、`claimedAt`、`leaseExpiresAt`。认领查询按 `tenant_id/workspace_id` 限定，并通过 `FOR UPDATE SKIP LOCKED` 保护并发；`running` 且 lease 过期的 item 可以重新进入 claim，避免 worker 崩溃导致任务永久悬挂。
@@ -133,27 +135,27 @@ P1 已将频道分组、线程、讨论和置顶项落到 snapshot 与 normalize
 - 规范化资源写入：`resources/:tableName/:resourceId` 支持对原生可变集合做 `PATCH`/`PUT`/`POST`，并拒绝直接写入由领域读模型生成的集合。
 - 频道协作 P1：线程、讨论和置顶项通过专用 command endpoint 写入，落到 `channel_threads`、`channel_discussions`、`channel_pinned_items`，同时保留 `AuditEvent` 和 resource mutation receipt；频道分组通过 `channel_sections` 进入 normalized resource catalog。
 - 频道工作产物 P2/P3：`opportunity_discovery` 与 `idea_validation` 模板可以物化 Canvas/List 默认结构；`channel_canvases`、`channel_canvas_blocks`、`channel_lists`、`channel_list_items` 已进入 snapshot v4、resource catalog、启动 hydration、store-backed repository 和企业 RBAC 行级过滤。频道页已提供 Slack-like Canvas / Lists 工具区，并支持把频道消息幂等沉淀到用户选中的 List、把讨论幂等沉淀为 Canvas decision block。Canvas 块选中后提供轻量格式工具条，用 Markdown 兼容快捷格式支持加粗、斜体、项目符号和待办事项。后端模式优先通过 `POST /channels/:channelId/lists/:listId/items/from-message` 和 `POST /channels/:channelId/canvases/:canvasId/blocks/from-discussion` 专用命令写入 `channel_list_items`、`channel_canvas_blocks` 与 `audit_events`，响应中的 snapshot 是前端权威状态；手工创建 List/List item/Canvas block、删除 List item/Canvas block，以及 Canvas/List 的标题、块正文、字段 schema 和行数据编辑通过对应 `PUT`/`PATCH`/`DELETE /resources/.../:id` 资源接口持久化，本地模式仍走 snapshot 更新。频道 composer 已有 `/signal`、`/idea`、`/research`、`/decision`、`/experiment` registry/preview，本地 `/idea` 会生成 accepted-for-research Idea、候选知识条目和审计事件，本地 `/research` 会生成 `ResearchPlaybookTask` 行动与 `agent_run` outbox；后端模式的五个 slash command 通过 `POST /channels/:channelId/commands` 统一写入源频道消息、衍生 workflow 资源和审计，并以显式 `idempotency-key` 或派生命令 key 复用 resource mutation receipt，防止重放时重复生成消息或产物。协同光标、冲突合并和多人富文本会话仍是后续增量。
-- Opportunity Management P0 规划：`Signal` 和 `Opportunity` 已有基础类型、mock 数据、外部扫描/频道消息信号生成和 `promoteSignalsToOpportunity()`。下一步将按 [Opportunity Management P0](./opportunity-management/00-overview-and-boundaries.md) 增加 `signal_review_states`、`signal_cluster_suggestions`、`opportunity_canvas_sections`、`opportunity_claims`、`opportunity_business_cases` 和 `opportunity_decision_records` 等过程资源。它们只保存机会管理过程、证据链、论证、决策和外部 proposal refs；知识抽取、本体管理和官方知识合并仍由外部知识/本体系统负责，项目执行状态仍由外部项目管理系统负责。
+- SignalHub Opportunity Discovery P0 规划：现有 `Signal`、`Opportunity`、外部扫描/频道消息信号生成和 `promoteSignalsToOpportunity()` 先作为本仓库的兼容投影使用。下一步按 [Opportunity Management P0](./opportunity-management/00-overview-and-boundaries.md) 将新增资源命名校正为 `signal_candidate_review_states`、`signal_cluster_suggestions`、`opportunity_workspace_projections`、`opportunity_canvas_draft_sections`、`opportunity_claim_drafts`、`opportunity_business_case_drafts`、`signalhub_decision_drafts` 和 `ontocore_sync_receipts`。它们只保存 SignalHub 发现过程、证据引用、草案、审批入口、外部 refs 和同步回执；ReviewedSignal、Opportunity、BusinessCase、Decision、ActionRequest、知识抽取、本体管理、官方知识合并和公司级记忆由 OntoCore 负责，项目执行状态由 DeliveryHub 或外部项目管理系统负责。
 - 频道邀请生命周期：邀请、接受、拒绝都由后端命令写入 `ChannelMember`、`ChannelMessage` 和 `AuditEvent`，前端后续应调用该边界而不是本地直接改 snapshot。
 - Agent Run 事实流水：每次 `agent-runtime/run` 会产生 `AgentRuntimeRun`，记录输入对象、输出消息或调研对象、审计事件、风险等级和审批状态。
 - Research Playbook 快照：`IdeaResearchDossier.researchPlaybook` 保存当次推荐的研究路径、技能快照、评估标准和来源引用。它借鉴外部 `scientific-agent-skills` 的方法结构，但作为内部元数据保存，不直接执行外部 skill。
 - Research Playbook 任务：Playbook 可以生成调研任务计划，每个任务可转成 `ActionItem`。此类行动的 `origin.type = ResearchPlaybookTask`，并保存 `researchTaskId`、`playbookId`、`skillId` 和来源 refs，供后台运营、审批和复盘回放。
 - 已采纳 Agent 调研产物：当 `AgentRuntimeResearchArtifact` 被人工采纳后，会进入 `IdeaRecord.evidence`，其 evidence id 使用 `ev-agent-artifact-${artifactId}`。立项包会从该约定派生 `traceability.agentResearchArtifactIds`，并继续写入项目交接文档、工作项 traceability 和项目管理 adapter custom fields。
 
-## 知识库对接边界
+## OntoCore 对接边界
 
-知识库是独立系统，Cognitive OS 只负责产出 AI 友好的同步单元：
+OntoCore 是独立系统，SignalHub 只负责产出 AI 友好的同步单元和发现过程证据：
 
 - `ChannelKnowledgePacket`：从频道讨论抽取关系、结构、模式、场景、开放问题和向量提示。
 - `KnowledgeCandidate`：从 Daily Diff、Idea 和执行复盘中生成候选知识。
 - `WorkOrderLearningEntry`：从生产结果中形成经验、失败模式、可复用约束。
 
-推荐知识库 API 最小契约：
+推荐 OntoCore intake API 最小契约：
 
 ```ts
 POST /knowledge/intake
 {
-  sourceSystem: 'cognitive-os',
+  sourceSystem: 'signalhub',
   sourceObjectType: 'ChannelKnowledgePacket' | 'KnowledgeCandidate' | 'WorkOrderLearningEntry',
   sourceObjectId: string,
   permissionScope: string,

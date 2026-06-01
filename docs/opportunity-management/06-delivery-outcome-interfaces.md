@@ -1,8 +1,8 @@
-# Delivery And Outcome Interfaces Product Design
+# SignalHub Delivery And Outcome Interfaces Product Design
 
 ## 1. Goal
 
-This part connects Opportunity decisions to project handoff and outcome learning while respecting external system ownership. Cognitive OS tracks why a project was started and what outcome was expected. The project management system tracks execution truth.
+This part connects OntoCore decisions to DeliveryHub or external project handoff and outcome learning while respecting system ownership. SignalHub tracks why a handoff was requested, what source evidence was used, and what feedback returned. DeliveryHub or the external project system tracks execution truth.
 
 ## 2. Existing Foundation
 
@@ -14,13 +14,13 @@ Current repo already includes:
 - Project status callback intake.
 - Production work orders, learning entries, post-launch review, workflow outbox, worker runs, and audit events.
 
-P0 should add clearer Opportunity linkage, not rebuild a project manager.
+P0 should add clearer OntoCore Opportunity and Decision linkage, not rebuild DeliveryHub or a project manager.
 
 ## 3. Interfaces
 
 ### 3.1 Project Handoff Interface
 
-Decision approval may create:
+OntoCore Decision acceptance may allow SignalHub to create:
 
 ```text
 ProjectInitiationPackage draft
@@ -33,20 +33,21 @@ AuditEvent
 The handoff must include:
 
 ```text
-opportunityId
-decisionRecordId
+ontocoreOpportunityId
+ontocoreDecisionId
+signalhubDecisionDraftId
 businessCaseSummary
 acceptedAssumptions
 successMetricRefs
 evidenceRefs
 riskRefs
 knowledgeProposalRefs
-ontologyRefs as external refs
+ontologyRefs as OntoCore refs
 ```
 
 ### 3.2 Delivery Intelligence Interface
 
-Reads external project callbacks and maps them back to Opportunity:
+Reads DeliveryHub or external project callbacks and maps them back to OntoCore Opportunity refs:
 
 ```text
 External project status
@@ -57,7 +58,7 @@ Status mismatch between channel and project
 Delivery risk
 ```
 
-This is a dashboard and alerting surface. It does not assign issues, change deadlines, or mutate project board state.
+This is a dashboard and alerting surface. It does not assign issues, change deadlines, or mutate DeliveryHub/project board state.
 
 ### 3.3 Outcome Tracking Interface
 
@@ -76,7 +77,7 @@ Outcome status
 Follow-up recommendation
 ```
 
-If metrics are missing, Cognitive OS creates a measurement gap action. It does not own the metric system.
+If metrics are missing, SignalHub creates a measurement gap action intent for OntoCore review. It does not own the metric system.
 
 ### 3.4 Learning Proposal Interface
 
@@ -85,14 +86,14 @@ After delivery and review:
 ```text
 Retrospective summary
 Learning entries
-Knowledge PR proposal
+OntoCore KnowledgePR proposal
 Memory observation proposal
 Ontology update proposal
 Eval case proposal
 Template packaging proposal
 ```
 
-The external knowledge/ontology system owns acceptance and canonical merge.
+OntoCore owns acceptance and canonical merge.
 
 ## 4. Screens
 
@@ -107,8 +108,8 @@ Learning Proposal Queue
 
 ## 5. Acceptance Criteria
 
-- Project package traceability includes Opportunity and Decision refs.
-- External project status callbacks update delivery summary for related Opportunity.
-- Delivery risk alerts can be reviewed without editing the project board.
+- Project package traceability includes OntoCore Opportunity and Decision refs.
+- DeliveryHub or external project status callbacks update delivery summary for related Opportunity refs.
+- Delivery risk alerts can be reviewed without editing the DeliveryHub/project board.
 - Outcome tracking shows metric gaps and expected vs actual result.
-- Learning proposals are sent to external knowledge/ontology systems as proposals, not local canonical writes.
+- Learning proposals are sent to OntoCore as proposals, not local canonical writes.

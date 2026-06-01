@@ -1,10 +1,12 @@
-# 真实知识平台双向 Contract
+# OntoCore 双向 Contract
 
 ## 1. 边界
 
-知识管理/本体平台负责稳定知识、领域本体、可靠知识抽取、版本和检索。Cognitive OS 负责创新过程上下文、证据链、决策轨迹、行动意图、生产回流和复盘学习，并与知识平台双向互动。
+OntoCore 负责稳定知识、领域本体、可靠知识抽取、正式 Opportunity、BusinessCase、Decision、ActionRequest、版本、检索、记忆、动作治理和语义审计。SignalHub 负责沟通和发现过程上下文、证据链、草案轨迹、行动意图、生产回流和复盘学习表面，并与 OntoCore 双向互动。
 
-## 2. Cognitive OS -> Knowledge Platform
+命名兼容：本仓库现有代码和 schema 仍使用 `KnowledgePlatform*`、`knowledge-platform-*`、`COGNITIVE_OS_KNOWLEDGE_*` 等历史名称。它们在新架构中表示 SignalHub 与 OntoCore 的集成边界，后续可通过独立迁移改名。
+
+## 2. SignalHub -> OntoCore
 
 所有请求必须包含：
 
@@ -50,8 +52,8 @@ interface KnowledgePlatformRequestEnvelope<T> {
 - `recommendReusablePatterns`：返回可复用业务模式、服务蓝图、实施模板。
 - `syncKnowledgeIntake`：把复盘、项目交付、频道知识包同步到知识平台 intake。
 - `recordInteraction`：只记录交互流水，不触发知识 intake。
-- `syncKnowledgeIntake.payload.interactionRecordRef` 必须指向 Cognitive OS 侧的 `KnowledgeInteractionRecordV2`，方便知识平台回传 `intakeAccepted/intakeRejected` 时对齐原始意图、权限范围和证据链。
-- `syncKnowledgeIntake.payload.evidencePackageRefs` 用于引用立项包、项目交付文档、复盘包等证据容器；知识平台只按权限标签读取对应可见内容。
+- `syncKnowledgeIntake.payload.interactionRecordRef` 必须指向 SignalHub 侧的 `KnowledgeInteractionRecordV2`，方便 OntoCore 回传 `intakeAccepted/intakeRejected` 时对齐原始意图、权限范围和证据链。
+- `syncKnowledgeIntake.payload.evidencePackageRefs` 用于引用立项包、项目交付文档、复盘包等证据容器；OntoCore 只按权限标签读取对应可见内容。
 
 Reference relay 入口：`npm run knowledge-intake-sync`，对应 `server/knowledgePlatformIntakeSyncNodeService.ts`。它从环境变量读取 intake endpoint、tenant/workspace、service account、idempotency key 和 `KnowledgeIntakeSyncRequest` JSON，发送正式 `KnowledgePlatformRequestEnvelope`。若配置 `COGNITIVE_OS_KNOWLEDGE_INTAKE_SHARED_SECRET`，relay 会对 envelope body 加 HMAC 签名；无论是否签名，`Idempotency-Key` 都必须与 envelope 的 `idempotencyKey` 一致。
 
@@ -65,7 +67,7 @@ Reference relay 入口：`npm run knowledge-intake-sync`，对应 `server/knowle
 - `POST /api/integrations/knowledge/sources`
 - `POST /api/integrations/knowledge/query`
 
-Cognitive OS 的 `knowledge-intake-sync` relay 已支持两种出站模式：
+SignalHub 的 `knowledge-intake-sync` relay 已支持两种出站模式：
 
 - legacy envelope：配置 `COGNITIVE_OS_KNOWLEDGE_INTAKE_ENDPOINT_URL`，发送 `KnowledgePlatformRequestEnvelope<KnowledgeIntakeSyncRequest>`。
 - stable integration API：配置 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL`，relay 会调用外部知识系统的 `/api/integrations/knowledge/*` 端点，并使用 `x-user-id`、`x-user-roles` 认证头。
@@ -119,9 +121,9 @@ npm run knowledge-query
 
 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_ACTION=contract` 时只读取 contract discovery。Query 请求示例见 `docs/examples/knowledge-integration-query.request.json`。
 
-### 2.3 Cognitive OS Query Gateway
+### 2.3 SignalHub Query Gateway
 
-产品内 Idea 调研、立项评估、频道讨论和复盘分析不应直接调用外部知识平台。Cognitive OS 提供统一后端网关：
+产品内 Idea 调研、立项评估、频道讨论和复盘分析不应直接调用 OntoCore。SignalHub 提供统一后端网关：
 
 ```http
 POST /api/workspaces/:workspaceId/knowledge-integration/query
@@ -146,10 +148,10 @@ POST /api/workspaces/:workspaceId/knowledge-integration/query
 - `query` 必填；`mode` 支持 `search | ask | both`，默认 `both`；`maxItems` 必须为正数。
 - scope 优先级为 `channelId -> ideaId -> projectPackageId -> workspaceId`，审计目标为 `KnowledgeInteractionRecord` 投影 `knowledge-query:{scopeId}`。
 - 企业模式下先执行 `knowledge.query` 授权，频道级查询要求请求身份拥有目标频道的可读/知识查询权限。
-- 后端用配置的 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL` 对接外部 `/api/integrations/knowledge/query`，并用 `x-user-id`、`x-user-roles` 转发服务账号身份。
+- 后端用配置的 `COGNITIVE_OS_KNOWLEDGE_INTEGRATION_BASE_URL` 对接 OntoCore 兼容的 `/api/integrations/knowledge/query`，并用 `x-user-id`、`x-user-roles` 转发服务账号身份。
 - 成功响应包含 `result`、规范化 `query`、一条 `KnowledgeInteractionRecord` 和 `knowledge.query_requested` 审计事件；拒绝访问只写 enterprise permission audit，不调用外部知识平台。
 
-## 3. Knowledge Platform -> Cognitive OS
+## 3. OntoCore -> SignalHub
 
 继续使用：
 

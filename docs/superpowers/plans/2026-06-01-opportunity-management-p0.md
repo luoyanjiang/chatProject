@@ -1,10 +1,10 @@
-# Opportunity Management P0 Implementation Plan
+# SignalHub Opportunity Discovery P0 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Do not use multi-subagent execution unless the user explicitly re-authorizes it.
 
-**Goal:** Make Opportunity Management a first-class product surface between reviewed Signals and Ideas, while keeping ontology/knowledge management and project execution in their external systems.
+**Goal:** Make SignalHub a first-class NexaOS signal discovery and opportunity workspace surface, while keeping canonical semantics, decisions, actions, ontology, memory, and project execution in OntoCore and DeliveryHub.
 
-**Architecture:** Build on the existing `Signal`, `Opportunity`, channel command, audit, backend resource, and outbox patterns. Cognitive OS owns review state, opportunity framing, argumentation, decision records, traceability, and handoff intent; external knowledge/ontology systems own canonical knowledge and ontology; external project systems own execution truth.
+**Architecture:** Build on the existing channel command, audit, backend resource, outbox, compatibility `Signal`, and compatibility `Opportunity` patterns. SignalHub owns SignalCandidate review state, workspace projections, canvas/argument/business-case drafts, decision drafts, handoff intent, receipts, and callback views; OntoCore owns ReviewedSignal, Opportunity, BusinessCase, Decision, ActionRequest, policy, ontology, knowledge, memory, lineage, and semantic audit; DeliveryHub or external project systems own execution truth.
 
 **Tech Stack:** TypeScript, React, Vite, Vitest, Node backend service, normalized resource repository, workflow command/outbox patterns.
 
@@ -12,6 +12,7 @@
 
 ## Product Design References
 
+- `docs/nexaos-platform-boundary-and-naming.md`
 - `docs/opportunity-management/00-overview-and-boundaries.md`
 - `docs/opportunity-management/01-signal-radar-review.md`
 - `docs/opportunity-management/02-opportunity-hub.md`
@@ -25,23 +26,26 @@
 Create focused domain modules instead of expanding `App.tsx` business logic further:
 
 ```text
-apps/cognitive-os/src/domain/opportunityManagement.ts
-  Pure builders and reducers for signal review, Opportunity Canvas, claims, business case, and decision records.
+apps/cognitive-os/src/domain/opportunityDiscovery.ts
+  Pure builders and reducers for SignalCandidate review, Opportunity workspace projections, canvas drafts, claim drafts, business case drafts, decision drafts, and OntoCore sync receipts.
 
-apps/cognitive-os/src/domain/opportunityManagement.test.ts
-  TDD coverage for pure Opportunity Management transitions.
+apps/cognitive-os/src/domain/opportunityDiscovery.test.ts
+  TDD coverage for pure SignalHub Opportunity Discovery transitions.
 
 apps/cognitive-os/src/domain/types.ts
-  Add small types that must be shared across selectors, backend resources, and UI.
+  Add small shared types used by selectors, backend resources, and UI.
 
 apps/cognitive-os/src/domain/mockApi.ts
-  Add snapshot arrays and demo data for new Opportunity Management records.
+  Add snapshot arrays and demo data for new SignalHub surface records.
 
 apps/cognitive-os/src/domain/backendResources.ts
   Project new arrays into normalized resource tables.
 
+apps/cognitive-os/src/domain/backendApi.ts
+  Add typed client calls for SignalHub decision draft and OntoCore submission mock commands.
+
 apps/cognitive-os/server/backendService.ts
-  Add command endpoints for review/promote/decision flows only after pure domain tests pass.
+  Add command endpoints for review, promotion request, decision draft, and OntoCore submission receipt flows after pure domain tests pass.
 
 apps/cognitive-os/server/backendService.test.ts
   Backend command and resource persistence coverage.
@@ -50,38 +54,49 @@ apps/cognitive-os/src/App.tsx
   Wire routes and surfaces using existing channel/Idea UI patterns.
 
 apps/cognitive-os/src/App.channelSuite.test.tsx
-  UI integration tests for review, Opportunity Hub, Canvas, Argument Board, and Decision Record.
+  UI integration tests for Signal Radar, Opportunity Hub, Canvas Draft, Argument Board, Business Case Draft, Decision Draft, and Delivery refs.
 ```
 
-## Task 1: Domain Spine And Snapshot Resources
+## Task 1: SignalHub Domain Spine And Snapshot Resources
 
 **Files:**
 
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Modify: `apps/cognitive-os/src/domain/mockApi.ts`
 - Modify: `apps/cognitive-os/src/domain/backendResources.ts`
-- Create: `apps/cognitive-os/src/domain/opportunityManagement.ts`
-- Create: `apps/cognitive-os/src/domain/opportunityManagement.test.ts`
+- Create: `apps/cognitive-os/src/domain/opportunityDiscovery.ts`
+- Create: `apps/cognitive-os/src/domain/opportunityDiscovery.test.ts`
 - Modify: `docs/cognitive-os-data-model-and-persistence.md`
 
-- [ ] **Step 1: Write failing domain tests for new records**
+- [ ] **Step 1: Write failing domain tests**
 
-Add tests for `SignalReviewState`, `SignalClusterSuggestion`, `OpportunityCanvasSection`, `OpportunityClaim`, `OpportunityBusinessCase`, and `OpportunityDecisionRecord`.
+Add tests for:
+
+```text
+reviewSignalCandidate preserves source refs and writes reviewer status
+createSignalClusterSuggestion keeps permission state summary-only for restricted cross-channel evidence
+createOpportunityWorkspaceProjection links local workspace to ontocoreOpportunityId when available
+buildOpportunityCanvasDraft creates all required sections with draft status
+upsertOpportunityClaimDraft replaces a claim by id without mutating other claims
+buildOpportunityBusinessCaseDraft blocks readiness when criteria are unknown
+draftSignalHubDecision creates pending draft without creating canonical Decision
+createOntoCoreSyncReceipt records accepted and rejected external writes
+```
 
 Run:
 
 ```bash
-npm test -- src/domain/opportunityManagement.test.ts
+npm test -- src/domain/opportunityDiscovery.test.ts
 ```
 
-Expected: fail because the module and builders do not exist.
+Expected: fail because `opportunityDiscovery.ts` and the new types do not exist.
 
 - [ ] **Step 2: Add shared types**
 
-Add these types to `types.ts` with narrow unions from the product docs:
+Add these types to `types.ts`:
 
 ```ts
-export type SignalReviewStatus = 'unreviewed' | 'reviewed' | 'dismissed' | 'merged' | 'promoted';
+export type SignalCandidateReviewStatus = 'unreviewed' | 'reviewed' | 'dismissed' | 'merged' | 'promoted';
 export type SignalDismissalReason =
   | 'duplicate'
   | 'not_actionable'
@@ -90,19 +105,21 @@ export type SignalDismissalReason =
   | 'policy_restricted'
   | 'already_handled';
 
-export interface SignalReviewState {
-  signalId: string;
+export interface SignalCandidateReviewState {
+  signalCandidateId: string;
   reviewerId?: string;
-  reviewStatus: SignalReviewStatus;
+  reviewStatus: SignalCandidateReviewStatus;
   dismissalReason?: SignalDismissalReason;
-  mergedIntoSignalId?: string;
-  promotedOpportunityId?: string;
+  mergedIntoSignalCandidateId?: string;
+  ontocoreReviewedSignalId?: string;
+  ontocoreOpportunityId?: string;
+  ontocoreSyncReceiptId?: string;
   reviewedAt?: string;
 }
 
 export interface SignalClusterSuggestion {
   id: string;
-  signalIds: string[];
+  signalCandidateIds: string[];
   title: string;
   rationale: string[];
   sourceChannelIds: string[];
@@ -112,7 +129,23 @@ export interface SignalClusterSuggestion {
   createdAt: string;
 }
 
-export type OpportunityCanvasSectionKey =
+export interface OpportunityWorkspaceProjection {
+  id: string;
+  title: string;
+  summary: string;
+  sourceSignalCandidateIds: string[];
+  ontocoreOpportunityId?: string;
+  ontocoreStatus?: 'candidate' | 'emerging' | 'triaged' | 'framing' | 'arguing' | 'decision_pending' | 'approved' | 'watching' | 'dismissed' | 'archived';
+  workspaceStatus: 'candidate' | 'framing' | 'arguing' | 'decision_draft' | 'submitted_to_ontocore' | 'accepted_by_ontocore' | 'dismissed';
+  ownerMemberId?: string;
+  ownerRole?: string;
+  readiness: 'not_started' | 'needs_evidence' | 'ready_for_argument' | 'ready_for_decision';
+  sourceRefs: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OpportunityCanvasDraftSectionKey =
   | 'problem'
   | 'affected_users'
   | 'evidence'
@@ -128,10 +161,11 @@ export type OpportunityCanvasSectionKey =
   | 'ai_automation_potential'
   | 'decision_needed';
 
-export interface OpportunityCanvasSection {
+export interface OpportunityCanvasDraftSection {
   id: string;
-  opportunityId: string;
-  sectionKey: OpportunityCanvasSectionKey;
+  opportunityWorkspaceId: string;
+  ontocoreOpportunityId?: string;
+  sectionKey: OpportunityCanvasDraftSectionKey;
   content: string;
   sourceRefs: string[];
   confidence: number;
@@ -140,9 +174,9 @@ export interface OpportunityCanvasSection {
   reviewStatus: 'draft' | 'needs_evidence' | 'owner_approved' | 'blocked';
 }
 
-export interface OpportunityClaim {
+export interface OpportunityClaimDraft {
   id: string;
-  opportunityId: string;
+  opportunityWorkspaceId: string;
   statement: string;
   stance: 'pro' | 'con' | 'neutral';
   claimType: 'customer' | 'business' | 'technical' | 'data' | 'risk' | 'go_to_market' | 'operational';
@@ -153,18 +187,19 @@ export interface OpportunityClaim {
   status: 'draft' | 'supported' | 'challenged' | 'resolved' | 'rejected';
 }
 
-export interface OpportunityDecisionCriterion {
+export interface OpportunityDecisionCriterionDraft {
   id: string;
-  opportunityId: string;
+  opportunityWorkspaceId: string;
   label: string;
   threshold?: string;
   currentAssessment: 'met' | 'not_met' | 'unknown' | 'not_applicable';
   sourceRefs: string[];
 }
 
-export interface OpportunityBusinessCase {
+export interface OpportunityBusinessCaseDraft {
   id: string;
-  opportunityId: string;
+  opportunityWorkspaceId: string;
+  ontocoreBusinessCaseId?: string;
   summary: string;
   whyNow: string;
   expectedBusinessImpact: string;
@@ -174,16 +209,18 @@ export interface OpportunityBusinessCase {
   mainAssumptionRefs: string[];
   mainRiskRefs: string[];
   counterargumentRefs: string[];
-  decisionCriterionIds: string[];
+  decisionCriterionDraftIds: string[];
   recommendation: 'watch' | 'research' | 'experiment' | 'idea' | 'reject';
-  readinessStatus: 'ready_for_decision' | 'blocked';
+  readinessStatus: 'ready_for_ontocore_submission' | 'blocked';
   blockerReasons: string[];
   updatedAt: string;
 }
 
-export interface OpportunityDecisionRecord {
+export interface SignalHubDecisionDraft {
   id: string;
-  opportunityId: string;
+  opportunityWorkspaceId: string;
+  ontocoreOpportunityId?: string;
+  ontocoreDecisionId?: string;
   decisionType:
     | 'approve_for_idea'
     | 'run_experiment'
@@ -204,38 +241,62 @@ export interface OpportunityDecisionRecord {
   successMetricRefs: string[];
   revisitDate?: string;
   sourceRefs: string[];
-  status: 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'superseded';
+  status: 'draft' | 'pending_ontocore_review' | 'accepted_by_ontocore' | 'rejected_by_ontocore' | 'superseded';
+  ontocoreSyncReceiptId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OntoCoreSyncReceipt {
+  id: string;
+  localObjectType:
+    | 'SignalCandidateReviewState'
+    | 'OpportunityWorkspaceProjection'
+    | 'OpportunityBusinessCaseDraft'
+    | 'SignalHubDecisionDraft'
+    | 'KnowledgeProposal'
+    | 'OntologyProposal'
+    | 'ActionRequestIntent';
+  localObjectId: string;
+  ontocoreObjectType: 'ReviewedSignal' | 'Opportunity' | 'BusinessCase' | 'Decision' | 'KnowledgePR' | 'OntologyProposal' | 'ActionRequest';
+  ontocoreObjectId?: string;
+  status: 'accepted' | 'rejected' | 'pending' | 'replayed';
+  reason?: string;
+  idempotencyKey: string;
+  createdAt: string;
 }
 ```
 
 - [ ] **Step 3: Implement pure builders**
 
-Implement in `opportunityManagement.ts`:
+Implement in `opportunityDiscovery.ts`:
 
 ```ts
-export function reviewSignal(input: ReviewSignalInput): SignalReviewState;
+export function reviewSignalCandidate(input: ReviewSignalCandidateInput): SignalCandidateReviewState;
 export function createSignalClusterSuggestion(input: CreateSignalClusterSuggestionInput): SignalClusterSuggestion;
-export function buildOpportunityCanvasDraft(input: BuildOpportunityCanvasDraftInput): OpportunityCanvasSection[];
-export function upsertOpportunityClaim(input: UpsertOpportunityClaimInput): OpportunityClaim[];
-export function buildOpportunityBusinessCase(input: BuildOpportunityBusinessCaseInput): OpportunityBusinessCase;
-export function draftOpportunityDecisionRecord(input: DraftOpportunityDecisionRecordInput): OpportunityDecisionRecord;
+export function createOpportunityWorkspaceProjection(input: CreateOpportunityWorkspaceProjectionInput): OpportunityWorkspaceProjection;
+export function buildOpportunityCanvasDraft(input: BuildOpportunityCanvasDraftInput): OpportunityCanvasDraftSection[];
+export function upsertOpportunityClaimDraft(input: UpsertOpportunityClaimDraftInput): OpportunityClaimDraft[];
+export function buildOpportunityBusinessCaseDraft(input: BuildOpportunityBusinessCaseDraftInput): OpportunityBusinessCaseDraft;
+export function draftSignalHubDecision(input: DraftSignalHubDecisionInput): SignalHubDecisionDraft;
+export function createOntoCoreSyncReceipt(input: CreateOntoCoreSyncReceiptInput): OntoCoreSyncReceipt;
 ```
 
 Keep the module pure: no React state, localStorage, fetch, backend client, or UI effects.
 
 - [ ] **Step 4: Add snapshot arrays and demo data**
 
-Extend `CognitiveOsSnapshot` with:
+Extend `CognitiveOsSnapshot` with these compatibility arrays:
 
 ```ts
-signalReviewStates: SignalReviewState[];
+signalCandidateReviewStates: SignalCandidateReviewState[];
 signalClusterSuggestions: SignalClusterSuggestion[];
-opportunityCanvasSections: OpportunityCanvasSection[];
-opportunityClaims: OpportunityClaim[];
-opportunityBusinessCases: OpportunityBusinessCase[];
-opportunityDecisionRecords: OpportunityDecisionRecord[];
+opportunityWorkspaceProjections: OpportunityWorkspaceProjection[];
+opportunityCanvasDraftSections: OpportunityCanvasDraftSection[];
+opportunityClaimDrafts: OpportunityClaimDraft[];
+opportunityBusinessCaseDrafts: OpportunityBusinessCaseDraft[];
+signalHubDecisionDrafts: SignalHubDecisionDraft[];
+ontocoreSyncReceipts: OntoCoreSyncReceipt[];
 ```
 
 Normalize old snapshots by defaulting these arrays to `[]`.
@@ -245,12 +306,14 @@ Normalize old snapshots by defaulting these arrays to `[]`.
 Add resource tables:
 
 ```text
-signal_review_states
+signal_candidate_review_states
 signal_cluster_suggestions
-opportunity_canvas_sections
-opportunity_claims
-opportunity_business_cases
-opportunity_decision_records
+opportunity_workspace_projections
+opportunity_canvas_draft_sections
+opportunity_claim_drafts
+opportunity_business_case_drafts
+signalhub_decision_drafts
+ontocore_sync_receipts
 ```
 
 Use existing resource catalog patterns and row-level channel/workspace filtering where possible.
@@ -260,7 +323,7 @@ Use existing resource catalog patterns and row-level channel/workspace filtering
 Run:
 
 ```bash
-npm test -- src/domain/opportunityManagement.test.ts src/domain/mockApi.test.ts src/domain/backendResources.test.ts
+npm test -- src/domain/opportunityDiscovery.test.ts src/domain/mockApi.test.ts src/domain/backendResources.test.ts
 npm run build
 git diff --check
 ```
@@ -269,10 +332,10 @@ Commit:
 
 ```bash
 git add apps/cognitive-os/src/domain docs/cognitive-os-data-model-and-persistence.md
-git commit -m "feat: add opportunity management domain spine"
+git commit -m "feat: add signalhub opportunity discovery domain spine"
 ```
 
-## Task 2: Signal Radar Review Surface
+## Task 2: Signal Radar Candidate Review Surface
 
 **Files:**
 
@@ -285,10 +348,10 @@ git commit -m "feat: add opportunity management domain spine"
 Add tests for:
 
 ```text
-renders Signal Radar stream
-dismisses a signal with reason and audit event
-merges duplicate signals
-promotes reviewed signals into an Opportunity candidate
+renders Signal Radar candidate stream
+dismisses a SignalCandidate with reason and audit event
+merges duplicate SignalCandidates
+submits reviewed SignalCandidates to OntoCore and stores sync receipt
 ```
 
 Run:
@@ -299,26 +362,27 @@ npm test -- src/App.channelSuite.test.tsx -t "Signal Radar"
 
 - [ ] **Step 2: Add Signal Radar navigation**
 
-Under `机会雷达`, expose a sub-surface for:
+Under `机会雷达`, expose:
 
 ```text
 Signal Stream
 Clusters
 Noise Queue
 Source Coverage
+OntoCore Receipts
 ```
 
-Use dense operational layout, not a marketing dashboard.
+Use dense operational layout.
 
 - [ ] **Step 3: Implement review actions**
 
 Wire local state first:
 
 ```text
-Review -> signalReviewStates
+Review -> signalCandidateReviewStates
 Dismiss -> review state + audit event
 Merge -> review state + source refs preserved
-Promote -> create Opportunity candidate through existing opportunity builder
+Promote -> OntoCore submission intent + ontocoreSyncReceipt
 ```
 
 Backend mode should use resource mutation calls after Task 1 resources exist.
@@ -329,7 +393,7 @@ Run:
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "Signal Radar"
-npm test -- src/domain/opportunityManagement.test.ts
+npm test -- src/domain/opportunityDiscovery.test.ts
 npm run build
 git diff --check
 ```
@@ -338,10 +402,10 @@ Commit:
 
 ```bash
 git add apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx docs/product-modules/01-signal-intake.md
-git commit -m "feat: add signal radar review"
+git commit -m "feat: add signal candidate radar review"
 ```
 
-## Task 3: Opportunity Hub And Detail
+## Task 3: Opportunity Hub Workspace Projection
 
 **Files:**
 
@@ -354,10 +418,10 @@ git commit -m "feat: add signal radar review"
 Cover:
 
 ```text
-Opportunity Hub shows candidate, active, decision-pending, and dismissed opportunities
-business owner can assign Opportunity owner
-Opportunity detail shows source Signals and permission-aware summaries
-Opportunity can create Idea candidate with opportunity source refs
+Opportunity Hub shows candidate, framing, decision-draft, accepted, and dismissed workspaces
+business owner can assign SignalHub workspace owner suggestion
+Opportunity detail shows source SignalCandidates and OntoCore refs
+Opportunity workspace can create Idea candidate with ontocoreOpportunityId source ref
 ```
 
 - [ ] **Step 2: Add Opportunity Hub board**
@@ -365,12 +429,12 @@ Opportunity can create Idea candidate with opportunity source refs
 Use status groups:
 
 ```text
-Emerging
-Triaged
+Candidate
 Framing
 Arguing
-Decision Pending
-Approved for Idea
+Decision Draft
+Submitted to OntoCore
+Accepted by OntoCore
 Watching
 Dismissed
 ```
@@ -383,13 +447,14 @@ Detail page sections:
 
 ```text
 Overview
-Source Signals
-Canvas
+Source SignalCandidates
+OntoCore refs
+Canvas Draft
 Argument Board
-Business Case
-Decision Record
+Business Case Draft
+Decision Draft
 Related Ideas
-External refs
+Delivery / Outcome Interfaces
 Audit Trail
 ```
 
@@ -407,39 +472,39 @@ Commit:
 
 ```bash
 git add apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx docs/product-modules/03-opportunity-radar.md
-git commit -m "feat: add opportunity hub"
+git commit -m "feat: add signalhub opportunity hub"
 ```
 
-## Task 4: Opportunity Canvas
+## Task 4: Opportunity Canvas Draft
 
 **Files:**
 
 - Modify: `apps/cognitive-os/src/App.tsx`
 - Modify: `apps/cognitive-os/src/App.channelSuite.test.tsx`
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.ts`
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.test.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.test.ts`
 
 - [ ] **Step 1: Write failing tests**
 
 Domain tests:
 
 ```text
-drafts required canvas sections from reviewed signals
+drafts required canvas sections from reviewed SignalCandidates
 marks missing evidence sections
-approves required framing sections
+approves required framing sections without changing OntoCore lifecycle locally
 ```
 
 UI tests:
 
 ```text
-Opportunity Canvas renders required sections
+Opportunity Canvas Draft renders required sections
 owner edits a section and source refs remain visible
-owner approval advances Opportunity toward argumentation
+owner approval creates OntoCore submission receipt when workspace is linked
 ```
 
 - [ ] **Step 2: Implement canvas editor**
 
-Reuse Channel Canvas visual grammar, but bind records to `opportunityId`.
+Reuse Channel Canvas visual grammar, but bind records to `opportunityWorkspaceId`.
 
 Required sections:
 
@@ -462,21 +527,21 @@ Decision needed
 
 - [ ] **Step 3: Wire evidence gap actions**
 
-Missing evidence can create:
+Missing evidence creates an action intent:
 
 ```text
 ActionItem.origin.type = OpportunityEvidenceGap
-sourceRefs = opportunity + section + signal refs
+sourceRefs = opportunityWorkspace + canvasSection + signalCandidate refs
 ```
 
-Knowledge platform lookup remains an external query/proposal, not local extraction.
+OntoCore lookup remains an external query/proposal, not local extraction.
 
 - [ ] **Step 4: Verify and commit**
 
 Run:
 
 ```bash
-npm test -- src/domain/opportunityManagement.test.ts src/App.channelSuite.test.tsx -t "Opportunity Canvas"
+npm test -- src/domain/opportunityDiscovery.test.ts src/App.channelSuite.test.tsx -t "Opportunity Canvas"
 npm run build
 git diff --check
 ```
@@ -484,16 +549,16 @@ git diff --check
 Commit:
 
 ```bash
-git add apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx apps/cognitive-os/src/domain/opportunityManagement.ts apps/cognitive-os/src/domain/opportunityManagement.test.ts
-git commit -m "feat: add opportunity canvas"
+git add apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx apps/cognitive-os/src/domain/opportunityDiscovery.ts apps/cognitive-os/src/domain/opportunityDiscovery.test.ts
+git commit -m "feat: add opportunity canvas drafts"
 ```
 
-## Task 5: Argument Board And Business Case
+## Task 5: Argument Board And Business Case Draft
 
 **Files:**
 
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.ts`
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.test.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.test.ts`
 - Modify: `apps/cognitive-os/src/App.tsx`
 - Modify: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
@@ -502,10 +567,10 @@ git commit -m "feat: add opportunity canvas"
 Cover:
 
 ```text
-adds pro/con claims with evidence refs
-marks unsupported claims as weak
+adds pro/con claim drafts with evidence refs
+marks unsupported claim drafts as weak
 creates business case draft with recommendation
-blocks Decision Record approval when required criteria are unknown
+blocks OntoCore decision submission when required criteria are unknown
 ```
 
 - [ ] **Step 2: Implement claim map**
@@ -539,7 +604,7 @@ permission-restricted evidence without approved summary
 Run:
 
 ```bash
-npm test -- src/domain/opportunityManagement.test.ts src/App.channelSuite.test.tsx -t "Argument Board|Business Case"
+npm test -- src/domain/opportunityDiscovery.test.ts src/App.channelSuite.test.tsx -t "Argument Board|Business Case"
 npm run build
 git diff --check
 ```
@@ -547,16 +612,16 @@ git diff --check
 Commit:
 
 ```bash
-git add apps/cognitive-os/src/domain/opportunityManagement.ts apps/cognitive-os/src/domain/opportunityManagement.test.ts apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
-git commit -m "feat: add opportunity argument board"
+git add apps/cognitive-os/src/domain/opportunityDiscovery.ts apps/cognitive-os/src/domain/opportunityDiscovery.test.ts apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
+git commit -m "feat: add opportunity argument drafts"
 ```
 
-## Task 6: Decision Record And Approval
+## Task 6: Decision Draft And OntoCore Submission
 
 **Files:**
 
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.ts`
-- Modify: `apps/cognitive-os/src/domain/opportunityManagement.test.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.ts`
+- Modify: `apps/cognitive-os/src/domain/opportunityDiscovery.test.ts`
 - Modify: `apps/cognitive-os/src/domain/backendApi.ts`
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
@@ -568,22 +633,23 @@ git commit -m "feat: add opportunity argument board"
 Cover:
 
 ```text
-drafts Decision Record from Opportunity Canvas and Business Case
-approval writes audit and source refs
-replay by idempotency key does not duplicate Decision Record
-approve_for_idea can create Idea candidate
-approve_project_initiation can create ProjectInitiationPackage draft only, not external project tasks
+drafts SignalHub Decision Draft from Canvas Draft and Business Case Draft
+submission writes OntoCore sync receipt and source refs
+replay by idempotency key does not duplicate SignalHubDecisionDraft or OntoCoreSyncReceipt
+approve_for_idea can create Idea candidate only after accepted_by_ontocore
+approve_project_initiation can create ProjectInitiationPackage draft only, not DeliveryHub tasks
 ```
 
-- [ ] **Step 2: Add backend command endpoint**
+- [ ] **Step 2: Add backend command endpoints**
 
-Endpoint:
+Endpoints:
 
 ```text
-POST /api/workspaces/:workspaceId/opportunities/:opportunityId/decision-records
+POST /api/workspaces/:workspaceId/opportunity-workspaces/:opportunityWorkspaceId/decision-drafts
+POST /api/workspaces/:workspaceId/opportunity-workspaces/:opportunityWorkspaceId/decision-drafts/:decisionDraftId/submit-to-ontocore
 ```
 
-Body:
+Create draft body:
 
 ```json
 {
@@ -593,11 +659,22 @@ Body:
   "rejectedOptions": ["Create project immediately"],
   "expectedOutcome": "Validate champion ROI narrative",
   "revisitDate": "2026-07-01",
-  "idempotencyKey": "opportunity-decision:opportunity-budget-roi:approve_for_idea"
+  "idempotencyKey": "signalhub-decision-draft:workspace-budget-roi:approve_for_idea"
 }
 ```
 
-- [ ] **Step 3: Implement UI approval panel**
+Submission body:
+
+```json
+{
+  "actorId": "member-sales-owner",
+  "idempotencyKey": "ontocore-submit:signalhub-decision-draft-1"
+}
+```
+
+The local backend mocks OntoCore by creating an `OntoCoreSyncReceipt`; it does not create a local canonical `Decision`.
+
+- [ ] **Step 3: Implement UI submission panel**
 
 Show:
 
@@ -608,6 +685,7 @@ risk level
 blockers
 expected outcome
 revisit date
+OntoCore policy status
 downstream effects
 ```
 
@@ -616,8 +694,8 @@ downstream effects
 Run:
 
 ```bash
-npm test -- src/domain/opportunityManagement.test.ts server/backendService.test.ts -t "Decision Record"
-npm test -- src/App.channelSuite.test.tsx -t "Decision Record"
+npm test -- src/domain/opportunityDiscovery.test.ts server/backendService.test.ts -t "Decision Draft"
+npm test -- src/App.channelSuite.test.tsx -t "Decision Draft"
 npm run build
 git diff --check
 ```
@@ -625,11 +703,11 @@ git diff --check
 Commit:
 
 ```bash
-git add apps/cognitive-os/src/domain/opportunityManagement.ts apps/cognitive-os/src/domain/opportunityManagement.test.ts apps/cognitive-os/src/domain/backendApi.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/backendService.test.ts apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
-git commit -m "feat: add opportunity decision records"
+git add apps/cognitive-os/src/domain/opportunityDiscovery.ts apps/cognitive-os/src/domain/opportunityDiscovery.test.ts apps/cognitive-os/src/domain/backendApi.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/backendService.test.ts apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
+git commit -m "feat: add signalhub decision drafts"
 ```
 
-## Task 7: Delivery And Outcome Interfaces
+## Task 7: DeliveryHub And Outcome Interfaces
 
 **Files:**
 
@@ -646,10 +724,10 @@ git commit -m "feat: add opportunity decision records"
 Cover:
 
 ```text
-project package includes opportunityId and decisionRecordId
-project callback updates Opportunity delivery summary
-missing metric creates measurement gap action
-learning proposal keeps external knowledge/ontology ownership
+project package includes ontocoreOpportunityId, ontocoreDecisionId, and signalhubDecisionDraftId
+DeliveryHub or external project callback updates Opportunity delivery summary projection
+missing metric creates measurement gap action intent
+learning proposal keeps OntoCore ownership for knowledge, memory, and ontology updates
 ```
 
 - [ ] **Step 2: Extend project package traceability**
@@ -657,9 +735,10 @@ learning proposal keeps external knowledge/ontology ownership
 Add refs:
 
 ```text
-traceability.opportunityId
-traceability.decisionRecordId
-traceability.businessCaseId
+traceability.ontocoreOpportunityId
+traceability.ontocoreDecisionId
+traceability.signalhubDecisionDraftId
+traceability.businessCaseDraftId
 traceability.successMetricRefs
 ```
 
@@ -677,7 +756,7 @@ revisit date
 learning proposals
 ```
 
-Do not add issue editing, sprint planning, task assignment, or deadline mutation.
+Do not add issue editing, sprint planning, task assignment, release approval, incident ownership, or deadline mutation.
 
 - [ ] **Step 4: Verify and commit**
 
@@ -693,13 +772,14 @@ Commit:
 
 ```bash
 git add apps/cognitive-os/src/domain/selectors.ts apps/cognitive-os/src/domain/workflowCommands.ts apps/cognitive-os/src/domain/workflowCommands.test.ts apps/cognitive-os/src/App.tsx apps/cognitive-os/src/App.channelSuite.test.tsx docs/product-modules/06-project-initiation-gateway.md docs/product-modules/07-learning-loop-review.md
-git commit -m "feat: link opportunities to delivery outcomes"
+git commit -m "feat: link signalhub opportunities to delivery outcomes"
 ```
 
 ## Task 8: Final Documentation And Verification
 
 **Files:**
 
+- Modify: `docs/nexaos-platform-boundary-and-naming.md`
 - Modify: `docs/cognitive-os-innovation-platform-product-design.md`
 - Modify: `docs/cognitive-os-object-relations-and-state-machines.md`
 - Modify: `docs/cognitive-os-data-model-and-persistence.md`
@@ -710,9 +790,9 @@ git commit -m "feat: link opportunities to delivery outcomes"
 Ensure docs state the same boundaries:
 
 ```text
-Knowledge extraction and ontology management live in the external ontology/knowledge system.
-Project management execution lives in external Plane/Jira/Feishu/Linear systems.
-Cognitive OS owns opportunity process state, traceability, governance, handoff intent, callbacks, and learning proposals.
+SignalHub owns communication, discovery state, drafts, review surfaces, handoff intent, receipts, callbacks, and learning proposal surfaces.
+OntoCore owns ReviewedSignal, Opportunity, BusinessCase, Decision, ActionRequest, ontology, knowledge, memory, policy, action governance, lineage, and semantic truth.
+DeliveryHub or external project systems own project, issue, cycle, assignment, due date, release, incident, execution comments, delivery status, and production feedback truth.
 ```
 
 - [ ] **Step 2: Run full verification**
@@ -737,13 +817,14 @@ http://127.0.0.1:5173/
 Smoke paths:
 
 ```text
-Signal Radar review
-Opportunity Hub detail
-Opportunity Canvas edit
-Argument Board claim add
-Decision Record approval
-Idea creation from Opportunity
-Project package traceability
+Signal Radar candidate review
+Opportunity Hub workspace detail
+Opportunity Canvas Draft edit
+Argument Board claim draft add
+Business Case Draft readiness
+Decision Draft OntoCore submission
+Idea creation from accepted OntoCore decision
+Project package traceability with DeliveryHub/external refs
 ```
 
 - [ ] **Step 4: Final commit**
@@ -752,7 +833,7 @@ Commit:
 
 ```bash
 git add docs apps/cognitive-os
-git commit -m "docs: finalize opportunity management p0"
+git commit -m "docs: finalize signalhub opportunity discovery p0"
 ```
 
 ## Execution Notes
@@ -760,5 +841,5 @@ git commit -m "docs: finalize opportunity management p0"
 - Keep each task independently shippable and verified.
 - Prefer domain tests before UI wiring.
 - Preserve existing user/generated changes.
-- Keep ontology and project management work behind contracts, proposals, connector jobs, and callbacks.
+- Keep ontology, knowledge, decision, action governance, and project execution work behind contracts, proposals, connector jobs, receipts, and callbacks.
 - Use existing audit and resource mutation receipt patterns for every state transition.

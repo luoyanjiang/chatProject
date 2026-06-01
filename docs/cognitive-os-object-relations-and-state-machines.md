@@ -1,4 +1,6 @@
-# Cognitive OS 对象关系图与状态机
+# SignalHub 对象关系图与状态机
+
+本文件描述当前仓库的对象关系。旧代码路径仍使用 `Cognitive OS`，但产品命名和边界已更新为 [NexaOS Platform Boundary And Naming](./nexaos-platform-boundary-and-naming.md)：当前仓库是 `SignalHub`，正式语义和决策核心是 `OntoCore`，项目执行和交付反馈由 `DeliveryHub` 或外部项目系统负责。
 
 ## 总体对象关系
 
@@ -20,7 +22,7 @@ flowchart LR
   Diff --> Summary
   Summary --> Packet[频道知识包 ChannelKnowledgePacket]
   Summary --> IdeaCandidate[Idea 候选 ChannelIdeaCandidate]
-  Packet --> KB[(外部知识库)]
+  Packet --> KB[(OntoCore)]
   IdeaCandidate --> Idea[IdeaRecord]
   Idea --> Research[IdeaResearchDossier]
   Research --> Package[ProjectInitiationPackage]
@@ -30,7 +32,7 @@ flowchart LR
   Learning --> KB
   Package --> Handoff[ProjectHandoffPayload]
   Handoff --> ConnectorJob[Connector Job]
-  ConnectorJob --> PM[(项目管理系统)]
+  ConnectorJob --> PM[(DeliveryHub / 项目管理系统)]
   Packet --> Outbox[WorkflowOutboxItem]
   WorkOrder --> Outbox
   Handoff --> Outbox
@@ -47,28 +49,30 @@ flowchart LR
 
 这个图的核心不是“把所有内容都变成文档”，而是把沟通中隐含的关系、结构、模式、场景和判断依据，变成后续 AI 能继续使用的对象关系。
 
-Opportunity Management P0 会把 `Signal -> Opportunity -> Idea` 中间层产品化为独立工作面，而不是继续让原始讨论直接跳到 Idea。专题设计见 [Opportunity Management Overview](./opportunity-management/00-overview-and-boundaries.md)。该层新增的 `SignalReviewState`、`SignalClusterSuggestion`、`OpportunityCanvasSection`、`OpportunityClaim`、`OpportunityBusinessCase` 和 `OpportunityDecisionRecord` 都属于 Cognitive OS 的创新过程状态；官方知识抽取、本体对象发布和项目执行状态仍由外部知识/本体系统与项目管理系统承担。
+Opportunity Discovery P0 会把 `SignalCandidate -> OntoCore Opportunity -> Idea / Decision` 中间层产品化为独立工作面，而不是继续让原始讨论直接跳到 Idea。专题设计见 [Opportunity Management Overview](./opportunity-management/00-overview-and-boundaries.md)。该层新增的 `SignalCandidateReviewState`、`SignalClusterSuggestion`、`OpportunityWorkspaceProjection`、`OpportunityCanvasDraftSection`、`OpportunityClaimDraft`、`OpportunityBusinessCaseDraft`、`SignalHubDecisionDraft` 和 `OntoCoreSyncReceipt` 都属于 SignalHub 的发现过程状态；ReviewedSignal、Opportunity、BusinessCase、Decision、ActionRequest、官方知识抽取、本体对象发布、动作治理和公司级记忆由 OntoCore 承担，项目执行状态由 DeliveryHub 或外部项目系统承担。
 
 P0 目标关系摘要：
 
 ```mermaid
 flowchart LR
-  Message[ChannelMessage] --> Signal[Signal]
-  Diff[CognitiveDiff] --> Signal
-  Scan[ExternalScan] --> Signal
-  Signal --> Review[SignalReviewState]
-  Signal --> Cluster[SignalClusterSuggestion]
-  Review --> Opportunity[Opportunity]
-  Cluster --> Opportunity
-  Opportunity --> Canvas[OpportunityCanvasSection]
-  Opportunity --> Claim[OpportunityClaim]
-  Claim --> BusinessCase[OpportunityBusinessCase]
-  BusinessCase --> Decision[OpportunityDecisionRecord]
-  Decision --> Idea[IdeaRecord]
-  Decision --> Package[ProjectInitiationPackage]
-  Decision --> KnowledgeProposal[Knowledge/Ontology Proposal Outbox]
-  Package --> PM[(External Project Management)]
-  KnowledgeProposal --> Ontology[(External Knowledge/Ontology System)]
+  Message[ChannelMessage] --> Candidate[SignalCandidate]
+  Diff[CognitiveDiff] --> Candidate
+  Scan[ExternalScan] --> Candidate
+  Candidate --> Review[SignalCandidateReviewState]
+  Candidate --> Cluster[SignalClusterSuggestion]
+  Review --> Sync[OntoCoreSyncReceipt]
+  Cluster --> Sync
+  Sync --> ReviewedSignal[ReviewedSignal in OntoCore]
+  ReviewedSignal --> Opportunity[Opportunity in OntoCore]
+  Opportunity --> Projection[OpportunityWorkspaceProjection in SignalHub]
+  Projection --> Canvas[OpportunityCanvasDraftSection]
+  Projection --> Claim[OpportunityClaimDraft]
+  Claim --> BusinessCaseDraft[OpportunityBusinessCaseDraft]
+  BusinessCaseDraft --> DecisionDraft[SignalHubDecisionDraft]
+  DecisionDraft --> Decision[Decision in OntoCore]
+  Decision --> Idea[IdeaRecord / validation]
+  Decision --> ActionRequest[ActionRequest in OntoCore]
+  ActionRequest --> Delivery[(DeliveryHub / External Project System)]
 ```
 
 P1 频道协作关系摘要：
@@ -137,14 +141,14 @@ stateDiagram-v2
   [*] --> pending_admin_review: AI 从频道总结生成
   pending_admin_review --> approved_for_sync: 频道管理员确认
   pending_admin_review --> rejected: 管理员驳回
-  approved_for_sync --> [*]: 同步到外部知识库
+  approved_for_sync --> [*]: 同步到 OntoCore
   rejected --> [*]
 ```
 
 治理要点：
 
 - 推荐内容必须符合频道权限。
-- 同步到知识库前由频道管理员确认。
+- 同步到 OntoCore 前由频道管理员确认。
 - 每个知识包必须保留 `traceability`，能回到消息、主题、diff、Idea。
 
 ## Idea 候选与 Idea 状态机
@@ -195,7 +199,7 @@ stateDiagram-v2
   draft --> draft: 质量门阻塞，补证据/指标/风险
   pending_approval --> approved: 项目管理员批准
   pending_approval --> rejected: 项目管理员驳回
-  approved --> [*]: 可交接项目管理系统并进入生产
+  approved --> [*]: 可交接 DeliveryHub/外部项目系统并进入生产
   rejected --> [*]
 ```
 
@@ -248,7 +252,7 @@ stateDiagram-v2
   succeeded --> [*]
 ```
 
-连接器不是 Cognitive OS 的核心生产系统，而是边界适配层。它应该只负责：
+连接器不是 SignalHub 的核心生产系统，而是边界适配层。它应该只负责：
 
 - 校验目标系统配置。
 - 转换立项包和 pipeline payload。
@@ -289,6 +293,6 @@ stateDiagram-v2
 | 调研论证完成 | AI 准备 | 是 | 产品负责人 |
 | 立项包提交/批准 | 人或 AI 建议 | 是 | 项目 owner/项目管理员 |
 | AI 工单开始执行 | AI 建议 | 视风险等级 | 业务负责人/工单 owner |
-| 外部项目管理系统交接 | AI 或人 | 高风险时需要 | 平台管理员/项目管理员 |
+| DeliveryHub/外部项目系统交接 | AI 或人 | 高风险时需要 | 平台管理员/项目管理员 |
 | 跨频道关联推荐 | AI 建议 | 是 | 来源频道管理员 + 目标频道管理员 |
 | Workflow dead-letter 重新入队 | Worker/管理员 | 是 | 系统管理员/连接器 owner |

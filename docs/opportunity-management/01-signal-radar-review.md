@@ -1,26 +1,26 @@
-# Signal Radar And Review Product Design
+# SignalHub Signal Radar And Review Product Design
 
 ## 1. Goal
 
-Signal Radar turns channel messages, external scan callbacks, knowledge platform callbacks, review-derived signals, and business metric alerts into a governed review queue. It is not a new inbox for all content. It only handles items that may become opportunity evidence.
+Signal Radar turns channel messages, external scan callbacks, OntoCore callbacks, DeliveryHub callbacks, review-derived signals, and business metric alerts into a governed SignalCandidate review queue. It is not a new inbox for all content. It only handles items that may become opportunity evidence after review and OntoCore promotion.
 
 ## 2. Existing Foundation
 
 Current repo already includes:
 
-- `Signal` type with source ref, channel ids, evidence refs, ontology refs, confidence, heat, permission, status, and recommended action.
+- Compatibility `Signal` type with source ref, channel ids, evidence refs, ontology refs, confidence, heat, permission, status, and recommended action.
 - Builders for channel-message signals, external-scan signals, and manual message marking.
 - `promoteSignalsToOpportunity()` and `mergeSignalsIntoOpportunity()`.
 - Channel `/signal` command and message action.
 - Daily Diff and external scanner governance.
 
-P0 should build product workflow on top of these instead of adding another signal model.
+P0 should build product workflow on top of these while naming new state as SignalHub review state. Canonical ReviewedSignal records belong to OntoCore.
 
 ## 3. Screens
 
 ### 3.1 Signal Stream
 
-Organization-level list of active signals.
+Organization-level list of active SignalCandidates and OntoCore-linked reviewed signals.
 
 Fields:
 
@@ -51,7 +51,7 @@ Restrict cross-channel visibility
 
 ### 3.2 Cluster Review
 
-AI may suggest clusters of related signals. A cluster is a review proposal, not an official Opportunity.
+AI may suggest clusters of related SignalCandidates. A cluster is a review proposal, not an official Opportunity.
 
 Cluster card:
 
@@ -70,8 +70,8 @@ Actions:
 ```text
 Accept cluster
 Remove signal from cluster
-Merge into existing Opportunity
-Create Opportunity candidate
+Merge into existing OntoCore Opportunity
+Submit Opportunity creation/link request to OntoCore
 Reject cluster
 ```
 
@@ -84,7 +84,7 @@ Rules:
 - Same-channel users can see original message snippets if allowed by channel permission.
 - Cross-channel users see L1/L2 summaries unless both source and target admins approve deeper access.
 - External scan refs show source, run id, published date, URL, and compliance status.
-- Knowledge callback refs show callback id, proposal status, and external system receipt.
+- OntoCore callback refs show callback id, proposal status, and external system receipt.
 
 ### 3.4 Noise And Rejection Queue
 
@@ -103,22 +103,24 @@ already_handled
 
 ## 4. Data Additions
 
-Use existing `Signal` as the base. Add only workflow metadata when implementing:
+Use existing `Signal` as a compatibility projection. Add only SignalHub workflow metadata when implementing:
 
 ```ts
-interface SignalReviewState {
-  signalId: string;
+interface SignalCandidateReviewState {
+  signalCandidateId: string;
   reviewerId?: string;
   reviewStatus: 'unreviewed' | 'reviewed' | 'dismissed' | 'merged' | 'promoted';
   dismissalReason?: 'duplicate' | 'not_actionable' | 'insufficient_evidence' | 'wrong_channel' | 'policy_restricted' | 'already_handled';
-  mergedIntoSignalId?: string;
-  promotedOpportunityId?: string;
+  mergedIntoSignalCandidateId?: string;
+  ontocoreReviewedSignalId?: string;
+  ontocoreOpportunityId?: string;
+  ontocoreSyncReceiptId?: string;
   reviewedAt?: string;
 }
 
 interface SignalClusterSuggestion {
   id: string;
-  signalIds: string[];
+  signalCandidateIds: string[];
   title: string;
   rationale: string[];
   sourceChannelIds: string[];
@@ -129,7 +131,7 @@ interface SignalClusterSuggestion {
 }
 ```
 
-These are Cognitive OS review objects. They are not ontology objects.
+These are SignalHub review objects. They are not OntoCore semantic objects.
 
 ## 5. AI Behavior
 
@@ -143,14 +145,14 @@ Allowed:
 
 Not allowed:
 
-- Promote a Signal to official Opportunity without human confirmation.
+- Promote a SignalCandidate to OntoCore ReviewedSignal or Opportunity without human confirmation.
 - Bypass source channel permissions.
-- Write canonical knowledge or ontology.
+- Write canonical knowledge, ontology, or Decision truth.
 
 ## 6. Acceptance Criteria
 
-- Reviewer can filter unreviewed Signals by channel, type, confidence, sensitivity, and source.
+- Reviewer can filter unreviewed SignalCandidates by channel, type, confidence, sensitivity, and source.
 - Reviewer can merge duplicates and preserve source refs.
-- Reviewer can dismiss a Signal with reason and audit event.
-- Reviewer can promote one or more reviewed Signals into an Opportunity candidate.
+- Reviewer can dismiss a SignalCandidate with reason and audit event.
+- Reviewer can submit one or more reviewed SignalCandidates to OntoCore as ReviewedSignal and Opportunity creation/link requests.
 - Cross-channel Signal summaries follow permission level and do not reveal raw restricted messages by default.

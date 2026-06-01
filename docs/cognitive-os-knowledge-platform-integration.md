@@ -1,22 +1,24 @@
-# Cognitive OS 与知识管理/本体平台双向集成设计
+# SignalHub 与 OntoCore 双向集成设计
 
 ## 1. 集成边界
 
-知识管理/本体平台是独立系统，负责可靠知识抽取、长期知识沉淀、领域本体、概念关系、知识版本和检索增强。
+OntoCore 是 NexaOS 中独立的本体、知识、决策、动作与治理核心，负责可靠知识抽取、长期知识沉淀、领域本体、概念关系、正式 BusinessCase/Decision、知识版本、检索增强、动作治理和公司级记忆。
 
-Cognitive OS 不重复建设这些能力，只负责：
+SignalHub 不重复建设这些能力，只负责：
 
-- 捕获创新过程上下文。
-- 组织证据链、假设、决策、调研和复盘。
-- 生成 AI 友好的知识同步单元。
-- 调用知识平台获取本体、案例、约束和知识缺口。
-- 记录每次知识交互的来源、权限、结果和审计。
+- 捕获沟通和发现过程上下文。
+- 组织证据链、假设、草案、调研和复盘。
+- 生成 AI 友好的知识、Opportunity、BusinessCase、Decision 和学习提案。
+- 调用 OntoCore 获取本体、案例、约束、知识缺口、正式 Opportunity 和 Decision 状态。
+- 记录每次 OntoCore 交互的来源、权限、结果和审计。
 
-## 2. Cognitive OS 调用知识平台
+命名兼容：现有代码、schema、endpoint 中的 `knowledge-platform` / `KnowledgePlatform` 仍是历史实现名，当前架构含义为 OntoCore 集成边界。
+
+## 2. SignalHub 调用 OntoCore
 
 ### 2.1 `searchKnowledgeContext`
 
-用于 Idea、Opportunity、频道 Daily Diff 查询相关知识。
+用于 Idea、Opportunity workspace、频道 Daily Diff 查询相关知识、证据、约束和正式对象。
 
 输入：
 
@@ -46,7 +48,7 @@ Cognitive OS 不重复建设这些能力，只负责：
 
 ### 2.2 `resolveOntologyRefs`
 
-把频道主题、Idea、指标、任务映射到本体节点。
+把频道主题、Idea、指标、任务、SignalCandidate 和 Opportunity workspace 映射到本体节点。
 
 典型用途：
 
@@ -96,7 +98,7 @@ WorkOrderLearningEntry
 PostLaunchReviewSession
 ```
 
-## 3. 知识平台回调 Cognitive OS
+## 3. OntoCore 回调 SignalHub
 
 正式接入路径：
 
@@ -104,7 +106,7 @@ PostLaunchReviewSession
 POST /api/workspaces/:workspaceId/commands/knowledge-platform-callback
 ```
 
-企业模式下，知识平台 relay 使用 `x-cognitive-os-service-account-id` 传递服务账号身份；该账号需要在目标 workspace 上显式授予 `knowledge.approve_callback`。HMAC 签名继续用于校验消息完整性，服务账号身份用于 RBAC 和审计 actor 归因。
+企业模式下，OntoCore relay 使用 `x-cognitive-os-service-account-id` 传递服务账号身份；该账号需要在目标 workspace 上显式授予 `knowledge.approve_callback`。HMAC 签名继续用于校验消息完整性，服务账号身份用于 RBAC 和审计 actor 归因。
 
 该命令不会直接改写最终业务判断，而是把回调落成可追踪资源：
 

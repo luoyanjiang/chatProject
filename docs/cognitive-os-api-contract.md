@@ -1,8 +1,10 @@
-# Cognitive OS API Contract
+# SignalHub API Contract
 
 This contract is generated in code by `server/apiContract.ts` and exposed at:
 
 `GET /api/contracts/cognitive-os`
+
+Naming compatibility: the route, code package, and environment variables still use `cognitive-os` until a dedicated migration. In the NexaOS architecture this API is the SignalHub surface contract. Existing `knowledge-platform` endpoint names represent the OntoCore integration boundary, and existing project-management endpoint names represent DeliveryHub or external project-system integration boundaries.
 
 Published schema/example handoff artifacts are indexed at:
 
@@ -14,7 +16,7 @@ Core endpoint groups:
 - `resources`: channels, messages, channel sections, channel threads, channel discussions, channel pinned items, channel Canvas/List work artifacts, ideas, normalized resource table reads and mutable resource writes.
 - `commands`: workflow-safe mutations for Idea, project approval, handoff, work orders, channel invitations, AI role additions, learning sync, learning impact, knowledge-platform callbacks, and project-management status callbacks.
 - `external-scanner`: independent scanner webhook and source reads.
-- `knowledge-platform`: RBAC/audit protected read-side gateway into the external knowledge integration API.
+- `knowledge-platform`: RBAC/audit protected read-side gateway into the OntoCore-compatible knowledge/ontology integration API.
 - `agent-runtime`: deterministic AI runtime tasks.
 - `identity`: channel context and scoped admin approval tokens.
 - `connectors`: Plane validation and connector job execution.

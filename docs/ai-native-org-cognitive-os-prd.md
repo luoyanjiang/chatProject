@@ -1,12 +1,14 @@
-# AI 原生组织认知操作台 PRD 与产品设计文档
+# SignalHub AI 原生组织信号发现平台 PRD 与产品设计文档
 
 版本：v0.1  
 日期：2026-05-20  
-状态：讨论稿  
+状态：讨论稿，已按 NexaOS 命名校正
+
+命名校正：本文早期用 `Cognitive OS` 描述当前系统。按最新架构，整体平台名为 `NexaOS`，当前仓库对应 `SignalHub`，即企业沟通、信号发现和机会识别平台。`OntoCore` 负责本体、知识、正式决策、动作与治理核心；`DeliveryHub` 负责项目执行、研发生产对接和交付反馈。详细边界见 [NexaOS Platform Boundary And Naming](./nexaos-platform-boundary-and-naming.md)。
 
 ## 1. 背景与定位
 
-AI 原生组织需要一种新的信息系统：它不是传统 IM、项目管理工具或知识库，而是连接组织沟通、AI 参与、认知变化、Idea 论证、立项和生产 pipeline 的中间层。
+AI 原生组织需要一种新的信息系统：它不是传统 IM、项目管理工具或知识库，而是 NexaOS 中连接组织沟通、AI 参与、认知变化、机会识别、决策准备、交付交接和反馈学习的 SignalHub 产品面。
 
 本产品的核心判断是：
 
@@ -16,7 +18,7 @@ AI 原生组织需要一种新的信息系统：它不是传统 IM、项目管�
 
 ## 2. 产品一句话
 
-让组织在日常沟通中自动捕获认知变化，并将成熟的 Idea 经 AI 调研论证后一键生成立项包，进入外部项目管理系统和生产 pipeline。
+让组织在日常沟通中自动捕获认知变化，把弱信号整理为可审阅的 SignalCandidate 和机会工作空间，并将成熟的机会论证提交 OntoCore 决策后进入 DeliveryHub 或外部交付系统。
 
 ## 3. 产品边界
 
@@ -28,13 +30,14 @@ AI 原生组织需要一种新的信息系统：它不是传统 IM、项目管�
 - 每日认知变化总结。
 - 跨频道关联推荐。
 - AI 自动触发低风险后续动作。
-- Idea 生成、调研、论证和成熟度评估。
-- 一键生成项目立项包。
-- 对接外部知识库、项目管理系统和生产 pipeline。
+- SignalCandidate 生成、审阅、聚类和机会工作空间。
+- 机会 Canvas、论证、BusinessCase 草案和 Decision 草案。
+- 对接 OntoCore、DeliveryHub、外部扫描服务和外部项目/生产系统。
 
 本产品不承担：
 
 - 长期知识库存储本体。
+- 正式 ReviewedSignal、Opportunity、BusinessCase、Decision 和 ActionRequest 的语义真相。
 - 完整项目管理执行系统。
 - 直接替代研发、设计、部署、运营系统。
 - 高风险业务动作的自动审批。
@@ -43,11 +46,10 @@ AI 原生组织需要一种新的信息系统：它不是传统 IM、项目管�
 系统边界：
 
 ```text
-频道系统负责捕获和上下文
-行动系统负责触发和治理
-Idea 系统负责论证和立项准备
-知识输出网关负责对接知识库
-Pipeline Adapter 负责对接项目管理和生产系统
+SignalHub 负责沟通、捕获、发现、草案和上下文
+OntoCore 负责本体、知识、决策、动作、治理和语义真相
+DeliveryHub 负责项目执行、研发生产对接、发布和交付反馈
+外部扫描服务负责爬取、解析和外部信息采集
 ```
 
 ## 4. 核心产品原则
@@ -1240,21 +1242,21 @@ Pipeline Adapter
 
 最终目标是让组织知道自己正在想什么、为什么改变判断、哪些 Idea 值得投入、如何进入生产，以及执行结果如何反向改进组织记忆。
 
-## 28. v0.2 定位补充：AI 原生创新操作系统
+## 28. v0.2 定位补充：NexaOS / SignalHub 命名校正
 
-本系统进一步明确为 **AI 原生创新操作系统**。它不是知识库、不是项目管理系统，也不是普通 IM，而是连接机会扫描、组织讨论、AI 认知消化、Idea 孵化、调研论证、立项交接和复盘学习的创新中间层。
+整体平台进一步明确为 **NexaOS**。当前仓库对应其中的 **SignalHub**，不是知识库、不是项目管理系统，也不是普通 IM，而是连接机会扫描、组织讨论、AI 认知消化、机会识别、决策草案、立项交接和复盘学习的信号发现与机会工作空间。
 
-长期知识管理、领域本体、概念关系、可靠知识抽取由独立知识管理/本体平台承担。Cognitive OS 与知识平台双向互动：
+长期知识管理、领域本体、概念关系、正式决策、动作治理和可靠知识抽取由 `OntoCore` 承担。SignalHub 与 OntoCore 双向互动：
 
 ```text
-Cognitive OS -> 知识平台：
-频道知识包、Idea 证据、调研结论、项目需求、复盘学习、失败模式
+SignalHub -> OntoCore：
+SignalCandidate、频道知识包、机会工作空间草案、BusinessCase 草案、Decision 草案、复盘学习提案、失败模式
 
-知识平台 -> Cognitive OS：
-领域本体、概念关系、历史案例、可复用模式、知识缺口、相似机会、约束规则
+OntoCore -> SignalHub：
+ReviewedSignal、Opportunity、BusinessCase、Decision、领域本体、概念关系、历史案例、可复用模式、知识缺口、相似机会、约束规则、ActionRequest 状态
 ```
 
-Cognitive OS 的核心职责是保留创新过程上下文、证据链、决策轨迹、行动意图和生产回流，使组织能看到“机会如何被发现、Idea 如何变靠谱、项目如何被启动、结果如何反向改进未来判断”。
+SignalHub 的核心职责是保留发现过程上下文、证据链、草案轨迹、行动意图和生产回流，使组织能看到“信号如何被发现、机会如何被判断、决策如何形成、交付结果如何反向改进未来判断”。
 
 ### 28.1 新主流程：7 段创新闭环
 
@@ -1268,24 +1270,26 @@ Signal Intake 机会信号入口
 -> Learning Loop 复盘学习
 ```
 
-1. **Signal Intake**：接收频道讨论、外部扫描、知识平台反馈、项目复盘、业务数据异常等机会信号。
-2. **Sensemaking**：AI 结合历史上下文和知识平台返回的本体/案例，生成 Daily Diff、判断变化、假设变化和知识缺口。
-3. **Opportunity Radar**：把多个信号聚合为机会主题，评估热度、证据强度、影响范围和推荐 Owner。
+1. **Signal Intake**：接收频道讨论、外部扫描、OntoCore 反馈、DeliveryHub 复盘、业务数据异常等机会信号。
+2. **Sensemaking**：AI 结合历史上下文和 OntoCore 返回的本体/案例，生成 Daily Diff、判断变化、假设变化和知识缺口。
+3. **Opportunity Radar**：把多个 SignalCandidate 聚合为机会工作空间，评估热度、证据强度、影响范围、OntoCore 同步状态和推荐 Owner。
 4. **Idea Incubation**：由机会或知识缺口生成 Idea，沉淀假设、证据、反证、反馈和成熟度。
 5. **Validation Lab**：AI 生成调研论证包，明确 Go / No-Go / Need More Evidence / Run Experiment First。
-6. **Project Initiation**：一键生成可审批立项包，推送 Plane、Jira、飞书等生产调度系统。
-7. **Learning Loop**：项目上线后回写状态和指标，组织复盘，并把学习结果同步知识平台。
+6. **Project Initiation**：一键生成可审批交付交接包，经 OntoCore action/policy 后推送 DeliveryHub、Plane、Jira、飞书等生产调度系统。
+7. **Learning Loop**：项目上线后回写状态和指标，组织复盘，并把学习提案同步 OntoCore。
 
 ### 28.2 新增核心对象
 
 ```text
-Signal：原始机会信号，来自讨论、外部扫描、知识平台、项目复盘或业务数据。
-Opportunity：Idea 前的机会对象，用于聚合信号、主题和知识缺口。
+SignalCandidate：SignalHub 中的原始机会信号候选，来自讨论、外部扫描、OntoCore、DeliveryHub 复盘或业务数据。
+ReviewedSignal：OntoCore 接受后的正式信号。
+Opportunity：OntoCore 中 Idea 前的机会对象；SignalHub 显示其工作空间投影。
 HypothesisLedger：假设账本，记录支持、反证、待验证和已推翻。
 EvidenceGraph：证据图，展示消息、外部信号、知识条目、指标和历史案例之间的关系。
 ExperimentCard：最小验证实验，包含验证对象、方法、成本、指标和失败条件。
-DecisionLog：关键判断、审批、立项和转向的决策日志。
-KnowledgeInteractionRecord：与知识平台的查询、引用、同步、反馈和回调记录。
+SignalHubDecisionDraft：SignalHub 中的关键判断、审批、立项和转向草案。
+Decision：OntoCore 中的正式决策对象。
+KnowledgeInteractionRecord：与 OntoCore 的查询、引用、同步、反馈和回调记录。
 ```
 
 ### 28.3 产品设计文档索引

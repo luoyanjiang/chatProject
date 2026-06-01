@@ -1,24 +1,35 @@
-# Cognitive OS Agent Guide
+# SignalHub Agent Guide
 
-This repository contains the Cognitive OS prototype: an AI-native opportunity incubation and project feasibility platform for organizations.
+This repository contains the SignalHub prototype: the enterprise communication, signal discovery, and opportunity recognition surface in NexaOS.
+
+Legacy note: older docs, code paths, package names, and environment variables still use `Cognitive OS` or `apps/cognitive-os`. Treat those as implementation continuity names until a dedicated rename migration. Product-facing language should use:
+
+```text
+NexaOS
+  - SignalHub
+  - OntoCore
+  - DeliveryHub
+```
 
 ## Product Direction
 
-Cognitive OS helps teams move from weak signals and tacit discussion to validated ideas, project initiation packages, production handoff, and post-launch learning.
+SignalHub helps teams move from weak signals and tacit discussion to reviewed signal candidates, opportunity workspaces, decision drafts, project handoff intent, and post-launch learning feedback.
 
 The core loop is:
 
 1. Create domain or project channels.
 2. Discuss through IM-style channel conversations, shared posts, and AI expert collaborators.
-3. Aggregate internal channel signals and external scan results into daily insight and idea candidates.
-4. Promote promising ideas into dedicated idea detail pages.
-5. Run AI-assisted research, feasibility analysis, and validation planning.
-6. Generate project initiation packages and push them to project management systems such as Jira, Plane, Feishu, or Linear.
-7. Receive production status callbacks, evaluate results, run retrospectives, and sync reliable learnings to the external knowledge platform.
+3. Aggregate internal channel signals and external scan results into SignalCandidates and daily insight.
+4. Review, cluster, and promote candidates into OntoCore-managed Signals and Opportunities.
+5. Use SignalHub workspaces to frame opportunities, draft arguments, prepare business cases, and draft decisions against OntoCore refs.
+6. Send approved decision and handoff intent through OntoCore policy/action contracts toward DeliveryHub or external project systems.
+7. Receive delivery and production callbacks, evaluate outcomes, run retrospectives, and send learning proposals back to OntoCore.
 
-The knowledge management and ontology platform is a separate system. Cognitive OS stores interaction records, evidence references, intake status, callback state, and operational audit trails. It does not own the stable enterprise ontology.
+OntoCore is a separate system and is the semantic, decision, action, memory, and governance core. SignalHub stores communication records, evidence references, draft workspaces, intake status, callback state, and operational audit trails. It does not own the stable enterprise ontology, official knowledge, final Decision truth, or company-level action permission model.
 
-The external information scanner is also a separate service. Cognitive OS owns source governance, compliance gates, scanner job contracts, webhook result intake, digest review, and audit records.
+DeliveryHub or external project systems own project execution. SignalHub may prepare handoff intent, connector payloads, receipts, and delivery feedback views; it does not own projects, issues, cycles, assignments, due dates, releases, incidents, or execution status truth.
+
+The external information scanner is also a separate service. SignalHub owns source governance UI, compliance gates, scanner job contracts, webhook result intake, digest review, and audit records.
 
 ## Repository Layout
 
@@ -89,14 +100,15 @@ npm run lint
 2. Jira production adapter: auth configuration, field mapping validation, repair guidance, receipts, webhook and polling callbacks.
 3. Enterprise governance: tenant/workspace/user/group/service-account model, RBAC enforcement, audit export, and fine-grained data permissions.
 4. External scanner governance: source policy gates, legal review flow, metadata-only mode, health, dedupe, and webhook result contract.
-5. Knowledge platform integration: keep contract/client/mock layers ready; real deployment and live integration can happen later.
+5. OntoCore integration: keep contract/client/mock layers ready; real deployment and live integration can happen later.
 6. Postgres deployment: migrations, seed data, scoped repositories, queue workers, metrics, and runbook.
 
 ## Important Boundaries
 
 - Jira is the first production-grade project management adapter. Plane, Feishu, Linear, and Generic adapters should remain compatible but should not distract from Jira hardening unless requested.
-- Knowledge platform integration should not block other work until the external service is deployed.
+- OntoCore integration should not block other work until the external service is deployed.
 - Scanner implementation belongs in a separately deployable service. This repository should keep reference clients, contracts, governance UI, and webhook intake.
+- SignalHub must not claim canonical ownership of ReviewedSignal, Opportunity, BusinessCase, Decision, official ontology objects, durable memory, action permissions, or project execution state. Those belong to OntoCore and DeliveryHub according to `docs/nexaos-platform-boundary-and-naming.md`.
 - Avoid adding broad new abstractions unless they remove real duplication or match an existing local pattern.
 
 ## Recent Mainline Checkpoint
