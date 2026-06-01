@@ -460,7 +460,7 @@ export function buildResearchPlaybookTaskAction({
     },
     priority: task.priority,
     riskLevel: task.riskLevel,
-    status: 'Suggested',
+    status: task.requiresHumanApproval ? 'NeedsHuman' : 'Suggested',
     title: `执行调研任务：${task.title}`,
   };
 }

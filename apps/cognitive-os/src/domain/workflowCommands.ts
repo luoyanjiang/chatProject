@@ -246,6 +246,14 @@ export function applyResearchPlaybookTaskActionQueue({
 }> {
   const action = buildResearchPlaybookTaskAction({ idea, task });
   const exists = actions.some((item) => item.id === action.id);
+  const outboxItems = exists
+    ? []
+    : [
+        ...(task.requiresHumanApproval
+          ? [createActionApprovalOutboxItem(action, actor, 'approve', now, { channelId: idea.sourceChannelId })]
+          : []),
+        createResearchPlaybookTaskAgentRunOutboxItem(action, task, now),
+      ];
 
   return {
     patch: {
@@ -262,7 +270,7 @@ export function applyResearchPlaybookTaskActionQueue({
     },
     effects: [],
     idempotentReplay: exists,
-    outboxItems: exists ? [] : [createResearchPlaybookTaskAgentRunOutboxItem(action, task, now)],
+    outboxItems,
   };
 }
 

@@ -10996,9 +10996,25 @@ describe('cognitive os backend service', () => {
       channelId: 'channel-sales',
       content: '预算委员会反证',
     });
-    expect(researchPayload.outboxItems[0]).toMatchObject({
+    const researchAgentRunOutbox = researchPayload.outboxItems.find((item) => item.kind === 'agent_run');
+    const researchApprovalOutbox = researchPayload.outboxItems.find((item) => item.kind === 'human_approval');
+    expect(researchAgentRunOutbox).toMatchObject({
       kind: 'agent_run',
       sourceType: 'ActionItem',
+    });
+    expect(researchApprovalOutbox).toMatchObject({
+      kind: 'human_approval',
+      sourceId: researchAgentRunOutbox?.sourceId,
+      sourceType: 'ActionItem',
+      targetSystem: 'human-approval',
+      payload: expect.objectContaining({
+        channelId: 'channel-sales',
+        decision: 'approve',
+        riskLevel: 'L2',
+      }),
+    });
+    expect(researchApprovalOutbox?.payload).toMatchObject({
+      actionId: researchAgentRunOutbox?.sourceId,
     });
     expect(signalPayload.snapshot.signals.some((signal) => signal.sourceRef.id === signalPayload.message.id)).toBe(true);
     expect(
@@ -11030,15 +11046,18 @@ describe('cognitive os backend service', () => {
     expect(resourceCanvasBlocks.some((block) => block.sourceRefs.includes(`message:${decisionPayload.message.id}`))).toBe(true);
     expect(resourceListItems.some((item) => item.sourceRefs.includes(`message:${experimentPayload.message.id}`))).toBe(true);
     expect(resourceIdeas.some((idea) => idea.title === 'ROI 证据助手')).toBe(true);
-    expect(
-      resourceActions.some(
-        (action) =>
-          action.origin?.type === 'ResearchPlaybookTask' &&
-          action.origin.sourceRefs.includes('channel-command:/research') &&
-          action.origin.sourceRefs.some((ref) => ref.startsWith('channel-message:')),
-      ),
-    ).toBe(true);
+    const researchAction = resourceActions.find(
+      (action) =>
+        action.origin?.type === 'ResearchPlaybookTask' &&
+        action.origin.sourceRefs.includes('channel-command:/research') &&
+        action.origin.sourceRefs.some((ref) => ref.startsWith('channel-message:')),
+    );
+    expect(researchAction).toMatchObject({
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+    });
     expect(resourceOutboxItems.some((item) => item.kind === 'agent_run')).toBe(true);
+    expect(resourceOutboxItems.some((item) => item.kind === 'human_approval' && item.sourceType === 'ActionItem')).toBe(true);
     expect(resourceAuditEvents.map((event) => event.action)).toEqual(
       expect.arrayContaining([
         'channel.message_sent',

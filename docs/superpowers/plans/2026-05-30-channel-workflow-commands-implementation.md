@@ -14,9 +14,9 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: local `/decision` execution sends the channel message, creates a `decision_pending` discussion, and writes a decision block into Canvas.
 - Implemented: local `/experiment` execution sends the channel message and writes the payload into the active validation List.
 - Implemented: local `/idea` execution sends the channel message, confirms the generated Idea candidate into `Researching`, and writes the candidate knowledge item.
-- Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item.
+- Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item; L2/L3/L4 research tasks are marked `NeedsHuman` and emit a human approval outbox item.
 - Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
-- Remaining: broader risk-to-approval routing polish and richer command-specific approval UX.
+- Remaining: richer command-specific approval UX and source-ref surfacing in audit/detail views.
 
 ## Slices
 
@@ -46,14 +46,14 @@ Acceptance:
 
 ### P3.3 Approval And Outbox Routing
 
-Status: planned.
+Status: partially implemented.
 
 Acceptance:
 
-- L2+ commands route through existing approval/outbox boundaries.
-- `/research` creates an Agent Runtime task or research playbook task outbox item.
+- L2+ `/research` commands route through existing approval/outbox boundaries. Implemented for backend unified channel commands and the shared workflow command.
+- `/research` creates an Agent Runtime task or research playbook task outbox item. Implemented.
 - Command execution writes audit events with source refs back to the originating channel message.
-- Backend mode applies returned snapshots as authoritative state.
+- Backend mode applies returned snapshots as authoritative state. Implemented for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`.
 
 ## Verification
 
