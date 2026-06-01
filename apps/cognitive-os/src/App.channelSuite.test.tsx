@@ -768,6 +768,121 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('persists manual List and Canvas object creation through backend resources', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend-create-artifacts');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-backend-create-artifacts/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        method === 'PUT' &&
+        (
+          url.includes('/resources/channel_lists/') ||
+          url.includes('/resources/channel_list_items/') ||
+          url.includes('/resources/channel_canvas_blocks/')
+        )
+      ) {
+        return jsonResponse({ resource: JSON.parse(String(init?.body ?? '{}')) });
+      }
+      if (method === 'DELETE' && url.includes('/resources/channel_list_items/')) {
+        return jsonResponse({});
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    await userEvent.click(within(listsRegion).getByRole('button', { name: '新建 List' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes('/resources/channel_lists/list-channel-sales-custom-') &&
+            init?.method === 'PUT' &&
+            JSON.parse(String(init.body)).title === '未命名表格',
+        ),
+      ).toBe(true);
+    });
+
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    await userEvent.click(within(table).getByRole('button', { name: '添加项目' }));
+    const createdItemInput = await within(table).findByRole('textbox', { name: '编辑名称：无标题项目' });
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes('/resources/channel_list_items/list-item-list-channel-sales-custom-') &&
+            init?.method === 'PUT' &&
+            JSON.parse(String(init.body)).title === '无标题项目',
+        ),
+      ).toBe(true);
+    });
+    await userEvent.click(within(table).getByRole('button', { name: '更多操作：无标题项目' }));
+    await userEvent.click(within(table).getByRole('menuitem', { name: '删除项目' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除项目：无标题项目' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes('/resources/channel_list_items/list-item-list-channel-sales-custom-') &&
+            init?.method === 'DELETE',
+        ),
+      ).toBe(true);
+    });
+    expect(createdItemInput).toBeTruthy();
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Canvas/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    await userEvent.type(within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }), '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '文本' }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).includes('/resources/channel_canvas_blocks/canvas-block-canvas-channel-sales-') &&
+            init?.method === 'PUT' &&
+            JSON.parse(String(init.body)).title === '无标题块',
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('uses a date picker input for due dates and allows the due date to be cleared', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

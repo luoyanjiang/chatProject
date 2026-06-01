@@ -2657,6 +2657,14 @@ function App() {
     };
 
     setChannelLists((current) => [...current, list]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelList>('channel_lists', list, list.id),
+      {
+        operation: 'channel_list.create',
+        resourceId: list.id,
+        resourceTable: 'channel_lists',
+      },
+    );
     setActiveChannelTab('lists');
 
     return list.id;
@@ -2749,6 +2757,14 @@ function App() {
     };
 
     setChannelListItems((current) => [...current, item]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelListItem>('channel_list_items', item, item.id),
+      {
+        operation: 'channel_list_item.create',
+        resourceId: item.id,
+        resourceTable: 'channel_list_items',
+      },
+    );
     setActiveChannelTab('lists');
 
     return item.id;
@@ -2791,6 +2807,14 @@ function App() {
 
   const handleDeleteChannelListItem = (itemId: string) => {
     setChannelListItems((current) => current.filter((item) => item.id !== itemId));
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelListItem>('channel_list_items', itemId),
+      {
+        operation: 'channel_list_item.delete',
+        resourceId: itemId,
+        resourceTable: 'channel_list_items',
+      },
+    );
   };
 
   const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
@@ -2910,6 +2934,14 @@ function App() {
     };
 
     setChannelCanvasBlocks((current) => [...current, block]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+      {
+        operation: 'channel_canvas_block.create',
+        resourceId: block.id,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
     setActiveChannelTab('canvas');
 
     return block.id;
