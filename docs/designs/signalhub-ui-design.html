@@ -913,7 +913,11 @@
       body[data-shot="opportunity"] #screen-governance,
       body[data-shot="governance"] #screen-channel,
       body[data-shot="governance"] #screen-signal,
-      body[data-shot="governance"] #screen-opportunity {
+      body[data-shot="governance"] #screen-opportunity,
+      body[data-shot="delivery"] #screen-channel,
+      body[data-shot="delivery"] #screen-signal,
+      body[data-shot="delivery"] #screen-opportunity,
+      body[data-shot="delivery"] #screen-governance {
         display: none;
       }
     </style>
@@ -1524,6 +1528,156 @@
           </section>
         </div>
       </section>
+
+      <section class="screen" id="screen-delivery">
+        <div class="screen-label">
+          <strong>09 Delivery & Outcome Feedback · DeliveryHub projection, outcome review, learning proposal</strong>
+          <span class="small">Read/intent surface only; no issue editing, sprint planning, or release ownership.</span>
+        </div>
+        <div class="app-shell">
+          <aside class="rail">
+            <div class="workspace">NX</div>
+            <div class="rail-button active">SH</div>
+            <div class="rail-button">OC</div>
+            <div class="rail-button">DH</div>
+            <div style="flex: 1"></div>
+            <div class="rail-button">ADM</div>
+          </aside>
+          <aside class="space-nav">
+            <div class="space-head">
+              <div class="name"><span>Delivery Feedback</span><span class="chip amber">6</span></div>
+              <div class="search">搜索交付、指标、复盘</div>
+            </div>
+            <div class="nav-section">
+              <div class="nav-section-title"><span>Views</span><span></span></div>
+              <div class="nav-item active"><span>Outcome Review</span><span class="nav-count">4</span></div>
+              <div class="nav-item"><span>Callback Inbox</span><span class="nav-count">6</span></div>
+              <div class="nav-item"><span>Risk Alerts</span><span class="nav-count">3</span></div>
+              <div class="nav-item"><span>Learning Proposals</span><span class="nav-count">5</span></div>
+            </div>
+            <div class="nav-section">
+              <div class="nav-section-title"><span>Systems</span><span></span></div>
+              <div class="nav-item"><span>DeliveryHub</span><span class="nav-count">2</span></div>
+              <div class="nav-item"><span>Jira</span><span class="nav-count">3</span></div>
+              <div class="nav-item"><span>GitHub</span><span class="nav-count">1</span></div>
+            </div>
+          </aside>
+          <section class="main">
+            <header class="topbar">
+              <div class="title-stack">
+                <div class="title-row">
+                  <h2>ROI 证明材料交付反馈</h2>
+                  <span class="chip blue">OntoCore decision dec-4821</span>
+                  <span class="chip amber">DeliveryHub project dh-219</span>
+                  <span class="chip teal">Outcome review</span>
+                </div>
+                <p class="small">SignalHub 只展示交付投影、风险和学习提案；项目执行仍归 DeliveryHub。</p>
+              </div>
+              <div class="actions">
+                <button class="button">请求复盘</button>
+                <button class="button primary">提交学习提案</button>
+              </div>
+            </header>
+            <nav class="tabs">
+              <span class="tab active">Summary</span>
+              <span class="tab">Callbacks</span>
+              <span class="tab">Outcome Metrics</span>
+              <span class="tab">Risks</span>
+              <span class="tab">Learning</span>
+              <span class="tab">Source Chain</span>
+            </nav>
+            <div class="ops-grid">
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h3>Delivery Projection</h3>
+                    <p class="small">来自 DeliveryHub/Jira/GitHub 的只读回流，不能在这里改任务。</p>
+                  </div>
+                  <span class="chip amber">attention</span>
+                </div>
+                <div class="flow-strip">
+                  <div class="flow-node active"><strong>Decision</strong><p class="small">OntoCore dec-4821 approved</p></div>
+                  <div class="flow-node active"><strong>Handoff</strong><p class="small">Project package sent</p></div>
+                  <div class="flow-node"><strong>Delivery</strong><p class="small">7/12 issues done</p></div>
+                  <div class="flow-node blocked"><strong>Metric Gap</strong><p class="small">budget pass rate missing</p></div>
+                  <div class="flow-node"><strong>Learning</strong><p class="small">2 proposals ready</p></div>
+                </div>
+                <div class="panel-head" style="border-top: 1px solid var(--line);">
+                  <h3>Callback Feed</h3>
+                  <span class="chip blue">source truth external</span>
+                </div>
+                <div class="ops-list">
+                  <div class="ops-row">
+                    <span class="chip teal">done</span>
+                    <div><strong>模板内容初版完成</strong><p class="small">DeliveryHub milestone · updated 10:20</p></div>
+                    <span>owner: PM</span>
+                    <button class="mini-action">view</button>
+                  </div>
+                  <div class="ops-row">
+                    <span class="chip amber">risk</span>
+                    <div><strong>客户访谈样本不足</strong><p class="small">Jira blocker · 2 of 5 interviews collected</p></div>
+                    <span>owner: Sales</span>
+                    <button class="mini-action">ask</button>
+                  </div>
+                  <div class="ops-row">
+                    <span class="chip red">gap</span>
+                    <div><strong>预算通过率指标未接入</strong><p class="small">measurement owner missing · create action intent</p></div>
+                    <span>owner: Data</span>
+                    <button class="mini-action">intent</button>
+                  </div>
+                </div>
+                <div class="panel-head" style="border-top: 1px solid var(--line);">
+                  <h3>Learning Proposal Drafts</h3>
+                  <span class="chip teal">OntoCore proposals</span>
+                </div>
+                <div class="claim-map">
+                  <div class="claim">
+                    <span class="chip teal">KnowledgePR</span>
+                    <p style="margin-top: 8px;"><strong>ROI 模板使用边界</strong></p>
+                    <p class="small">适用于 champion 有预算委员会路径但缺少内部叙事材料的客户。</p>
+                  </div>
+                  <div class="claim">
+                    <span class="chip blue">MemoryObservation</span>
+                    <p style="margin-top: 8px;"><strong>销售推进风险</strong></p>
+                    <p class="small">访谈样本不足会导致模板泛化风险，需要下次提前规划。</p>
+                  </div>
+                  <div class="claim">
+                    <span class="chip amber">New Signal</span>
+                    <p style="margin-top: 8px;"><strong>指标接入缺口</strong></p>
+                    <p class="small">预算通过率未接入会影响决策复盘质量。</p>
+                  </div>
+                </div>
+              </div>
+              <div class="right-stack">
+                <div class="panel">
+                  <div class="panel-head"><h3>Outcome Metrics</h3><span class="chip amber">1 gap</span></div>
+                  <div class="metric-grid">
+                    <div class="metric"><strong>18%</strong><span class="small">成交周期改善目标</span></div>
+                    <div class="metric"><strong>7%</strong><span class="small">当前改善</span></div>
+                    <div class="metric"><strong>2/5</strong><span class="small">访谈样本</span></div>
+                    <div class="metric"><strong>--</strong><span class="small">预算通过率</span></div>
+                  </div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>No-Edit Boundary</h3><span class="chip red">guard</span></div>
+                  <div class="context-row"><span class="status-dot red"></span><div><strong>不能改 Issue</strong><p class="small">任务、负责人、截止日期在 DeliveryHub 修改。</p></div></div>
+                  <div class="context-row"><span class="status-dot amber"></span><div><strong>只能创建意图</strong><p class="small">指标缺口生成 ActionRequestIntent，交给 OntoCore。</p></div></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>可以写复盘</strong><p class="small">学习提案进入 OntoCore，等待接受。</p></div></div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>Traceability</h3><span class="chip blue">complete</span></div>
+                  <div class="source-chain">
+                    <div class="source-node"><strong>Signal</strong><p class="small">sigcand-roi</p></div>
+                    <div class="source-node"><strong>Decision</strong><p class="small">dec-4821</p></div>
+                    <div class="source-node"><strong>Delivery</strong><p class="small">dh-219</p></div>
+                  </div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>External refs</strong><p class="small">jira:PROJ-319, github:release-27, metric:cycle-time</p></div></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
     <script>
       const params = new URLSearchParams(window.location.search);
@@ -1532,6 +1686,19 @@
         document.documentElement.style.background = "#eef3ef";
         document.body.classList.add("shot-mode");
         document.body.dataset.shot = shot;
+        const targetByShot = {
+          channel: "screen-channel",
+          signal: "screen-signal",
+          opportunity: "screen-opportunity",
+          governance: "screen-governance",
+          delivery: "screen-delivery",
+        };
+        const targetId = targetByShot[shot];
+        if (targetId) {
+          document.querySelectorAll(".screen").forEach((screen) => {
+            if (screen.id !== targetId) screen.style.display = "none";
+          });
+        }
       }
     </script>
   </body>
