@@ -605,6 +605,76 @@
         padding: 14px;
       }
 
+      .radar-content {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 290px;
+        gap: 14px;
+        min-height: 0;
+        padding: 14px;
+      }
+
+      .radar-main {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        gap: 14px;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .lead-strip {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        padding: 12px;
+      }
+
+      .lead-card {
+        min-height: 104px;
+        padding: 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+      }
+
+      .lead-card.active {
+        border-color: #8fcfc3;
+        background: #eff9f6;
+        box-shadow: inset 3px 0 0 var(--teal);
+      }
+
+      .lead-card strong {
+        display: block;
+        margin-bottom: 6px;
+        line-height: 1.35;
+      }
+
+      .lead-card .chip {
+        margin-top: 9px;
+      }
+
+      .wide-list-area {
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .wide-list-area .table-header,
+      .wide-list-area .table-row {
+        grid-template-columns: 34px minmax(190px, 2fr) minmax(140px, 1.25fr) 110px 96px 42px;
+      }
+
+      .radar-detail-grid {
+        display: grid;
+        grid-template-columns: 1fr 250px;
+        gap: 12px;
+        padding: 0 12px 12px;
+      }
+
+      .radar-calendar {
+        width: 100%;
+        box-shadow: none;
+      }
+
       .list-row {
         display: grid;
         grid-template-columns: 1fr auto;
@@ -958,7 +1028,7 @@
                 <span>SignalHub</span>
                 <span class="chip teal">运行中</span>
               </div>
-              <div class="search">搜索频道、信号、人员</div>
+              <div class="search">搜索频道、线索、人员</div>
             </div>
             <div class="nav-section">
               <div class="nav-section-title"><span>频道</span><span>+</span></div>
@@ -969,7 +1039,7 @@
             </div>
             <div class="nav-section">
               <div class="nav-section-title"><span>发现</span><span></span></div>
-              <div class="nav-item"><span>信号雷达</span><span class="nav-count">21</span></div>
+              <div class="nav-item"><span>机会线索</span><span class="nav-count">21</span></div>
               <div class="nav-item"><span>机会中心</span><span class="nav-count">7</span></div>
               <div class="nav-item"><span>决策草案</span><span class="nav-count">2</span></div>
             </div>
@@ -1007,7 +1077,7 @@
               <span class="tab tool">Lists 列表 <span class="chip teal">4</span></span>
               <span class="tab">工作流</span>
               <span class="tab">置顶</span>
-              <span class="tab">信号雷达</span>
+              <span class="tab">机会线索</span>
               <span class="tab">机会</span>
               <span class="tab tool">+</span>
             </nav>
@@ -1016,7 +1086,7 @@
                 <div class="panel-head">
                   <div>
                     <h3>讨论流</h3>
-                    <p class="small">普通讨论保留语境；需要时用消息动作转为候选信号或列表条目。</p>
+                    <p class="small">普通讨论保留语境；需要时用消息动作转为机会线索或列表条目。</p>
                   </div>
                   <button class="button">频道设置</button>
                 </div>
@@ -1027,7 +1097,7 @@
                       <div class="message-meta"><span class="author">销售负责人</span><span class="time">09:42</span></div>
                       <p class="message-text">最近三个中型客户不是卡在价格，而是客户内部倡导者无法把价值讲给预算委员会。需要看一下预算审批链路和 ROI 证明材料。</p>
                       <div class="message-tools">
-                        <button class="mini-action">标记信号</button>
+                        <button class="mini-action">标记线索</button>
                         <button class="mini-action">加入列表</button>
                         <button class="mini-action">开线程</button>
                       </div>
@@ -1037,9 +1107,9 @@
                     <div class="avatar">AI</div>
                     <div class="message-body">
                       <div class="message-meta"><span class="author">信号侦察员</span><span class="time">09:43</span><span class="chip amber">建议</span></div>
-                      <p class="message-text">这可能是一个候选信号：客户痛点从价格异议转向内部采购叙事缺口。建议进入信号雷达，由频道管理员确认。</p>
+                      <p class="message-text">这可能是一个机会线索：客户痛点从价格异议转向内部采购叙事缺口。建议进入机会线索看板，由频道管理员确认。</p>
                       <div class="message-tools">
-                        <button class="mini-action">创建候选信号</button>
+                        <button class="mini-action">创建线索</button>
                         <button class="mini-action">展开来源</button>
                       </div>
                     </div>
@@ -1073,7 +1143,7 @@
                 <div class="composer">
                   <div class="composer-input">/ 继续输入或插入块</div>
                   <div class="composer-toolbar">
-                    <span class="small">斜杠菜单 · Canvas / 列表 / 信号工具</span>
+                    <span class="small">斜杠菜单 · Canvas / 列表 / 线索工具</span>
                     <button class="button primary">发送</button>
                   </div>
                 </div>
@@ -1082,7 +1152,7 @@
                 <div class="panel">
                   <div class="panel-head"><h3>频道智能侧栏</h3><span class="chip teal">AI 已启用</span></div>
                   <div class="metric-grid">
-                    <div class="metric"><strong>12</strong><span class="small">未审信号</span></div>
+                    <div class="metric"><strong>12</strong><span class="small">待判断线索</span></div>
                     <div class="metric"><strong>4</strong><span class="small">机会工作区</span></div>
                     <div class="metric"><strong>3</strong><span class="small">Canvas 画布</span></div>
                     <div class="metric"><strong>4</strong><span class="small">Lists 列表</span></div>
@@ -1090,13 +1160,13 @@
                 </div>
                 <div class="panel">
                   <div class="panel-head"><h3>边界提示</h3><span class="chip blue">NexaOS</span></div>
-                  <div class="context-row"><span class="status-dot"></span><div><strong>SignalHub</strong><p class="small">沟通、信号发现、草案、来源引用</p></div></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>SignalHub</strong><p class="small">沟通、机会线索发现、草案、来源引用</p></div></div>
                   <div class="context-row"><span class="status-dot amber"></span><div><strong>OntoCore</strong><p class="small">正式机会、商业论证和决策</p></div></div>
                   <div class="context-row"><span class="status-dot red"></span><div><strong>DeliveryHub</strong><p class="small">项目、任务、发布和交付反馈</p></div></div>
                 </div>
                 <div class="panel">
                   <div class="panel-head"><h3>待处理</h3><span class="nav-count">5</span></div>
-                  <div class="context-row"><span class="status-dot amber"></span><div><strong>预算委员会叙事缺口</strong><p class="small">建议创建候选信号</p></div></div>
+                  <div class="context-row"><span class="status-dot amber"></span><div><strong>预算委员会叙事缺口</strong><p class="small">建议创建机会线索</p></div></div>
                   <div class="context-row"><span class="status-dot"></span><div><strong>客户样本列表</strong><p class="small">2 条新增待归类</p></div></div>
                   <div class="context-row"><span class="status-dot red"></span><div><strong>跨频道原文访问</strong><p class="small">等待来源频道管理员确认</p></div></div>
                 </div>
@@ -1108,8 +1178,8 @@
 
       <section class="screen" id="screen-signal">
         <div class="screen-label">
-          <strong>02 信号雷达 · 候选审阅、类 Slack 列表分诊、OntoCore 回执</strong>
-          <span class="small">原始证据在审阅前保持权限范围。</span>
+          <strong>02 机会线索看板 · 待判断线索、相似线索建议、列表化验证、OntoCore 回执</strong>
+          <span class="small">把讨论里的机会线索变成可判断、可验证、可提交的工作项。</span>
         </div>
         <div class="app-shell">
           <aside class="rail">
@@ -1122,32 +1192,32 @@
           </aside>
           <aside class="space-nav">
             <div class="space-head">
-              <div class="name"><span>机会雷达</span><span class="chip amber">21</span></div>
-              <div class="search">筛选信号、来源、负责人</div>
+              <div class="name"><span>机会线索</span><span class="chip amber">21</span></div>
+              <div class="search">搜索线索、来源、负责人</div>
             </div>
             <div class="nav-section">
-              <div class="nav-section-title"><span>信号雷达</span><span></span></div>
-              <div class="nav-item active"><span>信号流</span><span class="nav-count">21</span></div>
-              <div class="nav-item"><span>信号簇</span><span class="nav-count">6</span></div>
-              <div class="nav-item"><span>噪声队列</span><span class="nav-count">13</span></div>
-              <div class="nav-item"><span>OntoCore 回执</span><span class="nav-count">5</span></div>
+              <div class="nav-section-title"><span>线索处理</span><span></span></div>
+              <div class="nav-item active"><span>待判断线索</span><span class="nav-count">21</span></div>
+              <div class="nav-item"><span>相似线索建议</span><span class="nav-count">6</span></div>
+              <div class="nav-item"><span>暂不处理</span><span class="nav-count">13</span></div>
+              <div class="nav-item"><span>提交回执</span><span class="nav-count">5</span></div>
             </div>
             <div class="nav-section">
               <div class="nav-section-title"><span>保存视图</span><span>+</span></div>
-              <div class="nav-item"><span>我的待审</span><span class="nav-count">4</span></div>
-              <div class="nav-item"><span>跨频道受限</span><span class="nav-count">3</span></div>
-              <div class="nav-item"><span>高热低证据</span><span class="nav-count">8</span></div>
+              <div class="nav-item"><span>我的待判断</span><span class="nav-count">4</span></div>
+              <div class="nav-item"><span>需授权查看</span><span class="nav-count">3</span></div>
+              <div class="nav-item"><span>高关注低证据</span><span class="nav-count">8</span></div>
             </div>
           </aside>
           <section class="main">
             <header class="topbar">
               <div class="title-stack">
                 <div class="title-row">
-                  <h2>信号流</h2>
-                  <span class="chip amber">T1 候选信号</span>
+                  <h2>待判断机会线索</h2>
+                  <span class="chip amber">重点线索</span>
                   <span class="chip blue">等待 OntoCore</span>
                 </div>
-                <p class="small">把频道、会议、外部扫描和交付反馈中的弱信号变成可审阅队列。</p>
+                <p class="small">把频道讨论、会议记录、外部扫描和交付反馈中可能有价值的内容，整理成可判断的机会线索。</p>
               </div>
               <div class="actions">
                 <button class="button">保存视图</button>
@@ -1155,52 +1225,50 @@
               </div>
             </header>
             <nav class="tabs">
-              <span class="tab active">全部候选</span>
-              <span class="tab">未审阅</span>
-              <span class="tab">受限</span>
-              <span class="tab">聚类建议</span>
-              <span class="tab tool">+ 字段</span>
+              <span class="tab active">全部线索</span>
+              <span class="tab">待判断</span>
+              <span class="tab">需授权</span>
+              <span class="tab">相似线索</span>
+              <span class="tab tool">字段设置</span>
             </nav>
-            <div class="split-content">
+            <div class="radar-content">
+              <div class="radar-main">
               <div class="panel">
                 <div class="panel-head">
-                  <h3>候选信号</h3>
-                  <span class="chip teal">类列表</span>
-                </div>
-                <div class="list-row active">
                   <div>
+                    <h3>待判断线索</h3>
+                    <p class="small">先看业务含义，再决定是否进入验证列表或提交 OntoCore。</p>
+                  </div>
+                  <span class="chip teal">人工判断</span>
+                </div>
+                <div class="lead-strip">
+                  <div class="lead-card active">
                     <strong>预算委员会叙事缺口</strong>
-                    <p class="small">#B2C增长 · 频道消息 · 0.86 置信度</p>
+                    <p class="small">来源：#B2C增长频道消息 · AI 参考 86%</p>
+                    <span class="chip amber">待判断</span>
                   </div>
-                  <span class="chip amber">未审阅</span>
-                </div>
-                <div class="list-row">
-                  <div>
-                    <strong>客户成功重复提到导入风险</strong>
-                    <p class="small">#客户洞察 · 会议记录 · 受限</p>
+                  <div class="lead-card">
+                    <strong>客户成功反复提到导入风险</strong>
+                    <p class="small">来源：#客户洞察会议记录 · 需要授权</p>
+                    <span class="chip red">仅摘要</span>
                   </div>
-                  <span class="chip red">仅摘要</span>
-                </div>
-                <div class="list-row">
-                  <div>
+                  <div class="lead-card">
                     <strong>竞品开始包装 ROI 模板</strong>
-                    <p class="small">外部扫描 · 市场变化</p>
+                    <p class="small">来源：外部扫描 · 建议并入相似线索</p>
+                    <span class="chip blue">相似线索</span>
                   </div>
-                  <span class="chip blue">已聚类</span>
-                </div>
-                <div class="list-row">
-                  <div>
+                  <div class="lead-card">
                     <strong>交付延期集中在数据口径确认</strong>
-                    <p class="small">交付回调 · 指标变化</p>
+                    <p class="small">来源：交付回调 · 已确认可复盘</p>
+                    <span class="chip teal">已确认</span>
                   </div>
-                  <span class="chip teal">已审阅</span>
                 </div>
               </div>
-              <div class="panel">
+              <div class="panel wide-list-area">
                 <div class="panel-head">
                   <div>
                     <h3>客户验证列表</h3>
-                    <p class="small">字段从表头管理，添加列在深色编辑区右上角。</p>
+                    <p class="small">线索确认后放到这里跟进，列表区域作为主工作区完整展开。</p>
                   </div>
                   <button class="button dark">+ 字段</button>
                 </div>
@@ -1245,14 +1313,14 @@
                     <span></span>
                   </div>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 250px; gap: 12px; padding: 0 12px 12px;">
+                <div class="radar-detail-grid">
                   <div class="panel" style="box-shadow: none;">
-                    <div class="panel-head"><h3>当前候选信号</h3><span class="chip amber">T1</span></div>
+                    <div class="panel-head"><h3>当前机会线索</h3><span class="chip amber">重点</span></div>
                     <div class="context-row"><span class="status-dot"></span><div><strong>证据</strong><p class="small">3 条频道消息，1 条外部扫描，1 条 OntoCore 相似案例。</p></div></div>
                     <div class="context-row"><span class="status-dot amber"></span><div><strong>AI 解释</strong><p class="small">价值叙事缺口可能比价格敏感更关键。</p></div></div>
                     <div class="context-row"><span class="status-dot red"></span><div><strong>权限</strong><p class="small">客户成功频道原文需来源管理员确认。</p></div></div>
                   </div>
-                  <div class="calendar-pop">
+                  <div class="calendar-pop radar-calendar">
                     <strong>选择截止日期</strong>
                     <p class="small">日期字段可选择，也可以清空。</p>
                     <div class="calendar-grid">
@@ -1267,17 +1335,18 @@
                   </div>
                 </div>
               </div>
+              </div>
               <aside class="right-stack">
                 <div class="panel">
-                  <div class="panel-head"><h3>审阅动作</h3><span class="chip teal">人工确认</span></div>
-                  <div class="context-row"><span class="status-dot"></span><div><strong>审阅</strong><p class="small">确认这是机会证据。</p></div></div>
-                  <div class="context-row"><span class="status-dot amber"></span><div><strong>合并</strong><p class="small">合并到竞品 ROI 模板信号簇。</p></div></div>
-                  <div class="context-row"><span class="status-dot"></span><div><strong>提交</strong><p class="small">向 OntoCore 创建已审阅信号。</p></div></div>
+                  <div class="panel-head"><h3>处理动作</h3><span class="chip teal">人工确认</span></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>确认机会</strong><p class="small">确认这是值得继续验证的机会线索。</p></div></div>
+                  <div class="context-row"><span class="status-dot amber"></span><div><strong>合并相似线索</strong><p class="small">并入“竞品 ROI 模板”相关线索。</p></div></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>提交 OntoCore</strong><p class="small">创建已确认线索，申请关联机会。</p></div></div>
                 </div>
                 <div class="panel">
-                  <div class="panel-head"><h3>OntoCore 回执</h3><span class="chip blue">待处理</span></div>
+                  <div class="panel-head"><h3>OntoCore 提交回执</h3><span class="chip blue">待处理</span></div>
                   <div class="context-row"><span class="status-dot amber"></span><div><strong>幂等键</strong><p class="small">signal-submit:b2c-roi-narrative</p></div></div>
-                  <div class="context-row"><span class="status-dot"></span><div><strong>目标</strong><p class="small">已审阅信号 / 机会关联请求</p></div></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>目标</strong><p class="small">已确认线索 / 机会关联请求</p></div></div>
                 </div>
               </aside>
             </div>
@@ -1471,7 +1540,7 @@
               <div class="panel">
                 <div class="panel-head"><h3>边界流转</h3><span class="chip blue">NexaOS</span></div>
                 <div class="flow-strip">
-                  <div class="flow-node active"><strong>SignalHub</strong><p class="small">候选信号、草案、来源引用</p></div>
+                  <div class="flow-node active"><strong>SignalHub</strong><p class="small">机会线索、草案、来源引用</p></div>
                   <div class="flow-node active"><strong>OntoCore</strong><p class="small">已审阅信号、决策、动作请求</p></div>
                   <div class="flow-node"><strong>DeliveryHub</strong><p class="small">项目、发布、反馈</p></div>
                   <div class="flow-node blocked"><strong>已阻塞</strong><p class="small">跨频道原始证据审批</p></div>
@@ -1513,7 +1582,7 @@
                   <div class="panel-head"><h3>来源链路</h3><span class="chip blue">可追溯</span></div>
                   <div class="source-chain">
                     <div class="source-node"><strong>消息</strong><p class="small">msg-sales-108</p></div>
-                    <div class="source-node"><strong>候选信号</strong><p class="small">sigcand-roi</p></div>
+                    <div class="source-node"><strong>机会线索</strong><p class="small">sigcand-roi</p></div>
                     <div class="source-node"><strong>OntoCore</strong><p class="small">决策待处理</p></div>
                   </div>
                 </div>
