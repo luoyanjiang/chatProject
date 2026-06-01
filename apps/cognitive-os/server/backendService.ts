@@ -3518,6 +3518,7 @@ const persistGovernanceApprovalDecisionResources = async ({
     snapshot.knowledgeInteractionRecords.map((record) => [record.id, record]),
   );
   const previousMembersById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
+  const previousOutboxItemsById = new Map(snapshot.workflowOutboxItems.map((item) => [item.id, item]));
   const previousSignalsById = new Map(snapshot.signals.map((signal) => [signal.id, signal]));
   const channelId =
     typeof result.outboxItem.payload.channelId === 'string' ? result.outboxItem.payload.channelId : undefined;
@@ -3537,6 +3538,11 @@ const persistGovernanceApprovalDecisionResources = async ({
 
     return !previous || hasResourceChanged(previous, record);
   });
+  const changedOutboxItems = result.snapshot.workflowOutboxItems.filter((item) => {
+    const previous = previousOutboxItemsById.get(item.id);
+
+    return !previous || hasResourceChanged(previous, item);
+  });
   const changedSignals = result.snapshot.signals.filter((signal) => {
     const previous = previousSignalsById.get(signal.id);
 
@@ -3544,11 +3550,13 @@ const persistGovernanceApprovalDecisionResources = async ({
   });
   const batchId = `resource-batch-governance-approval-${result.outboxItem.id}`;
   const steps: BackendResourceMutationStep[] = [
-    createUpsertResourceMutationStep(
-      `upsert-governance-approval-outbox-${result.outboxItem.id}`,
-      'workflow_outbox_items',
-      result.outboxItem,
-      result.outboxItem.id,
+    ...changedOutboxItems.map((item) =>
+      createUpsertResourceMutationStep(
+        `upsert-governance-approval-outbox-${item.id}`,
+        'workflow_outbox_items',
+        item,
+        item.id,
+      ),
     ),
     ...(changedChannel && hasResourceChanged(previousChannelsById.get(changedChannel.id), changedChannel)
       ? [

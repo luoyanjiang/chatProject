@@ -333,6 +333,61 @@ describe('workflow commands', () => {
     expect(queuedAgain.outboxItems).toEqual([]);
   });
 
+  it('blocks high-risk research playbook agent runs until the action approval is decided', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(
+      idea,
+      snapshot.cognitiveDiffs,
+      snapshot.knowledgeCandidates,
+      '2026-05-24T08:00:00.000Z',
+    );
+    const task = {
+      ...buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0],
+      priority: 'P1' as const,
+      requiresHumanApproval: true,
+      riskLevel: 'L2' as const,
+    };
+
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 风险审查员',
+      idea,
+      now: '2026-05-24T08:35:00.000Z',
+      task,
+    });
+    const approvalOutbox = queued.outboxItems.find((item) => item.kind === 'human_approval');
+    const agentRunOutbox = queued.outboxItems.find((item) => item.kind === 'agent_run');
+
+    expect(queued.patch.actions[0]).toMatchObject({
+      id: `action-${task.id}`,
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+    });
+    expect(approvalOutbox).toMatchObject({
+      kind: 'human_approval',
+      sourceId: `action-${task.id}`,
+      status: 'queued',
+      payload: expect.objectContaining({
+        actionId: `action-${task.id}`,
+        channelId: idea.sourceChannelId,
+        riskLevel: 'L2',
+      }),
+    });
+    expect(agentRunOutbox).toMatchObject({
+      kind: 'agent_run',
+      sourceId: `action-${task.id}`,
+      status: 'blocked',
+      blockedReason: expect.objectContaining({
+        code: 'manual_block',
+      }),
+      payload: expect.objectContaining({
+        requiresHumanApproval: true,
+        riskLevel: 'L2',
+      }),
+    });
+  });
+
   it('turns an approved Daily Diff action into an idea candidate idempotently', () => {
     const diff: CognitiveDiff = {
       id: 'diff-channel-sales-budget-committee-2026-05-24',

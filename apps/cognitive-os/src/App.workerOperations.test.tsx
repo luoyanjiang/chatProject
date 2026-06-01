@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackendResourceMutationBatchReceipt } from './domain/backendResourceMutations';
@@ -158,6 +158,67 @@ describe('App worker operations panel', () => {
     expect(screen.getByText(`调研任务 ${task.id}`)).toBeTruthy();
     expect(screen.getByText('Playbook business-feasibility-deep-dive')).toBeTruthy();
     expect(screen.getByText('技能 market-landscape-research')).toBeTruthy();
+  });
+
+  it('shows research approval release context and queues the agent run after approval', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = {
+      ...buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0],
+      priority: 'P1' as const,
+      requiresHumanApproval: true,
+      riskLevel: 'L2' as const,
+    };
+    const queued = applyResearchPlaybookTaskActionQueue({
+      actions: snapshot.actions,
+      actor: 'AI 风险审查员',
+      idea,
+      now: '2026-05-24T08:40:00.000Z',
+      task,
+    });
+    const blockedAgentRun = queued.outboxItems.find((item) => item.kind === 'agent_run');
+    const approvalItem = queued.outboxItems.find((item) => item.kind === 'human_approval');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        actions: queued.patch.actions,
+        workflowOutboxItems: queued.outboxItems,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'jobs',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const approvalPanel = (await screen.findByText('人工审批队列')).closest('div.panel') as HTMLElement;
+    expect(within(approvalPanel).getByText('批准后放行 Agent Run')).toBeTruthy();
+    expect(blockedAgentRun).toMatchObject({
+      status: 'blocked',
+    });
+    await userEvent.click(within(approvalPanel).getByRole('button', { name: '批准' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: ActionItem[];
+        workflowOutboxItems?: WorkflowOutboxItem[];
+      };
+      expect(saved.actions?.find((action) => action.id === `action-${task.id}`)).toMatchObject({
+        status: 'Approved',
+      });
+      expect(saved.workflowOutboxItems?.find((item) => item.id === approvalItem?.id)).toMatchObject({
+        status: 'succeeded',
+      });
+      const savedAgentRun = saved.workflowOutboxItems?.find((item) => item.id === blockedAgentRun?.id);
+      expect(savedAgentRun).toMatchObject({
+        status: 'queued',
+      });
+      expect(savedAgentRun?.blockedReason).toBeUndefined();
+    });
   });
 
   it('shows workflow worker deployment telemetry in operations', async () => {

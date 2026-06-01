@@ -19,6 +19,7 @@ import {
   createProjectHandoffOutboxItem,
   createReviewKnowledgeIntakeSyncOutboxItem,
   createResearchPlaybookTaskAgentRunOutboxItem,
+  transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
 } from './workflowOutbox';
 import { buildValidationExperimentAction, type ExperimentCard } from './validationLab';
@@ -246,13 +247,22 @@ export function applyResearchPlaybookTaskActionQueue({
 }> {
   const action = buildResearchPlaybookTaskAction({ idea, task });
   const exists = actions.some((item) => item.id === action.id);
+  const agentRunOutboxItem = createResearchPlaybookTaskAgentRunOutboxItem(action, task, now);
   const outboxItems = exists
     ? []
     : [
         ...(task.requiresHumanApproval
           ? [createActionApprovalOutboxItem(action, actor, 'approve', now, { channelId: idea.sourceChannelId })]
           : []),
-        createResearchPlaybookTaskAgentRunOutboxItem(action, task, now),
+        task.requiresHumanApproval
+          ? transitionWorkflowOutboxItem(
+              agentRunOutboxItem,
+              'block',
+              now,
+              '等待人工审批后放行 Agent 调研任务',
+              'manual_block',
+            )
+          : agentRunOutboxItem,
       ];
 
   return {

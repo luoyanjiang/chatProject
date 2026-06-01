@@ -45,6 +45,57 @@ const pushAuditEvents = (current: AuditEvent[], events: AuditEvent[]) =>
 const replaceOutboxItem = (items: WorkflowOutboxItem[], nextItem: WorkflowOutboxItem) =>
   items.map((item) => (item.id === nextItem.id ? nextItem : item));
 
+const actionApprovalTargetId = (item: WorkflowOutboxItem) =>
+  payloadText(item.payload, 'actionId') ?? item.sourceId;
+
+const applyActionApprovalToRelatedAgentRuns = (
+  items: WorkflowOutboxItem[],
+  approvalItem: WorkflowOutboxItem,
+  decision: GovernanceApprovalDecision,
+  now: string,
+  rejectionReason?: string,
+) => {
+  const actionId = actionApprovalTargetId(approvalItem);
+
+  return items.map((item) => {
+    const itemActionId = payloadText(item.payload, 'actionId') ?? item.sourceId;
+    const isRelatedAgentRun =
+      item.kind === 'agent_run' && item.sourceType === 'ActionItem' && itemActionId === actionId;
+
+    if (!isRelatedAgentRun) {
+      return item;
+    }
+
+    if (decision === 'approve' && item.status === 'blocked') {
+      return transitionWorkflowOutboxItem(item, 'retry', now, '人工审批通过，放行 Agent 调研任务');
+    }
+
+    if (decision === 'reject' && item.status !== 'succeeded' && item.status !== 'dead_letter') {
+      const message = rejectionReason ? `人工审批已拒绝：${rejectionReason}` : '人工审批已拒绝';
+
+      return {
+        ...item,
+        status: 'dead_letter' as const,
+        updatedAt: now,
+        completedAt: now,
+        deadLetteredAt: now,
+        lastErrorMessage: message,
+        blockedReason: {
+          code: 'policy_block' as const,
+          message,
+        },
+        payload: {
+          ...item.payload,
+          approvalDecision: 'rejected',
+          ...(rejectionReason ? { rejectionReason } : {}),
+        },
+      };
+    }
+
+    return item;
+  });
+};
+
 const appendReviewPayload = (
   item: WorkflowOutboxItem,
   input: {
@@ -354,13 +405,23 @@ export function applyGovernanceApprovalDecision({
 
   if (item.sourceType === 'ActionItem') {
     const actionReview = applyActionItemReview(snapshot, item, actor, decision, now, normalizedRejectionReason);
+    const workflowOutboxItems = replaceOutboxItem(
+      applyActionApprovalToRelatedAgentRuns(
+        snapshot.workflowOutboxItems,
+        item,
+        decision,
+        now,
+        normalizedRejectionReason,
+      ),
+      closedItem,
+    );
 
     return {
       auditEvents: [approvalAuditEvent, actionReview.auditEvent],
       outboxItem: closedItem,
       snapshot: {
         ...actionReview.snapshot,
-        workflowOutboxItems: replaceOutboxItem(snapshot.workflowOutboxItems, closedItem),
+        workflowOutboxItems,
         auditEvents: pushAuditEvents(snapshot.auditEvents, [approvalAuditEvent, actionReview.auditEvent]),
       },
     };

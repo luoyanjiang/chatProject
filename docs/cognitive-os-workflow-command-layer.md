@@ -54,7 +54,7 @@ type WorkflowEffect =
 | `applyChannelIdeaCandidateReview` | 频道管理员确认/驳回 Idea 候选 | 更新候选状态；确认后 upsert Idea 和知识候选 | 聚焦新 Idea 并进入 Idea 中心 |
 | `applyActionDecision` | 频道管理员批准/驳回行动项 | 更新 `actions` | L2/L3/L4 行动生成 human approval outbox |
 | `applyValidationExperimentActionQueue` | Idea 调研页将验证实验加入行动队列 | upsert 带 `origin` 的 `ActionItem` 并写审计事件 | 保持当前页面，后续由行动建议/审批/复盘视图消费 |
-| `applyResearchPlaybookTaskActionQueue` | Idea 调研页将 Playbook 调研任务加入行动队列 | upsert 带 `ResearchPlaybookTask` origin 的 `ActionItem` 并写审计事件 | L2/L3/L4 任务先标记 `NeedsHuman` 并生成 human approval outbox；同时保留 `researchTaskId`、`playbookId`、`skillId`、`sourceRefs`；worker 成功消费 `agent_run` 后物化 `AgentRuntimeRun`、关闭来源行动并补完成审计 |
+| `applyResearchPlaybookTaskActionQueue` | Idea 调研页将 Playbook 调研任务加入行动队列 | upsert 带 `ResearchPlaybookTask` origin 的 `ActionItem` 并写审计事件 | L2/L3/L4 任务先标记 `NeedsHuman`，生成 human approval outbox，并把关联 `agent_run` 置为 blocked；审批通过后放行同一 Agent Run；同时保留 `researchTaskId`、`playbookId`、`skillId`、`sourceRefs`；worker 成功消费 `agent_run` 后物化 `AgentRuntimeRun`、关闭来源行动并补完成审计 |
 | `applyAgentResearchArtifactAcceptance` | 产品负责人/频道管理员采纳 Agent 调研产物 | 将 `AgentRuntimeResearchArtifact` 转成 Idea 证据和风险，并写 `agent_research_artifact.accepted` 审计事件 | 聚焦当前 Idea，留在 Idea 中心继续确认验证档案 |
 | `applyIdeaResearchCompletion` | 产品负责人确认 AI 调研论证 | 更新 dossier 状态；更新 Idea 状态 | 进入立项包 |
 | `applyProjectPackageSubmission` | 提交立项审批 | 更新项目状态 | 留在立项包 |
@@ -82,7 +82,7 @@ type WorkflowEffect =
 - 测试：[channelWorkflowCommands.test.ts](../apps/cognitive-os/src/domain/channelWorkflowCommands.test.ts) 和 [App.channelSuite.test.tsx](../apps/cognitive-os/src/App.channelSuite.test.tsx)
 - 计划：[2026-05-30-channel-workflow-commands-implementation.md](./superpowers/plans/2026-05-30-channel-workflow-commands-implementation.md)
 
-当前 slice 已覆盖 registry、parser、composer preview，本地 `/signal`、`/decision`、`/experiment` 执行，以及 `/idea`、`/research` 的领域执行器。`/idea` 会把频道命令消息转成 accepted-for-research Idea 和候选知识条目；`/research` 会把频道命令消息转成 `ResearchPlaybookTask` 行动与 `agent_run` outbox，L2/L3/L4 调研任务会同步进入 `NeedsHuman` 和 human approval outbox。后端模式已通过 `POST /api/workspaces/:workspaceId/channels/:channelId/commands` 承接 `/signal`、`/idea`、`/research`、`/decision`、`/experiment` 的组合写入，保证源消息、衍生 workflow 资源和审计在同一命令边界内落库；每个业务审计事件都会在 `metadata.sourceRefs` 保留 `channel:*`、`channel-command:/*` 和 `channel-message:*`，AI 事件抽屉会直接展示这些引用，便于从审计、详情页或后续 AI 复盘追回原始频道消息。
+当前 slice 已覆盖 registry、parser、composer preview，本地 `/signal`、`/decision`、`/experiment` 执行，以及 `/idea`、`/research` 的领域执行器。`/idea` 会把频道命令消息转成 accepted-for-research Idea 和候选知识条目；`/research` 会把频道命令消息转成 `ResearchPlaybookTask` 行动与 `agent_run` outbox，L2/L3/L4 调研任务会同步进入 `NeedsHuman` 和 human approval outbox，关联 `agent_run` 会先以 `manual_block` 阻断，待审批通过后再回到 queued。后端模式已通过 `POST /api/workspaces/:workspaceId/channels/:channelId/commands` 承接 `/signal`、`/idea`、`/research`、`/decision`、`/experiment` 的组合写入，保证源消息、衍生 workflow 资源和审计在同一命令边界内落库；每个业务审计事件都会在 `metadata.sourceRefs` 保留 `channel:*`、`channel-command:/*` 和 `channel-message:*`，AI 事件抽屉会直接展示这些引用，便于从审计、详情页或后续 AI 复盘追回原始频道消息。
 
 ## 与 UI 的关系
 
@@ -126,7 +126,7 @@ POST /api/workflow-commands
 生产级建议：
 
 - command 必须有 `idempotencyKey`，防止重复点击或重试产生重复外部动作。
-- 高风险 command 先进入审批队列，批准后再执行。
+- 高风险 command 先进入审批队列，关联 outbox item 以结构化 `blockedReason` 阻断，批准后再放行执行。
 - `effects` 不应直接做不可逆外部写入，而是进入 outbox，由 worker 异步处理。
 - 所有 command 必须落审计事件，审计事件不可由 UI 伪造。
 
@@ -138,7 +138,7 @@ POST /api/workflow-commands
 - 执行学习同步 outbox：AI 工单完成后形成的学习条目，人工确认同步时进入知识库作业。
 - 项目管理 outbox：立项批准后生成外部项目系统交接作业。
 - Agent run outbox：AI 工单从 `ready` 启动到 `running` 时生成执行作业；即使该工单先经过人工批准，真正启动时仍进入 agent runtime。
-- Human approval outbox：L2/L3/L4 风险行动在进入行动队列或被批准/驳回时生成审批记录，便于异步归档、通知或回调外部系统。
+- Human approval outbox：L2/L3/L4 风险行动在进入行动队列或被批准/驳回时生成审批记录，审批通过会放行同一 ActionItem 的 blocked `agent_run`，便于异步归档、通知或回调外部系统。
 
 Outbox 当前支持：
 

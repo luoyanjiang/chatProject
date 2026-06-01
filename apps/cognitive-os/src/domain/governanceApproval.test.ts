@@ -5,7 +5,11 @@ import {
   createActionApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
+  createResearchPlaybookTaskAgentRunOutboxItem,
+  transitionWorkflowOutboxItem,
 } from './workflowOutbox';
+import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
+import { buildIdeaResearchDossier } from './selectors';
 import type { ActionItem, KnowledgeInteractionRecord, Signal } from './types';
 
 describe('governance approval decisions', () => {
@@ -237,6 +241,78 @@ describe('governance approval decisions', () => {
       'governance.approval_approved',
       'action.approved',
     ]);
+  });
+
+  it('releases a blocked research agent run when a high-risk action approval is approved', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = {
+      ...buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0],
+      priority: 'P1' as const,
+      requiresHumanApproval: true,
+      riskLevel: 'L2' as const,
+    };
+    const action: ActionItem = {
+      id: `action-${task.id}`,
+      origin: {
+        channelId: idea.sourceChannelId,
+        dossierId: dossier.id,
+        ideaId: idea.id,
+        label: `Playbook 调研 · ${idea.title}`,
+        playbookId: task.playbookId,
+        researchTaskId: task.id,
+        skillId: task.skillId,
+        sourceRefs: task.inputRefs,
+        type: 'ResearchPlaybookTask',
+      },
+      priority: task.priority,
+      riskLevel: task.riskLevel,
+      status: 'NeedsHuman',
+      title: `执行调研任务：${task.title}`,
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      'AI 风险审查员',
+      'approve',
+      '2026-05-22T10:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+    const blockedAgentRun = transitionWorkflowOutboxItem(
+      createResearchPlaybookTaskAgentRunOutboxItem(action, task, '2026-05-22T10:01:00.000Z'),
+      'block',
+      '2026-05-22T10:01:00.000Z',
+      '等待人工审批后放行 Agent 调研任务',
+      'manual_block',
+    );
+
+    const result = applyGovernanceApprovalDecision({
+      actorId: 'member-sales-owner',
+      decision: 'approve',
+      now: '2026-05-22T10:05:00.000Z',
+      outboxItemId: approvalItem.id,
+      snapshot: {
+        ...snapshot,
+        actions: [action],
+        workflowOutboxItems: [approvalItem, blockedAgentRun],
+      },
+    });
+    const nextAgentRun = result.snapshot.workflowOutboxItems.find((item) => item.id === blockedAgentRun.id);
+
+    expect(result.snapshot.actions[0]).toMatchObject({
+      id: action.id,
+      status: 'Approved',
+    });
+    expect(result.outboxItem).toMatchObject({
+      id: approvalItem.id,
+      status: 'succeeded',
+    });
+    expect(nextAgentRun).toMatchObject({
+      id: blockedAgentRun.id,
+      status: 'queued',
+      blockedReason: undefined,
+      lastErrorMessage: undefined,
+    });
   });
 
   it('rejects a high-risk action approval request and keeps the rejection reason in audit trail', () => {

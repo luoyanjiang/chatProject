@@ -14,11 +14,11 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: local `/decision` execution sends the channel message, creates a `decision_pending` discussion, and writes a decision block into Canvas.
 - Implemented: local `/experiment` execution sends the channel message and writes the payload into the active validation List.
 - Implemented: local `/idea` execution sends the channel message, confirms the generated Idea candidate into `Researching`, and writes the candidate knowledge item.
-- Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item; L2/L3/L4 research tasks are marked `NeedsHuman` and emit a human approval outbox item.
+- Implemented: local `/research` execution sends the channel message and queues a `ResearchPlaybookTask` action with an `agent_run` outbox item; L2/L3/L4 research tasks are marked `NeedsHuman`, emit a human approval outbox item, and keep the related Agent Run blocked until approval.
 - Implemented: backend mode can call `POST /api/workspaces/:workspaceId/channels/:channelId/commands` for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`, keeping the source message, derived workflow resources, and audit events inside one command boundary.
 - Implemented: backend command business audit events include `metadata.sourceRefs` back to the command, channel, and originating channel message.
 - Implemented: AI event drawer surfaces audit `metadata.sourceRefs` as trace chips for command-derived events.
-- Remaining: richer command-specific approval UX.
+- Implemented: the operations approval queue now shows when an approval will release a blocked Agent Run, and approval/rejection updates the related outbox item through the same persisted mutation batch.
 
 ## Slices
 
@@ -48,12 +48,14 @@ Acceptance:
 
 ### P3.3 Approval And Outbox Routing
 
-Status: partially implemented.
+Status: implemented.
 
 Acceptance:
 
 - L2+ `/research` commands route through existing approval/outbox boundaries. Implemented for backend unified channel commands and the shared workflow command.
 - `/research` creates an Agent Runtime task or research playbook task outbox item. Implemented.
+- High-risk `/research` Agent Runs are blocked until human approval, then approval releases the related outbox item. Implemented for local state and backend resource mutation persistence.
+- The operations approval queue distinguishes approvals that will release a blocked Agent Run. Implemented.
 - Command execution writes audit events with source refs back to the originating channel message. Implemented for backend unified channel commands; the AI event drawer now surfaces those refs.
 - Backend mode applies returned snapshots as authoritative state. Implemented for `/signal`, `/idea`, `/research`, `/decision`, and `/experiment`.
 

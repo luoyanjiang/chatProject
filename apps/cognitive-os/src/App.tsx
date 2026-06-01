@@ -13573,6 +13573,24 @@ function ChannelManagementView({
 const workflowPayloadString = (value: unknown) =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
+const getWorkflowOutboxActionId = (item?: WorkflowOutboxItem) =>
+  item ? workflowPayloadString(item.payload.actionId) ?? item.sourceId : undefined;
+
+const findRelatedActionAgentRun = (items: WorkflowOutboxItem[], approvalItem?: WorkflowOutboxItem) => {
+  if (!approvalItem || approvalItem.kind !== 'human_approval' || approvalItem.sourceType !== 'ActionItem') {
+    return undefined;
+  }
+
+  const actionId = getWorkflowOutboxActionId(approvalItem);
+
+  return items.find(
+    (item) =>
+      item.kind === 'agent_run' &&
+      item.sourceType === 'ActionItem' &&
+      getWorkflowOutboxActionId(item) === actionId,
+  );
+};
+
 function ConnectorJobsView({
   apiMode,
   agentRoleTemplates,
@@ -13673,6 +13691,7 @@ function ConnectorJobsView({
     selectedApproval && isApprovalHistoryRecord(selectedApproval) ? selectedApproval : undefined;
   const selectedApprovalOutboxItem = workflowOutboxItems.find((item) => item.id === selectedApprovalId);
   const selectedApprovalPayload = selectedApprovalOutboxItem?.payload ?? {};
+  const selectedApprovalRelatedAgentRun = findRelatedActionAgentRun(workflowOutboxItems, selectedApprovalOutboxItem);
   const selectedApprovalRequestPayload =
     selectedApprovalPayload.requestPayload &&
     typeof selectedApprovalPayload.requestPayload === 'object' &&
@@ -14538,52 +14557,64 @@ function ConnectorJobsView({
           <p className="body-copy">当前没有等待频道管理员处理的人工审批请求。</p>
         ) : (
           <div className="connector-job-list">
-            {operationsOverview.approvalQueue.map((request) => (
-              <article className="connector-job-row" key={request.id}>
-                <div className="connector-job-main">
-                  <div className="connector-job-heading">
-                    <div>
-                      <h3>{request.summary}</h3>
-                      <p>{request.operation} · {request.sourceType} · {request.createdAt}</p>
+            {operationsOverview.approvalQueue.map((request) => {
+              const requestOutboxItem = workflowOutboxItems.find((item) => item.id === request.id);
+              const relatedAgentRun = findRelatedActionAgentRun(workflowOutboxItems, requestOutboxItem);
+              const relatedAgentRunLabel =
+                relatedAgentRun?.status === 'blocked'
+                  ? '批准后放行 Agent Run'
+                  : relatedAgentRun
+                    ? `Agent Run ${relatedAgentRun.status}`
+                    : undefined;
+
+              return (
+                <article className="connector-job-row" key={request.id}>
+                  <div className="connector-job-main">
+                    <div className="connector-job-heading">
+                      <div>
+                        <h3>{request.summary}</h3>
+                        <p>{request.operation} · {request.sourceType} · {request.createdAt}</p>
+                      </div>
+                      <Badge tone={request.status === 'queued' ? 'warn' : request.status === 'failed' ? 'warn' : 'accent'}>
+                        {request.status}
+                      </Badge>
                     </div>
-                    <Badge tone={request.status === 'queued' ? 'warn' : request.status === 'failed' ? 'warn' : 'accent'}>
-                      {request.status}
-                    </Badge>
+                    <div className="connector-job-meta">
+                      <span>请求人 {request.requestedBy}</span>
+                      <span>要求角色 {request.requiredRole}</span>
+                      <span>原因 {request.reason || '等待管理员确认'}</span>
+                      {relatedAgentRunLabel && <span>{relatedAgentRunLabel}</span>}
+                    </div>
                   </div>
-                  <div className="connector-job-meta">
-                    <span>请求人 {request.requestedBy}</span>
-                    <span>要求角色 {request.requiredRole}</span>
-                    <span>原因 {request.reason || '等待管理员确认'}</span>
+                  <div className="workflow-actions connector-job-actions">
+                    <button
+                      className="secondary-action"
+                      onClick={() => openApprovalDetail(request.id)}
+                      type="button"
+                    >
+                      详情
+                    </button>
+                    <button
+                      className="primary-action"
+                      onClick={() => {
+                        openApprovalDetail(request.id);
+                        void Promise.resolve(onDecideGovernanceApproval(request.id, 'approve')).then(closeApprovalDetail);
+                      }}
+                      type="button"
+                    >
+                      批准
+                    </button>
+                    <button
+                      className="ghost-action"
+                      onClick={() => openApprovalDetail(request.id, 'reject')}
+                      type="button"
+                    >
+                      拒绝
+                    </button>
                   </div>
-                </div>
-                <div className="workflow-actions connector-job-actions">
-                  <button
-                    className="secondary-action"
-                    onClick={() => openApprovalDetail(request.id)}
-                    type="button"
-                  >
-                    详情
-                  </button>
-                  <button
-                    className="primary-action"
-                    onClick={() => {
-                      openApprovalDetail(request.id);
-                      void Promise.resolve(onDecideGovernanceApproval(request.id, 'approve')).then(closeApprovalDetail);
-                    }}
-                    type="button"
-                  >
-                    批准
-                  </button>
-                  <button
-                    className="ghost-action"
-                    onClick={() => openApprovalDetail(request.id, 'reject')}
-                    type="button"
-                  >
-                    拒绝
-                  </button>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
@@ -15104,6 +15135,26 @@ function ConnectorJobsView({
                 ['生成信号', selectedApprovalSignalId ?? '未生成'],
                 ['本体引用', selectedApprovalOntologyRefs.join('、') || '无'],
                 ['来源引用', selectedApprovalSourceRefs.join('、') || '无'],
+              ]}
+            />
+          </section>
+        )}
+
+        {selectedApproval.sourceType === 'ActionItem' && (
+          <section className="rail-section">
+            <h2>行动审批上下文</h2>
+            <StructuredList
+              items={[
+                ['风险等级', workflowPayloadString(selectedApprovalPayload.riskLevel) ?? '未标注'],
+                ['优先级', workflowPayloadString(selectedApprovalPayload.priority) ?? '未标注'],
+                [
+                  'Agent Run',
+                  selectedApprovalRelatedAgentRun?.status === 'blocked'
+                    ? '批准后放行 Agent Run'
+                    : selectedApprovalRelatedAgentRun
+                      ? `Agent Run ${selectedApprovalRelatedAgentRun.status}`
+                      : '无',
+                ],
               ]}
             />
           </section>

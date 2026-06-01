@@ -25,6 +25,8 @@ import {
   createActionApprovalOutboxItem,
   createGovernanceApprovalOutboxItem,
   createKnowledgeCallbackReviewOutboxItem,
+  createResearchPlaybookTaskAgentRunOutboxItem,
+  transitionWorkflowOutboxItem,
 } from '../src/domain/workflowOutbox';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from '../src/domain/workflowOutbox';
 import type {
@@ -5922,6 +5924,102 @@ describe('cognitive os backend service', () => {
     });
     expect(legacySnapshot.channelMembers.some((member) => member.name === '运营负责人')).toBe(false);
     expect(legacySnapshot.workflowOutboxItems).toEqual([]);
+  });
+
+  it('persists approval release of blocked research agent runs through resource mutation batches', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const idea = snapshot.ideas.find((item) => item.id === 'idea-roi') ?? snapshot.ideas[0];
+    const dossier = buildIdeaResearchDossier(idea, snapshot.cognitiveDiffs, snapshot.knowledgeCandidates);
+    const task = {
+      ...buildResearchPlaybookExecutionPlan({ dossier, idea }).tasks[0],
+      priority: 'P1' as const,
+      requiresHumanApproval: true,
+      riskLevel: 'L2' as const,
+    };
+    const action: ActionItem = {
+      id: `action-${task.id}`,
+      origin: {
+        channelId: idea.sourceChannelId,
+        dossierId: dossier.id,
+        ideaId: idea.id,
+        label: `Playbook 调研 · ${idea.title}`,
+        playbookId: task.playbookId,
+        researchTaskId: task.id,
+        skillId: task.skillId,
+        sourceRefs: task.inputRefs,
+        type: 'ResearchPlaybookTask',
+      },
+      priority: task.priority,
+      riskLevel: task.riskLevel,
+      status: 'NeedsHuman',
+      title: `执行调研任务：${task.title}`,
+    };
+    const approvalItem = createActionApprovalOutboxItem(
+      action,
+      'AI 风险审查员',
+      'approve',
+      '2026-05-21T12:01:00.000Z',
+      { channelId: 'channel-sales' },
+    );
+    const blockedAgentRun = transitionWorkflowOutboxItem(
+      createResearchPlaybookTaskAgentRunOutboxItem(action, task, '2026-05-21T12:01:00.000Z'),
+      'block',
+      '2026-05-21T12:01:00.000Z',
+      '等待人工审批后放行 Agent 调研任务',
+      'manual_block',
+    );
+    const resourceSnapshot = {
+      ...snapshot,
+      actions: [action, ...snapshot.actions],
+      workflowOutboxItems: [approvalItem, blockedAgentRun],
+    };
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-research-approval-release-resource': snapshot,
+      },
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-research-approval-release-resource', resourceSnapshot);
+    const service = createCognitiveOsBackendService({
+      store,
+      resourceRepository,
+      now: () => '2026-05-21T12:10:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-research-approval-release-resource/governance-approvals/${encodeURIComponent(
+          approvalItem.id,
+        )}/decision`,
+        {
+          actorId: 'member-sales-owner',
+          decision: 'approve',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceOutboxItems = await resourceRepository.list(
+      'ws-research-approval-release-resource',
+      'workflow_outbox_items',
+    );
+    const resourceActions = await resourceRepository.list('ws-research-approval-release-resource', 'actions');
+    const releasedAgentRun = resourceOutboxItems.find((item) => item.id === blockedAgentRun.id);
+    const snapshotAgentRun = payload.snapshot.workflowOutboxItems.find((item) => item.id === blockedAgentRun.id);
+
+    expect(response.status).toBe(200);
+    expect(snapshotAgentRun?.status).toBe('queued');
+    expect(snapshotAgentRun?.blockedReason).toBeUndefined();
+    expect(resourceActions.find((item) => item.id === action.id)).toMatchObject({
+      status: 'Approved',
+    });
+    expect(releasedAgentRun?.status).toBe('queued');
+    expect(releasedAgentRun?.blockedReason).toBeUndefined();
+    expect(releasedAgentRun?.lastErrorMessage).toBeUndefined();
   });
 
   it('enforces enterprise RBAC before deciding governance approvals', async () => {
