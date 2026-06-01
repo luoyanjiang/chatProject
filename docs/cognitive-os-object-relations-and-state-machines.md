@@ -47,6 +47,30 @@ flowchart LR
 
 这个图的核心不是“把所有内容都变成文档”，而是把沟通中隐含的关系、结构、模式、场景和判断依据，变成后续 AI 能继续使用的对象关系。
 
+Opportunity Management P0 会把 `Signal -> Opportunity -> Idea` 中间层产品化为独立工作面，而不是继续让原始讨论直接跳到 Idea。专题设计见 [Opportunity Management Overview](./opportunity-management/00-overview-and-boundaries.md)。该层新增的 `SignalReviewState`、`SignalClusterSuggestion`、`OpportunityCanvasSection`、`OpportunityClaim`、`OpportunityBusinessCase` 和 `OpportunityDecisionRecord` 都属于 Cognitive OS 的创新过程状态；官方知识抽取、本体对象发布和项目执行状态仍由外部知识/本体系统与项目管理系统承担。
+
+P0 目标关系摘要：
+
+```mermaid
+flowchart LR
+  Message[ChannelMessage] --> Signal[Signal]
+  Diff[CognitiveDiff] --> Signal
+  Scan[ExternalScan] --> Signal
+  Signal --> Review[SignalReviewState]
+  Signal --> Cluster[SignalClusterSuggestion]
+  Review --> Opportunity[Opportunity]
+  Cluster --> Opportunity
+  Opportunity --> Canvas[OpportunityCanvasSection]
+  Opportunity --> Claim[OpportunityClaim]
+  Claim --> BusinessCase[OpportunityBusinessCase]
+  BusinessCase --> Decision[OpportunityDecisionRecord]
+  Decision --> Idea[IdeaRecord]
+  Decision --> Package[ProjectInitiationPackage]
+  Decision --> KnowledgeProposal[Knowledge/Ontology Proposal Outbox]
+  Package --> PM[(External Project Management)]
+  KnowledgeProposal --> Ontology[(External Knowledge/Ontology System)]
+```
+
 P1 频道协作关系摘要：
 
 ```mermaid

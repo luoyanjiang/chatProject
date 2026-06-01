@@ -46,6 +46,8 @@ Idea 池
 
 补充方向：频道能力后续按 `Channel Collaboration Suite` 方案演进，吸收 Slack、Mattermost 和 Rocket.Chat 的频道、线程、讨论、Canvas、Lists、Playbooks、工作流命令、外部协作和权限治理能力，但不把 Cognitive OS 改造成普通 IM。详细设计见 [Channel Collaboration Suite Detailed Design](./superpowers/specs/2026-05-28-channel-collaboration-suite-design.md)；Canvas 和 Lists 的 Slack-like 工具形态、以及工具区和孵化流程区拆分，见 [Channel Tools And Lifecycle Interaction Design](./superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md)。
 
+Opportunity Management P0 负责补齐 Signal 与 Idea 之间的关键中轴：Signal Radar、Opportunity Hub、Opportunity Canvas、Argument Board、Business Case、Decision Record，以及项目/结果接口。专题设计见 [Opportunity Management Overview](./opportunity-management/00-overview-and-boundaries.md)，实施拆解见 [Opportunity Management P0 Implementation Plan](./superpowers/plans/2026-06-01-opportunity-management-p0.md)。该部分明确保持职责边界：知识抽取和本体管理由外部知识/本体系统负责；项目管理执行由 Plane、Jira、飞书或 Linear 等外部系统负责；Cognitive OS 只保存创新过程状态、证据链、决策、治理、交接意图和回流结果。
+
 ## 4. 7 段创新闭环
 
 ### 4.1 Signal Intake 机会信号入口
