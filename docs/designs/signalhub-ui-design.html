@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SignalHub UI 设计板</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316322b'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='12' font-family='Arial' font-weight='700' fill='white'%3ESH%3C/text%3E%3C/svg%3E" />
     <style>
       :root {
         --ink: #17201b;
@@ -619,57 +620,26 @@
 
       .radar-main {
         display: grid;
-        grid-template-rows: auto 1fr;
+        grid-template-rows: 1fr;
         gap: 14px;
         min-width: 0;
         min-height: 0;
       }
 
-      .lead-strip {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 10px;
-        padding: 12px;
-      }
-
-      .lead-card {
-        min-height: 104px;
-        padding: 11px;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: #fff;
-      }
-
-      .lead-card.active {
-        border-color: #8fcfc3;
-        background: #eff9f6;
-        box-shadow: inset 3px 0 0 var(--teal);
-      }
-
-      .lead-card strong {
-        display: block;
-        margin-bottom: 6px;
-        line-height: 1.35;
-      }
-
-      .lead-card .chip {
-        margin-top: 9px;
-      }
-
-      .wide-list-area {
+      .opportunity-list-area {
         min-width: 0;
         min-height: 0;
         overflow: hidden;
       }
 
-      .wide-list-area .table-header,
-      .wide-list-area .table-row {
-        grid-template-columns: 34px minmax(260px, 2fr) minmax(220px, 1.25fr) 140px 120px 42px;
+      .opportunity-list-area .table-header,
+      .opportunity-list-area .table-row {
+        grid-template-columns: 34px minmax(250px, 1.8fr) minmax(190px, 1.1fr) 120px minmax(160px, 1fr) 42px;
       }
 
-      .radar-content.has-selection .wide-list-area .table-header,
-      .radar-content.has-selection .wide-list-area .table-row {
-        grid-template-columns: 34px minmax(200px, 2fr) minmax(150px, 1.25fr) 110px 96px 42px;
+      .radar-content.has-selection .opportunity-list-area .table-header,
+      .radar-content.has-selection .opportunity-list-area .table-row {
+        grid-template-columns: 34px minmax(190px, 1.7fr) minmax(140px, 1fr) 96px minmax(130px, 1fr) 42px;
       }
 
       .table-row.selectable {
@@ -689,6 +659,13 @@
         grid-template-rows: auto auto auto;
         gap: 12px;
         min-height: 0;
+      }
+
+      .related-list-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 12px 12px;
       }
 
       .radar-detail-grid {
@@ -1266,80 +1243,58 @@
             </nav>
             <div class="radar-content">
               <div class="radar-main">
-              <div class="panel">
+              <div class="panel opportunity-list-area">
                 <div class="panel-head">
                   <div>
                     <h3>待判断机会</h3>
-                    <p class="small">先看业务含义，再决定是否进入验证列表或提交 OntoCore。</p>
+                    <p class="small">先看业务含义；选择一行后再查看详情、处理动作和相关 Lists 条目。</p>
                   </div>
                   <span class="chip teal">人工判断</span>
-                </div>
-                <div class="lead-strip">
-                  <div class="lead-card active">
-                    <strong>预算委员会叙事缺口</strong>
-                    <p class="small">来源：#B2C增长频道消息 · AI 参考 86%</p>
-                    <span class="chip amber">待判断</span>
-                  </div>
-                  <div class="lead-card">
-                    <strong>客户成功反复提到导入风险</strong>
-                    <p class="small">来源：#客户洞察会议记录 · 需要授权</p>
-                    <span class="chip red">仅摘要</span>
-                  </div>
-                  <div class="lead-card">
-                    <strong>竞品开始包装 ROI 模板</strong>
-                    <p class="small">来源：外部扫描 · 建议并入相似机会</p>
-                    <span class="chip blue">相似机会</span>
-                  </div>
-                  <div class="lead-card">
-                    <strong>交付延期集中在数据口径确认</strong>
-                    <p class="small">来源：交付回调 · 已确认可复盘</p>
-                    <span class="chip teal">已确认</span>
-                  </div>
-                </div>
-              </div>
-              <div class="panel wide-list-area">
-                <div class="panel-head">
-                  <div>
-                    <h3>客户验证列表</h3>
-                    <p class="small">机会确认后放到这里跟进；选择一行后再查看详情和处理动作。</p>
-                  </div>
-                  <button class="button dark">+ 字段</button>
                 </div>
                 <div class="dark-table">
                   <div class="table-header">
                     <span></span>
-                    <span>名称</span>
-                    <span class="field-pop">成功指标
-                      <span class="field-menu">
-                        <div>编辑字段</div>
-                        <div>切换类型</div>
-                        <div>隐藏字段</div>
-                        <div>删除字段</div>
-                      </span>
-                    </span>
-                    <span>负责人</span>
-                    <span class="header-menu">截止日期</span>
+                    <span>机会</span>
+                    <span>来源</span>
+                    <span>状态</span>
+                    <span>建议动作</span>
                     <span></span>
                   </div>
                   <div class="table-row selectable" data-opportunity-row="roi" tabindex="0" role="button">
                     <span><input type="checkbox" /></span>
-                    <strong>中型客户 ROI 叙事验证</strong>
-                    <span>3 个客户内部倡导者访谈</span>
-                    <span>member-sales</span>
-                    <span>2026-06-12</span>
+                    <strong>预算委员会叙事缺口</strong>
+                    <span>#B2C增长 · 频道消息</span>
+                    <span>待判断</span>
+                    <span>进入验证</span>
                     <span>...</span>
                   </div>
                   <div class="table-row selectable" data-opportunity-row="budget-sample" tabindex="0" role="button">
                     <span><input type="checkbox" /></span>
-                    <strong>预算审批材料样本</strong>
-                    <span>收集 5 份材料</span>
-                    <span>member-cs</span>
-                    <span>添加日期</span>
+                    <strong>客户成功反复提到导入风险</strong>
+                    <span>#客户洞察 · 会议记录</span>
+                    <span>需授权</span>
+                    <span>申请查看原文</span>
+                    <span>...</span>
+                  </div>
+                  <div class="table-row selectable" data-opportunity-row="competitor-roi" tabindex="0" role="button">
+                    <span><input type="checkbox" /></span>
+                    <strong>竞品开始包装 ROI 模板</strong>
+                    <span>外部扫描</span>
+                    <span>相似机会</span>
+                    <span>合并相似项</span>
+                    <span>...</span>
+                  </div>
+                  <div class="table-row selectable" data-opportunity-row="delivery-metric" tabindex="0" role="button">
+                    <span><input type="checkbox" /></span>
+                    <strong>交付延期集中在数据口径确认</strong>
+                    <span>交付回调</span>
+                    <span>已确认</span>
+                    <span>发起复盘</span>
                     <span>...</span>
                   </div>
                   <div class="table-row">
                     <span>+</span>
-                    <span>添加项目</span>
+                    <span>添加机会</span>
                     <span></span>
                     <span></span>
                     <span></span>
@@ -1360,6 +1315,16 @@
                   <div class="context-row"><span class="status-dot"></span><div><strong>确认机会</strong><p class="small">确认这是值得继续验证的机会。</p></div></div>
                   <div class="context-row"><span class="status-dot amber"></span><div><strong>合并相似机会</strong><p class="small">并入“竞品 ROI 模板”相关机会。</p></div></div>
                   <div class="context-row"><span class="status-dot"></span><div><strong>提交 OntoCore</strong><p class="small">创建已确认机会，申请关联正式机会。</p></div></div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>相关 Lists 条目</h3><span class="chip teal">2 条</span></div>
+                  <div class="context-row"><span class="status-dot"></span><div><strong>客户验证列表</strong><p class="small">中型客户 ROI 叙事验证 · 截止 2026-06-12</p></div></div>
+                  <div class="context-row"><span class="status-dot amber"></span><div><strong>预算审批材料样本</strong><p class="small">收集 5 份材料 · member-cs 跟进</p></div></div>
+                  <div class="related-list-actions">
+                    <button class="mini-action">加入现有 List</button>
+                    <button class="mini-action">创建 List 条目</button>
+                    <button class="mini-action">查看关联 Lists</button>
+                  </div>
                 </div>
                 <div class="panel">
                   <div class="panel-head"><h3>OntoCore 提交回执</h3><span class="chip blue">待处理</span></div>
