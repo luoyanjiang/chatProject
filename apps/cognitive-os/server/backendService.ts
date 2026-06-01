@@ -532,6 +532,63 @@ const withAuditSourceRefs = (event: AuditEvent, sourceRefs: string[]): AuditEven
   },
 });
 
+const resolveChannelWorkflowCommandIdempotencyKey = ({
+  body,
+  channelId,
+  request,
+  workspaceId,
+}: {
+  body: {
+    actorId: string;
+    commandId: ChannelWorkflowCommandId;
+    ideaId?: string;
+    idempotencyKey?: string;
+    payload: string;
+    replyToMessageId?: string;
+    sharedPost?: ChannelMessage['sharedPost'];
+  };
+  channelId: string;
+  request: Request;
+  workspaceId: string;
+}) => {
+  const explicitKey = request.headers.get('idempotency-key')?.trim() || body.idempotencyKey?.trim();
+  if (explicitKey) {
+    return explicitKey;
+  }
+
+  const sharedPostKey = body.sharedPost
+    ? [
+        body.sharedPost.title.trim(),
+        body.sharedPost.url?.trim() ?? '',
+        body.sharedPost.sourceLabel?.trim() ?? '',
+      ].join('|')
+    : 'no-shared-post';
+
+  return [
+    'resource-batch:channel-workflow-command',
+    workspaceId,
+    channelId,
+    body.actorId,
+    body.commandId,
+    body.ideaId ?? 'no-idea',
+    body.replyToMessageId ?? 'no-reply',
+    body.payload.trim(),
+    sharedPostKey,
+  ].join(':');
+};
+
+const findChannelWorkflowCommandReplayMessage = (
+  snapshot: CognitiveOsSnapshot,
+  receipt: BackendResourceMutationBatchReceipt,
+) => {
+  const messageStep = receipt.steps.find(
+    (step) => step.tableName === 'channel_messages' && step.status === 'succeeded',
+  );
+  return messageStep
+    ? snapshot.channelMessages.find((message) => message.id === messageStep.resourceId)
+    : undefined;
+};
+
 const getResourceLikeId = (row: unknown) => {
   const candidate = row as {
     id?: string;
@@ -1660,6 +1717,7 @@ const persistChannelMessageResources = async ({
 };
 
 const persistChannelWorkflowIdeaCommandResources = async ({
+  idempotencyKey,
   messageAuditEvent,
   message,
   repository,
@@ -1667,6 +1725,7 @@ const persistChannelWorkflowIdeaCommandResources = async ({
   snapshot,
   workspaceId,
 }: {
+  idempotencyKey: string;
   messageAuditEvent: AuditEvent;
   message: ChannelMessage;
   repository: CognitiveOsResourceRepository;
@@ -1686,7 +1745,7 @@ const persistChannelWorkflowIdeaCommandResources = async ({
   );
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
     id: `resource-batch-channel-workflow-idea-command-${message.id}`,
-    idempotencyKey: `resource-batch:channel-workflow-command:idea:${workspaceId}:${message.id}`,
+    idempotencyKey,
     operation: '频道命令生成 Idea',
     startedAt: message.createdAt,
     steps: [
@@ -1734,6 +1793,7 @@ const persistChannelWorkflowIdeaCommandResources = async ({
 
 const persistChannelWorkflowResearchCommandResources = async ({
   actionId,
+  idempotencyKey,
   messageAuditEvent,
   message,
   repository,
@@ -1741,6 +1801,7 @@ const persistChannelWorkflowResearchCommandResources = async ({
   workspaceId,
 }: {
   actionId: string;
+  idempotencyKey: string;
   messageAuditEvent: AuditEvent;
   message: ChannelMessage;
   repository: CognitiveOsResourceRepository;
@@ -1755,7 +1816,7 @@ const persistChannelWorkflowResearchCommandResources = async ({
 
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
     id: `resource-batch-channel-workflow-research-command-${message.id}`,
-    idempotencyKey: `resource-batch:channel-workflow-command:research:${workspaceId}:${message.id}:${actionId}`,
+    idempotencyKey,
     operation: '频道命令发起 Playbook 调研',
     startedAt: message.createdAt,
     steps: [
@@ -1804,6 +1865,7 @@ const persistChannelWorkflowArtifactCommandResources = async ({
   blocks = [],
   commandId,
   discussions = [],
+  idempotencyKey,
   items = [],
   messageAuditEvent,
   message,
@@ -1815,6 +1877,7 @@ const persistChannelWorkflowArtifactCommandResources = async ({
   blocks?: ChannelCanvasBlock[];
   commandId: ChannelWorkflowCommandId;
   discussions?: ChannelDiscussion[];
+  idempotencyKey: string;
   items?: ChannelListItem[];
   messageAuditEvent: AuditEvent;
   message: ChannelMessage;
@@ -1824,7 +1887,7 @@ const persistChannelWorkflowArtifactCommandResources = async ({
 }) => {
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
     id: `resource-batch-channel-workflow-${commandId}-command-${message.id}`,
-    idempotencyKey: `resource-batch:channel-workflow-command:${commandId}:${workspaceId}:${message.id}`,
+    idempotencyKey,
     operation: `频道命令执行 ${commandId}`,
     startedAt: message.createdAt,
     steps: [
@@ -7231,6 +7294,7 @@ export function createCognitiveOsBackendService(
           actorId?: string;
           commandId?: unknown;
           ideaId?: string;
+          idempotencyKey?: string;
           payload?: string;
           replyToMessageId?: string;
           sharedPost?: ChannelMessage['sharedPost'];
@@ -7269,12 +7333,26 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Reply target ${body.replyToMessageId} was not found in channel ${channelId}.` }, 404);
         }
 
+        const commandIdempotencyKey = resolveChannelWorkflowCommandIdempotencyKey({
+          body: {
+            actorId: body.actorId,
+            commandId: body.commandId,
+            ideaId: body.ideaId,
+            idempotencyKey: body.idempotencyKey,
+            payload: body.payload.trim(),
+            replyToMessageId: body.replyToMessageId,
+            sharedPost: body.sharedPost,
+          },
+          channelId,
+          request,
+          workspaceId,
+        });
         const commandAuthorizationAction: EnterprisePermissionAction =
           body.commandId === 'idea' ? 'idea.promote' : body.commandId === 'research' ? 'idea.write' : 'channel.write';
         const authorization = await authorizeEnterpriseRequestAction({
           action: commandAuthorizationAction,
           body,
-          idempotencyKey: `channel-workflow-command:${channelId}:${body.actorId}:${body.commandId}:${body.payload.trim()}`,
+          idempotencyKey: commandIdempotencyKey,
           now: now(),
           options,
           repository: resourceRepository,
@@ -7302,6 +7380,40 @@ export function createCognitiveOsBackendService(
           if (!authorization.decision.allowed) {
             return enterpriseForbiddenResponse(authorization);
           }
+        }
+
+        const existingCommandReceipt = await findResourceMutationReceiptByIdempotencyKey(
+          resourceRepository,
+          workspaceId,
+          commandIdempotencyKey,
+        );
+        if (existingCommandReceipt) {
+          const replayNow = now();
+          const replayedReceipt = await recordResourceMutationReceiptReplay({
+            batchId: `resource-batch-channel-workflow-${body.commandId}-command-replay-${compactResourceBatchId(replayNow)}`,
+            now: replayNow,
+            repository: resourceRepository,
+            receipt: existingCommandReceipt,
+            workspaceId,
+          });
+          const replayMessage = findChannelWorkflowCommandReplayMessage(snapshot, replayedReceipt);
+
+          if (!replayMessage) {
+            return jsonResponse(
+              { error: `Channel workflow command replay message was not found for ${commandIdempotencyKey}.` },
+              409,
+            );
+          }
+
+          return jsonResponse({
+            snapshot,
+            auditEvents: [],
+            effects: [],
+            idempotentReplay: true,
+            message: replayMessage,
+            outboxItems: [],
+            receipts: [replayedReceipt],
+          });
         }
 
         const commandNow = now();
@@ -7355,6 +7467,7 @@ export function createCognitiveOsBackendService(
             const receipt = await persistChannelWorkflowArtifactCommandResources({
               auditEvents: [signalAuditEvent],
               commandId: body.commandId,
+              idempotencyKey: commandIdempotencyKey,
               messageAuditEvent: messageResult.auditEvent,
               message: messageResult.message,
               repository: resourceRepository,
@@ -7428,6 +7541,7 @@ export function createCognitiveOsBackendService(
               blocks,
               commandId: body.commandId,
               discussions: [discussion],
+              idempotencyKey: commandIdempotencyKey,
               messageAuditEvent: messageResult.auditEvent,
               message: messageResult.message,
               repository: resourceRepository,
@@ -7503,6 +7617,7 @@ export function createCognitiveOsBackendService(
             const receipt = await persistChannelWorkflowArtifactCommandResources({
               auditEvents,
               commandId: body.commandId,
+              idempotencyKey: commandIdempotencyKey,
               items: [result.item],
               messageAuditEvent: messageResult.auditEvent,
               message: messageResult.message,
@@ -7572,6 +7687,7 @@ export function createCognitiveOsBackendService(
 
           try {
             const receipt = await persistChannelWorkflowIdeaCommandResources({
+              idempotencyKey: commandIdempotencyKey,
               messageAuditEvent: messageResult.auditEvent,
               message: messageResult.message,
               repository: resourceRepository,
@@ -7642,6 +7758,7 @@ export function createCognitiveOsBackendService(
         try {
           const receipt = await persistChannelWorkflowResearchCommandResources({
             actionId,
+            idempotencyKey: commandIdempotencyKey,
             messageAuditEvent: messageResult.auditEvent,
             message: messageResult.message,
             repository: resourceRepository,

@@ -19,6 +19,7 @@ Unify channel buttons and slash commands behind a small internal command registr
 - Implemented: backend command business audit events include `metadata.sourceRefs` back to the command, channel, and originating channel message.
 - Implemented: AI event drawer surfaces audit `metadata.sourceRefs` as trace chips for command-derived events.
 - Implemented: the operations approval queue now shows when an approval will release a blocked Agent Run, and approval/rejection updates the related outbox item through the same persisted mutation batch.
+- Implemented: backend channel slash commands honor an explicit `idempotency-key` or derived command key, returning a replay receipt without duplicating messages or derived artifacts.
 
 ## Slices
 
@@ -36,7 +37,7 @@ Acceptance:
 
 ### P3.2 Command Execution
 
-Status: partially implemented.
+Status: implemented.
 
 Acceptance:
 
@@ -44,7 +45,7 @@ Acceptance:
 - `/idea` creates a channel Idea candidate and keeps human confirmation.
 - `/decision` creates or updates a focused discussion/decision artifact. Implemented for local snapshot mode as message -> `decision_pending` discussion -> Canvas decision block.
 - `/experiment` writes to the selected validation List or opens a target List selection flow. Implemented for local snapshot mode as message -> validation List item.
-- Repeated command execution is idempotent by command idempotency key.
+- Repeated command execution is idempotent by command idempotency key. Implemented for backend unified channel commands through resource mutation replay receipts.
 
 ### P3.3 Approval And Outbox Routing
 

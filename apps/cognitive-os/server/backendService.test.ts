@@ -11212,6 +11212,66 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('replays channel workflow slash commands by idempotency key without duplicating artifacts', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-31T10:00:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-31T10:00:00.000Z',
+    });
+    let tick = 0;
+    const serviceNow = () => `2026-05-31T10:00:${String(tick++).padStart(2, '0')}.000Z`;
+    await resourceRepository.seedWorkspace('ws-channel-workflow-command-replay', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-workflow-command-replay': snapshot,
+        },
+      }),
+      now: serviceNow,
+    });
+    const endpoint = '/api/workspaces/ws-channel-workflow-command-replay/channels/channel-sales/commands';
+    const body = {
+      actorId: 'member-sales-owner',
+      commandId: 'experiment',
+      payload: '访谈 10 个 champion 用户',
+    };
+    const requestOptions = {
+      headers: {
+        'idempotency-key': 'channel-workflow-command-replay-test',
+      },
+    };
+
+    const response = await service.handle(jsonRequest(endpoint, body, requestOptions));
+    const replayResponse = await service.handle(jsonRequest(endpoint, body, requestOptions));
+    const payload = await readJson<{
+      idempotentReplay?: boolean;
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const replayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      message: ChannelMessage;
+      receipts?: Array<{ idempotencyKey: string; replayCount?: number }>;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(replayResponse);
+    const resourceMessages = await resourceRepository.list('ws-channel-workflow-command-replay', 'channel_messages');
+    const resourceItems = await resourceRepository.list('ws-channel-workflow-command-replay', 'channel_list_items');
+
+    expect(response.status).toBe(200);
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.message.id).toBe(payload.message.id);
+    expect(replayPayload.receipts?.[0]).toMatchObject({
+      idempotencyKey: 'channel-workflow-command-replay-test',
+      replayCount: 1,
+    });
+    expect(resourceMessages.filter((message) => message.content === body.payload)).toHaveLength(1);
+    expect(resourceItems.filter((item) => item.sourceRefs.includes(`message:${payload.message.id}`))).toHaveLength(1);
+    expect(
+      replayPayload.snapshot.channelListItems.filter((item) => item.sourceRefs.includes(`message:${payload.message.id}`)),
+    ).toHaveLength(1);
+  });
+
   it('creates channel canvas blocks from discussions through a canvas command endpoint', async () => {
     const baseSnapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:20:00.000Z');
     const discussion: ChannelDiscussion = {

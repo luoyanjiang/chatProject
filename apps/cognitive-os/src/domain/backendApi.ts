@@ -238,6 +238,7 @@ export interface CognitiveOsBackendChannelWorkflowCommandRequest {
   actorId: string;
   commandId: ChannelWorkflowCommandId;
   ideaId?: string;
+  idempotencyKey?: string;
   payload: string;
   replyToMessageId?: string;
   sharedPost?: ChannelMessage['sharedPost'];
