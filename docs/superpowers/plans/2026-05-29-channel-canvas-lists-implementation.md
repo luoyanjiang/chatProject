@@ -12,7 +12,7 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 - Implemented: message-to-List action from channel messages, including target List selection, idempotent source refs, audit event, local state update, and backend command persistence.
 - Implemented: discussion-to-Canvas action through a dedicated backend command endpoint, with idempotent source refs, audit event, local state update, and backend snapshot authority.
 - Implemented: lightweight Canvas block formatting toolbar for bold, italic, bullet list, and todo list Markdown shortcuts.
-- Implemented: backend mode persists manual List/List item/Canvas block creation, inline List title/List item/Canvas title/Canvas block edits, and List item deletion through generic resource calls while keeping the local editing surface optimistic.
+- Implemented: backend mode persists manual List/List item/Canvas block creation, inline List title/List item/Canvas title/Canvas block edits, and List item/Canvas block deletion through generic resource calls while keeping the local editing surface optimistic.
 - Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
 - Remaining: collaborative cursor/conflict handling for rich text editing.
 
@@ -62,7 +62,7 @@ Acceptance:
 - Selecting a Canvas block exposes compact formatting controls.
 - Bold, italic, bullet list, and todo list controls update the block body with Markdown-compatible shortcuts.
 - The toolbar stays scoped to the selected block and preserves the inline document editing surface.
-- Backend mode persists Canvas/List object creation, inline edits, and List item deletion through `PUT`/`PATCH`/`DELETE /resources/channel_canvases|channel_canvas_blocks|channel_lists|channel_list_items/:id`.
+- Backend mode persists Canvas/List object creation, inline edits, and Canvas block/List item deletion through `PUT`/`PATCH`/`DELETE /resources/channel_canvases|channel_canvas_blocks|channel_lists|channel_list_items/:id`.
 
 ## Verification
 

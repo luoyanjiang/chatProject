@@ -3011,6 +3011,18 @@ function App() {
     );
   };
 
+  const handleDeleteChannelCanvasBlock = (blockId: string) => {
+    setChannelCanvasBlocks((current) => current.filter((block) => block.id !== blockId));
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
+      {
+        operation: 'channel_canvas_block.delete',
+        resourceId: blockId,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+  };
+
   const handlePinChannelMessage = (message: ChannelMessage) => {
     if (!channelActor) {
       return;
@@ -5725,6 +5737,7 @@ function App() {
             onCreateCanvasBlock={handleCreateChannelCanvasBlock}
             onCreateList={handleCreateChannelList}
             onCreateListItem={handleCreateChannelListItem}
+            onDeleteCanvasBlock={handleDeleteChannelCanvasBlock}
             onDeleteListItem={handleDeleteChannelListItem}
             onCreateThread={handleCreateChannelThread}
             onDecideInvitation={handleDecideChannelInvitation}
@@ -6456,6 +6469,7 @@ function ChannelsView({
   onCreateExternalSource,
   onCreateList,
   onCreateListItem,
+  onDeleteCanvasBlock,
   onDeleteListItem,
   onCreateThread,
   onDecideInvitation,
@@ -6508,6 +6522,7 @@ function ChannelsView({
   onCreateExternalSource: () => void;
   onCreateList: () => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
+  onDeleteCanvasBlock: (blockId: string) => void;
   onDeleteListItem: (itemId: string) => void;
   onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
@@ -6963,6 +6978,7 @@ function ChannelsView({
           <ChannelCanvasSurface
             workspace={workspace}
             onCreateBlock={onCreateCanvasBlock}
+            onDeleteBlock={onDeleteCanvasBlock}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
           />
@@ -7665,16 +7681,19 @@ function parseChannelListFieldOptions(value: string) {
 function ChannelCanvasSurface({
   workspace,
   onCreateBlock,
+  onDeleteBlock,
   onUpdateBlock,
   onUpdateCanvas,
 }: {
   workspace: ChannelWorkspace;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onDeleteBlock: (blockId: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
+  const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
@@ -7749,6 +7768,12 @@ function ChannelCanvasSurface({
       body: formatChannelCanvasBlockBody(block.body, action),
     });
     setSelectedBlockId(block.id);
+  };
+
+  const handleDeleteBlock = (blockId: string) => {
+    onDeleteBlock(blockId);
+    setSelectedBlockId((current) => (current === blockId ? undefined : current));
+    setDeleteBlockCandidate(undefined);
   };
 
   return (
@@ -7878,6 +7903,15 @@ function ChannelCanvasSurface({
                             >
                               <ListChecks size={14} aria-hidden="true" />
                             </button>
+                            <button
+                              aria-label={`删除块：${blockTitle}`}
+                              onClick={() => setDeleteBlockCandidate(block)}
+                              onMouseDown={(event) => event.preventDefault()}
+                              title="删除块"
+                              type="button"
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
                           </div>
                         )}
                         {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
@@ -7927,6 +7961,35 @@ function ChannelCanvasSurface({
               </div>
             </article>
           )}
+        </div>
+      )}
+      {deleteBlockCandidate && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`确认删除块：${deleteBlockCandidate.title.trim() || '无标题块'}`}
+            aria-modal="true"
+            className="slack-list-confirmation-dialog"
+            role="dialog"
+          >
+            <h4>删除“{deleteBlockCandidate.title.trim() || '无标题块'}”块？</h4>
+            <p>删除后，这个 Canvas 块会从当前画布移除。来源消息、讨论和审计记录仍会保留。</p>
+            <div className="slack-list-confirmation-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setDeleteBlockCandidate(undefined)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="slack-list-danger-button"
+                onClick={() => handleDeleteBlock(deleteBlockCandidate.id)}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>
