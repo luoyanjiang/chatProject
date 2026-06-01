@@ -12,8 +12,9 @@ Turn channel work artifacts from read-only template surfaces into actionable wor
 - Implemented: message-to-List action from channel messages, including target List selection, idempotent source refs, audit event, local state update, and backend command persistence.
 - Implemented: discussion-to-Canvas action through a dedicated backend command endpoint, with idempotent source refs, audit event, local state update, and backend snapshot authority.
 - Implemented: lightweight Canvas block formatting toolbar for bold, italic, bullet list, and todo list Markdown shortcuts.
+- Implemented: backend mode persists inline List title, List item, Canvas title, and Canvas block edits through generic resource PATCH calls while keeping the local editing surface optimistic.
 - Product correction: `Canvas` and `Lists` have moved from mixed channel tabs into a dedicated channel tools area, while lifecycle/workflow entries stay in a separate stage strip. Requirements and interactions are documented in `docs/superpowers/specs/2026-05-28-channel-tools-and-lifecycle-interaction-design.md`.
-- Remaining: collaborative rich text persistence and workflow command registry integration.
+- Remaining: collaborative cursor/conflict handling for rich text editing.
 
 ## Slices
 
@@ -54,13 +55,14 @@ Acceptance:
 
 ### P2.4 Canvas Editing Polish
 
-Status: implemented for lightweight local formatting; collaborative rich text persistence remains future work.
+Status: implemented for lightweight formatting and backend resource persistence; collaborative cursor/conflict handling remains future work.
 
 Acceptance:
 
 - Selecting a Canvas block exposes compact formatting controls.
 - Bold, italic, bullet list, and todo list controls update the block body with Markdown-compatible shortcuts.
 - The toolbar stays scoped to the selected block and preserves the inline document editing surface.
+- Backend mode persists Canvas/List inline edits through `PATCH /resources/channel_canvases/:id`, `PATCH /resources/channel_canvas_blocks/:id`, `PATCH /resources/channel_lists/:id`, and `PATCH /resources/channel_list_items/:id`.
 
 ## Verification
 

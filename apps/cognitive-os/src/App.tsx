@@ -2755,6 +2755,15 @@ function App() {
   };
 
   const handleUpdateChannelListItem = (itemId: string, patch: ChannelListItemPatch) => {
+    const now = new Date().toISOString();
+    const currentItem = channelListItems.find((item) => item.id === itemId);
+    const persistedPatch: Partial<ChannelListItem> = {
+      ...('status' in patch && patch.status ? { status: patch.status } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
+      updatedAt: now,
+    };
+
     setChannelListItems((current) =>
       current.map((item) => {
         if (item.id !== itemId) {
@@ -2766,9 +2775,17 @@ function App() {
           ...('status' in patch && patch.status ? { status: patch.status } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         };
       }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelListItem>('channel_list_items', itemId, persistedPatch),
+      {
+        operation: 'channel_list_item.update',
+        resourceId: itemId,
+        resourceTable: 'channel_list_items',
+      },
     );
   };
 
@@ -2780,6 +2797,11 @@ function App() {
     const now = new Date().toISOString();
     const currentList = channelLists.find((list) => list.id === listId);
     const nextFields = patch.fields ?? currentList?.fields ?? [];
+    const persistedPatch: Partial<ChannelList> = {
+      ...patch,
+      fields: nextFields,
+      updatedAt: now,
+    };
     const previousFieldIds = new Set(currentList?.fields.map((field) => field.id) ?? []);
     const nextFieldIds = new Set(nextFields.map((field) => field.id));
     const addedFieldIds = patch.fields
@@ -2803,8 +2825,17 @@ function App() {
         };
       }),
     );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelList>('channel_lists', listId, persistedPatch),
+      {
+        operation: 'channel_list.update',
+        resourceId: listId,
+        resourceTable: 'channel_lists',
+      },
+    );
 
     if (addedFieldIds.length > 0 || removedFieldIds.length > 0) {
+      const affectedItems = channelListItems.filter((item) => item.listId === listId);
       setChannelListItems((current) =>
         current.map((item) => {
           if (item.listId !== listId) {
@@ -2826,6 +2857,24 @@ function App() {
           };
         }),
       );
+      for (const item of affectedItems) {
+        const fieldValues = { ...item.fieldValues };
+        for (const fieldId of addedFieldIds) {
+          fieldValues[fieldId] ??= null;
+        }
+        for (const fieldId of removedFieldIds) {
+          delete fieldValues[fieldId];
+        }
+
+        persistBackendResourceMutation(
+          (api) => api.patchResource<ChannelListItem>('channel_list_items', item.id, { fieldValues, updatedAt: now }),
+          {
+            operation: 'channel_list_item.update_fields',
+            resourceId: item.id,
+            resourceTable: 'channel_list_items',
+          },
+        );
+      }
     }
   };
 
@@ -2867,6 +2916,12 @@ function App() {
   };
 
   const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
+    const now = new Date().toISOString();
+    const persistedPatch: Partial<ChannelCanvas> = {
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedAt: now,
+    };
+
     setChannelCanvases((current) =>
       current.map((canvas) => {
         if (canvas.id !== canvasId) {
@@ -2876,13 +2931,29 @@ function App() {
         return {
           ...canvas,
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         };
       }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvasId, persistedPatch),
+      {
+        operation: 'channel_canvas.update',
+        resourceId: canvasId,
+        resourceTable: 'channel_canvases',
+      },
     );
   };
 
   const handleUpdateChannelCanvasBlock = (blockId: string, patch: ChannelCanvasBlockPatch) => {
+    const now = new Date().toISOString();
+    const persistedPatch: Partial<ChannelCanvasBlock> = {
+      ...('body' in patch ? { body: patch.body ?? '' } : {}),
+      ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedAt: now,
+    };
+
     setChannelCanvasBlocks((current) =>
       current.map((block) => {
         if (block.id !== blockId) {
@@ -2894,9 +2965,17 @@ function App() {
           ...('body' in patch ? { body: patch.body ?? '' } : {}),
           ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         };
       }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId, persistedPatch),
+      {
+        operation: 'channel_canvas_block.update',
+        resourceId: blockId,
+        resourceTable: 'channel_canvas_blocks',
+      },
     );
   };
 

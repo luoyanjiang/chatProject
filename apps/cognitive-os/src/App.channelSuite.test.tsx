@@ -626,6 +626,148 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('persists inline List and Canvas edits through backend resource patches', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend-inline-edits');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const list = backendSnapshot.channelLists.find((item) => item.title === '项目任务表') ?? backendSnapshot.channelLists[0];
+    const existingListItem: ChannelListItem = {
+      id: 'list-item-backend-inline-edit',
+      channelId: 'channel-sales',
+      createdAt: '2026-05-24T08:05:00.000Z',
+      createdBy: 'member-sales-owner',
+      fieldValues: {
+        dueDate: '2026-06-01',
+        metric: '复述率 80%',
+        name: '后端已有条目',
+        owner: 'member-sales-owner',
+        status: 'planned',
+      },
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      listId: list.id,
+      order: 1,
+      sourceRefs: [`channel:channel-sales`, `list:${list.id}`, 'manual:backend-fixture'],
+      status: 'open',
+      title: '后端已有条目',
+      updatedAt: '2026-05-24T08:05:00.000Z',
+    };
+    const canvas =
+      backendSnapshot.channelCanvases.find((item) => item.purpose === 'idea_validation') ??
+      backendSnapshot.channelCanvases[0];
+    const canvasBlock =
+      backendSnapshot.channelCanvasBlocks.find((block) => block.canvasId === canvas.id) ??
+      backendSnapshot.channelCanvasBlocks[0];
+    backendSnapshot.channelListItems = [...backendSnapshot.channelListItems, existingListItem];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-backend-inline-edits/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (method === 'PATCH' && url.endsWith(`/api/workspaces/ws-app-channel-suite-backend-inline-edits/resources/channel_lists/${list.id}`)) {
+        return jsonResponse({ resource: { ...list, ...JSON.parse(String(init?.body ?? '{}')) } });
+      }
+      if (
+        method === 'PATCH' &&
+        url.endsWith(
+          `/api/workspaces/ws-app-channel-suite-backend-inline-edits/resources/channel_list_items/${existingListItem.id}`,
+        )
+      ) {
+        return jsonResponse({ resource: { ...existingListItem, ...JSON.parse(String(init?.body ?? '{}')) } });
+      }
+      if (
+        method === 'PATCH' &&
+        url.endsWith(
+          `/api/workspaces/ws-app-channel-suite-backend-inline-edits/resources/channel_canvas_blocks/${canvasBlock.id}`,
+        )
+      ) {
+        return jsonResponse({ resource: { ...canvasBlock, ...JSON.parse(String(init?.body ?? '{}')) } });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+    await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Lists/ }));
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    const listNameInput = within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement;
+    await userEvent.clear(listNameInput);
+    await userEvent.type(listNameInput, '后端客户访谈表');
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).endsWith(`/resources/channel_lists/${list.id}`) &&
+            init?.method === 'PATCH' &&
+            JSON.parse(String(init.body)).title === '后端客户访谈表',
+        ),
+      ).toBe(true);
+    });
+    const table = within(listsRegion).getByRole('table', { name: 'Lists 记录表' });
+    const rowNameInput = within(table).getByRole('textbox', {
+      name: `编辑名称：${existingListItem.title}`,
+    }) as HTMLInputElement;
+    await userEvent.clear(rowNameInput);
+    await userEvent.type(rowNameInput, '后端已更新条目');
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).endsWith(`/resources/channel_list_items/${existingListItem.id}`) &&
+            init?.method === 'PATCH' &&
+            JSON.parse(String(init.body)).title === '后端已更新条目',
+        ),
+      ).toBe(true);
+    });
+
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Canvas/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const blockInput = within(canvasRegion).getByRole('textbox', {
+      name: `编辑块：${canvasBlock.title}`,
+    }) as HTMLTextAreaElement;
+    await userEvent.clear(blockInput);
+    await userEvent.type(blockInput, '后端持久化 Canvas 正文');
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input).endsWith(`/resources/channel_canvas_blocks/${canvasBlock.id}`) &&
+            init?.method === 'PATCH' &&
+            JSON.parse(String(init.body)).body === '后端持久化 Canvas 正文',
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('uses a date picker input for due dates and allows the due date to be cleared', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
