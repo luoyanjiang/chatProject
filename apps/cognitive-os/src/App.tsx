@@ -7776,11 +7776,10 @@ function ChannelCanvasTodoBlockEditor({
 }) {
   const todoItems = parseChannelCanvasTodoItems(block.body);
   const todoInputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const [pendingTodoFocusIndex, setPendingTodoFocusIndex] = useState<number | undefined>(
-    autoFocusFirstItem ? 0 : undefined,
-  );
+  const pendingTodoFocusIndexRef = useRef<number | undefined>(autoFocusFirstItem ? 0 : undefined);
 
   useEffect(() => {
+    const pendingTodoFocusIndex = pendingTodoFocusIndexRef.current;
     if (pendingTodoFocusIndex === undefined) {
       return;
     }
@@ -7791,8 +7790,8 @@ function ChannelCanvasTodoBlockEditor({
     }
 
     targetInput.focus();
-    setPendingTodoFocusIndex(undefined);
-  }, [pendingTodoFocusIndex, todoItems.length]);
+    pendingTodoFocusIndexRef.current = undefined;
+  }, [todoItems.length]);
 
   const updateTodoItem = (itemIndex: number, patch: Partial<ChannelCanvasTodoItem>) => {
     const nextItems = todoItems.map((item, index) => (index === itemIndex ? { ...item, ...patch } : item));
@@ -7803,8 +7802,8 @@ function ChannelCanvasTodoBlockEditor({
     const nextFocusIndex = itemIndex + 1;
     const nextItems = [...todoItems];
     nextItems.splice(nextFocusIndex, 0, { checked: false, text: '' });
+    pendingTodoFocusIndexRef.current = nextFocusIndex;
     onUpdateBlock(block.id, { body: formatChannelCanvasTodoItems(nextItems) });
-    setPendingTodoFocusIndex(nextFocusIndex);
   };
 
   return (
@@ -7857,31 +7856,79 @@ function ChannelCanvasTableBlockEditor({
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
   const tableRows = parseChannelCanvasTableBody(block.body);
+  const [activeTableCell, setActiveTableCell] = useState<{ columnIndex: number; rowIndex: number } | undefined>();
+  const activeTableCellRef = useRef<{ columnIndex: number; rowIndex: number } | undefined>(undefined);
+  const tableInputRefs = useRef<Array<Array<HTMLInputElement | null>>>([]);
+  const pendingTableFocusRef = useRef<{ columnIndex: number; rowIndex: number } | undefined>(undefined);
+  const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
+
+  useEffect(() => {
+    const pendingTableFocus = pendingTableFocusRef.current;
+    if (!pendingTableFocus) {
+      return;
+    }
+
+    const targetInput = tableInputRefs.current[pendingTableFocus.rowIndex]?.[pendingTableFocus.columnIndex];
+    if (!targetInput) {
+      return;
+    }
+
+    targetInput.focus();
+    pendingTableFocusRef.current = undefined;
+  }, [tableColumnCount, tableRows.length]);
+
   const updateTableCell = (rowIndex: number, columnIndex: number, value: string) => {
     const nextRows = tableRows.map((row) => [...row]);
     nextRows[rowIndex][columnIndex] = value;
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
   };
-  const addTableRow = () => {
-    const columnCount = Math.max(2, tableRows[0]?.length ?? 2);
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody([...tableRows, Array.from({ length: columnCount }, () => '')]) });
+  const selectTableCell = (cell: { columnIndex: number; rowIndex: number }) => {
+    activeTableCellRef.current = cell;
+    setActiveTableCell(cell);
   };
-  const addTableColumn = () => {
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows.map((row) => [...row, ''])) });
+  const insertTableRowAfter = (rowIndex: number) => {
+    const nextFocus = { rowIndex: rowIndex + 1, columnIndex: 0 };
+    const nextRows = tableRows.map((row) => [...row]);
+    nextRows.splice(nextFocus.rowIndex, 0, Array.from({ length: tableColumnCount }, () => ''));
+    pendingTableFocusRef.current = nextFocus;
+    selectTableCell(nextFocus);
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
+  };
+  const insertTableColumnAfter = () => {
+    const selectedCell = activeTableCellRef.current ?? activeTableCell;
+    if (!selectedCell) {
+      return;
+    }
+
+    const nextColumnIndex = selectedCell.columnIndex + 1;
+    const nextRows = tableRows.map((row) => {
+      const nextRow = [...row];
+      nextRow.splice(nextColumnIndex, 0, '');
+      return nextRow;
+    });
+    const nextFocus = { rowIndex: selectedCell.rowIndex, columnIndex: nextColumnIndex };
+    pendingTableFocusRef.current = nextFocus;
+    selectTableCell(nextFocus);
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
   };
 
   return (
     <div className="slack-canvas-table-editor" onFocus={onSelect} onPointerDown={onSelect}>
       <table aria-label={`表格：${blockTitle}`}>
-        <caption>
-          <span>表格操作</span>
-          <button aria-label={`添加表格行：${blockTitle}`} onClick={addTableRow} type="button">
-            添加行
-          </button>
-          <button aria-label={`添加表格列：${blockTitle}`} onClick={addTableColumn} type="button">
-            添加列
-          </button>
-        </caption>
+        {activeTableCell ? (
+          <caption>
+            <span>
+              已选第 {activeTableCell.rowIndex + 1} 行第 {activeTableCell.columnIndex + 1} 列
+            </span>
+            <button
+              aria-label={`在右侧插入列：${blockTitle}`}
+              onClick={insertTableColumnAfter}
+              type="button"
+            >
+              在右侧插入列
+            </button>
+          </caption>
+        ) : null}
         <tbody>
           {tableRows.map((row, rowIndex) => (
             <tr className={rowIndex === 0 ? 'header-row' : undefined} key={`${block.id}-table-row-${rowIndex}`}>
@@ -7893,6 +7940,26 @@ function ChannelCanvasTableBlockEditor({
                     <input
                       aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
                       onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value)}
+                      onFocus={() => {
+                        onSelect?.();
+                        selectTableCell({ rowIndex, columnIndex });
+                      }}
+                      onPointerDown={() => {
+                        onSelect?.();
+                        selectTableCell({ rowIndex, columnIndex });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' || columnIndex !== row.length - 1) {
+                          return;
+                        }
+
+                        event.preventDefault();
+                        insertTableRowAfter(rowIndex);
+                      }}
+                      ref={(element) => {
+                        tableInputRefs.current[rowIndex] = tableInputRefs.current[rowIndex] ?? [];
+                        tableInputRefs.current[rowIndex][columnIndex] = element;
+                      }}
                       value={cell}
                     />
                   </CellTag>

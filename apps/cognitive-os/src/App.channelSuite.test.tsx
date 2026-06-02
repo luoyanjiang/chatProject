@@ -375,13 +375,25 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(firstBodyCell, '数据');
     expect(firstBodyCell.value).toBe('数据');
 
-    await userEvent.click(within(tableBlock).getByRole('button', { name: '添加表格行：表格' }));
+    expect(within(tableBlock).queryByRole('button', { name: '添加表格行：表格' })).toBeNull();
+    expect(within(tableBlock).queryByRole('button', { name: '添加表格列：表格' })).toBeNull();
+
+    const rowEndCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLInputElement;
+    await userEvent.click(rowEndCell);
+    await userEvent.keyboard('{Enter}');
     const addedRowCell = within(tableBlock).getByRole('textbox', {
       name: '表格单元格：第 3 行第 1 列',
     }) as HTMLInputElement;
     expect(addedRowCell.value).toBe('');
+    await waitFor(() => expect(document.activeElement).toBe(addedRowCell));
 
-    await userEvent.click(within(tableBlock).getByRole('button', { name: '添加表格列：表格' }));
+    const secondHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 2 列',
+    }) as HTMLInputElement;
+    await userEvent.click(secondHeaderCell);
+    await userEvent.click(within(tableBlock).getByRole('button', { name: '在右侧插入列：表格' }));
     const addedColumnHeader = within(tableBlock).getByRole('textbox', {
       name: '表格单元格：第 1 行第 3 列',
     }) as HTMLInputElement;
@@ -390,6 +402,7 @@ describe('App channel collaboration suite', () => {
     }) as HTMLInputElement;
     expect(addedColumnHeader.value).toBe('');
     expect(addedColumnBody.value).toBe('');
+    await waitFor(() => expect(document.activeElement).toBe(addedColumnHeader));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
