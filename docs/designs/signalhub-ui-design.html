@@ -946,18 +946,14 @@
 
       .canvas-library {
         display: grid;
-        grid-template-columns: 190px minmax(0, 1fr) 320px;
-        gap: 12px;
+        grid-template-columns: 260px minmax(0, 1fr);
+        gap: 14px;
         min-height: 0;
         padding: 14px;
       }
 
       .canvas-library.has-selection {
-        grid-template-columns: 190px minmax(0, 1fr) 320px;
-      }
-
-      .canvas-list {
-        padding: 12px;
+        grid-template-columns: 260px minmax(0, 1fr);
       }
 
       .canvas-directory {
@@ -981,6 +977,44 @@
       }
 
       .canvas-folder.active {
+        border: 1px solid #9ccfc3;
+        background: var(--teal-2);
+        color: #0e6256;
+      }
+
+      .canvas-tree-section {
+        margin-top: 12px;
+        color: #718178;
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .canvas-tree-doc {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 8px;
+        min-height: 32px;
+        margin-top: 4px;
+        padding: 0 8px;
+        border-radius: 7px;
+        color: #314139;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .canvas-tree-doc.child {
+        padding-left: 20px;
+        font-weight: 600;
+      }
+
+      .canvas-tree-doc.grandchild {
+        padding-left: 34px;
+        color: #53645c;
+        font-weight: 600;
+      }
+
+      .canvas-tree-doc.active {
         border: 1px solid #9ccfc3;
         background: var(--teal-2);
         color: #0e6256;
@@ -1020,65 +1054,66 @@
         color: #0e6256;
       }
 
-      .canvas-card {
-        display: grid;
-        grid-template-columns: 34px minmax(0, 1fr) 92px 78px 28px;
+      .canvas-page {
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .canvas-page-toolbar {
+        display: flex;
         align-items: center;
-        gap: 10px;
-        min-height: 66px;
-        padding: 10px 12px;
-        border: 1px solid var(--line);
-        border-radius: 8px;
+        justify-content: space-between;
+        min-height: 46px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .canvas-document {
+        height: calc(100% - 86px);
+        overflow: hidden;
+        padding: 22px 26px 30px;
         background: #fff;
-        cursor: pointer;
       }
 
-      .canvas-card + .canvas-card {
-        margin-top: 8px;
+      .canvas-document h2 {
+        margin-bottom: 10px;
+        font-size: 24px;
       }
 
-      .canvas-card:hover,
-      .canvas-card.active {
-        border-color: #8fcfc3;
-        background: #eff9f6;
+      .canvas-page-section {
+        max-width: 860px;
+        padding: 16px 0;
+        border-bottom: 1px solid #edf1ee;
       }
 
-      .canvas-doc-icon {
+      .canvas-page-section:last-child {
+        border-bottom: 0;
+      }
+
+      .canvas-max-shell {
         display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        border-radius: 7px;
-        background: #e3f3ef;
-        color: #0f6256;
-        font-size: 11px;
-        font-weight: 900;
+        grid-template-rows: 54px 1fr;
+        height: calc(100% - 42px);
+        background: #fff;
       }
 
-      .canvas-detail-empty,
-      .canvas-detail-selected {
+      .canvas-max-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .canvas-max-body {
+        display: grid;
+        grid-template-columns: 1fr;
         min-height: 0;
       }
 
-      .canvas-detail-empty {
-        display: grid;
-        place-items: center;
-        min-height: 420px;
-        padding: 20px;
-        color: var(--muted);
-        text-align: center;
-      }
-
-      .canvas-detail-selected {
-        display: none;
-      }
-
-      .canvas-library.has-selection .canvas-detail-empty {
-        display: none;
-      }
-
-      .canvas-library.has-selection .canvas-detail-selected {
-        display: block;
+      .canvas-max-doc {
+        overflow: hidden;
+        padding: 34px 72px;
       }
 
       .doc-block {
@@ -1503,29 +1538,37 @@
                 <div class="panel-head">
                   <div>
                     <h3>本频道目录</h3>
-                    <p class="small">只组织 B2C业务 频道内的 Canvas。</p>
+                    <p class="small">二级/三级目录只包含 B2C业务 频道内文档。</p>
                   </div>
                 </div>
                 <div class="canvas-directory">
-                  <div class="canvas-folder active"><span>全部 Canvas</span><span class="nav-count">12</span></div>
-                  <div class="canvas-folder"><span>讨论群文档</span><span class="nav-count">5</span></div>
-                  <div class="canvas-folder"><span>机会验证</span><span class="nav-count">3</span></div>
-                  <div class="canvas-folder"><span>立项材料</span><span class="nav-count">2</span></div>
-                  <div class="canvas-folder"><span>项目复盘</span><span class="nav-count">1</span></div>
-                  <div class="canvas-folder"><span>我的草稿</span><span class="nav-count">4</span></div>
-                  <div class="canvas-folder"><span>已收藏</span><span class="nav-count">2</span></div>
+                  <div class="canvas-tree-section">讨论群文档</div>
+                  <div class="canvas-tree-doc active" data-canvas-row="roi" tabindex="0" role="button"><span>预算审批叙事</span><span class="chip amber">草案</span></div>
+                  <div class="canvas-tree-doc child"><span>预算委员会叙事梳理</span><span></span></div>
+                  <div class="canvas-tree-doc grandchild"><span>问题定义</span><span></span></div>
+                  <div class="canvas-tree-doc grandchild"><span>来源引用</span><span></span></div>
+                  <div class="canvas-tree-doc child"><span>客户样本访谈框架</span><span></span></div>
+                  <div class="canvas-tree-section">机会验证</div>
+                  <div class="canvas-tree-doc"><span>ROI 材料验证</span><span class="nav-count">3</span></div>
+                  <div class="canvas-tree-doc child"><span>客户访谈问题</span><span></span></div>
+                  <div class="canvas-tree-doc child"><span>证据缺口</span><span></span></div>
+                  <div class="canvas-tree-section">立项材料</div>
+                  <div class="canvas-tree-doc"><span>ROI 材料立项包草稿</span><span class="chip blue">待补</span></div>
+                  <div class="canvas-tree-section">项目复盘</div>
+                  <div class="canvas-tree-doc"><span>预算通过率复盘</span><span></span></div>
                 </div>
               </aside>
-              <div class="panel">
-                <div class="panel-head">
+              <div class="panel canvas-page">
+                <div class="canvas-page-toolbar">
                   <div>
-                    <h3>文档列表</h3>
-                    <p class="small">当前频道内 Canvas；点击一行后右侧预览，可一键打开或编辑。</p>
+                    <h3>预算委员会叙事梳理</h3>
+                    <p class="small">B2C业务 / 讨论群文档 / 预算审批叙事</p>
                   </div>
                   <div class="actions">
-                    <span class="chip teal">全部</span>
-                    <span class="chip">最近更新</span>
-                    <button class="button primary">新建 Canvas</button>
+                    <span class="chip teal">已保存</span>
+                    <button class="button">打开目录</button>
+                    <button class="button">编辑画布</button>
+                    <button class="button primary">最大化</button>
                   </div>
                 </div>
                 <div class="canvas-open-tabs">
@@ -1533,79 +1576,110 @@
                   <span class="canvas-open-tab active">预算委员会叙事梳理 ×</span>
                   <span class="canvas-open-tab">客户样本访谈框架 ×</span>
                   <span class="canvas-open-tab">+ 打开更多</span>
-                  <span style="flex: 1"></span>
-                  <span class="chip teal">已保存</span>
                 </div>
-                <div class="canvas-list">
-                  <div class="canvas-card" data-canvas-row="roi" tabindex="0" role="button">
-                    <div class="canvas-doc-icon">C</div>
-                    <div>
-                      <strong>预算委员会叙事梳理</strong>
-                      <p class="small">来自讨论群“预算审批叙事” · 8 个内容块 · 3 条来源引用</p>
-                    </div>
-                    <span class="chip amber">草案</span>
-                    <span class="small">09:58 更新</span>
-                    <span>...</span>
+                <article class="canvas-document">
+                  <h2>预算委员会叙事梳理</h2>
+                  <p class="small">最后保存 09:58 · 8 个内容块 · 3 条来源引用 · 当前频道可见</p>
+                  <div class="canvas-page-section">
+                    <span class="chip teal">问题定义</span>
+                    <h3 style="margin-top: 10px;">客户内部倡导者无法讲清 ROI 价值</h3>
+                    <p class="message-text" style="margin-top: 8px;">最近三个中型客户不是卡在价格，而是内部倡导者无法把价值讲给预算委员会。需要把预算审批链路、关键角色和可复述材料拆开验证。</p>
                   </div>
-                  <div class="canvas-card" data-canvas-row="sample" tabindex="0" role="button">
-                    <div class="canvas-doc-icon">C</div>
-                    <div>
-                      <strong>客户样本访谈框架</strong>
-                      <p class="small">访谈问题、客户分层、样本缺口 · 可生成 Lists 条目</p>
+                  <div class="canvas-page-section">
+                    <span class="chip blue">来源引用</span>
+                    <div class="claim-map" style="padding: 12px 0 0;">
+                      <div class="claim">
+                        <strong>msg-sales-108</strong>
+                        <p class="small" style="margin-top: 6px;">销售负责人提出“预算委员会叙事缺口”。</p>
+                      </div>
+                      <div class="claim">
+                        <strong>讨论群</strong>
+                        <p class="small" style="margin-top: 6px;">预算审批叙事中确认客户内部转述困难。</p>
+                      </div>
+                      <div class="claim">
+                        <strong>外部扫描</strong>
+                        <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
+                      </div>
                     </div>
-                    <span class="chip teal">共享</span>
-                    <span class="small">昨天更新</span>
-                    <span>...</span>
                   </div>
-                  <div class="canvas-card" data-canvas-row="handoff" tabindex="0" role="button">
-                    <div class="canvas-doc-icon">C</div>
-                    <div>
-                      <strong>ROI 材料立项包草稿</strong>
-                      <p class="small">待补成功指标和交付边界 · 可进入项目交接前置材料</p>
+                  <div class="canvas-page-section">
+                    <span class="chip amber">待补内容</span>
+                    <h3 style="margin-top: 10px;">下一步验证</h3>
+                    <p class="message-text" style="margin-top: 8px;">补齐预算委员会角色、客户样本访谈和成功指标后，再生成 Lists 条目或进入机会验证。</p>
+                    <div class="message-tools">
+                      <button class="mini-action">生成 List 条目</button>
+                      <button class="mini-action">提交机会看板</button>
+                      <button class="mini-action">保存版本</button>
                     </div>
-                    <span class="chip blue">待补</span>
-                    <span class="small">2 天前</span>
-                    <span>...</span>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="screen" id="screen-canvas-max">
+        <div class="screen-label">
+          <strong>01B Canvas 最大化 · 隐藏全局导航，文档铺满浏览器工作区</strong>
+          <span class="small">用于沉浸阅读或编辑；目录作为按钮或抽屉打开，不占常驻宽度。</span>
+        </div>
+        <div class="canvas-max-shell">
+          <header class="canvas-max-topbar">
+            <div class="title-stack">
+              <div class="title-row">
+                <h2>预算委员会叙事梳理</h2>
+                <span class="chip teal">B2C业务</span>
+                <span class="chip amber">草案</span>
+                <span class="chip teal">已保存</span>
+              </div>
+              <p class="small">Canvas / 讨论群文档 / 预算审批叙事</p>
+            </div>
+            <div class="actions">
+              <button class="button">目录</button>
+              <button class="button">编辑画布</button>
+              <button class="button">保存版本</button>
+              <button class="button primary">退出最大化</button>
+            </div>
+          </header>
+          <div class="canvas-max-body">
+            <article class="canvas-max-doc">
+              <h1 style="margin: 0 0 10px; font-size: 30px;">预算委员会叙事梳理</h1>
+              <p class="small">最后保存 09:58 · 8 个内容块 · 3 条来源引用 · 当前频道可见</p>
+              <div class="canvas-page-section">
+                <span class="chip teal">问题定义</span>
+                <h2 style="margin-top: 12px;">客户内部倡导者无法讲清 ROI 价值</h2>
+                <p class="message-text" style="max-width: 920px; margin-top: 10px;">最近三个中型客户不是卡在价格，而是客户内部倡导者无法把价值讲给预算委员会。真正的阻塞点可能是客户内部叙事缺口，而不是销售报价或产品能力本身。</p>
+              </div>
+              <div class="canvas-page-section">
+                <span class="chip blue">来源引用</span>
+                <div class="claim-map" style="max-width: 940px; padding: 12px 0 0;">
+                  <div class="claim">
+                    <strong>销售消息</strong>
+                    <p class="small" style="margin-top: 6px;">msg-sales-108 提到预算委员会转述困难。</p>
+                  </div>
+                  <div class="claim">
+                    <strong>讨论群结论</strong>
+                    <p class="small" style="margin-top: 6px;">预算审批叙事讨论群确认需要拆角色链路。</p>
+                  </div>
+                  <div class="claim">
+                    <strong>外部扫描</strong>
+                    <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
                   </div>
                 </div>
               </div>
-              <aside class="panel">
-                <div class="canvas-detail-empty">
-                  <div>
-                    <h3>选择一个 Canvas</h3>
-                    <p class="small" style="margin-top: 8px;">右侧只展示当前频道内文档的预览、打开、编辑和保存状态。</p>
-                  </div>
+              <div class="canvas-page-section">
+                <span class="chip amber">待补内容</span>
+                <h2 style="margin-top: 12px;">下一步验证</h2>
+                <p class="message-text" style="max-width: 900px; margin-top: 10px;">补齐预算委员会角色、客户样本访谈和成功指标后，生成 Lists 条目继续跟进，或提交到机会看板进入正式判断。</p>
+                <div class="message-tools">
+                  <button class="mini-action">生成 List 条目</button>
+                  <button class="mini-action">提交机会看板</button>
+                  <button class="mini-action">复制链接</button>
                 </div>
-                <div class="canvas-detail-selected">
-                  <div class="panel-head">
-                    <div>
-                      <h3>预算委员会叙事梳理</h3>
-                      <p class="small">预览模式 · B2C业务 / 讨论群：预算审批叙事</p>
-                    </div>
-                    <span class="chip amber">草案</span>
-                  </div>
-                  <div class="doc-block">
-                    <h3>问题定义</h3>
-                    <p class="small">客户内部倡导者无法把价值讲给预算委员会，导致中型客户推进阻塞。</p>
-                  </div>
-                  <div class="doc-block">
-                    <h3>来源引用</h3>
-                    <p class="small">msg-sales-108、讨论群“预算审批叙事”、竞品 ROI 模板扫描摘要。</p>
-                  </div>
-                  <div class="doc-block">
-                    <h3>待补内容</h3>
-                    <p class="small">成功指标、预算委员会角色、客户样本访谈结论。</p>
-                  </div>
-                  <div class="related-list-actions">
-                    <button class="mini-action">打开画布</button>
-                    <button class="mini-action">编辑画布</button>
-                    <button class="mini-action">保存版本</button>
-                    <button class="mini-action">回到目录</button>
-                  </div>
-                </div>
-              </aside>
-            </div>
-          </section>
+              </div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -2290,6 +2364,7 @@
         const targetByShot = {
           channel: "screen-channel",
           canvas: "screen-canvas",
+          "canvas-max": "screen-canvas-max",
           signal: "screen-signal",
           opportunity: "screen-opportunity",
           governance: "screen-governance",
