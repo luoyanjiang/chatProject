@@ -334,8 +334,14 @@ describe('App channel collaboration suite', () => {
     expect(todoCheckbox.checked).toBe(false);
     expect(todoText.value).toBe('');
     expect(within(canvasRegion).queryByDisplayValue('- [ ] ')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(todoText));
 
-    await userEvent.type(todoText, '跟进预算委员会访谈');
+    await userEvent.type(todoText, '跟进预算委员会访谈{enter}');
+    const nextTodoText = within(canvasRegion).getByRole('textbox', {
+      name: '待办文字：待办事项 2',
+    }) as HTMLInputElement;
+    expect(nextTodoText.value).toBe('');
+    await waitFor(() => expect(document.activeElement).toBe(nextTodoText));
     await userEvent.click(todoCheckbox);
     expect(todoCheckbox.checked).toBe(true);
     expect(todoText.value).toBe('跟进预算委员会访谈');
@@ -346,7 +352,7 @@ describe('App channel collaboration suite', () => {
       };
       expect(
         saved.channelCanvasBlocks?.some(
-          (block) => block.title === '待办事项' && block.body === '- [x] 跟进预算委员会访谈',
+          (block) => block.title === '待办事项' && block.body === '- [x] 跟进预算委员会访谈\n- [ ] ',
         ),
       ).toBe(true);
     });
@@ -368,6 +374,22 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.type(firstBodyCell, '数据');
     expect(firstBodyCell.value).toBe('数据');
+
+    await userEvent.click(within(tableBlock).getByRole('button', { name: '添加表格行：表格' }));
+    const addedRowCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 3 行第 1 列',
+    }) as HTMLInputElement;
+    expect(addedRowCell.value).toBe('');
+
+    await userEvent.click(within(tableBlock).getByRole('button', { name: '添加表格列：表格' }));
+    const addedColumnHeader = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 3 列',
+    }) as HTMLInputElement;
+    const addedColumnBody = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 3 列',
+    }) as HTMLInputElement;
+    expect(addedColumnHeader.value).toBe('');
+    expect(addedColumnBody.value).toBe('');
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {

@@ -7643,15 +7643,26 @@ const fitCompactChannelCanvasBlockBodyHeight = (element: HTMLTextAreaElement | n
   element.style.height = `${Math.max(element.scrollHeight, 26)}px`;
 };
 
-const parseChannelCanvasTodoBody = (body: string) => {
-  const todoMatch = body.match(/^\s*-\s*\[([ xX])\]\s?(.*)$/s);
-  return {
-    checked: todoMatch?.[1]?.toLowerCase() === 'x',
-    text: todoMatch?.[2] ?? '',
-  };
+type ChannelCanvasTodoItem = {
+  checked: boolean;
+  text: string;
 };
 
-const formatChannelCanvasTodoBody = (checked: boolean, text: string) => `- [${checked ? 'x' : ' '}] ${text}`;
+const parseChannelCanvasTodoItems = (body: string): ChannelCanvasTodoItem[] => {
+  const todoItems = body
+    .split('\n')
+    .map((line) => line.match(/^\s*-\s*\[([ xX])\]\s?(.*)$/s))
+    .filter((match): match is RegExpMatchArray => Boolean(match))
+    .map((match) => ({
+      checked: match[1].toLowerCase() === 'x',
+      text: match[2] ?? '',
+    }));
+
+  return todoItems.length > 0 ? todoItems : [{ checked: false, text: '' }];
+};
+
+const formatChannelCanvasTodoItems = (items: ChannelCanvasTodoItem[]) =>
+  items.map((item) => `- [${item.checked ? 'x' : ' '}] ${item.text}`).join('\n');
 
 const isChannelCanvasTodoBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && /^\s*-\s*\[[ xX]\]/.test(block.body);
@@ -7751,34 +7762,86 @@ const formatChannelCanvasBlockBody = (body: string, action: ChannelCanvasFormatA
 };
 
 function ChannelCanvasTodoBlockEditor({
+  autoFocusFirstItem = false,
   block,
   blockTitle,
   onSelect,
   onUpdateBlock,
 }: {
+  autoFocusFirstItem?: boolean;
   block: ChannelCanvasBlock;
   blockTitle: string;
   onSelect?: () => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
-  const todo = parseChannelCanvasTodoBody(block.body);
+  const todoItems = parseChannelCanvasTodoItems(block.body);
+  const todoInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [pendingTodoFocusIndex, setPendingTodoFocusIndex] = useState<number | undefined>(
+    autoFocusFirstItem ? 0 : undefined,
+  );
+
+  useEffect(() => {
+    if (pendingTodoFocusIndex === undefined) {
+      return;
+    }
+
+    const targetInput = todoInputRefs.current[pendingTodoFocusIndex];
+    if (!targetInput) {
+      return;
+    }
+
+    targetInput.focus();
+    setPendingTodoFocusIndex(undefined);
+  }, [pendingTodoFocusIndex, todoItems.length]);
+
+  const updateTodoItem = (itemIndex: number, patch: Partial<ChannelCanvasTodoItem>) => {
+    const nextItems = todoItems.map((item, index) => (index === itemIndex ? { ...item, ...patch } : item));
+    onUpdateBlock(block.id, { body: formatChannelCanvasTodoItems(nextItems) });
+  };
+
+  const insertTodoItemAfter = (itemIndex: number) => {
+    const nextFocusIndex = itemIndex + 1;
+    const nextItems = [...todoItems];
+    nextItems.splice(nextFocusIndex, 0, { checked: false, text: '' });
+    onUpdateBlock(block.id, { body: formatChannelCanvasTodoItems(nextItems) });
+    setPendingTodoFocusIndex(nextFocusIndex);
+  };
 
   return (
-    <label className="slack-canvas-todo-editor" onFocus={onSelect} onPointerDown={onSelect}>
-      <input
-        aria-label={`完成${blockTitle}`}
-        checked={todo.checked}
-        onChange={(event) => onUpdateBlock(block.id, { body: formatChannelCanvasTodoBody(event.target.checked, todo.text) })}
-        type="checkbox"
-      />
-      <input
-        aria-label={`待办文字：${blockTitle}`}
-        onChange={(event) => onUpdateBlock(block.id, { body: formatChannelCanvasTodoBody(todo.checked, event.target.value) })}
-        placeholder="输入待办内容"
-        type="text"
-        value={todo.text}
-      />
-    </label>
+    <div className="slack-canvas-todo-list-editor" onFocus={onSelect} onPointerDown={onSelect}>
+      {todoItems.map((todo, itemIndex) => {
+        const itemLabel = itemIndex === 0 ? blockTitle : `${blockTitle} ${itemIndex + 1}`;
+
+        return (
+          <label className="slack-canvas-todo-editor" key={`${block.id}-todo-${itemIndex}`}>
+            <input
+              aria-label={`完成${itemLabel}`}
+              checked={todo.checked}
+              onChange={(event) => updateTodoItem(itemIndex, { checked: event.target.checked })}
+              type="checkbox"
+            />
+            <input
+              aria-label={`待办文字：${itemLabel}`}
+              onChange={(event) => updateTodoItem(itemIndex, { text: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') {
+                  return;
+                }
+
+                event.preventDefault();
+                insertTodoItemAfter(itemIndex);
+              }}
+              placeholder="输入待办内容"
+              ref={(element) => {
+                todoInputRefs.current[itemIndex] = element;
+              }}
+              type="text"
+              value={todo.text}
+            />
+          </label>
+        );
+      })}
+    </div>
   );
 }
 
@@ -7799,10 +7862,26 @@ function ChannelCanvasTableBlockEditor({
     nextRows[rowIndex][columnIndex] = value;
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
   };
+  const addTableRow = () => {
+    const columnCount = Math.max(2, tableRows[0]?.length ?? 2);
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody([...tableRows, Array.from({ length: columnCount }, () => '')]) });
+  };
+  const addTableColumn = () => {
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows.map((row) => [...row, ''])) });
+  };
 
   return (
     <div className="slack-canvas-table-editor" onFocus={onSelect} onPointerDown={onSelect}>
       <table aria-label={`表格：${blockTitle}`}>
+        <caption>
+          <span>表格操作</span>
+          <button aria-label={`添加表格行：${blockTitle}`} onClick={addTableRow} type="button">
+            添加行
+          </button>
+          <button aria-label={`添加表格列：${blockTitle}`} onClick={addTableColumn} type="button">
+            添加列
+          </button>
+        </caption>
         <tbody>
           {tableRows.map((row, rowIndex) => (
             <tr className={rowIndex === 0 ? 'header-row' : undefined} key={`${block.id}-table-row-${rowIndex}`}>
@@ -8175,6 +8254,7 @@ function ChannelCanvasSurface({
                         ) : null}
                         {isChannelCanvasTodoBlock(block) ? (
                           <ChannelCanvasTodoBlockEditor
+                            autoFocusFirstItem={block.id === selectedBlockId}
                             block={block}
                             blockTitle={blockTitle}
                             onSelect={() => setSelectedBlockId(block.id)}
