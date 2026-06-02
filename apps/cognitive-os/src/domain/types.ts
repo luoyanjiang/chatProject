@@ -176,6 +176,7 @@ export type ChannelCanvasBlockKind =
   | 'assumption'
   | 'decision'
   | 'experiment'
+  | 'list_ref'
   | 'package_ref';
 
 export interface ChannelCanvasBlock {

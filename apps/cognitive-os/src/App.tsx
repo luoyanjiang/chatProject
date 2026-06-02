@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,38 +12,59 @@ import {
 } from 'react';
 import {
   Activity,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
   Archive,
+  ArrowDownFromLine,
   ArrowUpDown,
+  ArrowUpFromLine,
   ArrowRight,
   Bold,
   Bot,
   BrainCircuit,
+  ChartNoAxesCombined,
   CheckCircle2,
   ChevronDown,
   CircleAlert,
   Clock,
   Cog,
+  Clipboard,
+  Columns3,
+  Copy,
   DatabaseZap,
   FileText,
   Gauge,
   GitBranch,
+  Grid2x2X,
   GripVertical,
   Italic,
   Lightbulb,
   List,
   ListChecks,
+  ListFilter,
   MessageSquareText,
   MoreVertical,
   Network,
   PackageCheck,
+  PaintBucket,
+  PanelLeft,
+  PanelTop,
   Pin,
   Plus,
   RefreshCw,
   RotateCcw,
+  Rows3,
   Search,
   Send,
   ShieldCheck,
+  Scissors,
   Star,
+  Table2,
+  TableCellsMerge,
+  TableCellsSplit,
+  TableColumnsSplit,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -184,6 +206,7 @@ import {
   createSourceChannelOrganizationScope,
   describeOrganizationScope,
   filterRowsByOrganizationScope,
+  isChannelToolTab,
   isChannelModuleView,
   isChannelLifecycleStageTab,
   isChannelWorkspaceView,
@@ -2721,7 +2744,7 @@ function App() {
     setActiveChannelTab('canvas');
   };
 
-  const handleCreateChannelListItem = (listId: string) => {
+  const handleCreateChannelListItem = (listId: string, options?: { preserveActiveTab?: boolean }) => {
     const list = channelWorkspace.lists.find((candidate) => candidate.id === listId);
     const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     if (!list || !actor) {
@@ -2766,7 +2789,9 @@ function App() {
         resourceTable: 'channel_list_items',
       },
     );
-    setActiveChannelTab('lists');
+    if (!options?.preserveActiveTab) {
+      setActiveChannelTab('lists');
+    }
 
     return item.id;
   };
@@ -6555,7 +6580,7 @@ function ChannelsView({
   onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
   onCreateExternalSource: () => void;
   onCreateList: () => string | undefined;
-  onCreateListItem: (listId: string) => string | undefined;
+  onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
   onDeleteCanvasBlock: (blockId: string) => void;
   onDeleteListItem: (itemId: string) => void;
   onCreateThread: (message: ChannelMessage) => void;
@@ -6668,6 +6693,7 @@ function ChannelsView({
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
+  const isToolFullscreenTab = isChannelToolTab(activeTab);
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -6836,7 +6862,10 @@ function ChannelsView({
   };
 
   return (
-    <section className="channel-workspace-shell" aria-label={`${channelDisplayName} 频道工作区`}>
+    <section
+      className={isToolFullscreenTab ? 'channel-workspace-shell tool-fullscreen' : 'channel-workspace-shell'}
+      aria-label={`${channelDisplayName} 频道工作区`}
+    >
       {showTabbar && (
         <ChannelWorkspaceTabs
           activeTab={activeTab}
@@ -6847,7 +6876,7 @@ function ChannelsView({
         />
       )}
 
-      <div className="channel-workspace">
+      <div className={isToolFullscreenTab ? 'channel-workspace tool-fullscreen' : 'channel-workspace'}>
       <div className="channel-main">
         <div className="channel-header">
           <div>
@@ -7019,9 +7048,12 @@ function ChannelsView({
           <ChannelCanvasSurface
             workspace={workspace}
             onCreateBlock={onCreateCanvasBlock}
+            onCreateListItem={(listId) => onCreateListItem(listId, { preserveActiveTab: true })}
             onDeleteBlock={onDeleteCanvasBlock}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
+            onUpdateList={onUpdateList}
+            onUpdateListItem={onUpdateListItem}
           />
         ) : activeTab === 'lists' ? (
           <ChannelListsSurface
@@ -7259,6 +7291,7 @@ function ChannelsView({
         )}
       </div>
 
+      {!isToolFullscreenTab && (
       <aside className="channel-context" aria-label="频道上下文">
         {activeTab === 'discussion' && (
         <section className="channel-card">
@@ -7575,6 +7608,7 @@ function ChannelsView({
           />
         </section>
       </aside>
+      )}
       </div>
     </section>
   );
@@ -7593,6 +7627,7 @@ const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], s
   decision: '无标题决策',
   evidence: '无标题证据',
   experiment: '无标题实验',
+  list_ref: 'List',
   note: '',
   package_ref: '无标题立项引用',
 };
@@ -7618,12 +7653,26 @@ const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
     defaultBody: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
     defaultTitle: '表格',
   },
+  { kind: 'list_ref', label: 'List', hint: '插入频道 Lists 数据表', defaultTitle: 'List' },
 ];
 
 const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
 
+const channelCanvasListRefPrefix = 'list:';
+
+const serializeChannelCanvasListRef = (listId: string) => `${channelCanvasListRefPrefix}${listId}`;
+
+const getChannelCanvasListRefId = (body: string) => {
+  const normalizedBody = body.trim();
+  return normalizedBody.startsWith(channelCanvasListRefPrefix)
+    ? normalizedBody.slice(channelCanvasListRefPrefix.length)
+    : normalizedBody;
+};
+
+const isChannelCanvasListBlock = (block: ChannelCanvasBlock) => block.kind === 'list_ref';
+
 const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
-  block.kind !== 'note' || block.title.trim().length > 0;
+  !isChannelCanvasListBlock(block) && (block.kind !== 'note' || block.title.trim().length > 0);
 
 const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && block.title.trim().length === 0;
@@ -7707,6 +7756,73 @@ const formatChannelCanvasTableBody = (rows: string[][]) => {
 
 const isChannelCanvasTableBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && /\|[\s:-]*---[\s:-]*\|/.test(block.body);
+
+type ChannelCanvasTableCellPosition = {
+  columnIndex: number;
+  rowIndex: number;
+};
+
+type ChannelCanvasTableSelectionRange = {
+  end: ChannelCanvasTableCellPosition;
+  start: ChannelCanvasTableCellPosition;
+};
+
+type ChannelCanvasTableClipboard =
+  | { columns: string[][]; kind: 'column' }
+  | { kind: 'row'; rows: string[][] }
+  | { kind: 'table'; rows: string[][] };
+
+type ChannelCanvasTableHighlightColor =
+  | 'blue'
+  | 'gray'
+  | 'green'
+  | 'orange'
+  | 'pink'
+  | 'purple'
+  | 'red'
+  | 'teal'
+  | 'yellow';
+
+type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
+
+const channelCanvasTableHighlightColorOptions: Array<{
+  color: ChannelCanvasTableHighlightColor;
+  label: string;
+}> = [
+  { color: 'gray', label: '灰色' },
+  { color: 'red', label: '红色' },
+  { color: 'orange', label: '橙色' },
+  { color: 'yellow', label: '黄色' },
+  { color: 'green', label: '绿色' },
+  { color: 'teal', label: '青色' },
+  { color: 'blue', label: '蓝色' },
+  { color: 'purple', label: '紫色' },
+  { color: 'pink', label: '粉色' },
+];
+
+const getChannelCanvasTableCellKey = (cell: ChannelCanvasTableCellPosition) => `${cell.rowIndex}:${cell.columnIndex}`;
+
+const normalizeChannelCanvasTableRange = (
+  range: ChannelCanvasTableSelectionRange,
+): {
+  endColumnIndex: number;
+  endRowIndex: number;
+  startColumnIndex: number;
+  startRowIndex: number;
+} => ({
+  endColumnIndex: Math.max(range.start.columnIndex, range.end.columnIndex),
+  endRowIndex: Math.max(range.start.rowIndex, range.end.rowIndex),
+  startColumnIndex: Math.min(range.start.columnIndex, range.end.columnIndex),
+  startRowIndex: Math.min(range.start.rowIndex, range.end.rowIndex),
+});
+
+const transposeChannelCanvasTableRows = (rows: string[][]) => {
+  const columnCount = Math.max(2, ...rows.map((row) => row.length));
+
+  return Array.from({ length: columnCount }, (_, columnIndex) =>
+    rows.map((row) => row[columnIndex] ?? ''),
+  );
+};
 
 const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {
   const normalizedTitle = title?.trim();
@@ -7847,23 +7963,38 @@ function ChannelCanvasTodoBlockEditor({
 function ChannelCanvasTableBlockEditor({
   block,
   blockTitle,
+  onDeleteBlock,
   onSelect,
   onUpdateBlock,
 }: {
   block: ChannelCanvasBlock;
   blockTitle: string;
+  onDeleteBlock?: (blockId: string) => void;
   onSelect?: () => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
   const tableRows = parseChannelCanvasTableBody(block.body);
-  const [activeTableCell, setActiveTableCell] = useState<{ columnIndex: number; rowIndex: number } | undefined>();
-  const activeTableCellRef = useRef<{ columnIndex: number; rowIndex: number } | undefined>(undefined);
+  const [activeTableCell, setActiveTableCell] = useState<ChannelCanvasTableCellPosition | undefined>();
+  const [selectedTableRange, setSelectedTableRange] = useState<ChannelCanvasTableSelectionRange | undefined>();
+  const [tableClipboard, setTableClipboard] = useState<ChannelCanvasTableClipboard | undefined>();
+  const [tableClipboardStatus, setTableClipboardStatus] = useState('');
+  const [tableFilterStatus, setTableFilterStatus] = useState('');
+  const [verticalAlign, setVerticalAlign] = useState<ChannelCanvasTableVerticalAlign>('top');
+  const [hasLeftHeaderColumn, setHasLeftHeaderColumn] = useState(false);
+  const [isFilterActive, setIsFilterActive] = useState(false);
+  const [tableFilterQuery, setTableFilterQuery] = useState('');
+  const [highlightedTableCells, setHighlightedTableCells] = useState<Record<string, ChannelCanvasTableHighlightColor>>({});
+  const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
+  const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
+  const [tableSelectionAnchor, setTableSelectionAnchor] = useState<ChannelCanvasTableCellPosition | undefined>();
+  const [pendingTableFocus, setPendingTableFocus] = useState<ChannelCanvasTableCellPosition | undefined>();
+  const [trendChartValues, setTrendChartValues] = useState<number[] | undefined>();
   const tableInputRefs = useRef<Array<Array<HTMLInputElement | null>>>([]);
-  const pendingTableFocusRef = useRef<{ columnIndex: number; rowIndex: number } | undefined>(undefined);
+  const isSelectingTableRangeRef = useRef(false);
+  const skipNextFocusSelectionRef = useRef(false);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
 
   useEffect(() => {
-    const pendingTableFocus = pendingTableFocusRef.current;
     if (!pendingTableFocus) {
       return;
     }
@@ -7874,87 +8005,782 @@ function ChannelCanvasTableBlockEditor({
     }
 
     targetInput.focus();
-    pendingTableFocusRef.current = undefined;
-  }, [tableColumnCount, tableRows.length]);
+    setPendingTableFocus(undefined);
+  }, [pendingTableFocus, tableColumnCount, tableRows.length]);
 
   const updateTableCell = (rowIndex: number, columnIndex: number, value: string) => {
     const nextRows = tableRows.map((row) => [...row]);
     nextRows[rowIndex][columnIndex] = value;
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
   };
-  const selectTableCell = (cell: { columnIndex: number; rowIndex: number }) => {
-    activeTableCellRef.current = cell;
-    setActiveTableCell(cell);
+  const normalizeRowsForCommit = (rows: string[][]) => {
+    const columnCount = Math.max(2, ...rows.map((row) => row.length));
+    const normalizedRows = (rows.length > 0 ? rows : [Array.from({ length: columnCount }, () => '')]).map((row) =>
+      Array.from({ length: columnCount }, (_, columnIndex) => row[columnIndex] ?? ''),
+    );
+
+    while (normalizedRows.length < 2) {
+      normalizedRows.push(Array.from({ length: columnCount }, () => ''));
+    }
+
+    return normalizedRows;
   };
-  const insertTableRowAfter = (rowIndex: number) => {
-    const nextFocus = { rowIndex: rowIndex + 1, columnIndex: 0 };
-    const nextRows = tableRows.map((row) => [...row]);
-    nextRows.splice(nextFocus.rowIndex, 0, Array.from({ length: tableColumnCount }, () => ''));
-    pendingTableFocusRef.current = nextFocus;
+  const clampTableCell = (rows: string[][], cell: ChannelCanvasTableCellPosition): ChannelCanvasTableCellPosition => {
+    const rowIndex = Math.max(0, Math.min(cell.rowIndex, rows.length - 1));
+    const columnIndex = Math.max(0, Math.min(cell.columnIndex, (rows[rowIndex]?.length ?? 1) - 1));
+
+    return { columnIndex, rowIndex };
+  };
+  const selectTableRange = (
+    start: ChannelCanvasTableCellPosition,
+    end: ChannelCanvasTableCellPosition,
+    activeCell = end,
+  ) => {
+    setTableSelectionAnchor(start);
+    setActiveTableCell(activeCell);
+    setSelectedTableRange({ end, start });
+  };
+  const selectTableCell = (cell: ChannelCanvasTableCellPosition, extendSelection = false) => {
+    const selectionStart = extendSelection ? (tableSelectionAnchor ?? activeTableCell ?? cell) : cell;
+    if (!extendSelection) {
+      setTableSelectionAnchor(cell);
+    }
+    setActiveTableCell(cell);
+    setSelectedTableRange({
+      end: cell,
+      start: selectionStart,
+    });
+  };
+  const stopTableRangeSelection = () => {
+    isSelectingTableRangeRef.current = false;
+    setIsSelectingTableRange(false);
+  };
+  const selectTableRow = (rowIndex: number) => {
+    selectTableRange(
+      { columnIndex: 0, rowIndex },
+      { columnIndex: tableColumnCount - 1, rowIndex },
+      { columnIndex: 0, rowIndex },
+    );
+  };
+  const selectTableColumn = (columnIndex: number) => {
+    selectTableRange(
+      { columnIndex, rowIndex: 0 },
+      { columnIndex, rowIndex: tableRows.length - 1 },
+      { columnIndex, rowIndex: 0 },
+    );
+  };
+  const selectEntireTable = () => {
+    selectTableRange(
+      { columnIndex: 0, rowIndex: 0 },
+      { columnIndex: tableColumnCount - 1, rowIndex: tableRows.length - 1 },
+      { columnIndex: 0, rowIndex: 0 },
+    );
+  };
+  const commitTableRows = (rows: string[][], focusCell: ChannelCanvasTableCellPosition) => {
+    const nextRows = normalizeRowsForCommit(rows);
+    const nextFocus = clampTableCell(nextRows, focusCell);
+    setPendingTableFocus(nextFocus);
     selectTableCell(nextFocus);
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
   };
-  const insertTableColumnAfter = () => {
-    const selectedCell = activeTableCellRef.current ?? activeTableCell;
+  const getSelectedTableCell = () => activeTableCell;
+  const getNormalizedSelectedRange = () => {
+    const selectedCell = getSelectedTableCell();
+    if (!selectedCell) {
+      return undefined;
+    }
+
+    return normalizeChannelCanvasTableRange(selectedTableRange ?? { end: selectedCell, start: selectedCell });
+  };
+  const getSelectedTableRowIndexes = () => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return [];
+    }
+
+    return Array.from(
+      { length: normalizedRange.endRowIndex - normalizedRange.startRowIndex + 1 },
+      (_, offset) => normalizedRange.startRowIndex + offset,
+    );
+  };
+  const getSelectedTableColumnIndexes = () => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return [];
+    }
+
+    return Array.from(
+      { length: normalizedRange.endColumnIndex - normalizedRange.startColumnIndex + 1 },
+      (_, offset) => normalizedRange.startColumnIndex + offset,
+    );
+  };
+  const insertTableRowAt = (rowIndex: number, focusColumnIndex?: number) => {
+    const selectedCell = getSelectedTableCell();
     if (!selectedCell) {
       return;
     }
 
-    const nextColumnIndex = selectedCell.columnIndex + 1;
+    const nextRows = tableRows.map((row) => [...row]);
+    nextRows.splice(rowIndex, 0, Array.from({ length: tableColumnCount }, () => ''));
+    commitTableRows(nextRows, { columnIndex: focusColumnIndex ?? selectedCell.columnIndex, rowIndex });
+  };
+  const insertTableRowAfter = (rowIndex: number, focusColumnIndex?: number) => {
+    insertTableRowAt(rowIndex + 1, focusColumnIndex);
+  };
+  const deleteCurrentTableRow = () => {
+    const selectedCell = getSelectedTableCell();
+    const selectedRowIndexes = getSelectedTableRowIndexes();
+    if (!selectedCell || selectedRowIndexes.length === 0) {
+      return;
+    }
+
+    const deletedRowIndexes = new Set(selectedRowIndexes);
+    const firstDeletedRowIndex = Math.min(...selectedRowIndexes);
+    const nextRows = tableRows.filter((_, rowIndex) => !deletedRowIndexes.has(rowIndex));
+    commitTableRows(nextRows, {
+      columnIndex: selectedCell.columnIndex,
+      rowIndex: Math.min(firstDeletedRowIndex, Math.max(nextRows.length - 1, 0)),
+    });
+  };
+  const copyCurrentTableRow = () => {
+    const selectedRowIndexes = getSelectedTableRowIndexes();
+    if (selectedRowIndexes.length === 0) {
+      return;
+    }
+
+    setTableClipboard({
+      kind: 'row',
+      rows: selectedRowIndexes.map((rowIndex) =>
+        Array.from({ length: tableColumnCount }, (_, columnIndex) => tableRows[rowIndex]?.[columnIndex] ?? ''),
+      ),
+    });
+    setTableClipboardStatus(selectedRowIndexes.length > 1 ? '已复制多行' : '已复制行');
+  };
+  const cutCurrentTableRow = () => {
+    copyCurrentTableRow();
+    deleteCurrentTableRow();
+  };
+  const pasteTableRowBelow = () => {
+    const selectedCell = getSelectedTableCell();
+    const clipboard = tableClipboard;
+    if (!selectedCell || clipboard?.kind !== 'row') {
+      return;
+    }
+
+    const nextRows = tableRows.map((row) => [...row]);
+    const nextRowIndex = selectedCell.rowIndex + 1;
+    const pastedRows = clipboard.rows.map((row) =>
+      Array.from({ length: tableColumnCount }, (_, columnIndex) => row[columnIndex] ?? ''),
+    );
+    nextRows.splice(nextRowIndex, 0, ...pastedRows);
+    commitTableRows(nextRows, { columnIndex: selectedCell.columnIndex, rowIndex: nextRowIndex });
+  };
+  const insertTableColumnAt = (columnIndex: number) => {
+    const selectedCell = getSelectedTableCell();
+    if (!selectedCell) {
+      return;
+    }
+
     const nextRows = tableRows.map((row) => {
       const nextRow = [...row];
-      nextRow.splice(nextColumnIndex, 0, '');
+      nextRow.splice(columnIndex, 0, '');
       return nextRow;
     });
-    const nextFocus = { rowIndex: selectedCell.rowIndex, columnIndex: nextColumnIndex };
-    pendingTableFocusRef.current = nextFocus;
-    selectTableCell(nextFocus);
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
+    commitTableRows(nextRows, { columnIndex, rowIndex: selectedCell.rowIndex });
   };
+  const insertTableColumnAfter = () => {
+    const selectedCell = getSelectedTableCell();
+    if (!selectedCell) {
+      return;
+    }
+
+    insertTableColumnAt(selectedCell.columnIndex + 1);
+  };
+  const deleteCurrentTableColumn = () => {
+    const selectedCell = getSelectedTableCell();
+    const selectedColumnIndexes = getSelectedTableColumnIndexes();
+    if (!selectedCell || selectedColumnIndexes.length === 0) {
+      return;
+    }
+
+    const deletedColumnIndexes = new Set(selectedColumnIndexes);
+    const firstDeletedColumnIndex = Math.min(...selectedColumnIndexes);
+    const nextRows = tableRows.map((row) => row.filter((_, columnIndex) => !deletedColumnIndexes.has(columnIndex)));
+    const nextColumnCount = Math.max(1, ...nextRows.map((row) => row.length));
+    commitTableRows(nextRows, {
+      columnIndex: Math.min(firstDeletedColumnIndex, Math.max(nextColumnCount - 1, 0)),
+      rowIndex: selectedCell.rowIndex,
+    });
+  };
+  const copyCurrentTableColumn = () => {
+    const selectedColumnIndexes = getSelectedTableColumnIndexes();
+    if (selectedColumnIndexes.length === 0) {
+      return;
+    }
+
+    setTableClipboard({
+      columns: selectedColumnIndexes.map((columnIndex) => tableRows.map((row) => row[columnIndex] ?? '')),
+      kind: 'column',
+    });
+    setTableClipboardStatus(selectedColumnIndexes.length > 1 ? '已复制多列' : '已复制列');
+  };
+  const cutCurrentTableColumn = () => {
+    copyCurrentTableColumn();
+    deleteCurrentTableColumn();
+  };
+  const pasteTableColumnRight = () => {
+    const selectedCell = getSelectedTableCell();
+    const clipboard = tableClipboard;
+    if (!selectedCell || clipboard?.kind !== 'column') {
+      return;
+    }
+
+    const nextColumnIndex = selectedCell.columnIndex + 1;
+    const nextRows = tableRows.map((row, rowIndex) => {
+      const nextRow = [...row];
+      clipboard.columns.forEach((column, columnOffset) => {
+        nextRow.splice(nextColumnIndex + columnOffset, 0, column[rowIndex] ?? '');
+      });
+      return nextRow;
+    });
+    commitTableRows(nextRows, { columnIndex: nextColumnIndex, rowIndex: selectedCell.rowIndex });
+  };
+  const mergeSelectedTableCells = () => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return;
+    }
+
+    const nextRows = tableRows.map((row) => [...row]);
+    const mergedValue = nextRows
+      .slice(normalizedRange.startRowIndex, normalizedRange.endRowIndex + 1)
+      .flatMap((row) => row.slice(normalizedRange.startColumnIndex, normalizedRange.endColumnIndex + 1))
+      .map((cell) => cell.trim())
+      .filter(Boolean)
+      .join(' ');
+
+    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+        nextRows[rowIndex][columnIndex] =
+          rowIndex === normalizedRange.startRowIndex && columnIndex === normalizedRange.startColumnIndex ? mergedValue : '';
+      }
+    }
+    commitTableRows(nextRows, {
+      columnIndex: normalizedRange.startColumnIndex,
+      rowIndex: normalizedRange.startRowIndex,
+    });
+  };
+  const splitCurrentTableCell = () => {
+    const selectedCell = getSelectedTableCell();
+    if (!selectedCell) {
+      return;
+    }
+
+    const cellValue = tableRows[selectedCell.rowIndex]?.[selectedCell.columnIndex] ?? '';
+    const parts = cellValue.split(/\s+/).filter(Boolean);
+    const nextRows = tableRows.map((row) => [...row]);
+    if (parts.length <= 1) {
+      nextRows.forEach((row) => row.splice(selectedCell.columnIndex + 1, 0, ''));
+    } else {
+      while ((nextRows[selectedCell.rowIndex]?.length ?? 0) < selectedCell.columnIndex + parts.length) {
+        nextRows.forEach((row) => row.push(''));
+      }
+      parts.forEach((part, partIndex) => {
+        nextRows[selectedCell.rowIndex][selectedCell.columnIndex + partIndex] = part;
+      });
+    }
+    commitTableRows(nextRows, selectedCell);
+  };
+  const setCurrentRowAsHeader = () => {
+    const selectedCell = getSelectedTableCell();
+    if (!selectedCell || selectedCell.rowIndex === 0) {
+      return;
+    }
+
+    const nextRows = tableRows.map((row) => [...row]);
+    const [headerRow] = nextRows.splice(selectedCell.rowIndex, 1);
+    nextRows.unshift(headerRow);
+    commitTableRows(nextRows, { columnIndex: selectedCell.columnIndex, rowIndex: 0 });
+  };
+  const transposeTable = () => {
+    const selectedCell = getSelectedTableCell();
+    const nextRows = transposeChannelCanvasTableRows(tableRows);
+    commitTableRows(nextRows, {
+      columnIndex: selectedCell?.rowIndex ?? 0,
+      rowIndex: selectedCell?.columnIndex ?? 0,
+    });
+  };
+  const createTrendChartFromSelection = () => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return;
+    }
+
+    const values: number[] = [];
+    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+        const numericValue = Number.parseFloat(tableRows[rowIndex]?.[columnIndex] ?? '');
+        if (Number.isFinite(numericValue)) {
+          values.push(numericValue);
+        }
+      }
+    }
+    setTrendChartValues(values.length > 0 ? values : [0]);
+  };
+  const copyTable = () => {
+    setTableClipboard({ kind: 'table', rows: tableRows.map((row) => [...row]) });
+    setTableClipboardStatus('已复制表格');
+  };
+  const applySelectedCellColor = (color: ChannelCanvasTableHighlightColor) => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return;
+    }
+
+    setHighlightedTableCells((current) => {
+      const next = { ...current };
+      for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+        for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+          next[getChannelCanvasTableCellKey({ columnIndex, rowIndex })] = color;
+        }
+      }
+      return next;
+    });
+    setIsColorPaletteOpen(false);
+  };
+  const clearSelectedCellColor = () => {
+    const normalizedRange = getNormalizedSelectedRange();
+    if (!normalizedRange) {
+      return;
+    }
+
+    setHighlightedTableCells((current) => {
+      const next = { ...current };
+      for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+        for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+          delete next[getChannelCanvasTableCellKey({ columnIndex, rowIndex })];
+        }
+      }
+      return next;
+    });
+    setIsColorPaletteOpen(false);
+  };
+  const toggleTableFilter = () => {
+    setIsFilterActive((current) => {
+      const next = !current;
+      setTableFilterStatus(next ? '已开启筛选' : '已关闭筛选');
+      if (!next) {
+        setTableFilterQuery('');
+      }
+      return next;
+    });
+  };
+  const normalizedTableFilterQuery = tableFilterQuery.trim().toLocaleLowerCase('zh-CN');
+  const visibleTableRowEntries = tableRows
+    .map((row, rowIndex) => ({ row, rowIndex }))
+    .filter(({ row, rowIndex }) => {
+      if (rowIndex === 0 || !isFilterActive || normalizedTableFilterQuery.length === 0) {
+        return true;
+      }
+
+      return row.some((cell) => cell.toLocaleLowerCase('zh-CN').includes(normalizedTableFilterQuery));
+    });
+  const selectedRangeForRender = selectedTableRange ? normalizeChannelCanvasTableRange(selectedTableRange) : undefined;
+  const filteredBodyRowCount = visibleTableRowEntries.filter(({ rowIndex }) => rowIndex > 0).length;
+  const totalBodyRowCount = Math.max(0, tableRows.length - 1);
+  const isCellInSelectedRange = (cell: ChannelCanvasTableCellPosition) => {
+    if (!selectedRangeForRender) {
+      return false;
+    }
+
+    return (
+      cell.rowIndex >= selectedRangeForRender.startRowIndex &&
+      cell.rowIndex <= selectedRangeForRender.endRowIndex &&
+      cell.columnIndex >= selectedRangeForRender.startColumnIndex &&
+      cell.columnIndex <= selectedRangeForRender.endColumnIndex
+    );
+  };
+  const isTableRowSelected = (rowIndex: number) =>
+    Boolean(
+      selectedRangeForRender &&
+        rowIndex >= selectedRangeForRender.startRowIndex &&
+        rowIndex <= selectedRangeForRender.endRowIndex &&
+        selectedRangeForRender.startColumnIndex === 0 &&
+        selectedRangeForRender.endColumnIndex === tableColumnCount - 1,
+    );
+  const isTableColumnSelected = (columnIndex: number) =>
+    Boolean(
+      selectedRangeForRender &&
+        columnIndex >= selectedRangeForRender.startColumnIndex &&
+        columnIndex <= selectedRangeForRender.endColumnIndex &&
+        selectedRangeForRender.startRowIndex === 0 &&
+        selectedRangeForRender.endRowIndex === tableRows.length - 1,
+    );
+  const tableSelectionSummary = (() => {
+    if (!selectedRangeForRender) {
+      return activeTableCell
+        ? `已选第 ${activeTableCell.rowIndex + 1} 行第 ${activeTableCell.columnIndex + 1} 列`
+        : '未选择单元格';
+    }
+
+    const selectedRowCount = selectedRangeForRender.endRowIndex - selectedRangeForRender.startRowIndex + 1;
+    const selectedColumnCount = selectedRangeForRender.endColumnIndex - selectedRangeForRender.startColumnIndex + 1;
+
+    const isExplicitRowSelection = selectedColumnCount === tableColumnCount && activeTableCell?.columnIndex === 0;
+    const isExplicitColumnSelection = selectedRowCount === tableRows.length && activeTableCell?.rowIndex === 0;
+
+    if (isExplicitRowSelection && isExplicitColumnSelection) {
+      return '已选整张表格';
+    }
+
+    if (isExplicitRowSelection) {
+      return `已选 ${selectedRowCount} 行`;
+    }
+
+    if (isExplicitColumnSelection) {
+      return `已选 ${selectedColumnCount} 列`;
+    }
+
+    if (selectedRowCount === 1 && selectedColumnCount === 1) {
+      return `已选第 ${selectedRangeForRender.startRowIndex + 1} 行第 ${selectedRangeForRender.startColumnIndex + 1} 列`;
+    }
+
+    return `已选 ${selectedRowCount} 行 x ${selectedColumnCount} 列`;
+  })();
+  const maxTrendValue = Math.max(1, ...(trendChartValues ?? [1]));
+  const tableEditorClassName = [
+    'slack-canvas-table-editor',
+    'responsive',
+    `vertical-${verticalAlign}`,
+    hasLeftHeaderColumn ? 'has-row-header' : '',
+    isFilterActive ? 'filter-active' : '',
+    isSelectingTableRange ? 'selecting-range' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const renderScopedTableToolIcon = (scope: 'column' | 'row', actionIcon: ReactNode) => (
+    <span className={`slack-canvas-table-tool-glyph ${scope}`} aria-hidden="true">
+      {scope === 'row' ? <Rows3 className="slack-canvas-table-tool-scope" size={18} /> : <Columns3 className="slack-canvas-table-tool-scope" size={18} />}
+      <span className="slack-canvas-table-tool-badge">{actionIcon}</span>
+    </span>
+  );
+  const tableToolbarActions: Array<{
+    active?: boolean;
+    alignAxis?: 'vertical';
+    disabled?: boolean;
+    icon: ReactNode;
+    label: string;
+    onClick: () => void;
+    separatorAfter?: boolean;
+  }> = [
+    {
+      icon: <ArrowUpFromLine size={17} aria-hidden="true" />,
+      label: '在当前行上方插入行',
+      onClick: () => {
+        const selectedCell = getSelectedTableCell();
+        if (selectedCell) {
+          insertTableRowAt(selectedCell.rowIndex);
+        }
+      },
+    },
+    {
+      icon: <ArrowDownFromLine size={17} aria-hidden="true" />,
+      label: '在当前行下方插入行',
+      onClick: () => {
+        const selectedCell = getSelectedTableCell();
+        if (selectedCell) {
+          insertTableRowAfter(selectedCell.rowIndex);
+        }
+      },
+    },
+    {
+      icon: renderScopedTableToolIcon('row', <Trash2 size={10} />),
+      label: '删除当前行',
+      onClick: deleteCurrentTableRow,
+      separatorAfter: true,
+    },
+    { icon: renderScopedTableToolIcon('row', <Scissors size={10} />), label: '剪切当前行', onClick: cutCurrentTableRow },
+    { icon: renderScopedTableToolIcon('row', <Copy size={10} />), label: '复制当前行', onClick: copyCurrentTableRow },
+    {
+      disabled: tableClipboard?.kind !== 'row',
+      icon: renderScopedTableToolIcon('row', <Clipboard size={10} />),
+      label: '粘贴行到下方',
+      onClick: pasteTableRowBelow,
+      separatorAfter: true,
+    },
+    { icon: renderScopedTableToolIcon('column', <Scissors size={10} />), label: '剪切当前列', onClick: cutCurrentTableColumn },
+    { icon: renderScopedTableToolIcon('column', <Copy size={10} />), label: '复制当前列', onClick: copyCurrentTableColumn },
+    {
+      disabled: tableClipboard?.kind !== 'column',
+      icon: renderScopedTableToolIcon('column', <Clipboard size={10} />),
+      label: '粘贴列到右方',
+      onClick: pasteTableColumnRight,
+      separatorAfter: true,
+    },
+    {
+      icon: <TableColumnsSplit size={17} aria-hidden="true" />,
+      label: '在当前列左侧插入列',
+      onClick: () => {
+        const selectedCell = getSelectedTableCell();
+        if (selectedCell) {
+          insertTableColumnAt(selectedCell.columnIndex);
+        }
+      },
+    },
+    { icon: <Columns3 size={17} aria-hidden="true" />, label: '在当前列右侧插入列', onClick: insertTableColumnAfter },
+    {
+      icon: renderScopedTableToolIcon('column', <Trash2 size={10} />),
+      label: '删除当前列',
+      onClick: deleteCurrentTableColumn,
+      separatorAfter: true,
+    },
+    { icon: <TableCellsMerge size={17} aria-hidden="true" />, label: '合并选中单元格', onClick: mergeSelectedTableCells },
+    { icon: <TableCellsSplit size={17} aria-hidden="true" />, label: '分割当前单元格', onClick: splitCurrentTableCell, separatorAfter: true },
+    {
+      active: verticalAlign === 'top',
+      alignAxis: 'vertical',
+      icon: <AlignVerticalJustifyStart size={17} aria-hidden="true" />,
+      label: '单元格内容靠上',
+      onClick: () => setVerticalAlign('top'),
+    },
+    {
+      active: verticalAlign === 'middle',
+      alignAxis: 'vertical',
+      icon: <AlignVerticalJustifyCenter size={17} aria-hidden="true" />,
+      label: '单元格内容垂直居中',
+      onClick: () => setVerticalAlign('middle'),
+    },
+    {
+      active: verticalAlign === 'bottom',
+      alignAxis: 'vertical',
+      icon: <AlignVerticalJustifyEnd size={17} aria-hidden="true" />,
+      label: '单元格内容靠下',
+      onClick: () => setVerticalAlign('bottom'),
+      separatorAfter: true,
+    },
+    { icon: <PanelTop size={17} aria-hidden="true" />, label: '设置当前行为标题行', onClick: setCurrentRowAsHeader },
+    {
+      active: hasLeftHeaderColumn,
+      icon: <PanelLeft size={17} aria-hidden="true" />,
+      label: '设置最左列为标题列',
+      onClick: () => setHasLeftHeaderColumn((current) => !current),
+      separatorAfter: true,
+    },
+    { active: isFilterActive, icon: <ListFilter size={17} aria-hidden="true" />, label: '筛选', onClick: toggleTableFilter },
+    { icon: <ArrowUpDown size={17} aria-hidden="true" />, label: '转置表格', onClick: transposeTable },
+    {
+      icon: <ChartNoAxesCombined size={17} aria-hidden="true" />,
+      label: '根据选中序列创建趋势图',
+      onClick: createTrendChartFromSelection,
+      separatorAfter: true,
+    },
+    { icon: <Table2 size={17} aria-hidden="true" />, label: '复制表格', onClick: copyTable },
+    {
+      icon: (
+        <>
+          <PaintBucket size={17} aria-hidden="true" />
+          <ChevronDown className="slack-canvas-table-toolbar-chevron" size={11} aria-hidden="true" />
+        </>
+      ),
+      label: '设置选中单元格底色',
+      onClick: () => setIsColorPaletteOpen((current) => !current),
+    },
+    {
+      disabled: !onDeleteBlock,
+      icon: <Grid2x2X size={17} aria-hidden="true" />,
+      label: '删除表格',
+      onClick: () => onDeleteBlock?.(block.id),
+    },
+  ];
 
   return (
-    <div className="slack-canvas-table-editor" onFocus={onSelect} onPointerDown={onSelect}>
-      <table aria-label={`表格：${blockTitle}`}>
-        {activeTableCell ? (
-          <caption>
-            <span>
-              已选第 {activeTableCell.rowIndex + 1} 行第 {activeTableCell.columnIndex + 1} 列
-            </span>
+    <div className={tableEditorClassName} onFocus={onSelect} onPointerDown={onSelect}>
+      {activeTableCell ? (
+        <div className="slack-canvas-table-toolbar responsive" role="toolbar" aria-label={`表格工具：${blockTitle}`}>
+          <span className="slack-canvas-table-selection-summary" role="status" aria-label="表格选区">
+            {tableSelectionSummary}
+          </span>
+          {tableToolbarActions.map((action) => (
+            <Fragment key={action.label}>
+              <button
+                aria-label={`${action.label}：${blockTitle}`}
+                aria-pressed={action.active}
+                data-align-axis={action.alignAxis}
+                disabled={action.disabled}
+                onClick={action.onClick}
+                onMouseDown={(event) => event.preventDefault()}
+                title={action.label}
+                type="button"
+              >
+                {action.icon}
+              </button>
+              {action.separatorAfter ? <span className="slack-canvas-table-toolbar-separator" aria-hidden="true" /> : null}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+      {isColorPaletteOpen ? (
+        <div className="slack-canvas-table-color-palette" role="menu" aria-label={`表格底色：${blockTitle}`}>
+          <button
+            aria-label={`清除底色：${blockTitle}`}
+            className="slack-canvas-table-color-swatch clear"
+            onClick={clearSelectedCellColor}
+            onMouseDown={(event) => event.preventDefault()}
+            title="清除底色"
+            type="button"
+          >
+            <span>清除</span>
+          </button>
+          {channelCanvasTableHighlightColorOptions.map((option) => (
             <button
-              aria-label={`在右侧插入列：${blockTitle}`}
-              onClick={insertTableColumnAfter}
+              aria-label={`设置底色为${option.label}：${blockTitle}`}
+              className={`slack-canvas-table-color-swatch ${option.color}`}
+              key={option.color}
+              onClick={() => applySelectedCellColor(option.color)}
+              onMouseDown={(event) => event.preventDefault()}
+              title={option.label}
               type="button"
             >
-              在右侧插入列
+              <span>{option.label}</span>
             </button>
-          </caption>
-        ) : null}
+          ))}
+        </div>
+      ) : null}
+      <span className="slack-canvas-table-status" role="status" aria-label="表格复制状态">
+        {tableClipboardStatus}
+      </span>
+      <span className="slack-canvas-table-status" role="status" aria-label="表格筛选状态">
+        {tableFilterStatus}
+      </span>
+      {isFilterActive ? (
+        <div className="slack-canvas-table-filter-bar">
+          <Search size={15} aria-hidden="true" />
+          <input
+            aria-label={`筛选表格：${blockTitle}`}
+            className="slack-canvas-table-filter-input"
+            onChange={(event) => setTableFilterQuery(event.target.value)}
+            placeholder="输入关键词筛选行"
+            type="text"
+            value={tableFilterQuery}
+          />
+          <span className="slack-canvas-table-filter-count" role="status" aria-label="表格筛选结果">
+            显示 {filteredBodyRowCount} / {totalBodyRowCount} 行
+          </span>
+          {tableFilterQuery ? (
+            <button
+              aria-label={`清空筛选：${blockTitle}`}
+              className="slack-canvas-table-filter-clear"
+              onClick={() => setTableFilterQuery('')}
+              onMouseDown={(event) => event.preventDefault()}
+              title="清空筛选"
+              type="button"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
+        <thead>
+          <tr className="slack-canvas-table-column-selector-row">
+            <th className="slack-canvas-table-selector-cell slack-canvas-table-corner-selector" scope="col">
+              <button
+                aria-label={`选择整张表格：${blockTitle}`}
+                onClick={selectEntireTable}
+                onMouseDown={(event) => event.preventDefault()}
+                title="选择整张表格"
+                type="button"
+              >
+                <Table2 size={14} aria-hidden="true" />
+              </button>
+            </th>
+            {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
+              <th
+                className={`slack-canvas-table-selector-cell${isTableColumnSelected(columnIndex) ? ' selected' : ''}`}
+                key={`${block.id}-table-column-selector-${columnIndex}`}
+                scope="col"
+              >
+                <button
+                  aria-label={`选择第 ${columnIndex + 1} 列：${blockTitle}`}
+                  onClick={() => selectTableColumn(columnIndex)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title={`选择第 ${columnIndex + 1} 列`}
+                  type="button"
+                >
+                  <Columns3 size={12} aria-hidden="true" />
+                  <span>{columnIndex + 1}</span>
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
         <tbody>
-          {tableRows.map((row, rowIndex) => (
+          {visibleTableRowEntries.map(({ row, rowIndex }) => (
             <tr className={rowIndex === 0 ? 'header-row' : undefined} key={`${block.id}-table-row-${rowIndex}`}>
-              {row.map((cell, columnIndex) => {
-                const CellTag = rowIndex === 0 ? 'th' : 'td';
+              <th className={`slack-canvas-table-selector-cell${isTableRowSelected(rowIndex) ? ' selected' : ''}`} scope="row">
+                <button
+                  aria-label={`选择第 ${rowIndex + 1} 行：${blockTitle}`}
+                  onClick={() => selectTableRow(rowIndex)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  title={`选择第 ${rowIndex + 1} 行`}
+                  type="button"
+                >
+                  <Rows3 size={12} aria-hidden="true" />
+                  <span>{rowIndex + 1}</span>
+                </button>
+              </th>
+              {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
+                const cell = row[columnIndex] ?? '';
+                const cellPosition = { columnIndex, rowIndex };
+                const CellTag = rowIndex === 0 || (hasLeftHeaderColumn && columnIndex === 0) ? 'th' : 'td';
+                const cellKey = getChannelCanvasTableCellKey(cellPosition);
+                const highlightColor = highlightedTableCells[cellKey];
+                const cellClassName = [
+                  'slack-canvas-table-data-cell',
+                  rowIndex === 0 ? 'column-header-cell' : '',
+                  hasLeftHeaderColumn && columnIndex === 0 ? 'row-header-cell' : '',
+                  isCellInSelectedRange(cellPosition) ? 'selected' : '',
+                  highlightColor ? `highlight-${highlightColor}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
 
                 return (
-                  <CellTag key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}>
+                  <CellTag className={cellClassName} key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}>
                     <input
                       aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
                       onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value)}
                       onFocus={() => {
+                        if (skipNextFocusSelectionRef.current) {
+                          skipNextFocusSelectionRef.current = false;
+                          return;
+                        }
+
                         onSelect?.();
-                        selectTableCell({ rowIndex, columnIndex });
+                        selectTableCell(cellPosition);
                       }}
-                      onPointerDown={() => {
+                      onPointerDown={(event) => {
                         onSelect?.();
-                        selectTableCell({ rowIndex, columnIndex });
+                        isSelectingTableRangeRef.current = true;
+                        setIsSelectingTableRange(true);
+                        skipNextFocusSelectionRef.current = event.shiftKey;
+                        selectTableCell(cellPosition, event.shiftKey);
                       }}
+                      onPointerEnter={() => {
+                        if (!isSelectingTableRangeRef.current) {
+                          return;
+                        }
+
+                        selectTableCell(cellPosition, true);
+                      }}
+                      onPointerUp={stopTableRangeSelection}
                       onKeyDown={(event) => {
-                        if (event.key !== 'Enter' || columnIndex !== row.length - 1) {
+                        if (event.key !== 'Enter' || columnIndex !== tableColumnCount - 1) {
                           return;
                         }
 
                         event.preventDefault();
-                        insertTableRowAfter(rowIndex);
+                        insertTableRowAfter(rowIndex, 0);
                       }}
                       ref={(element) => {
                         tableInputRefs.current[rowIndex] = tableInputRefs.current[rowIndex] ?? [];
@@ -7969,7 +8795,611 @@ function ChannelCanvasTableBlockEditor({
           ))}
         </tbody>
       </table>
+      {trendChartValues ? (
+        <svg
+          aria-label={`表格趋势图：${blockTitle}`}
+          className="slack-canvas-table-trend-chart"
+          role="img"
+          viewBox="0 0 180 56"
+        >
+          {trendChartValues.map((value, index) => {
+            const barHeight = Math.max(4, (value / maxTrendValue) * 42);
+            const x = 12 + index * 24;
+            const y = 48 - barHeight;
+
+            return <rect height={barHeight} key={`${value}-${index}`} rx="2" width="14" x={x} y={y} />;
+          })}
+        </svg>
+      ) : null}
     </div>
+  );
+}
+
+function ChannelCanvasListBlockEditor({
+  block,
+  listItems,
+  lists,
+  onCreateItem,
+  onUpdateBlock,
+  onUpdateList,
+  onUpdateItem,
+}: {
+  block: ChannelCanvasBlock;
+  listItems: ChannelListItem[];
+  lists: ChannelList[];
+  onCreateItem: (listId: string) => string | undefined;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
+  onUpdateItem: (itemId: string, patch: ChannelListItemPatch) => void;
+}) {
+  const [isFieldFormOpen, setIsFieldFormOpen] = useState(false);
+  const [activeFieldMenuId, setActiveFieldMenuId] = useState<string | null>(null);
+  const [deleteFieldCandidate, setDeleteFieldCandidate] = useState<ChannelList['fields'][number] | undefined>();
+  const [editFieldCandidate, setEditFieldCandidate] = useState<ChannelList['fields'][number] | undefined>();
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldType, setNewFieldType] = useState<ChannelListFieldType>('text');
+  const [fieldFormError, setFieldFormError] = useState<string | undefined>();
+  const [editFieldLabel, setEditFieldLabel] = useState('');
+  const [editFieldType, setEditFieldType] = useState<ChannelListFieldType>('text');
+  const [editFieldOptions, setEditFieldOptions] = useState('');
+  const [editFieldError, setEditFieldError] = useState<string | undefined>();
+  const activeLists = lists.filter((list) => list.status === 'active');
+  const referencedListId = getChannelCanvasListRefId(block.body);
+  const selectedList =
+    lists.find((list) => list.id === referencedListId) ?? activeLists[0] ?? lists[0];
+  const selectedListTitle = selectedList?.title.trim() || '未命名 List';
+  const selectedListItems = selectedList
+    ? listItems
+        .filter((item) => item.listId === selectedList.id && item.status !== 'archived')
+        .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt))
+    : [];
+  const primaryField = selectedList ? getChannelListPrimaryField(selectedList) : undefined;
+  const editableFields = selectedList ? selectedList.fields.filter((field) => field.id !== primaryField?.id) : [];
+  const tableColumnCount = editableFields.length + 3;
+
+  const closeFieldMenu = useCallback(() => {
+    setActiveFieldMenuId(null);
+  }, []);
+
+  useEffect(() => {
+    if (!activeFieldMenuId) {
+      return;
+    }
+
+    const handleDocumentPointerDown = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) {
+        return;
+      }
+      if (target.closest('.slack-canvas-list-embed-column-header, .slack-canvas-list-embed-column-menu')) {
+        return;
+      }
+
+      closeFieldMenu();
+    };
+
+    document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+
+    return () => {
+      document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+    };
+  }, [activeFieldMenuId, closeFieldMenu]);
+
+  const resetEditFieldState = () => {
+    setEditFieldCandidate(undefined);
+    setEditFieldLabel('');
+    setEditFieldType('text');
+    setEditFieldOptions('');
+    setEditFieldError(undefined);
+  };
+
+  const openEditFieldDialog = (field: ChannelList['fields'][number]) => {
+    setEditFieldCandidate(field);
+    setEditFieldLabel(field.label);
+    setEditFieldType(field.type);
+    setEditFieldOptions(getChannelListFieldOptionsText(field));
+    setEditFieldError(undefined);
+    setDeleteFieldCandidate(undefined);
+    setIsFieldFormOpen(false);
+    setFieldFormError(undefined);
+    closeFieldMenu();
+  };
+
+  const handleTitleChange = (item: ChannelListItem, value: string) => {
+    onUpdateItem(item.id, {
+      fieldValues: primaryField ? { [primaryField.id]: value } : undefined,
+      title: value,
+    });
+  };
+
+  const handleAddItem = () => {
+    if (selectedList) {
+      closeFieldMenu();
+      onCreateItem(selectedList.id);
+    }
+  };
+
+  const handleListEmbedPointerDown = (event: PointerEvent<HTMLElement>) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) {
+      return;
+    }
+    if (target.closest('.slack-canvas-list-embed-column-header, .slack-canvas-list-embed-column-menu')) {
+      return;
+    }
+
+    closeFieldMenu();
+  };
+
+  const handleAddField = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedList) {
+      return;
+    }
+
+    const label = newFieldLabel.trim();
+    if (!label) {
+      setFieldFormError('请输入列名称');
+      return;
+    }
+    if (selectedList.fields.some((field) => field.label.trim().toLowerCase() === label.toLowerCase())) {
+      setFieldFormError('列名称已存在');
+      return;
+    }
+
+    const field = createChannelListField(label, newFieldType, selectedList.fields);
+    onUpdateList(selectedList.id, { fields: [...selectedList.fields, field] });
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setFieldFormError(undefined);
+    setIsFieldFormOpen(false);
+  };
+
+  const handleEditFieldTypeChange = (type: ChannelListFieldType) => {
+    setEditFieldType(type);
+    setEditFieldError(undefined);
+
+    if (channelListFieldTypeHasOptions(type) && !editFieldOptions.trim()) {
+      setEditFieldOptions((channelListDefaultFieldOptions[type] ?? []).join('\n'));
+    }
+  };
+
+  const handleSaveEditedField = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedList || !editFieldCandidate) {
+      return;
+    }
+
+    const label = editFieldLabel.trim();
+    if (!label) {
+      setEditFieldError('请输入列名称');
+      return;
+    }
+    if (
+      selectedList.fields.some(
+        (field) => field.id !== editFieldCandidate.id && field.label.trim().toLowerCase() === label.toLowerCase(),
+      )
+    ) {
+      setEditFieldError('列名称已存在');
+      return;
+    }
+
+    const options = channelListFieldTypeHasOptions(editFieldType)
+      ? parseChannelListFieldOptions(editFieldOptions)
+      : undefined;
+    if (channelListFieldTypeHasOptions(editFieldType) && options?.length === 0) {
+      setEditFieldError('请至少保留一个选项');
+      return;
+    }
+
+    const nextFields = selectedList.fields.map((field) => {
+      if (field.id !== editFieldCandidate.id) {
+        return field;
+      }
+
+      const nextField: ChannelList['fields'][number] = {
+        ...field,
+        label,
+        type: editFieldType,
+      };
+      if (options) {
+        nextField.options = options;
+      } else {
+        delete nextField.options;
+      }
+
+      return nextField;
+    });
+
+    onUpdateList(selectedList.id, { fields: nextFields });
+    resetEditFieldState();
+  };
+
+  const handleDeleteField = (fieldId: string) => {
+    if (!selectedList || fieldId === primaryField?.id) {
+      return;
+    }
+
+    onUpdateList(selectedList.id, { fields: selectedList.fields.filter((field) => field.id !== fieldId) });
+    setDeleteFieldCandidate(undefined);
+    closeFieldMenu();
+  };
+
+  if (lists.length === 0) {
+    return (
+      <section className="slack-canvas-list-embed empty" role="region" aria-label="文档 List：空">
+        <p className="empty-note">当前频道还没有可插入的 List。</p>
+      </section>
+    );
+  }
+
+  if (!selectedList) {
+    return null;
+  }
+
+  return (
+    <section
+      className="slack-canvas-list-embed"
+      role="region"
+      aria-label={`文档 List：${selectedListTitle}`}
+      onPointerDown={handleListEmbedPointerDown}
+    >
+      <div className="slack-canvas-list-embed-header">
+        <div>
+          <span>List</span>
+          <strong>{selectedListTitle}</strong>
+          <small>{selectedListItems.length} 项</small>
+        </div>
+        <label>
+          <span>选择文档 List</span>
+          <select
+            aria-label="选择文档 List"
+            onChange={(event) => {
+              resetEditFieldState();
+              setDeleteFieldCandidate(undefined);
+              closeFieldMenu();
+              onUpdateBlock(block.id, { body: serializeChannelCanvasListRef(event.target.value) });
+            }}
+            value={selectedList.id}
+          >
+            {lists.map((list) => {
+              const listTitle = list.title.trim() || '未命名 List';
+
+              return (
+                <option key={list.id} value={list.id}>
+                  {listTitle}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <button
+          aria-expanded={isFieldFormOpen}
+          aria-label={`添加列：${selectedListTitle}`}
+          className="slack-canvas-list-embed-add-field"
+          onClick={() => {
+            setFieldFormError(undefined);
+            setDeleteFieldCandidate(undefined);
+            resetEditFieldState();
+            closeFieldMenu();
+            setIsFieldFormOpen((isOpen) => !isOpen);
+          }}
+          type="button"
+        >
+          <Plus aria-hidden="true" size={14} />
+          添加列
+        </button>
+      </div>
+      {isFieldFormOpen ? (
+        <form className="slack-canvas-list-embed-field-form" onSubmit={handleAddField}>
+          <label>
+            <span>列名称</span>
+            <input
+              aria-label="文档 List 列名称"
+              autoFocus
+              onChange={(event) => {
+                setNewFieldLabel(event.target.value);
+                setFieldFormError(undefined);
+              }}
+              placeholder="例如：预算状态"
+              value={newFieldLabel}
+            />
+          </label>
+          <label>
+            <span>列类型</span>
+            <select
+              aria-label="文档 List 列类型"
+              onChange={(event) => setNewFieldType(event.target.value as ChannelListFieldType)}
+              value={newFieldType}
+            >
+              {channelListFieldTypeOptions.map((option) => (
+                <option key={option.type} value={option.type}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button aria-label={`保存列：${selectedListTitle}`} className="primary-action compact" type="submit">
+            保存列
+          </button>
+          <button
+            className="ghost-action compact-action"
+            onClick={() => {
+              setIsFieldFormOpen(false);
+              setNewFieldLabel('');
+              setNewFieldType('text');
+              setFieldFormError(undefined);
+            }}
+            type="button"
+          >
+            取消
+          </button>
+          {fieldFormError ? <p className="inline-error">{fieldFormError}</p> : null}
+        </form>
+      ) : null}
+      <div className="slack-canvas-list-embed-table-wrap">
+        <table className="slack-canvas-list-embed-table" aria-label={`文档 List 表：${selectedListTitle}`}>
+          <thead>
+            <tr>
+              <th scope="col">完成</th>
+              <th scope="col">{primaryField?.label ?? '名称'}</th>
+              {editableFields.map((field) => (
+                <th aria-label={field.label} key={field.id} scope="col">
+                  <span className="slack-canvas-list-embed-column-header">
+                    <button
+                      aria-expanded={activeFieldMenuId === field.id}
+                      aria-haspopup="menu"
+                      aria-label={`列设置：${field.label}`}
+                      className="slack-list-column-trigger slack-canvas-list-embed-column-trigger"
+                      onClick={() => {
+                        setIsFieldFormOpen(false);
+                        setFieldFormError(undefined);
+                        resetEditFieldState();
+                        setDeleteFieldCandidate(undefined);
+                        setActiveFieldMenuId((current) => (current === field.id ? null : field.id));
+                      }}
+                      type="button"
+                    >
+                      <span>{field.label}</span>
+                      <ChevronDown aria-hidden="true" size={12} />
+                    </button>
+                    {activeFieldMenuId === field.id && (
+                      <div
+                        aria-label={`${field.label} 列设置`}
+                        className="slack-list-column-menu slack-canvas-list-embed-column-menu"
+                        role="menu"
+                      >
+                        <button
+                          className="slack-list-column-menu-item"
+                          onClick={() => openEditFieldDialog(field)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <Cog aria-hidden="true" size={13} />
+                          编辑列
+                        </button>
+                        <button
+                          className="slack-list-column-menu-item danger"
+                          onClick={() => {
+                            setDeleteFieldCandidate(field);
+                            resetEditFieldState();
+                            closeFieldMenu();
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <X aria-hidden="true" size={13} />
+                          删除列
+                        </button>
+                      </div>
+                    )}
+                  </span>
+                </th>
+              ))}
+              <th scope="col">截止日期</th>
+            </tr>
+          </thead>
+          <tbody>
+            {selectedListItems.length === 0 ? (
+              <tr>
+                <td colSpan={tableColumnCount}>
+                  <p className="empty-note">暂无项目。点击下方添加项目开始录入。</p>
+                </td>
+              </tr>
+            ) : (
+              selectedListItems.map((item) => {
+                const itemLabel = getChannelListItemLabel(item);
+
+                return (
+                  <tr key={item.id}>
+                    <td className="slack-list-check-cell">
+                      <input
+                        aria-label={`完成：${itemLabel}`}
+                        checked={item.status === 'done'}
+                        onChange={(event) => {
+                          onUpdateItem(item.id, { status: event.target.checked ? 'done' : 'open' });
+                        }}
+                        type="checkbox"
+                      />
+                    </td>
+                    <td className="slack-list-name-cell">
+                      <input
+                        aria-label={`编辑名称：${itemLabel}`}
+                        className="slack-list-cell-input slack-list-name-input"
+                        onChange={(event) => handleTitleChange(item, event.target.value)}
+                        placeholder="无标题项目"
+                        value={item.title}
+                      />
+                    </td>
+                    {editableFields.map((field) => {
+                      const value = formatChannelListEditableValue(item.fieldValues[field.id]);
+                      if (field.type === 'select' || field.type === 'status') {
+                        return (
+                          <td key={field.id}>
+                            <select
+                              aria-label={`编辑${field.label}：${itemLabel}`}
+                              className="slack-list-cell-input"
+                              onChange={(event) => {
+                                onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
+                              }}
+                              value={value}
+                            >
+                              <option value="">选择</option>
+                              {(field.options ?? []).map((option) => (
+                                <option key={option} value={option}>
+                                  {option}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        );
+                      }
+
+                      return (
+                        <td key={field.id}>
+                          <input
+                            aria-label={`编辑${field.label}：${itemLabel}`}
+                            className="slack-list-cell-input"
+                            onChange={(event) => {
+                              onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
+                            }}
+                            placeholder={getChannelListFieldPlaceholder(field)}
+                            type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+                            value={value}
+                          />
+                        </td>
+                      );
+                    })}
+                    <td>
+                      <input
+                        aria-label={`编辑截止日期：${itemLabel}`}
+                        className="slack-list-cell-input"
+                        onChange={(event) => {
+                          onUpdateItem(item.id, { fieldValues: { dueDate: event.target.value } });
+                        }}
+                        type="date"
+                        value={formatChannelListEditableValue(item.fieldValues.dueDate)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={tableColumnCount}>
+                <button
+                  aria-label={`添加项目：${selectedListTitle}`}
+                  className="slack-list-add-row"
+                  onClick={handleAddItem}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" size={15} />
+                  添加项目
+                </button>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {editFieldCandidate ? (
+        <div className="slack-list-confirmation-layer">
+          <form
+            aria-label={`编辑文档 List 列：${editFieldCandidate.label}`}
+            aria-modal="true"
+            className="slack-list-field-dialog"
+            onSubmit={handleSaveEditedField}
+            role="dialog"
+          >
+            <h4>编辑列</h4>
+            <label>
+              <span>列名称</span>
+              <input
+                aria-label="文档 List 编辑列名称"
+                autoFocus
+                onChange={(event) => {
+                  setEditFieldLabel(event.target.value);
+                  setEditFieldError(undefined);
+                }}
+                value={editFieldLabel}
+              />
+            </label>
+            <label>
+              <span>列类型</span>
+              <select
+                aria-label="文档 List 编辑列类型"
+                onChange={(event) => handleEditFieldTypeChange(event.target.value as ChannelListFieldType)}
+                value={editFieldType}
+              >
+                {channelListFieldTypeOptions.map((option) => (
+                  <option key={option.type} value={option.type}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {channelListFieldTypeHasOptions(editFieldType) && (
+              <label className="slack-list-field-dialog-wide">
+                <span>选项</span>
+                <textarea
+                  aria-label="文档 List 编辑列选项"
+                  onChange={(event) => {
+                    setEditFieldOptions(event.target.value);
+                    setEditFieldError(undefined);
+                  }}
+                  rows={4}
+                  value={editFieldOptions}
+                />
+              </label>
+            )}
+            {editFieldError ? <p className="inline-error">{editFieldError}</p> : null}
+            <div className="slack-list-confirmation-actions">
+              <button className="ghost-action compact-action" onClick={resetEditFieldState} type="button">
+                取消
+              </button>
+              <button
+                aria-label={`保存编辑列：${editFieldCandidate.label}`}
+                className="primary-action compact"
+                type="submit"
+              >
+                保存列
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+      {deleteFieldCandidate ? (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`删除文档 List 列：${deleteFieldCandidate.label}`}
+            aria-modal="true"
+            className="slack-list-confirmation-dialog"
+            role="dialog"
+          >
+            <h4>删除“{deleteFieldCandidate.label}”列？</h4>
+            <p>删除后，这一列会从当前文档 List 移除，并清理所有项目里的对应字段值。</p>
+            <div className="slack-list-confirmation-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setDeleteFieldCandidate(undefined)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                aria-label={`确认删除列：${deleteFieldCandidate.label}`}
+                className="slack-list-danger-button"
+                onClick={() => handleDeleteField(deleteFieldCandidate.id)}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -8049,15 +9479,21 @@ function parseChannelListFieldOptions(value: string) {
 function ChannelCanvasSurface({
   workspace,
   onCreateBlock,
+  onCreateListItem,
   onDeleteBlock,
   onUpdateBlock,
   onUpdateCanvas,
+  onUpdateList,
+  onUpdateListItem,
 }: {
   workspace: ChannelWorkspace;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
+  onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
@@ -8101,6 +9537,10 @@ function ChannelCanvasSurface({
       const patch: ChannelCanvasBlockPatch = {};
       if (option.defaultTitle) {
         patch.title = option.defaultTitle;
+      }
+      if (option.kind === 'list_ref') {
+        const defaultList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
+        patch.body = defaultList ? serializeChannelCanvasListRef(defaultList.id) : '';
       }
       if (option.defaultBody !== undefined) {
         patch.body = option.defaultBody;
@@ -8179,7 +9619,7 @@ function ChannelCanvasSurface({
         <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
       ) : (
         <div className="slack-canvas-page">
-          <div className="slack-canvas-library-layout">
+          <div className="slack-canvas-library-layout document-focused">
             <nav className="slack-canvas-directory" aria-label="频道文档目录">
               <div className="slack-canvas-directory-heading">
                 <FileText size={15} aria-hidden="true" />
@@ -8213,7 +9653,7 @@ function ChannelCanvasSurface({
                 })}
               </div>
             </nav>
-            <div className="slack-canvas-editor-panel">
+            <div className="slack-canvas-editor-panel document-focused">
               <div className="slack-canvas-topbar">
                 <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
                   {workspace.canvases.map((canvas) => {
@@ -8255,7 +9695,7 @@ function ChannelCanvasSurface({
               </div>
 
               {activeCanvas && (
-                <article className="slack-canvas-document" aria-label={`${activeCanvasTitle} 文档`}>
+                <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`}>
               <header className="slack-canvas-document-header">
                 <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
                 <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
@@ -8331,8 +9771,19 @@ function ChannelCanvasSurface({
                           <ChannelCanvasTableBlockEditor
                             block={block}
                             blockTitle={blockTitle}
+                            onDeleteBlock={onDeleteBlock}
                             onSelect={() => setSelectedBlockId(block.id)}
                             onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasListBlock(block) ? (
+                          <ChannelCanvasListBlockEditor
+                            block={block}
+                            listItems={workspace.listItems}
+                            lists={workspace.lists}
+                            onCreateItem={onCreateListItem}
+                            onUpdateBlock={onUpdateBlock}
+                            onUpdateList={onUpdateList}
+                            onUpdateItem={onUpdateListItem}
                           />
                         ) : (
                           <textarea
@@ -8347,7 +9798,10 @@ function ChannelCanvasSurface({
                             value={block.body}
                           />
                         )}
-                        {block.id === selectedBlockId && !isChannelCanvasTodoBlock(block) && !isChannelCanvasTableBlock(block) && (
+                        {block.id === selectedBlockId &&
+                          !isChannelCanvasTodoBlock(block) &&
+                          !isChannelCanvasTableBlock(block) &&
+                          !isChannelCanvasListBlock(block) && (
                           <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
                             <button
                               aria-label={`加粗：${blockTitle}`}
@@ -8436,7 +9890,15 @@ function ChannelCanvasSurface({
                         type="button"
                       >
                         <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
-                          {option.label === '文本' ? 'T' : option.label === '标题 1' ? 'H1' : option.label === '待办事项' ? '☐' : '表'}
+                          {option.label === '文本'
+                            ? 'T'
+                            : option.label === '标题 1'
+                              ? 'H1'
+                              : option.label === '待办事项'
+                                ? '☐'
+                                : option.label === 'List'
+                                  ? 'L'
+                                  : '表'}
                         </span>
                         <span>{option.label}</span>
                         <small aria-hidden="true">{option.hint}</small>
@@ -8502,7 +9964,22 @@ function ChannelCanvasSurface({
                       {isChannelCanvasTodoBlock(block) ? (
                         <ChannelCanvasTodoBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
                       ) : isChannelCanvasTableBlock(block) ? (
-                        <ChannelCanvasTableBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
+                        <ChannelCanvasTableBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          onDeleteBlock={onDeleteBlock}
+                          onUpdateBlock={onUpdateBlock}
+                        />
+                      ) : isChannelCanvasListBlock(block) ? (
+                        <ChannelCanvasListBlockEditor
+                          block={block}
+                          listItems={workspace.listItems}
+                          lists={workspace.lists}
+                          onCreateItem={onCreateListItem}
+                          onUpdateBlock={onUpdateBlock}
+                          onUpdateList={onUpdateList}
+                          onUpdateItem={onUpdateListItem}
+                        />
                       ) : (
                         <textarea
                           aria-label={`编辑块：${blockTitle}`}

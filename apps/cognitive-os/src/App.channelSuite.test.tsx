@@ -163,6 +163,40 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
   });
 
+  it('keeps the open document in a wide working layout for table editing', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const channelWorkspace = canvasRegion.closest('.channel-workspace');
+    const layout = canvasRegion.querySelector('.slack-canvas-library-layout');
+    const editorPanel = canvasRegion.querySelector('.slack-canvas-editor-panel');
+    const document = screen.getByRole('article', { name: 'Idea 验证文档 文档' });
+
+    expect(channelWorkspace?.classList.contains('tool-fullscreen')).toBe(true);
+    expect(screen.queryByRole('complementary', { name: '频道上下文' })).toBeNull();
+    expect(layout?.classList.contains('document-focused')).toBe(true);
+    expect(editorPanel?.classList.contains('document-focused')).toBe(true);
+    expect(document.classList.contains('wide')).toBe(true);
+
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const tableCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 1 列',
+    });
+    await userEvent.click(tableCell);
+
+    const tableEditor = tableCell.closest('.slack-canvas-table-editor');
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+    expect(tableEditor?.classList.contains('responsive')).toBe(true);
+    expect(toolbar.classList.contains('responsive')).toBe(true);
+  });
+
   it('keeps opportunity detail hidden until a user selects an opportunity row', async () => {
     await renderCognitiveOsApp({
       uiState: {
@@ -295,6 +329,7 @@ describe('App channel collaboration suite', () => {
       expect(within(blockMenu).getByRole('menuitem', { name: '标题 1' })).toBeTruthy();
       expect(within(blockMenu).getByRole('menuitem', { name: '待办事项' })).toBeTruthy();
       expect(within(blockMenu).getByRole('menuitem', { name: '表格' })).toBeTruthy();
+      expect(within(blockMenu).getByRole('menuitem', { name: 'List' })).toBeTruthy();
       expect(within(blockMenu).queryByRole('menuitem', { name: '项目符号列表' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '假设块' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '实验块' })).toBeNull();
@@ -393,7 +428,7 @@ describe('App channel collaboration suite', () => {
       name: '表格单元格：第 1 行第 2 列',
     }) as HTMLInputElement;
     await userEvent.click(secondHeaderCell);
-    await userEvent.click(within(tableBlock).getByRole('button', { name: '在右侧插入列：表格' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '在当前列右侧插入列：表格' }));
     const addedColumnHeader = within(tableBlock).getByRole('textbox', {
       name: '表格单元格：第 1 行第 3 列',
     }) as HTMLInputElement;
@@ -412,6 +447,437 @@ describe('App channel collaboration suite', () => {
         saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 |  |')),
       ).toBe(true);
     });
+  });
+
+  it('embeds an editable channel List block in documents', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    expect(within(listEmbed).getByRole('table', { name: '文档 List 表：项目任务表' })).toBeTruthy();
+    expect(within(listEmbed).getByRole('columnheader', { name: '假设' })).toBeTruthy();
+    expect(within(listEmbed).getByRole('columnheader', { name: '成功指标' })).toBeTruthy();
+    expect(within(listEmbed).queryByDisplayValue('| 列 1 | 列 2 |')).toBeNull();
+
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加项目：项目任务表' }));
+    expect(screen.getByRole('region', { name: '频道文档' })).toBeTruthy();
+
+    const nameInput = (await within(listEmbed).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, '客户访谈跟进');
+    expect(nameInput.value).toBe('客户访谈跟进');
+
+    const metricInput = within(listEmbed).getByRole('textbox', {
+      name: '编辑成功指标：客户访谈跟进',
+    }) as HTMLInputElement;
+    await userEvent.clear(metricInput);
+    await userEvent.type(metricInput, '访谈完成率 80%');
+    expect(metricInput.value).toBe('访谈完成率 80%');
+
+    const listPicker = within(listEmbed).getByRole('combobox', { name: '选择文档 List' }) as HTMLSelectElement;
+    await userEvent.selectOptions(listPicker, 'list-channel-sales-decision_tracker');
+    const decisionListEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：决策记录表' });
+    expect(within(decisionListEmbed).getByRole('columnheader', { name: '决策' })).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; kind?: string; title?: string }>;
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown>; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) => block.kind === 'list_ref' && block.body === 'list:list-channel-sales-decision_tracker',
+        ),
+      ).toBe(true);
+      expect(
+        saved.channelListItems?.some(
+          (item) => item.title === '客户访谈跟进' && item.fieldValues?.metric === '访谈完成率 80%',
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('adds editable fields to an embedded document List block', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加项目：项目任务表' }));
+    const nameInput = (await within(listEmbed).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, '客户访谈跟进');
+
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加列：项目任务表' }));
+    const fieldNameInput = within(listEmbed).getByRole('textbox', { name: '文档 List 列名称' }) as HTMLInputElement;
+    await userEvent.type(fieldNameInput, '预算状态');
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '保存列：项目任务表' }));
+
+    expect(within(listEmbed).getByRole('columnheader', { name: '预算状态' })).toBeTruthy();
+    const budgetStatusInput = (await within(listEmbed).findByRole('textbox', {
+      name: '编辑预算状态：客户访谈跟进',
+    })) as HTMLInputElement;
+    await userEvent.type(budgetStatusInput, '已确认');
+    expect(budgetStatusInput.value).toBe('已确认');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown>; title?: string }>;
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string }>; title?: string }>;
+      };
+      const projectList = saved.channelLists?.find((list) => list.title === '项目任务表');
+      const field = projectList?.fields?.find((candidate) => candidate.label === '预算状态');
+      expect(field).toBeTruthy();
+      expect(
+        saved.channelListItems?.some(
+          (item) => item.title === '客户访谈跟进' && field && item.fieldValues?.[field.id] === '已确认',
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('edits and deletes embedded document List fields from the column menu', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加项目：项目任务表' }));
+    const nameInput = (await within(listEmbed).findByRole('textbox', {
+      name: '编辑名称：无标题项目',
+    })) as HTMLInputElement;
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, '客户访谈跟进');
+
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加列：项目任务表' }));
+    await userEvent.type(within(listEmbed).getByRole('textbox', { name: '文档 List 列名称' }), '预算状态');
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '保存列：项目任务表' }));
+
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '列设置：预算状态' }));
+    const columnMenu = within(listEmbed).getByRole('menu', { name: '预算状态 列设置' });
+    await userEvent.click(within(columnMenu).getByRole('menuitem', { name: '编辑列' }));
+
+    const editDialog = await within(listEmbed).findByRole('dialog', { name: '编辑文档 List 列：预算状态' });
+    const editNameInput = within(editDialog).getByRole('textbox', { name: '文档 List 编辑列名称' }) as HTMLInputElement;
+    await userEvent.clear(editNameInput);
+    await userEvent.type(editNameInput, '预算确认');
+    await userEvent.click(within(editDialog).getByRole('button', { name: '保存编辑列：预算状态' }));
+
+    expect(within(listEmbed).getByRole('columnheader', { name: '预算确认' })).toBeTruthy();
+    const budgetConfirmInput = (await within(listEmbed).findByRole('textbox', {
+      name: '编辑预算确认：客户访谈跟进',
+    })) as HTMLInputElement;
+    await userEvent.type(budgetConfirmInput, '已确认');
+
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '列设置：预算确认' }));
+    const renamedColumnMenu = within(listEmbed).getByRole('menu', { name: '预算确认 列设置' });
+    await userEvent.click(within(renamedColumnMenu).getByRole('menuitem', { name: '删除列' }));
+    const deleteDialog = await within(listEmbed).findByRole('dialog', { name: '删除文档 List 列：预算确认' });
+    await userEvent.click(within(deleteDialog).getByRole('button', { name: '确认删除列：预算确认' }));
+
+    expect(within(listEmbed).queryByRole('columnheader', { name: '预算确认' })).toBeNull();
+    expect(within(listEmbed).queryByRole('textbox', { name: '编辑预算确认：客户访谈跟进' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelListItems?: Array<{ fieldValues?: Record<string, unknown>; title?: string }>;
+        channelLists?: Array<{ fields?: Array<{ id: string; label: string }>; title?: string }>;
+      };
+      const projectList = saved.channelLists?.find((list) => list.title === '项目任务表');
+      expect(projectList?.fields?.some((field) => field.label === '预算确认')).toBe(false);
+      expect(
+        saved.channelListItems?.some(
+          (item) =>
+            item.title === '客户访谈跟进' &&
+            !Object.values(item.fieldValues ?? {}).some((value) => value === '已确认'),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('shows the document table toolbar and applies spreadsheet-style table operations', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 1 列',
+    }) as HTMLInputElement;
+    const secondHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 2 列',
+    }) as HTMLInputElement;
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLInputElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLInputElement;
+    await userEvent.clear(firstHeaderCell);
+    await userEvent.type(firstHeaderCell, '月份');
+    await userEvent.clear(secondHeaderCell);
+    await userEvent.type(secondHeaderCell, '转化');
+    await userEvent.type(firstBodyCell, '一月');
+    await userEvent.type(secondBodyCell, '42');
+
+    await userEvent.click(firstBodyCell);
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+    const expectedToolbarActions = [
+      '在当前行上方插入行',
+      '在当前行下方插入行',
+      '删除当前行',
+      '剪切当前行',
+      '复制当前行',
+      '粘贴行到下方',
+      '剪切当前列',
+      '复制当前列',
+      '粘贴列到右方',
+      '在当前列左侧插入列',
+      '在当前列右侧插入列',
+      '删除当前列',
+      '合并选中单元格',
+      '分割当前单元格',
+      '单元格内容靠上',
+      '单元格内容垂直居中',
+      '单元格内容靠下',
+      '设置当前行为标题行',
+      '设置最左列为标题列',
+      '筛选',
+      '转置表格',
+      '根据选中序列创建趋势图',
+      '复制表格',
+      '设置选中单元格底色',
+      '删除表格',
+    ];
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(expectedToolbarActions.map((label) => `${label}：表格`));
+    expect(within(toolbar).queryByRole('button', { name: '忽略：表格' })).toBeNull();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '在当前行上方插入行：表格' }));
+    const insertedAboveCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLInputElement;
+    expect(insertedAboveCell.value).toBe('');
+    await waitFor(() => expect(document.activeElement).toBe(insertedAboveCell));
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '在当前行下方插入行：表格' }));
+    const insertedBelowCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 3 行第 1 列',
+    }) as HTMLInputElement;
+    expect(insertedBelowCell.value).toBe('');
+
+    const originalBodyAfterInsert = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 4 行第 1 列',
+    }) as HTMLInputElement;
+    await userEvent.click(originalBodyAfterInsert);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '复制当前行：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '粘贴行到下方：表格' }));
+    const pastedRowCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 5 行第 1 列',
+    }) as HTMLInputElement;
+    expect(pastedRowCell.value).toBe('一月');
+
+    await userEvent.click(pastedRowCell);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '删除当前行：表格' }));
+    expect(
+      within(tableBlock).queryByRole('textbox', {
+        name: '表格单元格：第 5 行第 1 列',
+      }),
+    ).toBeNull();
+
+    await userEvent.click(within(tableBlock).getByRole('textbox', { name: '表格单元格：第 1 行第 2 列' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '在当前列左侧插入列：表格' }));
+    const insertedLeftHeader = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 2 列',
+    }) as HTMLInputElement;
+    expect(insertedLeftHeader.value).toBe('');
+    await userEvent.click(within(toolbar).getByRole('button', { name: '删除当前列：表格' }));
+    expect(
+      (within(tableBlock).getByRole('textbox', { name: '表格单元格：第 1 行第 2 列' }) as HTMLInputElement).value,
+    ).toBe('转化');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '复制当前列：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '粘贴列到右方：表格' }));
+    const pastedColumnHeader = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 3 列',
+    }) as HTMLInputElement;
+    expect(pastedColumnHeader.value).toBe('转化');
+
+    fireEvent.pointerDown(within(tableBlock).getByRole('textbox', { name: '表格单元格：第 4 行第 1 列' }));
+    fireEvent.pointerDown(within(tableBlock).getByRole('textbox', { name: '表格单元格：第 4 行第 2 列' }), {
+      shiftKey: true,
+    });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '合并选中单元格：表格' }));
+    const mergedCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 4 行第 1 列',
+    }) as HTMLInputElement;
+    expect(mergedCell.value).toContain('42');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '单元格内容垂直居中：表格' }));
+    expect(tableBlock.closest('.slack-canvas-table-editor')?.classList.contains('vertical-middle')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置最左列为标题列：表格' }));
+    expect(tableBlock.closest('.slack-canvas-table-editor')?.classList.contains('has-row-header')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '筛选：表格' }));
+    expect(within(canvasRegion).getByRole('status', { name: '表格筛选状态' }).textContent).toBe('已开启筛选');
+    await userEvent.click(within(toolbar).getByRole('button', { name: '根据选中序列创建趋势图：表格' }));
+    expect(within(canvasRegion).getByRole('img', { name: '表格趋势图：表格' })).toBeTruthy();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '复制表格：表格' }));
+    expect(within(canvasRegion).getByRole('status', { name: '表格复制状态' }).textContent).toBe('已复制表格');
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置选中单元格底色：表格' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置底色为黄色：表格' }));
+    const highlightedMergedCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 4 行第 1 列',
+    }) as HTMLInputElement;
+    expect(highlightedMergedCell.closest('th,td')?.classList.contains('highlight-yellow')).toBe(true);
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '转置表格：表格' }));
+    expect(
+      (within(tableBlock).getByRole('textbox', { name: '表格单元格：第 1 行第 4 列' }) as HTMLInputElement).value,
+    ).toBe('一月 42');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '删除表格：表格' }));
+    expect(within(canvasRegion).queryByRole('table', { name: '表格：表格' })).toBeNull();
+  });
+
+  it('supports range, row, column selection, color choices, and real table filtering', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 1 列',
+    }) as HTMLInputElement;
+    const secondHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 2 列',
+    }) as HTMLInputElement;
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLInputElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLInputElement;
+    await userEvent.clear(firstHeaderCell);
+    await userEvent.type(firstHeaderCell, '月份');
+    await userEvent.clear(secondHeaderCell);
+    await userEvent.type(secondHeaderCell, '转化');
+    await userEvent.type(firstBodyCell, '一月');
+    await userEvent.type(secondBodyCell, '42');
+
+    await userEvent.click(secondBodyCell);
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '在当前行下方插入行：表格' }));
+    const secondMonthCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 3 行第 1 列',
+    }) as HTMLInputElement;
+    const secondMonthValueCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 3 行第 2 列',
+    }) as HTMLInputElement;
+    await userEvent.type(secondMonthCell, '二月');
+    await userEvent.type(secondMonthValueCell, '15');
+
+    fireEvent.pointerDown(firstBodyCell);
+    fireEvent.pointerEnter(secondMonthValueCell);
+    fireEvent.pointerUp(secondMonthValueCell);
+    expect(firstBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondMonthValueCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(canvasRegion).getByRole('status', { name: '表格选区' }).textContent).toBe('已选 2 行 x 2 列');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置选中单元格底色：表格' }));
+    expect(within(canvasRegion).getByRole('button', { name: '设置底色为紫色：表格' })).toBeTruthy();
+    expect(within(canvasRegion).getByRole('button', { name: '清除底色：表格' })).toBeTruthy();
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置底色为蓝色：表格' }));
+    expect(secondMonthValueCell.closest('th,td')?.classList.contains('highlight-blue')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置选中单元格底色：表格' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置底色为紫色：表格' }));
+    expect(secondMonthValueCell.closest('th,td')?.classList.contains('highlight-purple')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置选中单元格底色：表格' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '清除底色：表格' }));
+    expect(secondMonthValueCell.closest('th,td')?.classList.contains('highlight-purple')).toBe(false);
+
+    await userEvent.click(within(tableBlock).getByRole('button', { name: '选择第 2 行：表格' }));
+    expect(firstBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(tableBlock).getByRole('button', { name: '选择第 2 行：表格' }).closest('th')?.classList.contains('selected')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '复制当前行：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '粘贴行到下方：表格' }));
+    const pastedRowFirstCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 3 行第 1 列',
+    }) as HTMLInputElement;
+    expect(pastedRowFirstCell.value).toBe('一月');
+
+    await userEvent.click(within(tableBlock).getByRole('button', { name: '选择第 2 列：表格' }));
+    expect(secondHeaderCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(tableBlock).getByRole('button', { name: '选择第 2 列：表格' }).closest('th')?.classList.contains('selected')).toBe(true);
+    await userEvent.click(within(toolbar).getByRole('button', { name: '复制当前列：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '粘贴列到右方：表格' }));
+    const pastedColumnHeader = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 3 列',
+    }) as HTMLInputElement;
+    expect(pastedColumnHeader.value).toBe('转化');
+
+    const deleteRowButton = within(toolbar).getByRole('button', { name: '删除当前行：表格' });
+    const deleteColumnButton = within(toolbar).getByRole('button', { name: '删除当前列：表格' });
+    expect(deleteRowButton.querySelector('.slack-canvas-table-tool-glyph.row')).toBeTruthy();
+    expect(deleteColumnButton.querySelector('.slack-canvas-table-tool-glyph.column')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '复制当前行：表格' }).querySelector('.slack-canvas-table-tool-glyph.row')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '复制当前列：表格' }).querySelector('.slack-canvas-table-tool-glyph.column')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '粘贴行到下方：表格' }).querySelector('.slack-canvas-table-tool-glyph.row')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '粘贴列到右方：表格' }).querySelector('.slack-canvas-table-tool-glyph.column')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '单元格内容靠上：表格' }).getAttribute('data-align-axis')).toBe('vertical');
+    expect(within(toolbar).getByRole('button', { name: '单元格内容垂直居中：表格' }).getAttribute('data-align-axis')).toBe('vertical');
+    expect(within(toolbar).getByRole('button', { name: '单元格内容靠下：表格' }).getAttribute('data-align-axis')).toBe('vertical');
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '筛选：表格' }));
+    const filterInput = within(canvasRegion).getByRole('textbox', { name: '筛选表格：表格' }) as HTMLInputElement;
+    await userEvent.type(filterInput, '二月');
+    expect(within(canvasRegion).getByRole('status', { name: '表格筛选结果' }).textContent).toBe('显示 1 / 3 行');
+    expect(within(tableBlock).queryByDisplayValue('一月')).toBeNull();
+    expect(within(tableBlock).getByDisplayValue('二月')).toBeTruthy();
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '清空筛选：表格' }));
+    expect(filterInput.value).toBe('');
+    expect(within(tableBlock).getAllByDisplayValue('一月').length).toBeGreaterThan(0);
   });
 
   it('keeps the document insert row lightweight and accepts direct text input', async () => {
