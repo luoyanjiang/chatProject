@@ -953,11 +953,60 @@
       }
 
       .canvas-library.has-selection {
-        grid-template-columns: minmax(0, 1fr) 360px;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       .canvas-list {
         padding: 12px;
+      }
+
+      .canvas-directory-bar {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        padding: 12px;
+        border-bottom: 1px solid #edf1ee;
+        background: #f7faf8;
+      }
+
+      .canvas-filter-groups {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .canvas-open-tabs {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 12px;
+        border-bottom: 1px solid #edf1ee;
+        background: #fff;
+      }
+
+      .canvas-open-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        max-width: 210px;
+        padding: 0 9px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: #fff;
+        color: #314139;
+        font-size: 12px;
+        font-weight: 700;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .canvas-open-tab.active {
+        border-color: #9ccfc3;
+        background: var(--teal-2);
+        color: #0e6256;
       }
 
       .canvas-card {
@@ -995,12 +1044,15 @@
         font-weight: 900;
       }
 
-      .canvas-preview {
+      .canvas-inline-preview {
         display: none;
-        min-height: 0;
+        margin-top: 8px;
+        border: 1px solid #9ccfc3;
+        border-radius: 8px;
+        background: #fbfdfb;
       }
 
-      .canvas-library.has-selection .canvas-preview {
+      .canvas-library.has-selection .canvas-inline-preview {
         display: block;
       }
 
@@ -1425,14 +1477,33 @@
               <div class="panel">
                 <div class="panel-head">
                   <div>
-                    <h3>频道 Canvas</h3>
-                    <p class="small">默认只显示文档列表；点击一行后右侧展开预览，再选择打开或编辑。</p>
+                    <h3>Canvas 目录</h3>
+                    <p class="small">目录和筛选在主区顶部，文档列表保持宽屏；点击一行后在列表内展开预览。</p>
                   </div>
                   <div class="actions">
-                    <span class="chip teal">全部</span>
-                    <span class="chip">我的</span>
-                    <span class="chip">最近更新</span>
+                    <button class="button">返回目录</button>
+                    <button class="button primary">新建 Canvas</button>
                   </div>
+                </div>
+                <div class="canvas-directory-bar">
+                  <div class="canvas-filter-groups">
+                    <span class="chip teal">领域：B2C业务</span>
+                    <span class="chip">领域：自营业务</span>
+                    <span class="chip">领域：C2B业务</span>
+                    <span class="chip blue">部门：增长策略</span>
+                    <span class="chip">部门：用户产品</span>
+                    <span class="chip">项目：项目A</span>
+                    <span class="chip">讨论群：预算审批叙事</span>
+                  </div>
+                  <button class="button">打开目录面板</button>
+                </div>
+                <div class="canvas-open-tabs">
+                  <span class="small">已打开</span>
+                  <span class="canvas-open-tab active">预算委员会叙事梳理 ×</span>
+                  <span class="canvas-open-tab">客户样本访谈框架 ×</span>
+                  <span class="canvas-open-tab">+ 打开文档</span>
+                  <span style="flex: 1"></span>
+                  <span class="chip teal">已保存</span>
                 </div>
                 <div class="canvas-list">
                   <div class="canvas-card" data-canvas-row="roi" tabindex="0" role="button">
@@ -1444,6 +1515,37 @@
                     <span class="chip amber">草案</span>
                     <span class="small">09:58 更新</span>
                     <span>...</span>
+                  </div>
+                  <div class="canvas-inline-preview" aria-label="Canvas 行内预览">
+                    <div class="panel-head">
+                      <div>
+                        <h3>预算委员会叙事梳理</h3>
+                        <p class="small">行内预览 · 不挤出第三栏，保留宽屏目录与列表空间。</p>
+                      </div>
+                      <div class="actions">
+                        <button class="mini-action">打开画布</button>
+                        <button class="mini-action">编辑画布</button>
+                        <button class="mini-action">保存版本</button>
+                        <button class="mini-action">回到目录</button>
+                      </div>
+                    </div>
+                    <div class="claim-map">
+                      <div class="claim">
+                        <span class="chip teal">问题定义</span>
+                        <p style="margin-top: 8px;"><strong>预算委员会无法理解价值</strong></p>
+                        <p class="small">客户内部倡导者缺少可复述的 ROI 叙事。</p>
+                      </div>
+                      <div class="claim">
+                        <span class="chip blue">来源引用</span>
+                        <p style="margin-top: 8px;"><strong>3 条消息 + 1 条扫描</strong></p>
+                        <p class="small">来源保留在 SignalHub，不写成 OntoCore 正式事实。</p>
+                      </div>
+                      <div class="claim">
+                        <span class="chip amber">待补内容</span>
+                        <p style="margin-top: 8px;"><strong>成功指标与客户样本</strong></p>
+                        <p class="small">可一键生成 List 条目继续跟进。</p>
+                      </div>
+                    </div>
                   </div>
                   <div class="canvas-card" data-canvas-row="sample" tabindex="0" role="button">
                     <div class="canvas-doc-icon">C</div>
@@ -1467,32 +1569,6 @@
                   </div>
                 </div>
               </div>
-              <aside class="panel canvas-preview" aria-label="Canvas 预览">
-                <div class="panel-head">
-                  <div>
-                    <h3>预算委员会叙事梳理</h3>
-                    <p class="small">预览模式 · 选择“打开画布”进入完整文档，或直接编辑。</p>
-                  </div>
-                  <span class="chip amber">草案</span>
-                </div>
-                <div class="doc-block">
-                  <h3>问题定义</h3>
-                  <p class="small">客户内部倡导者无法把价值讲给预算委员会，导致中型客户推进阻塞。</p>
-                </div>
-                <div class="doc-block">
-                  <h3>来源引用</h3>
-                  <p class="small">msg-sales-108、讨论群“预算审批叙事”、竞品 ROI 模板外部扫描。</p>
-                </div>
-                <div class="doc-block">
-                  <h3>待补内容</h3>
-                  <p class="small">成功指标、预算委员会角色、客户样本访谈结论。</p>
-                </div>
-                <div class="related-list-actions">
-                  <button class="mini-action">打开画布</button>
-                  <button class="mini-action">编辑画布</button>
-                  <button class="mini-action">生成 List 条目</button>
-                </div>
-              </aside>
             </div>
           </section>
         </div>
