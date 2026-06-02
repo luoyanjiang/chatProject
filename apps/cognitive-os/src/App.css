@@ -3052,6 +3052,15 @@
   background: transparent;
 }
 
+.slack-canvas-maximized-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0;
+  border-radius: 7px;
+}
+
 .slack-canvas-block-controls {
   display: flex;
   align-items: flex-start;

@@ -8138,7 +8138,7 @@ function ChannelCanvasSurface({
                 const blockTitle = block.title.trim() || '无标题块';
 
                 return (
-                  <section className="slack-canvas-block-shell maximized" key={block.id}>
+                  <section className="slack-canvas-maximized-block" key={block.id}>
                     <div className="slack-canvas-block-content">
                       <label className="slack-canvas-block-title-field">
                         <span>块标题</span>

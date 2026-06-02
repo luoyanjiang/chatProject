@@ -157,6 +157,8 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '最大化文档' }));
     const maximizedDocument = await screen.findByRole('region', { name: '文档最大化' });
     expect(within(maximizedDocument).getByRole('textbox', { name: '文档标题' })).toBeTruthy();
+    expect(maximizedDocument.querySelector('.slack-canvas-maximized-block')).toBeTruthy();
+    expect(maximizedDocument.querySelector('.slack-canvas-block-shell.maximized')).toBeNull();
     await userEvent.click(within(maximizedDocument).getByRole('button', { name: '退出最大化' }));
     expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
   });
