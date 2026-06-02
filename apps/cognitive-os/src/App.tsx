@@ -7625,6 +7625,24 @@ const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canva
 const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
   block.kind !== 'note' || block.title.trim().length > 0;
 
+const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
+  block.kind === 'note' && block.title.trim().length === 0;
+
+const getChannelCanvasBlockBodyRows = (block: ChannelCanvasBlock, fallbackRows: number) =>
+  isPlainChannelCanvasTextBlock(block) ? 1 : fallbackRows;
+
+const getChannelCanvasBlockBodyClassName = (block: ChannelCanvasBlock) =>
+  isPlainChannelCanvasTextBlock(block) ? 'slack-canvas-block-body compact' : 'slack-canvas-block-body';
+
+const fitCompactChannelCanvasBlockBodyHeight = (element: HTMLTextAreaElement | null) => {
+  if (!element || !element.classList.contains('compact')) {
+    return;
+  }
+
+  element.style.height = '0px';
+  element.style.height = `${Math.max(element.scrollHeight, 26)}px`;
+};
+
 const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {
   const normalizedTitle = title?.trim();
   return normalizedTitle ? normalizeChannelDocumentTitle(normalizedTitle) : fallback;
@@ -8026,11 +8044,13 @@ function ChannelCanvasSurface({
                         ) : null}
                         <textarea
                           aria-label={`编辑块：${blockTitle}`}
-                          className="slack-canvas-block-body"
+                          className={getChannelCanvasBlockBodyClassName(block)}
                           onClick={() => setSelectedBlockId(block.id)}
                           onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
                           onFocus={() => setSelectedBlockId(block.id)}
-                          rows={4}
+                          onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
+                          ref={fitCompactChannelCanvasBlockBodyHeight}
+                          rows={getChannelCanvasBlockBodyRows(block, 4)}
                           value={block.body}
                         />
                         {block.id === selectedBlockId && (
@@ -8187,9 +8207,11 @@ function ChannelCanvasSurface({
                       ) : null}
                       <textarea
                         aria-label={`编辑块：${blockTitle}`}
-                        className="slack-canvas-block-body"
+                        className={getChannelCanvasBlockBodyClassName(block)}
                         onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
-                        rows={5}
+                        onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
+                        ref={fitCompactChannelCanvasBlockBodyHeight}
+                        rows={getChannelCanvasBlockBodyRows(block, 5)}
                         value={block.body}
                       />
                     </div>

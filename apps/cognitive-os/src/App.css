@@ -3154,6 +3154,12 @@
   resize: none;
 }
 
+.slack-canvas-block-body.compact {
+  min-height: 26px;
+  line-height: 1.55;
+  overflow: hidden;
+}
+
 .slack-canvas-block-title-field input:focus,
 .slack-canvas-block-body:focus {
   border-color: transparent;

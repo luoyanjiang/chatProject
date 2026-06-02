@@ -360,6 +360,7 @@ describe('App channel collaboration suite', () => {
 
     const textBlock = (await within(canvasRegion).findByDisplayValue('123')) as HTMLTextAreaElement;
     expect(textBlock.closest('.slack-canvas-block-content')?.querySelector('.slack-canvas-block-title-field')).toBeNull();
+    expect(textBlock.rows).toBe(1);
     expect(textBlock.value).toBe('123');
     expect(insertInput.value).toBe('');
   });
