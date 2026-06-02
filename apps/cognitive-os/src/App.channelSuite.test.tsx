@@ -346,6 +346,25 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('keeps the document insert row lightweight and accepts direct text input', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const insertInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    expect(insertInput.closest('.slack-canvas-quick-insert')).toBeTruthy();
+    expect(insertInput.closest('.slack-canvas-slash-input-shell')).toBeNull();
+
+    await userEvent.type(insertInput, '123{enter}');
+
+    const textBlock = (await within(canvasRegion).findByRole('textbox', {
+      name: '编辑块：文本',
+    })) as HTMLTextAreaElement;
+    expect(textBlock.value).toBe('123');
+    expect(insertInput.value).toBe('');
+  });
+
   it('formats selected document blocks with the inline editing toolbar', async () => {
     await renderChannelSuiteApp();
 

@@ -26,6 +26,7 @@ import {
   FileText,
   Gauge,
   GitBranch,
+  GripVertical,
   Italic,
   Lightbulb,
   List,
@@ -7815,6 +7816,28 @@ function ChannelCanvasSurface({
     setIsSlashCommandMenuOpen(false);
   };
 
+  const handleCreateBlockFromInlineText = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const directText = slashCommandValue.trim();
+    if (!directText) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (createdBlockId) {
+      onUpdateBlock(createdBlockId, {
+        body: directText,
+        title: '文本',
+      });
+      setSelectedBlockId(createdBlockId);
+    }
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+  };
+
   const handleSlashCommandChange = (value: string) => {
     setSlashCommandValue(value);
     setIsSlashCommandMenuOpen(value.trimStart().startsWith('/'));
@@ -7830,6 +7853,12 @@ function ChannelCanvasSurface({
     if (event.key === 'Enter' && isSlashCommandMenuOpen) {
       event.preventDefault();
       handleCreateBlockByOption(visibleSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0]);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleCreateBlockFromInlineText();
     }
   };
 
@@ -8062,7 +8091,8 @@ function ChannelCanvasSurface({
               </div>
 
               <div className="slack-canvas-slash-command">
-                <div className="slack-canvas-slash-input-shell">
+                <div className={slashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'}>
+                  <GripVertical size={15} aria-hidden="true" />
                   <input
                     aria-label="输入 / 添加块"
                     onChange={(event) => handleSlashCommandChange(event.target.value)}
@@ -8072,7 +8102,7 @@ function ChannelCanvasSurface({
                       }
                     }}
                     onKeyDown={handleSlashCommandKeyDown}
-                    placeholder="输入 / 添加块"
+                    placeholder="键入 / 以插入..."
                     value={slashCommandValue}
                   />
                 </div>

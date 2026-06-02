@@ -3197,9 +3197,44 @@
 .slack-canvas-slash-command {
   position: relative;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   width: min(100%, 560px);
   min-width: 0;
+}
+
+.slack-canvas-quick-insert {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+}
+
+.slack-canvas-quick-insert:focus-within,
+.slack-canvas-quick-insert.active {
+  color: #64746d;
+}
+
+.slack-canvas-quick-insert input {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 760;
+  line-height: 28px;
+  outline: none;
+}
+
+.slack-canvas-quick-insert input::placeholder {
+  color: #94a3b8;
 }
 
 .slack-canvas-slash-input-shell {
