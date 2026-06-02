@@ -327,12 +327,18 @@ describe('App channel collaboration suite', () => {
     const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
     await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '待办事项' }));
 
-    const todoBlock = (await within(canvasRegion).findByRole('textbox', {
-      name: '编辑块：待办事项',
-    })) as HTMLTextAreaElement;
-    expect(todoBlock.value).toBe('- [ ] ');
-    await userEvent.type(todoBlock, '跟进预算委员会访谈');
-    expect(todoBlock.value).toBe('- [ ] 跟进预算委员会访谈');
+    const todoCheckbox = (await within(canvasRegion).findByRole('checkbox', {
+      name: '完成待办事项',
+    })) as HTMLInputElement;
+    const todoText = within(canvasRegion).getByRole('textbox', { name: '待办文字：待办事项' }) as HTMLInputElement;
+    expect(todoCheckbox.checked).toBe(false);
+    expect(todoText.value).toBe('');
+    expect(within(canvasRegion).queryByDisplayValue('- [ ] ')).toBeNull();
+
+    await userEvent.type(todoText, '跟进预算委员会访谈');
+    await userEvent.click(todoCheckbox);
+    expect(todoCheckbox.checked).toBe(true);
+    expect(todoText.value).toBe('跟进预算委员会访谈');
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -340,8 +346,35 @@ describe('App channel collaboration suite', () => {
       };
       expect(
         saved.channelCanvasBlocks?.some(
-          (block) => block.title === '待办事项' && block.body === '- [ ] 跟进预算委员会访谈',
+          (block) => block.title === '待办事项' && block.body === '- [x] 跟进预算委员会访谈',
         ),
+      ).toBe(true);
+    });
+
+    await userEvent.type(slashCommandInput, '/');
+    const secondBlockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(secondBlockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstHeaderCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 1 列',
+    }) as HTMLInputElement;
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLInputElement;
+    expect(firstHeaderCell.value).toBe('列 1');
+    expect(firstBodyCell.value).toBe('');
+    expect(within(canvasRegion).queryByDisplayValue('| 列 1 | 列 2 |')).toBeNull();
+
+    await userEvent.type(firstBodyCell, '数据');
+    expect(firstBodyCell.value).toBe('数据');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 |  |')),
       ).toBe(true);
     });
   });

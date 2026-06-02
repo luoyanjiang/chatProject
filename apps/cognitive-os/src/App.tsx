@@ -7643,6 +7643,60 @@ const fitCompactChannelCanvasBlockBodyHeight = (element: HTMLTextAreaElement | n
   element.style.height = `${Math.max(element.scrollHeight, 26)}px`;
 };
 
+const parseChannelCanvasTodoBody = (body: string) => {
+  const todoMatch = body.match(/^\s*-\s*\[([ xX])\]\s?(.*)$/s);
+  return {
+    checked: todoMatch?.[1]?.toLowerCase() === 'x',
+    text: todoMatch?.[2] ?? '',
+  };
+};
+
+const formatChannelCanvasTodoBody = (checked: boolean, text: string) => `- [${checked ? 'x' : ' '}] ${text}`;
+
+const isChannelCanvasTodoBlock = (block: ChannelCanvasBlock) =>
+  block.kind === 'note' && /^\s*-\s*\[[ xX]\]/.test(block.body);
+
+const parseChannelCanvasTableBody = (body: string) => {
+  const rows = body
+    .split('\n')
+    .map((line) => {
+      const trimmedLine = line.trim();
+      if (!trimmedLine.includes('|')) {
+        return [];
+      }
+
+      const trimmedCells = trimmedLine.replace(/^\|/, '').replace(/\|$/, '');
+      return trimmedCells.split('|').map((cell) => cell.trim());
+    })
+    .filter((cells) => cells.length > 0)
+    .filter((cells) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell)));
+
+  const columnCount = Math.max(2, ...rows.map((row) => row.length));
+  const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
+    Array.from({ length: columnCount }, (_, index) => row[index] ?? ''),
+  );
+
+  return normalizedRows.length > 1 ? normalizedRows : [...normalizedRows, Array.from({ length: columnCount }, () => '')];
+};
+
+const formatChannelCanvasTableBody = (rows: string[][]) => {
+  const columnCount = Math.max(2, ...rows.map((row) => row.length));
+  const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
+    Array.from({ length: columnCount }, (_, index) => (row[index] ?? '').replaceAll('|', '｜').replaceAll('\n', ' ')),
+  );
+  const [headerRow, ...bodyRows] = normalizedRows.length > 1 ? normalizedRows : [normalizedRows[0], []];
+  const tableRows = [
+    `| ${headerRow.join(' | ')} |`,
+    `| ${headerRow.map(() => '---').join(' | ')} |`,
+    ...bodyRows.map((row) => `| ${row.join(' | ')} |`),
+  ];
+
+  return tableRows.join('\n');
+};
+
+const isChannelCanvasTableBlock = (block: ChannelCanvasBlock) =>
+  block.kind === 'note' && /\|[\s:-]*---[\s:-]*\|/.test(block.body);
+
 const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {
   const normalizedTitle = title?.trim();
   return normalizedTitle ? normalizeChannelDocumentTitle(normalizedTitle) : fallback;
@@ -7695,6 +7749,83 @@ const formatChannelCanvasBlockBody = (body: string, action: ChannelCanvasFormatA
 
   return prefixCanvasBlockLines(body, '- [ ] ', '待办事项');
 };
+
+function ChannelCanvasTodoBlockEditor({
+  block,
+  blockTitle,
+  onSelect,
+  onUpdateBlock,
+}: {
+  block: ChannelCanvasBlock;
+  blockTitle: string;
+  onSelect?: () => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+}) {
+  const todo = parseChannelCanvasTodoBody(block.body);
+
+  return (
+    <label className="slack-canvas-todo-editor" onFocus={onSelect} onPointerDown={onSelect}>
+      <input
+        aria-label={`完成${blockTitle}`}
+        checked={todo.checked}
+        onChange={(event) => onUpdateBlock(block.id, { body: formatChannelCanvasTodoBody(event.target.checked, todo.text) })}
+        type="checkbox"
+      />
+      <input
+        aria-label={`待办文字：${blockTitle}`}
+        onChange={(event) => onUpdateBlock(block.id, { body: formatChannelCanvasTodoBody(todo.checked, event.target.value) })}
+        placeholder="输入待办内容"
+        type="text"
+        value={todo.text}
+      />
+    </label>
+  );
+}
+
+function ChannelCanvasTableBlockEditor({
+  block,
+  blockTitle,
+  onSelect,
+  onUpdateBlock,
+}: {
+  block: ChannelCanvasBlock;
+  blockTitle: string;
+  onSelect?: () => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+}) {
+  const tableRows = parseChannelCanvasTableBody(block.body);
+  const updateTableCell = (rowIndex: number, columnIndex: number, value: string) => {
+    const nextRows = tableRows.map((row) => [...row]);
+    nextRows[rowIndex][columnIndex] = value;
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
+  };
+
+  return (
+    <div className="slack-canvas-table-editor" onFocus={onSelect} onPointerDown={onSelect}>
+      <table aria-label={`表格：${blockTitle}`}>
+        <tbody>
+          {tableRows.map((row, rowIndex) => (
+            <tr className={rowIndex === 0 ? 'header-row' : undefined} key={`${block.id}-table-row-${rowIndex}`}>
+              {row.map((cell, columnIndex) => {
+                const CellTag = rowIndex === 0 ? 'th' : 'td';
+
+                return (
+                  <CellTag key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}>
+                    <input
+                      aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
+                      onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value)}
+                      value={cell}
+                    />
+                  </CellTag>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 const channelListKindLabel: Record<ChannelList['kind'], string> = {
   custom: '自定义表',
@@ -8042,18 +8173,34 @@ function ChannelCanvasSurface({
                             />
                           </label>
                         ) : null}
-                        <textarea
-                          aria-label={`编辑块：${blockTitle}`}
-                          className={getChannelCanvasBlockBodyClassName(block)}
-                          onClick={() => setSelectedBlockId(block.id)}
-                          onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
-                          onFocus={() => setSelectedBlockId(block.id)}
-                          onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
-                          ref={fitCompactChannelCanvasBlockBodyHeight}
-                          rows={getChannelCanvasBlockBodyRows(block, 4)}
-                          value={block.body}
-                        />
-                        {block.id === selectedBlockId && (
+                        {isChannelCanvasTodoBlock(block) ? (
+                          <ChannelCanvasTodoBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            onSelect={() => setSelectedBlockId(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasTableBlock(block) ? (
+                          <ChannelCanvasTableBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            onSelect={() => setSelectedBlockId(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : (
+                          <textarea
+                            aria-label={`编辑块：${blockTitle}`}
+                            className={getChannelCanvasBlockBodyClassName(block)}
+                            onClick={() => setSelectedBlockId(block.id)}
+                            onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
+                            onFocus={() => setSelectedBlockId(block.id)}
+                            onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
+                            ref={fitCompactChannelCanvasBlockBodyHeight}
+                            rows={getChannelCanvasBlockBodyRows(block, 4)}
+                            value={block.body}
+                          />
+                        )}
+                        {block.id === selectedBlockId && !isChannelCanvasTodoBlock(block) && !isChannelCanvasTableBlock(block) && (
                           <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
                             <button
                               aria-label={`加粗：${blockTitle}`}
@@ -8205,15 +8352,21 @@ function ChannelCanvasSurface({
                           />
                         </label>
                       ) : null}
-                      <textarea
-                        aria-label={`编辑块：${blockTitle}`}
-                        className={getChannelCanvasBlockBodyClassName(block)}
-                        onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
-                        onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
-                        ref={fitCompactChannelCanvasBlockBodyHeight}
-                        rows={getChannelCanvasBlockBodyRows(block, 5)}
-                        value={block.body}
-                      />
+                      {isChannelCanvasTodoBlock(block) ? (
+                        <ChannelCanvasTodoBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
+                      ) : isChannelCanvasTableBlock(block) ? (
+                        <ChannelCanvasTableBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
+                      ) : (
+                        <textarea
+                          aria-label={`编辑块：${blockTitle}`}
+                          className={getChannelCanvasBlockBodyClassName(block)}
+                          onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
+                          onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
+                          ref={fitCompactChannelCanvasBlockBodyHeight}
+                          rows={getChannelCanvasBlockBodyRows(block, 5)}
+                          value={block.body}
+                        />
+                      )}
                     </div>
                   </section>
                 );
