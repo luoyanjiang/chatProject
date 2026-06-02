@@ -114,8 +114,8 @@ export const channelWorkspaceTabs: ChannelWorkspaceTab[] = [
   },
   {
     key: 'canvas',
-    label: 'Canvas',
-    description: '频道长期上下文、证据、假设、实验和决策画布。',
+    label: '文档',
+    description: '频道长期上下文、证据、假设、实验和决策文档。',
     view: 'channels',
   },
   {

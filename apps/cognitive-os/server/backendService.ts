@@ -2203,7 +2203,7 @@ const persistChannelCanvasBlockCreationResources = async ({
   const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
     id: batchId,
     idempotencyKey,
-    operation: '创建频道 Canvas 内容块',
+    operation: '创建频道文档内容块',
     startedAt: result.block.createdAt,
     steps: [
       createUpsertResourceMutationStep(

@@ -176,7 +176,7 @@ export function materializeChannelWorkArtifactsForTemplate({
       now,
       purpose: 'opportunity_discovery',
       sourceRefs: refs,
-      title: '机会发现画布',
+      title: '机会发现文档',
     });
     const signalList = list({
       actorId,
@@ -231,7 +231,7 @@ export function materializeChannelWorkArtifactsForTemplate({
       now,
       purpose: 'idea_validation',
       sourceRefs: refs,
-      title: 'Idea 验证画布',
+      title: 'Idea 验证文档',
     });
     const experimentList = list({
       actorId,
@@ -438,7 +438,7 @@ export function createChannelCanvasBlockFromDiscussion({
         discussionId: discussion.id,
         sourceRefs,
       },
-      summary: `${actorName} 将频道讨论沉淀到 Canvas：${canvas.title}`,
+      summary: `${actorName} 将频道讨论沉淀到文档：${canvas.title}`,
       targetId: block.id,
       targetType: 'ChannelCanvasBlock',
     },

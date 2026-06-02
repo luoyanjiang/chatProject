@@ -380,7 +380,7 @@ export async function persistChannelCanvasBlockCreationResources(
   return runBackendResourceMutationBatch(api, {
     id: `resource-batch-channel-canvas-block-${result.block.id}`,
     idempotencyKey: `resource-batch:channel-canvas-block:${result.block.id}`,
-    operation: '创建频道 Canvas 内容块',
+    operation: '创建频道文档内容块',
     startedAt: options.startedAt,
     steps,
   });

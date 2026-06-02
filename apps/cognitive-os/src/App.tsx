@@ -7095,7 +7095,7 @@ function ChannelsView({
                             onClick={() => onCreateCanvasBlockFromDiscussion(discussion)}
                             type="button"
                           >
-                            {isCanvasBlockCreated ? '已写入 Canvas' : '写入 Canvas'}
+                            {isCanvasBlockCreated ? '已写入文档' : '写入文档'}
                             <FileText size={14} aria-hidden="true" />
                           </button>
                         </div>
@@ -7521,7 +7521,7 @@ function ChannelsView({
 }
 
 const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
-  custom: '自定义画布',
+  custom: '自定义文档',
   idea_validation: 'Idea 验证',
   opportunity_discovery: '机会发现',
   post_launch_review: '复盘学习',
@@ -7550,12 +7550,22 @@ type ChannelCanvasFormatAction = 'bold' | 'italic' | 'bullet' | 'todo';
 const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
   { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },
-  { kind: 'note', label: '标题 2', hint: '二级标题', defaultTitle: '标题 2' },
-  { kind: 'note', label: '项目符号列表', hint: '记录并列要点', defaultBody: '- ', defaultTitle: '项目符号列表' },
-  { kind: 'note', label: '编号列表', hint: '整理步骤顺序', defaultBody: '1. ', defaultTitle: '编号列表' },
   { kind: 'note', label: '待办事项', hint: '勾选式行动项', defaultBody: '- [ ] ', defaultTitle: '待办事项' },
-  { kind: 'note', label: '引用', hint: '强调原话或结论', defaultBody: '> ', defaultTitle: '引用' },
+  {
+    kind: 'note',
+    label: '表格',
+    hint: '轻量二维内容',
+    defaultBody: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
+    defaultTitle: '表格',
+  },
 ];
+
+const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
+
+const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {
+  const normalizedTitle = title?.trim();
+  return normalizedTitle ? normalizeChannelDocumentTitle(normalizedTitle) : fallback;
+};
 
 const formatInlineCanvasBlockBody = (body: string, marker: '**' | '_', placeholder: string) => {
   const normalizedBody = body.trim().length > 0 ? body : placeholder;
@@ -7703,7 +7713,7 @@ function ChannelCanvasSurface({
     blocksByCanvasId.set(block.canvasId, blocks);
   }
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
-  const activeCanvasTitle = activeCanvas?.title.trim() || '未命名 Canvas';
+  const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
@@ -7777,19 +7787,20 @@ function ChannelCanvasSurface({
   };
 
   return (
-    <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道 Canvas">
+    <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
       {workspace.canvases.length === 0 ? (
-        <p className="empty-note">当前频道还没有 Canvas。后续可从模板、讨论或决策创建。</p>
+        <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
       ) : (
         <div className="slack-canvas-page">
           <div className="slack-canvas-topbar">
-            <div className="slack-canvas-tabs" role="tablist" aria-label="Canvas 文档">
+            <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
               {workspace.canvases.map((canvas) => {
                 const blocks = blocksByCanvasId.get(canvas.id) ?? [];
+                const documentTitle = formatChannelDocumentTitle(canvas.title);
 
                 return (
                   <button
-                    aria-label={canvas.title}
+                    aria-label={documentTitle}
                     aria-selected={canvas.id === activeCanvas?.id}
                     className={canvas.id === activeCanvas?.id ? 'active' : undefined}
                     key={canvas.id}
@@ -7798,14 +7809,14 @@ function ChannelCanvasSurface({
                     type="button"
                   >
                     <FileText size={14} aria-hidden="true" />
-                    <span>{canvas.title}</span>
+                    <span>{documentTitle}</span>
                     <strong>{blocks.length}</strong>
                   </button>
                 );
               })}
             </div>
             <div className="slack-canvas-toolbar">
-              <button className="slack-list-icon-button" type="button" aria-label="Canvas 更多操作">
+              <button className="slack-list-icon-button" type="button" aria-label="文档更多操作">
                 <MoreVertical size={15} aria-hidden="true" />
               </button>
             </div>
@@ -7814,17 +7825,18 @@ function ChannelCanvasSurface({
           {activeCanvas && (
             <article className="slack-canvas-document" aria-label={`${activeCanvasTitle} 文档`}>
               <header className="slack-canvas-document-header">
+                <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
                 <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
                 <h3 aria-label={activeCanvasTitle}>
                   <input
-                    aria-label="Canvas 标题"
+                    aria-label="文档标题"
                     className="slack-canvas-title-input"
                     onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
-                    value={activeCanvas.title}
+                    value={normalizeChannelDocumentTitle(activeCanvas.title)}
                   />
                 </h3>
                 <div className="slack-canvas-meta">
-                  <Badge tone={activeCanvas.status === 'active' ? 'positive' : 'neutral'}>{activeCanvas.status}</Badge>
+                  <Badge tone={activeCanvas.status === 'active' ? 'positive' : 'neutral'}>自动保存</Badge>
                   <span>{activeCanvasBlocks.length} 个内容块</span>
                   <span>更新于 {activeCanvas.updatedAt.slice(0, 10)}</span>
                 </div>
@@ -7846,6 +7858,23 @@ function ChannelCanvasSurface({
                       key={block.id}
                       onPointerDown={() => setSelectedBlockId(block.id)}
                     >
+                      <div className="slack-canvas-block-controls">
+                        <button
+                          aria-label={`添加块：${blockTitle}`}
+                          onClick={() => {
+                            const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+                            if (createdBlockId) {
+                              setSelectedBlockId(createdBlockId);
+                            }
+                          }}
+                          type="button"
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                        </button>
+                        <button aria-label={`拖拽块：${blockTitle}`} type="button">
+                          ⋮⋮
+                        </button>
+                      </div>
                       <div className="slack-canvas-block-content">
                         <label className="slack-canvas-block-title-field">
                           <span>块标题</span>
@@ -7943,7 +7972,7 @@ function ChannelCanvasSurface({
                   />
                 </div>
                 {isSlashCommandMenuOpen && (
-                  <div className="slack-canvas-slash-menu" role="menu" aria-label="Canvas 块类型菜单">
+                  <div className="slack-canvas-slash-menu" role="menu" aria-label="文档块类型菜单">
                     {visibleSlashCommandOptions.map((option) => (
                       <button
                         aria-label={option.label}
@@ -7952,6 +7981,9 @@ function ChannelCanvasSurface({
                         role="menuitem"
                         type="button"
                       >
+                        <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
+                          {option.label === '文本' ? 'T' : option.label === '标题 1' ? 'H1' : option.label === '待办事项' ? '☐' : '表'}
+                        </span>
                         <span>{option.label}</span>
                         <small aria-hidden="true">{option.hint}</small>
                       </button>
@@ -7972,7 +8004,7 @@ function ChannelCanvasSurface({
             role="dialog"
           >
             <h4>删除“{deleteBlockCandidate.title.trim() || '无标题块'}”块？</h4>
-            <p>删除后，这个 Canvas 块会从当前画布移除。来源消息、讨论和审计记录仍会保留。</p>
+            <p>删除后，这个文档块会从当前文档移除。来源消息、讨论和审计记录仍会保留。</p>
             <div className="slack-list-confirmation-actions">
               <button
                 className="ghost-action compact-action"
@@ -9209,12 +9241,12 @@ function ChannelSmartPanel({
       <>
         <div className="channel-card-header compact">
           <FileText size={17} aria-hidden="true" />
-          <h3>Canvas</h3>
+          <h3>文档</h3>
           <span>{workspace.canvases.length}</span>
         </div>
         <StructuredList
           items={[
-            ['画布', `${workspace.canvases.length} 个`],
+            ['文档', `${workspace.canvases.length} 个`],
             ['内容块', `${workspace.canvasBlocks.length} 个`],
             ['来源引用', `${workspace.canvases.flatMap((canvas) => canvas.sourceRefs).length} 条`],
             ['权限边界', '继承频道读写治理'],

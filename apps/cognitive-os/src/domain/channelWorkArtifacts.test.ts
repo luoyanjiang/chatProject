@@ -22,7 +22,7 @@ describe('channel work artifacts', () => {
         channelId: 'channel-sales',
         purpose: 'opportunity_discovery',
         sourceRefs: ['channel:channel-sales', 'template:opportunity_discovery', 'idea:idea-roi'],
-        title: '机会发现画布',
+        title: '机会发现文档',
       }),
     ]);
     expect(result.canvasBlocks.map((block) => block.kind)).toEqual(['note', 'evidence']);
@@ -50,7 +50,7 @@ describe('channel work artifacts', () => {
       id: 'canvas-channel-sales-idea_validation',
       purpose: 'idea_validation',
       sourceRefs: ['channel:channel-sales', 'template:idea_validation', 'idea:idea-roi'],
-      title: 'Idea 验证画布',
+      title: 'Idea 验证文档',
     });
     expect(result.canvasBlocks.map((block) => block.kind)).toEqual(['assumption', 'experiment']);
     expect(result.lists.map((list) => list.kind)).toEqual(['experiment_tracker', 'decision_tracker']);

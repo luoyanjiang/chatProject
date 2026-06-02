@@ -34,7 +34,7 @@ describe('workspace navigation model', () => {
   });
 
   it('separates channel tools, lifecycle stages, and governance entry', () => {
-    expect(channelTools.map((item) => item.label)).toEqual(['Canvas', 'Lists']);
+    expect(channelTools.map((item) => item.label)).toEqual(['文档', 'Lists']);
     expect(channelLifecycleStages.map((item) => item.label)).toEqual([
       '每日洞察',
       'Idea 池',
@@ -47,7 +47,7 @@ describe('workspace navigation model', () => {
     ]);
     expect(channelGovernanceEntry.label).toBe('频道治理');
 
-    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('Canvas');
+    expect(channelLifecycleStages.map((item) => item.label)).not.toContain('文档');
     expect(channelLifecycleStages.map((item) => item.label)).not.toContain('Lists');
     expect(channelLifecycleStages.map((item) => item.label)).not.toContain('频道治理');
     expect(channelTools.every((item) => item.view === 'channels')).toBe(true);
@@ -57,7 +57,7 @@ describe('workspace navigation model', () => {
     expect(channelWorkspaceTabs.map((item) => item.label)).toEqual([
       '讨论',
       '每日洞察',
-      'Canvas',
+      '文档',
       'Lists',
       'Idea 池',
       '可行性验证',

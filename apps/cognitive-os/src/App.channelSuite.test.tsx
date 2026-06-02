@@ -114,17 +114,17 @@ describe('App channel collaboration suite', () => {
     expect(screen.getByRole('heading', { name: suiteMessage.content })).toBeTruthy();
   });
 
-  it('creates a Canvas decision block from a channel discussion', async () => {
+  it('creates a document decision block from a channel discussion', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
     await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
     const discussionRegion = await screen.findByRole('region', { name: '频道讨论' });
-    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入 Canvas' }));
+    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入文档' }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     expect(within(canvasRegion).getByRole('textbox', { name: `编辑块：决策：${suiteMessage.content}` })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
-    expect(screen.getByRole('button', { name: '已写入 Canvas' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '已写入文档' }).hasAttribute('disabled')).toBe(true);
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -150,12 +150,12 @@ describe('App channel collaboration suite', () => {
     expect(within(pinnedRail).getByText(suiteMessage.content)).toBeTruthy();
   });
 
-  it('shows template materialized Canvas and Lists surfaces inside the channel', async () => {
+  it('shows template materialized documents and Lists surfaces inside the channel', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
-    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证文档' })).toBeTruthy();
     expect(within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: /Lists/ }));
@@ -167,14 +167,16 @@ describe('App channel collaboration suite', () => {
     expect(within(listsRegion).getByText('成功指标')).toBeTruthy();
   });
 
-  it('renders Canvas as an inline editable Slack-like document', async () => {
+  it('renders documents as a Notion-style block editor', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
-    const titleInput = within(canvasRegion).getByRole('textbox', { name: 'Canvas 标题' }) as HTMLInputElement;
-    expect(titleInput.value).toBe('Idea 验证画布');
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const titleInput = within(canvasRegion).getByRole('textbox', { name: '文档标题' }) as HTMLInputElement;
+    expect(titleInput.value).toBe('Idea 验证文档');
+    expect(within(canvasRegion).getByText('自动保存')).toBeTruthy();
+    expect(within(canvasRegion).queryByText('画布')).toBeNull();
 
     await userEvent.clear(titleInput);
     await userEvent.type(titleInput, 'ROI 验证计划');
@@ -188,16 +190,19 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).queryByRole('combobox', { name: '块类型：验证假设' })).toBeNull();
     expect(within(canvasRegion).queryByText('#1')).toBeNull();
     expect(within(canvasRegion).queryByText('#2')).toBeNull();
+    expect(within(canvasRegion).getByRole('button', { name: '添加块：验证假设' })).toBeTruthy();
+    expect(within(canvasRegion).getByRole('button', { name: '拖拽块：验证假设' })).toBeTruthy();
 
     const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       await userEvent.type(slashCommandInput, '/');
-      const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+      const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
       expect(within(blockMenu).getByRole('menuitem', { name: '文本' })).toBeTruthy();
       expect(within(blockMenu).getByRole('menuitem', { name: '标题 1' })).toBeTruthy();
-      expect(within(blockMenu).getByRole('menuitem', { name: '项目符号列表' })).toBeTruthy();
       expect(within(blockMenu).getByRole('menuitem', { name: '待办事项' })).toBeTruthy();
+      expect(within(blockMenu).getByRole('menuitem', { name: '表格' })).toBeTruthy();
+      expect(within(blockMenu).queryByRole('menuitem', { name: '项目符号列表' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '假设块' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '实验块' })).toBeNull();
       expect(within(blockMenu).queryByRole('menuitem', { name: '分割线' })).toBeNull();
@@ -217,16 +222,16 @@ describe('App channel collaboration suite', () => {
     expect(newBlock.value).toBe('新增访谈纪要和下一步行动。');
   });
 
-  it('creates typed Canvas blocks from the slash menu', async () => {
+  it('creates typed document blocks from the slash menu', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
 
     await userEvent.type(slashCommandInput, '/');
-    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
     await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '待办事项' }));
 
     const todoBlock = (await within(canvasRegion).findByRole('textbox', {
@@ -248,12 +253,12 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('formats selected Canvas blocks with the inline editing toolbar', async () => {
+  it('formats selected document blocks with the inline editing toolbar', async () => {
     await renderChannelSuiteApp();
 
-    await userEvent.click(await screen.findByRole('button', { name: /Canvas/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' }) as HTMLTextAreaElement;
     await userEvent.click(assumptionBlock);
 
@@ -272,7 +277,7 @@ describe('App channel collaboration suite', () => {
     expect(assumptionBlock.value).toBe('- [ ] 跟进预算委员会访谈');
   });
 
-  it('deletes Canvas blocks after confirmation and persists backend delete', async () => {
+  it('deletes document blocks after confirmation and persists backend delete', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend-delete-canvas-block');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -328,9 +333,9 @@ describe('App channel collaboration suite', () => {
 
     render(<App />);
     await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Canvas/ }));
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /文档/ }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const blockInput = within(canvasRegion).getByRole('textbox', { name: `编辑块：${canvasBlock.title}` });
     await userEvent.click(blockInput);
     await userEvent.click(within(canvasRegion).getByRole('button', { name: `删除块：${canvasBlock.title}` }));
@@ -355,11 +360,11 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('renders Canvas and Lists as tools apart from lifecycle stages', async () => {
+  it('renders documents and Lists as tools apart from lifecycle stages', async () => {
     await renderChannelSuiteApp();
 
     const tools = await screen.findByRole('region', { name: '频道工具' });
-    expect(within(tools).getByRole('button', { name: /Canvas 1/ })).toBeTruthy();
+    expect(within(tools).getByRole('button', { name: /文档 1/ })).toBeTruthy();
     expect(within(tools).getByRole('button', { name: /Lists 2/ })).toBeTruthy();
 
     const stages = screen.getByRole('navigation', { name: '孵化流程阶段' });
@@ -367,7 +372,7 @@ describe('App channel collaboration suite', () => {
     expect(within(stages).getByRole('button', { name: 'Idea 池' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: '可行性验证' })).toBeTruthy();
     expect(within(stages).getByRole('button', { name: '立项包' })).toBeTruthy();
-    expect(within(stages).queryByRole('button', { name: /Canvas/ })).toBeNull();
+    expect(within(stages).queryByRole('button', { name: /文档/ })).toBeNull();
     expect(within(stages).queryByRole('button', { name: /Lists/ })).toBeNull();
     expect(within(stages).queryByRole('button', { name: '频道治理' })).toBeNull();
 
@@ -437,14 +442,14 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('executes /decision slash commands by creating a decision discussion and Canvas block', async () => {
+  it('executes /decision slash commands by creating a decision discussion and document block', async () => {
     await renderChannelSuiteApp();
 
     const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
     await userEvent.type(messageInput, '/decision 采用 ROI champion 口径');
     await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     expect(
       within(canvasRegion).getByRole('textbox', { name: '编辑块：决策：采用 ROI champion 口径' }),
     ).toBeTruthy();
@@ -479,7 +484,7 @@ describe('App channel collaboration suite', () => {
         saved.auditEvents?.some(
           (event) =>
             event.action === 'channel_canvas.block_created' &&
-            event.summary.includes('Canvas'),
+            event.summary.includes('文档'),
         ),
       ).toBe(true);
     });
@@ -709,7 +714,7 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('persists inline List and Canvas edits through backend resource patches', async () => {
+  it('persists inline List and document edits through backend resource patches', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend-inline-edits');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -832,26 +837,26 @@ describe('App channel collaboration suite', () => {
       ).toBe(true);
     });
 
-    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Canvas/ }));
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const blockInput = within(canvasRegion).getByRole('textbox', {
       name: `编辑块：${canvasBlock.title}`,
     }) as HTMLTextAreaElement;
     await userEvent.clear(blockInput);
-    await userEvent.type(blockInput, '后端持久化 Canvas 正文');
+    await userEvent.type(blockInput, '后端持久化文档正文');
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(
           ([input, init]) =>
             String(input).endsWith(`/resources/channel_canvas_blocks/${canvasBlock.id}`) &&
             init?.method === 'PATCH' &&
-            JSON.parse(String(init.body)).body === '后端持久化 Canvas 正文',
+            JSON.parse(String(init.body)).body === '后端持久化文档正文',
         ),
       ).toBe(true);
     });
   });
 
-  it('persists manual List and Canvas object creation through backend resources', async () => {
+  it('persists manual List and document object creation through backend resources', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend-create-artifacts');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -949,10 +954,10 @@ describe('App channel collaboration suite', () => {
     });
     expect(createdItemInput).toBeTruthy();
 
-    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /Canvas/ }));
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    await userEvent.click(within(screen.getByRole('region', { name: '频道工具' })).getByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     await userEvent.type(within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }), '/');
-    const blockMenu = within(canvasRegion).getByRole('menu', { name: 'Canvas 块类型菜单' });
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
     await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '文本' }));
     await waitFor(() => {
       expect(
@@ -1420,15 +1425,15 @@ describe('App channel collaboration suite', () => {
     expect(await screen.findByRole('region', { name: '频道 Lists' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: /Canvas/ }));
-    expect(await screen.findByRole('region', { name: '频道 Canvas' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /文档/ }));
+    expect(await screen.findByRole('region', { name: '频道文档' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '参与人' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: '讨论' }));
     expect(await screen.findByRole('heading', { name: '参与人' })).toBeTruthy();
   });
 
-  it('restores persisted Canvas and Lists tab selection on reload', async () => {
+  it('restores persisted documents and Lists tab selection on reload', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
 
     await renderChannelSuiteShell(
@@ -1460,8 +1465,8 @@ describe('App channel collaboration suite', () => {
       },
     );
 
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
-    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证画布' })).toBeTruthy();
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(within(canvasRegion).getByRole('heading', { name: 'Idea 验证文档' })).toBeTruthy();
   });
 
   it('keeps existing local thread and discussion state when create actions are repeated', async () => {
@@ -1519,7 +1524,7 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('uses backend snapshots as the authoritative state for discussion, pin, List item, and Canvas block commands', async () => {
+  it('uses backend snapshots as the authoritative state for discussion, pin, List item, and document block commands', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-backend');
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
@@ -1592,7 +1597,7 @@ describe('App channel collaboration suite', () => {
     };
     const canonicalCanvasBlock: ChannelCanvasBlock = {
       id: `canvas-block-canvas-channel-sales-idea_validation-discussion-${canonicalDiscussion.id}-canonical`,
-      body: '后端权威 Canvas 正文',
+      body: '后端权威文档正文',
       canvasId: 'canvas-channel-sales-idea_validation',
       channelId: 'channel-sales',
       createdAt: '2026-05-24T08:15:00.000Z',
@@ -1607,13 +1612,13 @@ describe('App channel collaboration suite', () => {
         'channel:channel-sales',
         'canvas:canvas-channel-sales-idea_validation',
       ],
-      title: '后端权威 Canvas 决策',
+      title: '后端权威文档决策',
       updatedAt: '2026-05-24T08:15:00.000Z',
     };
     const responseCanvasBlock: ChannelCanvasBlock = {
       ...canonicalCanvasBlock,
-      body: '响应对象 Canvas 正文',
-      title: '响应对象 Canvas 决策',
+      body: '响应对象文档正文',
+      title: '响应对象文档决策',
     };
     const discussionAuditEvent: AuditEvent = {
       id: 'audit-backend-discussion-canonical',
@@ -1708,7 +1713,7 @@ describe('App channel collaboration suite', () => {
             action: 'channel_canvas.block_created',
             actor: '销售负责人',
             createdAt: '2026-05-24T08:15:00.000Z',
-            summary: '后端创建 Canvas 块',
+            summary: '后端创建文档块',
             targetId: canonicalCanvasBlock.id,
             targetType: 'ChannelCanvasBlock',
           },
@@ -1750,7 +1755,7 @@ describe('App channel collaboration suite', () => {
     expect(within(pinnedRail).queryByText(responsePin.label)).toBeNull();
 
     const discussionRegion = await screen.findByRole('region', { name: '频道讨论' });
-    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入 Canvas' }));
+    await userEvent.click(within(discussionRegion).getByRole('button', { name: '写入文档' }));
 
     const canvasCommandRequest = await waitFor(() => {
       const request = fetchMock.mock.calls.find(([input]) => String(input).endsWith('/blocks/from-discussion'));
@@ -1761,7 +1766,7 @@ describe('App channel collaboration suite', () => {
       actorId: 'member-sales-owner',
       discussionId: canonicalDiscussion.id,
     });
-    const canvasRegion = await screen.findByRole('region', { name: '频道 Canvas' });
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const canvasBlockInput = within(canvasRegion).getByRole('textbox', {
       name: `编辑块：${canonicalCanvasBlock.title}`,
     }) as HTMLTextAreaElement;

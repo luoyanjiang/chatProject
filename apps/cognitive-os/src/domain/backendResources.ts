@@ -342,7 +342,7 @@ export function buildBackendResourceCatalog(
         detail: '/api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
       },
       writeModel: 'command_controlled',
-      persistenceNote: '频道 Canvas 保存机会发现、Idea 验证和复盘等长期上下文，权限继承所属频道。',
+      persistenceNote: '频道文档保存机会发现、Idea 验证和复盘等长期上下文，权限继承所属频道。',
     },
     {
       key: 'channel_canvas_blocks',

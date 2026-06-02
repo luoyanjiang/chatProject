@@ -60,7 +60,7 @@ export const channelWorkflowCommandRegistry: ChannelWorkflowCommandDefinition[] 
   {
     id: 'decision',
     label: '记录决策',
-    readySummary: (payload) => `将“${payload}”记录为频道决策，并可沉淀到 Canvas。`,
+    readySummary: (payload) => `将“${payload}”记录为频道决策，并可沉淀到文档。`,
     riskLevel: 'L2',
     slash: '/decision',
     target: '频道决策',

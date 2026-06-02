@@ -509,7 +509,7 @@ describe('backend resource mutations', () => {
       {
         id: `resource-batch-channel-canvas-block-${result.block.id}`,
         idempotencyKey: `resource-batch:channel-canvas-block:${result.block.id}`,
-        operation: '创建频道 Canvas 内容块',
+        operation: '创建频道文档内容块',
         startedAt: '2026-05-21T12:06:00.000Z',
         steps: [
           {
