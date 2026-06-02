@@ -1277,8 +1277,8 @@
 
       <section class="screen" id="screen-channel">
         <div class="screen-label">
-          <strong>01 频道工作区 · 类 Slack 频道、页签、Canvas 画布、Lists 列表、斜杠菜单插入</strong>
-          <span class="small">Canvas 画布和 Lists 列表是工具；流程阶段单独呈现。</span>
+          <strong>01 频道工作区 · 类 Slack 频道、页签、文档、Lists 列表、斜杠菜单插入</strong>
+          <span class="small">文档和 Lists 列表是工具；流程阶段单独呈现。</span>
         </div>
         <div class="app-shell">
           <aside class="rail">
@@ -1346,7 +1346,7 @@
             </header>
             <nav class="tabs">
               <span class="tab active">讨论</span>
-              <span class="tab tool">Canvas 画布 <span class="chip teal">3</span></span>
+              <span class="tab tool">文档 <span class="chip teal">3</span></span>
               <span class="tab tool">Lists 列表 <span class="chip teal">4</span></span>
               <span class="tab flow">每日洞察</span>
               <span class="tab flow">机会看板</span>
@@ -1400,7 +1400,7 @@
                     <div class="avatar">产</div>
                     <div class="message-body">
                       <div class="message-meta"><span class="author">产品经理</span><span class="time">09:51</span></div>
-                      <p class="message-text">我先用 Canvas 整理当前问题定义，列表里跟一下客户样本和证据缺口。这个不要直接变成立项，先走机会判断。</p>
+                      <p class="message-text">我先用文档整理当前问题定义，列表里跟一下客户样本和证据缺口。这个不要直接变成立项，先走机会判断。</p>
                     </div>
                   </div>
                 </div>
@@ -1425,7 +1425,7 @@
                 <div class="composer">
                   <div class="composer-input">/ 继续输入或插入块</div>
                   <div class="composer-toolbar">
-                    <span class="small">斜杠菜单 · Canvas / 列表 / 机会工具</span>
+                    <span class="small">斜杠菜单 · 文档 / 列表 / 机会工具</span>
                     <button class="button primary">发送</button>
                   </div>
                 </div>
@@ -1439,7 +1439,7 @@
                     <div class="metric"><strong>5</strong><span class="small">每日洞察</span></div>
                     <div class="metric"><strong>2</strong><span class="small">项目交接</span></div>
                     <div class="metric"><strong>1</strong><span class="small">项目复盘</span></div>
-                    <div class="metric"><strong>7</strong><span class="small">Canvas/Lists</span></div>
+                    <div class="metric"><strong>7</strong><span class="small">文档/Lists</span></div>
                   </div>
                 </div>
                 <div class="panel">
@@ -1460,10 +1460,10 @@
         </div>
       </section>
 
-      <section class="screen" id="screen-canvas">
+      <section class="screen" id="screen-docs">
         <div class="screen-label">
-          <strong>01A Canvas 画布 · 类 Slack Canvas 文档列表，选择后展开或编辑</strong>
-          <span class="small">进入 Canvas 先看到频道内文档列表；点击某个 Canvas 后再打开预览、展开或编辑。</span>
+          <strong>01A 文档 · 类 Slack 文档入口，选择后进入内容页</strong>
+          <span class="small">进入文档先看到频道内目录；点击某个文档后直接打开内容页。</span>
         </div>
         <div class="app-shell">
           <aside class="rail">
@@ -1480,7 +1480,7 @@
                 <span>SignalHub</span>
                 <span class="chip teal">运行中</span>
               </div>
-              <div class="search">搜索频道、Canvas、成员</div>
+              <div class="search">搜索频道、文档、成员</div>
             </div>
             <div class="nav-section">
               <div class="nav-section-title"><span>领域频道</span><span>+</span></div>
@@ -1510,20 +1510,20 @@
             <header class="topbar">
               <div class="title-stack">
                 <div class="title-row">
-                  <h2>B2C业务 / Canvas 画布</h2>
+                  <h2>B2C业务 / 文档</h2>
                   <span class="chip teal">频道文档</span>
-                  <span class="chip">3 个 Canvas</span>
+                  <span class="chip">3 个文档</span>
                 </div>
-                <p class="small">像 Slack Canvas 一样先展示频道内文档列表；选择文档后再展开预览或进入编辑。</p>
+                <p class="small">像 Slack 的文档入口一样先展示频道内目录；选择文档后直接进入阅读或编辑。</p>
               </div>
               <div class="actions">
                 <button class="button">导入来源</button>
-                <button class="button primary">新建 Canvas</button>
+                <button class="button primary">新建文档</button>
               </div>
             </header>
             <nav class="tabs">
               <span class="tab">讨论</span>
-              <span class="tab tool active">Canvas 画布 <span class="chip teal">3</span></span>
+              <span class="tab tool active">文档 <span class="chip teal">3</span></span>
               <span class="tab tool">Lists 列表 <span class="chip teal">4</span></span>
               <span class="tab flow">每日洞察</span>
               <span class="tab flow">机会看板</span>
@@ -1567,7 +1567,7 @@
                   <div class="actions">
                     <span class="chip teal">已保存</span>
                     <button class="button">打开目录</button>
-                    <button class="button">编辑画布</button>
+                    <button class="button">编辑文档</button>
                     <button class="button primary">最大化</button>
                   </div>
                 </div>
@@ -1619,9 +1619,9 @@
         </div>
       </section>
 
-      <section class="screen" id="screen-canvas-max">
+      <section class="screen" id="screen-docs-max">
         <div class="screen-label">
-          <strong>01B Canvas 最大化 · 隐藏全局导航，文档铺满浏览器工作区</strong>
+          <strong>01B 文档最大化 · 隐藏全局导航，文档铺满浏览器工作区</strong>
           <span class="small">用于沉浸阅读或编辑；目录作为按钮或抽屉打开，不占常驻宽度。</span>
         </div>
         <div class="canvas-max-shell">
@@ -1633,11 +1633,11 @@
                 <span class="chip amber">草案</span>
                 <span class="chip teal">已保存</span>
               </div>
-              <p class="small">Canvas / 讨论群文档 / 预算审批叙事</p>
+              <p class="small">文档 / 讨论群文档 / 预算审批叙事</p>
             </div>
             <div class="actions">
               <button class="button">目录</button>
-              <button class="button">编辑画布</button>
+              <button class="button">编辑文档</button>
               <button class="button">保存版本</button>
               <button class="button primary">退出最大化</button>
             </div>
@@ -1746,7 +1746,7 @@
             </header>
             <nav class="tabs">
               <span class="tab">讨论</span>
-              <span class="tab tool">Canvas 画布</span>
+              <span class="tab tool">文档</span>
               <span class="tab tool">Lists 列表</span>
               <span class="tab flow">每日洞察</span>
               <span class="tab active">机会看板</span>
@@ -1860,7 +1860,7 @@
       <section class="screen" id="screen-opportunity">
         <div class="screen-label">
           <strong>03 机会工作区 · OntoCore 机会投影，SignalHub 只保留草案</strong>
-          <span class="small">Canvas、论证板、商业论证、决策准备，在正式提交前协作起草。</span>
+          <span class="small">文档、论证板、商业论证、决策准备，在正式提交前协作起草。</span>
         </div>
         <div class="app-shell">
           <aside class="rail">
@@ -1921,7 +1921,7 @@
             </header>
             <nav class="tabs">
               <span class="tab">概览</span>
-              <span class="tab active">Canvas 草案</span>
+              <span class="tab active">文档草案</span>
               <span class="tab">论证板</span>
               <span class="tab">商业论证草案</span>
               <span class="tab">决策草案</span>
@@ -1931,7 +1931,7 @@
               <div class="panel">
                 <div class="panel-head">
                   <div>
-                    <h3>机会 Canvas 草案</h3>
+                    <h3>机会文档草案</h3>
                     <p class="small">结构化机会框架，提交到 OntoCore 前保持为草案。</p>
                   </div>
                   <span class="chip amber">8/14 个部分已就绪</span>
@@ -1984,7 +1984,7 @@
                 <div class="panel">
                   <div class="panel-head"><h3>决策准备流程</h3><span class="chip blue">边界</span></div>
                   <div class="flow-strip" style="grid-template-columns: 1fr; padding: 10px;">
-                    <div class="flow-node active"><strong>SignalHub 草案</strong><p class="small">Canvas + 主张 + 商业论证草案</p></div>
+                    <div class="flow-node active"><strong>SignalHub 草案</strong><p class="small">文档 + 主张 + 商业论证草案</p></div>
                     <div class="flow-node"><strong>OntoCore 决策</strong><p class="small">策略、审批人、语义事实</p></div>
                     <div class="flow-node"><strong>DeliveryHub 交接</strong><p class="small">项目执行与反馈</p></div>
                   </div>
@@ -2303,8 +2303,8 @@
       </section>
     </main>
     <script>
-      const canvasLibrary = document.querySelector("#screen-canvas .canvas-library");
-      const canvasRows = document.querySelectorAll("#screen-canvas [data-canvas-row]");
+      const canvasLibrary = document.querySelector("#screen-docs .canvas-library");
+      const canvasRows = document.querySelectorAll("#screen-docs [data-canvas-row]");
       const radarContent = document.querySelector("#screen-signal .radar-content");
       const opportunityRows = document.querySelectorAll("#screen-signal [data-opportunity-row]");
 
@@ -2358,19 +2358,29 @@
       const params = new URLSearchParams(window.location.search);
       const shot = params.get("screen");
       if (shot) {
+        const shotAliases = {
+          canvas: "docs",
+          "canvas-max": "docs-max",
+        };
+        const canonicalShot = shotAliases[shot] ?? shot;
+        if (canonicalShot !== shot) {
+          params.set("screen", canonicalShot);
+          const nextSearch = params.toString();
+          window.history.replaceState(null, "", `${window.location.pathname}?${nextSearch}${window.location.hash}`);
+        }
         document.documentElement.style.background = "#eef3ef";
         document.body.classList.add("shot-mode");
-        document.body.dataset.shot = shot;
+        document.body.dataset.shot = canonicalShot;
         const targetByShot = {
           channel: "screen-channel",
-          canvas: "screen-canvas",
-          "canvas-max": "screen-canvas-max",
+          docs: "screen-docs",
+          "docs-max": "screen-docs-max",
           signal: "screen-signal",
           opportunity: "screen-opportunity",
           governance: "screen-governance",
           delivery: "screen-delivery",
         };
-        const targetId = targetByShot[shot];
+        const targetId = targetByShot[canonicalShot];
         if (targetId) {
           document.querySelectorAll(".screen").forEach((screen) => {
             if (screen.id !== targetId) screen.style.display = "none";
