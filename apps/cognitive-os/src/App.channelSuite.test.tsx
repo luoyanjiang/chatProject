@@ -358,9 +358,8 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.type(insertInput, '123{enter}');
 
-    const textBlock = (await within(canvasRegion).findByRole('textbox', {
-      name: '编辑块：文本',
-    })) as HTMLTextAreaElement;
+    const textBlock = (await within(canvasRegion).findByDisplayValue('123')) as HTMLTextAreaElement;
+    expect(textBlock.closest('.slack-canvas-block-content')?.querySelector('.slack-canvas-block-title-field')).toBeNull();
     expect(textBlock.value).toBe('123');
     expect(insertInput.value).toBe('');
   });
@@ -1077,7 +1076,7 @@ describe('App channel collaboration suite', () => {
           ([input, init]) =>
             String(input).includes('/resources/channel_canvas_blocks/canvas-block-canvas-channel-sales-') &&
             init?.method === 'PUT' &&
-            JSON.parse(String(init.body)).title === '无标题块',
+            JSON.parse(String(init.body)).title === '',
         ),
       ).toBe(true);
     });

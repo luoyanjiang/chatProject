@@ -7593,7 +7593,7 @@ const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], s
   decision: '无标题决策',
   evidence: '无标题证据',
   experiment: '无标题实验',
-  note: '无标题块',
+  note: '',
   package_ref: '无标题立项引用',
 };
 
@@ -7621,6 +7621,9 @@ const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
 ];
 
 const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
+
+const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
+  block.kind !== 'note' || block.title.trim().length > 0;
 
 const formatChannelDocumentTitle = (title: string | undefined, fallback = '未命名文档') => {
   const normalizedTitle = title?.trim();
@@ -7830,7 +7833,7 @@ function ChannelCanvasSurface({
     if (createdBlockId) {
       onUpdateBlock(createdBlockId, {
         body: directText,
-        title: '文本',
+        title: '',
       });
       setSelectedBlockId(createdBlockId);
     }
@@ -8010,15 +8013,17 @@ function ChannelCanvasSurface({
                         </button>
                       </div>
                       <div className="slack-canvas-block-content">
-                        <label className="slack-canvas-block-title-field">
-                          <span>块标题</span>
-                          <input
-                            aria-label={`块标题：${blockTitle}`}
-                            onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
-                            onFocus={() => setSelectedBlockId(block.id)}
-                            value={block.title}
-                          />
-                        </label>
+                        {shouldShowChannelCanvasBlockTitleField(block) ? (
+                          <label className="slack-canvas-block-title-field">
+                            <span>块标题</span>
+                            <input
+                              aria-label={`块标题：${blockTitle}`}
+                              onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                              onFocus={() => setSelectedBlockId(block.id)}
+                              value={block.title}
+                            />
+                          </label>
+                        ) : null}
                         <textarea
                           aria-label={`编辑块：${blockTitle}`}
                           className="slack-canvas-block-body"
@@ -8170,14 +8175,16 @@ function ChannelCanvasSurface({
                 return (
                   <section className="slack-canvas-maximized-block" key={block.id}>
                     <div className="slack-canvas-block-content">
-                      <label className="slack-canvas-block-title-field">
-                        <span>块标题</span>
-                        <input
-                          aria-label={`块标题：${blockTitle}`}
-                          onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
-                          value={block.title}
-                        />
-                      </label>
+                      {shouldShowChannelCanvasBlockTitleField(block) ? (
+                        <label className="slack-canvas-block-title-field">
+                          <span>块标题</span>
+                          <input
+                            aria-label={`块标题：${blockTitle}`}
+                            onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                            value={block.title}
+                          />
+                        </label>
+                      ) : null}
                       <textarea
                         aria-label={`编辑块：${blockTitle}`}
                         className="slack-canvas-block-body"
