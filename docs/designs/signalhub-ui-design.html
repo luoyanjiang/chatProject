@@ -1070,7 +1070,7 @@
 
       .canvas-document {
         height: calc(100% - 86px);
-        overflow: hidden;
+        overflow: auto;
         padding: 22px 26px 30px;
         background: #fff;
       }
@@ -1112,8 +1112,265 @@
       }
 
       .canvas-max-doc {
-        overflow: hidden;
+        overflow: auto;
         padding: 34px 72px;
+      }
+
+      .notion-page {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      .notion-page.wide {
+        max-width: 940px;
+      }
+
+      .notion-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid #d9e6df;
+        border-radius: 7px;
+        background: #f4faf7;
+        color: #0e6256;
+        font-size: 18px;
+        font-weight: 900;
+      }
+
+      .notion-title {
+        width: 100%;
+        margin: 12px 0 8px;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font-size: 30px;
+        font-weight: 900;
+        line-height: 1.18;
+      }
+
+      .notion-title.compact {
+        font-size: 34px;
+      }
+
+      .notion-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 18px;
+      }
+
+      .notion-block {
+        position: relative;
+        display: grid;
+        grid-template-columns: 54px minmax(0, 1fr);
+        gap: 4px;
+        min-height: 34px;
+        margin: 3px 0;
+      }
+
+      .notion-block-controls {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        padding-top: 3px;
+        opacity: 0;
+      }
+
+      .notion-block.active .notion-block-controls,
+      .notion-block.selected .notion-block-controls,
+      .notion-block:hover .notion-block-controls {
+        opacity: 1;
+      }
+
+      .notion-block-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        color: #73827a;
+        font-size: 14px;
+        font-weight: 800;
+      }
+
+      .notion-block-button:hover {
+        border-color: #d9e6df;
+        background: #f4faf7;
+        color: #0e6256;
+      }
+
+      .notion-block-content {
+        min-width: 0;
+        padding: 4px 8px;
+        border-radius: 6px;
+      }
+
+      .notion-block.active .notion-block-content,
+      .notion-block.selected .notion-block-content {
+        box-shadow: inset 0 0 0 1px #d7e4de;
+        background: #f8fbfa;
+      }
+
+      .notion-block-content h2,
+      .notion-block-content h3 {
+        margin: 5px 0 7px;
+      }
+
+      .notion-paragraph {
+        max-width: 780px;
+        color: #1c2d25;
+        font-size: 14px;
+        line-height: 1.72;
+      }
+
+      .notion-callout {
+        display: grid;
+        grid-template-columns: 26px 1fr;
+        gap: 10px;
+        max-width: 780px;
+        padding: 11px 12px;
+        border: 1px solid #d9e6df;
+        border-radius: 7px;
+        background: #f8fbfa;
+      }
+
+      .notion-source-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 10px;
+        max-width: 850px;
+      }
+
+      .notion-source-card {
+        min-height: 78px;
+        padding: 12px;
+        border: 1px solid #d9e0dc;
+        border-radius: 7px;
+        background: #fff;
+      }
+
+      .notion-todo {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 30px;
+        color: #1c2d25;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .notion-checkbox {
+        width: 16px;
+        height: 16px;
+        border: 1px solid #b9c9c1;
+        border-radius: 4px;
+        background: #fff;
+      }
+
+      .notion-inline-toolbar {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin: 8px 0 2px;
+        padding: 4px;
+        border: 1px solid #d9e0dc;
+        border-radius: 7px;
+        background: #fff;
+        box-shadow: 0 10px 24px rgba(22, 45, 35, 0.12);
+      }
+
+      .notion-inline-toolbar button {
+        min-width: 28px;
+        height: 26px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: #32443b;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .notion-inline-toolbar button:hover {
+        background: #eef6f3;
+      }
+
+      .notion-slash-row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 54px minmax(0, 1fr);
+        gap: 4px;
+        margin-top: 8px;
+      }
+
+      .notion-slash-input {
+        height: 34px;
+        padding: 7px 8px;
+        border: 1px solid #9ccfc3;
+        border-radius: 6px;
+        background: #fff;
+        color: #0e6256;
+        font-size: 14px;
+        font-weight: 800;
+        box-shadow: 0 0 0 3px rgba(31, 137, 122, 0.12);
+      }
+
+      .notion-slash-menu {
+        width: 330px;
+        margin-top: 8px;
+        border: 1px solid #d9e0dc;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 16px 36px rgba(22, 45, 35, 0.15);
+        overflow: hidden;
+      }
+
+      .notion-slash-row.drop-up .notion-slash-menu {
+        position: absolute;
+        bottom: 42px;
+        left: 58px;
+        z-index: 4;
+        margin-top: 0;
+      }
+
+      .notion-slash-menu button {
+        display: grid;
+        grid-template-columns: 34px 1fr;
+        gap: 8px;
+        width: 100%;
+        min-height: 46px;
+        padding: 8px 10px;
+        border: 0;
+        border-bottom: 1px solid #edf1ee;
+        background: #fff;
+        color: #1c2d25;
+        text-align: left;
+      }
+
+      .notion-slash-menu button:last-child {
+        border-bottom: 0;
+      }
+
+      .notion-slash-menu button:hover,
+      .notion-slash-menu button.active {
+        background: #f4faf7;
+      }
+
+      .notion-menu-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid #d9e6df;
+        border-radius: 6px;
+        background: #f8fbfa;
+        color: #0e6256;
+        font-weight: 900;
       }
 
       .doc-block {
@@ -1237,6 +1494,19 @@
         margin: 0;
         transform: scale(0.74);
         transform-origin: top left;
+      }
+
+      body.shot-mode[data-shot="docs-max"] .screen {
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        transform: none;
+      }
+
+      body.shot-mode[data-shot="docs-max"] .canvas-max-shell {
+        height: calc(100vh - 42px);
       }
 
       body[data-shot="channel"] #screen-signal,
@@ -1462,8 +1732,8 @@
 
       <section class="screen" id="screen-docs">
         <div class="screen-label">
-          <strong>01A 文档 · 类 Slack 文档入口，选择后进入内容页</strong>
-          <span class="small">进入文档先看到频道内目录；点击某个文档后直接打开内容页。</span>
+          <strong>01A 文档 · Slack 式入口，Notion 式块编辑</strong>
+          <span class="small">进入文档先看到频道内目录；打开文档后用块级标题、正文、引用、待办和 / 菜单编辑。</span>
         </div>
         <div class="app-shell">
           <aside class="rail">
@@ -1578,38 +1848,96 @@
                   <span class="canvas-open-tab">+ 打开更多</span>
                 </div>
                 <article class="canvas-document">
-                  <h2>预算委员会叙事梳理</h2>
-                  <p class="small">最后保存 09:58 · 8 个内容块 · 3 条来源引用 · 当前频道可见</p>
-                  <div class="canvas-page-section">
-                    <span class="chip teal">问题定义</span>
-                    <h3 style="margin-top: 10px;">客户内部倡导者无法讲清 ROI 价值</h3>
-                    <p class="message-text" style="margin-top: 8px;">最近三个中型客户不是卡在价格，而是内部倡导者无法把价值讲给预算委员会。需要把预算审批链路、关键角色和可复述材料拆开验证。</p>
-                  </div>
-                  <div class="canvas-page-section">
-                    <span class="chip blue">来源引用</span>
-                    <div class="claim-map" style="padding: 12px 0 0;">
-                      <div class="claim">
-                        <strong>msg-sales-108</strong>
-                        <p class="small" style="margin-top: 6px;">销售负责人提出“预算委员会叙事缺口”。</p>
+                  <div class="notion-page">
+                    <span class="notion-icon">文</span>
+                    <h1 class="notion-title">预算委员会叙事梳理</h1>
+                    <div class="notion-meta">
+                      <span class="chip teal">自动保存</span>
+                      <span class="chip">8 个内容块</span>
+                      <span class="chip">3 条来源引用</span>
+                      <span class="chip">当前频道可见</span>
+                    </div>
+                    <div class="notion-block active">
+                      <div class="notion-block-controls">
+                        <button class="notion-block-button">+</button>
+                        <button class="notion-block-button">⋮⋮</button>
                       </div>
-                      <div class="claim">
-                        <strong>讨论群</strong>
-                        <p class="small" style="margin-top: 6px;">预算审批叙事中确认客户内部转述困难。</p>
-                      </div>
-                      <div class="claim">
-                        <strong>外部扫描</strong>
-                        <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
+                      <div class="notion-block-content">
+                        <span class="chip teal">问题定义</span>
+                        <h2>客户内部倡导者无法讲清 ROI 价值</h2>
+                        <p class="notion-paragraph">最近三个中型客户不是卡在价格，而是内部倡导者无法把价值讲给预算委员会。需要把预算审批链路、关键角色和可复述材料拆开验证。</p>
                       </div>
                     </div>
-                  </div>
-                  <div class="canvas-page-section">
-                    <span class="chip amber">待补内容</span>
-                    <h3 style="margin-top: 10px;">下一步验证</h3>
-                    <p class="message-text" style="margin-top: 8px;">补齐预算委员会角色、客户样本访谈和成功指标后，再生成 Lists 条目或进入机会验证。</p>
-                    <div class="message-tools">
-                      <button class="mini-action">生成 List 条目</button>
-                      <button class="mini-action">提交机会看板</button>
-                      <button class="mini-action">保存版本</button>
+                    <div class="notion-block">
+                      <div class="notion-block-controls">
+                        <button class="notion-block-button">+</button>
+                        <button class="notion-block-button">⋮⋮</button>
+                      </div>
+                      <div class="notion-block-content">
+                        <div class="notion-callout">
+                          <strong>引</strong>
+                          <div>
+                            <strong>核心判断</strong>
+                            <p class="small" style="margin-top: 4px;">阻塞点更像客户内部叙事缺口，不是销售报价或产品能力本身。</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="notion-block">
+                      <div class="notion-block-controls">
+                        <button class="notion-block-button">+</button>
+                        <button class="notion-block-button">⋮⋮</button>
+                      </div>
+                      <div class="notion-block-content">
+                        <span class="chip blue">来源引用</span>
+                        <div class="notion-source-row" style="margin-top: 10px;">
+                          <div class="notion-source-card">
+                            <strong>销售消息</strong>
+                            <p class="small" style="margin-top: 6px;">msg-sales-108 提到预算委员会转述困难。</p>
+                          </div>
+                          <div class="notion-source-card">
+                            <strong>讨论群结论</strong>
+                            <p class="small" style="margin-top: 6px;">预算审批叙事讨论群确认需要拆角色链路。</p>
+                          </div>
+                          <div class="notion-source-card">
+                            <strong>外部扫描</strong>
+                            <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="notion-slash-row drop-up">
+                      <div class="notion-block-controls" style="opacity: 1;">
+                        <button class="notion-block-button">+</button>
+                        <button class="notion-block-button">⋮⋮</button>
+                      </div>
+                      <div>
+                        <div class="notion-slash-input">/</div>
+                        <div class="notion-slash-menu">
+                          <button class="active"><span class="notion-menu-icon">T</span><span><strong>文本</strong><br><small>普通段落</small></span></button>
+                          <button><span class="notion-menu-icon">H1</span><span><strong>标题 1</strong><br><small>一级标题</small></span></button>
+                          <button><span class="notion-menu-icon">☐</span><span><strong>待办事项</strong><br><small>可勾选任务</small></span></button>
+                          <button><span class="notion-menu-icon">表</span><span><strong>表格</strong><br><small>轻量二维内容</small></span></button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="notion-block selected">
+                      <div class="notion-block-controls">
+                        <button class="notion-block-button">+</button>
+                        <button class="notion-block-button">⋮⋮</button>
+                      </div>
+                      <div class="notion-block-content">
+                        <div class="notion-inline-toolbar">
+                          <button>B</button>
+                          <button>I</button>
+                          <button>链</button>
+                          <button>评</button>
+                          <button>AI</button>
+                        </div>
+                        <h3>下一步验证</h3>
+                        <div class="notion-todo"><span class="notion-checkbox"></span><span>补齐预算委员会角色和关键转述材料。</span></div>
+                        <div class="notion-todo"><span class="notion-checkbox"></span><span>从客户样本访谈框架生成 Lists 条目继续跟进。</span></div>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -1621,8 +1949,8 @@
 
       <section class="screen" id="screen-docs-max">
         <div class="screen-label">
-          <strong>01B 文档最大化 · 隐藏全局导航，文档铺满浏览器工作区</strong>
-          <span class="small">用于沉浸阅读或编辑；目录作为按钮或抽屉打开，不占常驻宽度。</span>
+          <strong>01B 文档最大化 · Notion 式沉浸编辑</strong>
+          <span class="small">隐藏全局导航后，文档以块编辑器铺满工作区；目录作为按钮或抽屉打开。</span>
         </div>
         <div class="canvas-max-shell">
           <header class="canvas-max-topbar">
@@ -1644,38 +1972,96 @@
           </header>
           <div class="canvas-max-body">
             <article class="canvas-max-doc">
-              <h1 style="margin: 0 0 10px; font-size: 30px;">预算委员会叙事梳理</h1>
-              <p class="small">最后保存 09:58 · 8 个内容块 · 3 条来源引用 · 当前频道可见</p>
-              <div class="canvas-page-section">
-                <span class="chip teal">问题定义</span>
-                <h2 style="margin-top: 12px;">客户内部倡导者无法讲清 ROI 价值</h2>
-                <p class="message-text" style="max-width: 920px; margin-top: 10px;">最近三个中型客户不是卡在价格，而是客户内部倡导者无法把价值讲给预算委员会。真正的阻塞点可能是客户内部叙事缺口，而不是销售报价或产品能力本身。</p>
-              </div>
-              <div class="canvas-page-section">
-                <span class="chip blue">来源引用</span>
-                <div class="claim-map" style="max-width: 940px; padding: 12px 0 0;">
-                  <div class="claim">
-                    <strong>销售消息</strong>
-                    <p class="small" style="margin-top: 6px;">msg-sales-108 提到预算委员会转述困难。</p>
+              <div class="notion-page wide">
+                <span class="notion-icon">文</span>
+                <h1 class="notion-title compact">预算委员会叙事梳理</h1>
+                <div class="notion-meta">
+                  <span class="chip teal">自动保存</span>
+                  <span class="chip">8 个内容块</span>
+                  <span class="chip">3 条来源引用</span>
+                  <span class="chip">当前频道可见</span>
+                </div>
+                <div class="notion-block active">
+                  <div class="notion-block-controls">
+                    <button class="notion-block-button">+</button>
+                    <button class="notion-block-button">⋮⋮</button>
                   </div>
-                  <div class="claim">
-                    <strong>讨论群结论</strong>
-                    <p class="small" style="margin-top: 6px;">预算审批叙事讨论群确认需要拆角色链路。</p>
-                  </div>
-                  <div class="claim">
-                    <strong>外部扫描</strong>
-                    <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
+                  <div class="notion-block-content">
+                    <span class="chip teal">问题定义</span>
+                    <h2>客户内部倡导者无法讲清 ROI 价值</h2>
+                    <p class="notion-paragraph">最近三个中型客户不是卡在价格，而是客户内部倡导者无法把价值讲给预算委员会。真正的阻塞点可能是客户内部叙事缺口，而不是销售报价或产品能力本身。</p>
                   </div>
                 </div>
-              </div>
-              <div class="canvas-page-section">
-                <span class="chip amber">待补内容</span>
-                <h2 style="margin-top: 12px;">下一步验证</h2>
-                <p class="message-text" style="max-width: 900px; margin-top: 10px;">补齐预算委员会角色、客户样本访谈和成功指标后，生成 Lists 条目继续跟进，或提交到机会看板进入正式判断。</p>
-                <div class="message-tools">
-                  <button class="mini-action">生成 List 条目</button>
-                  <button class="mini-action">提交机会看板</button>
-                  <button class="mini-action">复制链接</button>
+                <div class="notion-block">
+                  <div class="notion-block-controls">
+                    <button class="notion-block-button">+</button>
+                    <button class="notion-block-button">⋮⋮</button>
+                  </div>
+                  <div class="notion-block-content">
+                    <div class="notion-callout">
+                      <strong>引</strong>
+                      <div>
+                        <strong>核心判断</strong>
+                        <p class="small" style="margin-top: 4px;">先验证客户内部转述链路，再决定是否进入正式机会评审。</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="notion-block">
+                  <div class="notion-block-controls">
+                    <button class="notion-block-button">+</button>
+                    <button class="notion-block-button">⋮⋮</button>
+                  </div>
+                  <div class="notion-block-content">
+                    <span class="chip blue">来源引用</span>
+                    <div class="notion-source-row" style="margin-top: 10px;">
+                      <div class="notion-source-card">
+                        <strong>销售消息</strong>
+                        <p class="small" style="margin-top: 6px;">msg-sales-108 提到预算委员会转述困难。</p>
+                      </div>
+                      <div class="notion-source-card">
+                        <strong>讨论群结论</strong>
+                        <p class="small" style="margin-top: 6px;">预算审批叙事讨论群确认需要拆角色链路。</p>
+                      </div>
+                      <div class="notion-source-card">
+                        <strong>外部扫描</strong>
+                        <p class="small" style="margin-top: 6px;">竞品正在包装 ROI 模板。</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="notion-slash-row drop-up">
+                  <div class="notion-block-controls" style="opacity: 1;">
+                    <button class="notion-block-button">+</button>
+                    <button class="notion-block-button">⋮⋮</button>
+                  </div>
+                  <div>
+                    <div class="notion-slash-input">/</div>
+                    <div class="notion-slash-menu">
+                      <button class="active"><span class="notion-menu-icon">T</span><span><strong>文本</strong><br><small>普通段落</small></span></button>
+                      <button><span class="notion-menu-icon">H1</span><span><strong>标题 1</strong><br><small>一级标题</small></span></button>
+                      <button><span class="notion-menu-icon">☐</span><span><strong>待办事项</strong><br><small>可勾选任务</small></span></button>
+                      <button><span class="notion-menu-icon">表</span><span><strong>表格</strong><br><small>轻量二维内容</small></span></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="notion-block selected">
+                  <div class="notion-block-controls">
+                    <button class="notion-block-button">+</button>
+                    <button class="notion-block-button">⋮⋮</button>
+                  </div>
+                  <div class="notion-block-content">
+                    <div class="notion-inline-toolbar">
+                      <button>B</button>
+                      <button>I</button>
+                      <button>链</button>
+                      <button>评</button>
+                      <button>AI</button>
+                    </div>
+                    <h2>下一步验证</h2>
+                    <div class="notion-todo"><span class="notion-checkbox"></span><span>补齐预算委员会角色和关键转述材料。</span></div>
+                    <div class="notion-todo"><span class="notion-checkbox"></span><span>生成 Lists 条目继续跟进客户样本访谈。</span></div>
+                  </div>
                 </div>
               </div>
             </article>
