@@ -40,7 +40,7 @@ export const channels: Channel[] = [
   {
     id: 'channel-tech',
     name: '技术',
-    type: '领域型',
+    type: '部门型',
     status: 'Active',
     aiMode: '协作',
     members: 14,
@@ -49,7 +49,7 @@ export const channels: Channel[] = [
   {
     id: 'channel-llm',
     name: '大模型',
-    type: '领域型',
+    type: '部门型',
     status: 'Active',
     aiMode: '协作',
     members: 12,
@@ -58,7 +58,7 @@ export const channels: Channel[] = [
   {
     id: 'channel-customer-insight',
     name: '产品',
-    type: '领域型',
+    type: '部门型',
     status: 'Active',
     aiMode: '观察',
     members: 16,
@@ -85,7 +85,7 @@ export const channels: Channel[] = [
   {
     id: 'channel-review',
     name: '用户体验专项',
-    type: '项目型',
+    type: '部门型',
     status: 'Review',
     aiMode: '主持',
     members: 6,

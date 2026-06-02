@@ -50,25 +50,25 @@ describe('channel creation', () => {
     });
   });
 
-  it('creates a project channel with default summary when no summary is provided', () => {
+  it('creates a department channel with default summary when no summary is provided', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:30:00.000Z');
 
     const result = createChannelFromManagement({
       actorId: 'member-sales-owner',
       actorName: '销售负责人',
       existingChannels: snapshot.channels,
-      group: 'project',
-      name: '定价专项',
+      group: 'department',
+      name: '增长策略',
       now: '2026-05-22T10:30:00.000Z',
     });
 
     expect(result.channel).toMatchObject({
-      id: 'channel-project-10',
-      name: '定价专项',
-      type: '项目型',
-      summary: '围绕定价专项的目标、协作、交付、上线效果和复盘学习进行沉淀。',
+      id: 'channel-department-10',
+      name: '增长策略',
+      type: '部门型',
+      summary: '围绕增长策略的职责协作、跨领域支持、问题响应和部门治理进行沉淀。',
     });
-    expect(result.message.content).toContain('创建了项目频道“定价专项”');
+    expect(result.message.content).toContain('创建了部门频道“增长策略”');
   });
 
   it('rejects blank channel names before creating trace records', () => {

@@ -99,10 +99,13 @@ import {
 } from './domain/externalScannerOperations';
 import {
   buildChannelNavigationGroups,
+  buildChannelNavigationTree,
   channelNavigationGroups as channelNavigationGroupDefinitions,
   defaultChannelTreeExpansion,
+  getChannelNavigationLabel,
   resolveChannelNavigationGroup,
   toggleChannelTreeGroup,
+  type ChannelNavigationNode,
   type CollapsibleChannelNavigationGroupKey,
   type ChannelNavigationGroupKey,
   type ChannelTreeExpansionState,
@@ -577,9 +580,9 @@ const settingsNavItem = primaryNavItems.find((item) => item.key === 'settings');
 const topPrimaryNavItems = primaryNavItems.filter((item) => item.key !== 'settings');
 
 const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeof MessageSquareText> = {
+  department: Users,
   domain: Network,
   management: Cog,
-  project: GitBranch,
 };
 
 const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
@@ -836,7 +839,7 @@ function App() {
   const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
   const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
   const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
-  const [selectedOpportunityId, setSelectedOpportunityId] = useState(initialSnapshot.opportunities[0]?.id ?? '');
+  const [selectedOpportunityId, setSelectedOpportunityId] = useState('');
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
   const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
@@ -959,9 +962,7 @@ function App() {
       setSignalRows(snapshot.signals);
       setOpportunityRows(snapshot.opportunities);
       setSelectedOpportunityId((current) =>
-        snapshot.opportunities.some((opportunity) => opportunity.id === current)
-          ? current
-          : snapshot.opportunities[0]?.id ?? '',
+        snapshot.opportunities.some((opportunity) => opportunity.id === current) ? current : '',
       );
       setIdeaRows(snapshot.ideas);
       setKnowledgeInteractionRecords(snapshot.knowledgeInteractionRecords);
@@ -1243,7 +1244,7 @@ function App() {
         : resolveChannelTabFromView(activeView, activeChannelTab);
   const activeChannelModuleLabel =
     channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
-  const channelNavigationBuckets = buildChannelNavigationGroups(channelRows);
+  const channelNavigationTree = buildChannelNavigationTree(channelRows);
   const channelArchiveCandidates = useMemo(
     () =>
       findInactiveChannelCandidates({
@@ -1305,8 +1306,7 @@ function App() {
     signals: signalRows,
     userChannelPreferences,
   });
-  const selectedOpportunityRow =
-    opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId) ?? opportunityRadarRows[0];
+  const selectedOpportunityRow = opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId);
   const activeWorkflowOpportunity =
     opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(activeWorkflowIdea.id)) ??
     opportunityRows.find(
@@ -5551,16 +5551,57 @@ function App() {
     }
   };
 
+  const renderChannelNavigationNode = (node: ChannelNavigationNode, depth = 0): ReactNode => (
+    <div className="channel-tree-node" key={node.id}>
+      <button
+        className={[
+          selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
+          depth > 0 ? 'child' : undefined,
+          `depth-${Math.min(depth, 2)}`,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onClick={() => node.channelId && handleChannelSelect(node.channelId)}
+        type="button"
+      >
+        <span>{node.label}</span>
+      </button>
+      {node.children && node.children.length > 0 && (
+        <div className="channel-tree-children nested">
+          {node.children.map((childNode) => renderChannelNavigationNode(childNode, depth + 1))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="app-shell">
+      <aside className="product-rail" aria-label="NexaOS 应用切换">
+        <div className="product-rail-brand">
+          <strong>NX</strong>
+          <span>NexaOS</span>
+        </div>
+        <button className="product-rail-item active" type="button" aria-label="SignalHub">
+          SH
+        </button>
+        <button className="product-rail-item" type="button" aria-label="OntoCore">
+          OC
+        </button>
+        <button className="product-rail-item" type="button" aria-label="DeliveryHub">
+          DH
+        </button>
+        <button className="product-rail-item" type="button" aria-label="管理后台">
+          ADM
+        </button>
+      </aside>
       <aside className="sidebar" aria-label="主导航">
         <div className="brand">
           <div className="brand-mark">
             <BrainCircuit size={22} aria-hidden="true" />
           </div>
           <div>
-            <strong>Cognitive OS</strong>
-            <span>机会孵化与复盘闭环</span>
+            <strong>SignalHub</strong>
+            <span>NexaOS · 信号到机会</span>
           </div>
         </div>
 
@@ -5589,9 +5630,9 @@ function App() {
           <section className="sidebar-section channel-tree-section">
             <div className="section-label">频道</div>
             <nav className="channel-tree" aria-label="频道树状导航">
-              {(['domain', 'project'] as const).map((groupKey) => {
+              {(['domain', 'department'] as const).map((groupKey) => {
                 const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
-                const channels = channelNavigationBuckets[groupKey];
+                const nodes = channelNavigationTree[groupKey];
 
                 if (!group) {
                   return null;
@@ -5615,16 +5656,7 @@ function App() {
                     </button>
                     {isExpanded && (
                       <div className="channel-tree-children">
-                        {channels.map((channel) => (
-                          <button
-                            className={selectedChannelId === channel.id ? 'channel-tree-leaf selected' : 'channel-tree-leaf'}
-                            key={channel.id}
-                            onClick={() => handleChannelSelect(channel.id)}
-                            type="button"
-                          >
-                            {channel.name}
-                          </button>
-                        ))}
+                        {nodes.map((node) => renderChannelNavigationNode(node))}
                       </div>
                     )}
                   </div>
@@ -6108,6 +6140,7 @@ function Header({
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
   const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
   const isChannelManagementView = activeView === 'channelManagement';
+  const selectedChannelLabel = getChannelNavigationLabel(selectedChannel);
   const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
   const thirdContextLabel = usesIdeaContext
     ? '当前对象'
@@ -6121,7 +6154,7 @@ function Header({
     : isChannelManagementView
       ? '全部频道'
     : isChannelWorkspace
-        ? selectedChannel.name
+        ? selectedChannelLabel
         : isOpportunityWorkspace
           ? '全部频道'
           : '全局配置';
@@ -6129,7 +6162,7 @@ function Header({
   const primaryContextValue = isChannelWorkspace
     ? isChannelManagementView
       ? '频道管理'
-      : selectedChannel.name
+      : selectedChannelLabel
     : isOpportunityWorkspace
       ? '机会雷达'
     : activeView === 'settings'
@@ -6145,12 +6178,12 @@ function Header({
   return (
     <header className="topbar">
       <div>
-        <h1>{isChannelWorkspace ? 'AI 原生组织频道工作台' : 'AI 原生机会孵化台'}</h1>
+        <h1>{isChannelWorkspace ? 'SignalHub 频道工作台' : 'SignalHub 机会工作台'}</h1>
         <p>
           {isChannelManagementView
-            ? '系统管理人员维护领域频道、项目频道、成员关系和频道默认治理规则。'
+            ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
             : isChannelWorkspace
-            ? '先选频道，再在频道内完成讨论、洞察、Idea、立项包、项目交接和复盘学习。'
+            ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
             : isOpportunityWorkspace
               ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
               : activeView === 'settings'
@@ -6590,9 +6623,15 @@ function ChannelsView({
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
+  const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
+  const channelDiscussionGroups = [
+    { id: 'budget-narrative', label: '预算审批叙事', count: workspace.discussions.length + 1 },
+    { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
+    { id: 'roi-materials', label: 'ROI材料', count: workspace.messages.filter((message) => /roi/i.test(message.content)).length },
+  ];
   const listIdsByMessageId = new Map<string, Set<string>>();
   for (const item of workspace.listItems) {
     const messageRefs = item.sourceRefs.filter((ref) => ref.startsWith('message:'));
@@ -6627,6 +6666,7 @@ function ChannelsView({
   const canSend = commandPreview ? commandPreview.isReady : draftMessage.trim().length > 0 || Boolean(sharedPost);
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
+  const channelDisplayName = getChannelNavigationLabel(workspace.channel);
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -6795,7 +6835,7 @@ function ChannelsView({
   };
 
   return (
-    <section className="channel-workspace-shell" aria-label={`${workspace.channel.name} 频道工作区`}>
+    <section className="channel-workspace-shell" aria-label={`${channelDisplayName} 频道工作区`}>
       {showTabbar && (
         <ChannelWorkspaceTabs
           activeTab={activeTab}
@@ -6815,7 +6855,7 @@ function ChannelsView({
               <Badge>{workspace.channel.aiMode}</Badge>
               <Badge>{workspace.channel.status}</Badge>
             </div>
-            <h2>{workspace.channel.name}</h2>
+            <h2>{channelDisplayName}</h2>
             <p>{workspace.channel.summary}</p>
           </div>
           <div className="channel-header-actions">
@@ -6995,6 +7035,25 @@ function ChannelsView({
           />
         ) : (
           <>
+            <section className="channel-discussion-groups" aria-label="本频道讨论群">
+              {channelDiscussionGroups.map((group) => (
+                <button
+                  aria-label={group.label}
+                  className={activeDiscussionGroupId === group.id ? 'discussion-group-chip active' : 'discussion-group-chip'}
+                  key={group.id}
+                  onClick={() => setActiveDiscussionGroupId(group.id)}
+                  type="button"
+                >
+                  <MessageSquareText size={14} aria-hidden="true" />
+                  <span>{group.label}</span>
+                  <strong>{group.count}</strong>
+                </button>
+              ))}
+              <button className="discussion-group-chip add" type="button">
+                <Plus size={14} aria-hidden="true" />
+                <span>新建讨论群</span>
+              </button>
+            </section>
             <div className="message-stream im-stream">
               {workspace.messages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
@@ -7706,6 +7765,7 @@ function ChannelCanvasSurface({
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
+  const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -7792,38 +7852,83 @@ function ChannelCanvasSurface({
         <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
       ) : (
         <div className="slack-canvas-page">
-          <div className="slack-canvas-topbar">
-            <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
-              {workspace.canvases.map((canvas) => {
-                const blocks = blocksByCanvasId.get(canvas.id) ?? [];
-                const documentTitle = formatChannelDocumentTitle(canvas.title);
+          <div className="slack-canvas-library-layout">
+            <nav className="slack-canvas-directory" aria-label="频道文档目录">
+              <div className="slack-canvas-directory-heading">
+                <FileText size={15} aria-hidden="true" />
+                <strong>本频道目录</strong>
+              </div>
+              <div className="slack-canvas-directory-group">
+                <span>讨论群文档</span>
+                <button
+                  className={activeCanvas?.id === workspace.canvases[0]?.id ? 'active' : undefined}
+                  onClick={() => setActiveCanvasId(workspace.canvases[0]?.id)}
+                  type="button"
+                >
+                  预算审批叙事
+                </button>
+              </div>
+              <div className="slack-canvas-directory-group">
+                <span>频道文档</span>
+                {workspace.canvases.map((canvas) => {
+                  const documentTitle = formatChannelDocumentTitle(canvas.title);
 
-                return (
+                  return (
+                    <button
+                      className={canvas.id === activeCanvas?.id ? 'active' : undefined}
+                      key={canvas.id}
+                      onClick={() => setActiveCanvasId(canvas.id)}
+                      type="button"
+                    >
+                      {documentTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+            <div className="slack-canvas-editor-panel">
+              <div className="slack-canvas-topbar">
+                <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
+                  {workspace.canvases.map((canvas) => {
+                    const blocks = blocksByCanvasId.get(canvas.id) ?? [];
+                    const documentTitle = formatChannelDocumentTitle(canvas.title);
+
+                    return (
+                      <button
+                        aria-label={documentTitle}
+                        aria-selected={canvas.id === activeCanvas?.id}
+                        className={canvas.id === activeCanvas?.id ? 'active' : undefined}
+                        key={canvas.id}
+                        onClick={() => setActiveCanvasId(canvas.id)}
+                        role="tab"
+                        type="button"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{documentTitle}</span>
+                        <strong>{blocks.length}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="slack-canvas-toolbar">
+                  <button className="ghost-action compact-action" type="button">
+                    打开目录
+                  </button>
                   <button
-                    aria-label={documentTitle}
-                    aria-selected={canvas.id === activeCanvas?.id}
-                    className={canvas.id === activeCanvas?.id ? 'active' : undefined}
-                    key={canvas.id}
-                    onClick={() => setActiveCanvasId(canvas.id)}
-                    role="tab"
+                    className="secondary-action compact-action"
+                    onClick={() => setIsDocumentMaximized(true)}
                     type="button"
                   >
-                    <FileText size={14} aria-hidden="true" />
-                    <span>{documentTitle}</span>
-                    <strong>{blocks.length}</strong>
+                    最大化文档
                   </button>
-                );
-              })}
-            </div>
-            <div className="slack-canvas-toolbar">
-              <button className="slack-list-icon-button" type="button" aria-label="文档更多操作">
-                <MoreVertical size={15} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+                  <button className="slack-list-icon-button" type="button" aria-label="文档更多操作">
+                    <MoreVertical size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
 
-          {activeCanvas && (
-            <article className="slack-canvas-document" aria-label={`${activeCanvasTitle} 文档`}>
+              {activeCanvas && (
+                <article className="slack-canvas-document" aria-label={`${activeCanvasTitle} 文档`}>
               <header className="slack-canvas-document-header">
                 <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
                 <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
@@ -7991,8 +8096,71 @@ function ChannelCanvasSurface({
                   </div>
                 )}
               </div>
-            </article>
-          )}
+                </article>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {isDocumentMaximized && activeCanvas && (
+        <div className="slack-canvas-maximized-layer" role="region" aria-label="文档最大化">
+          <div className="slack-canvas-maximized-topbar">
+            <button
+              className="ghost-action compact-action"
+              onClick={() => setIsDocumentMaximized(false)}
+              type="button"
+            >
+              退出最大化
+            </button>
+            <div>
+              <strong>{activeCanvasTitle}</strong>
+              <span>频道文档 · 自动保存</span>
+            </div>
+          </div>
+          <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`}>
+            <header className="slack-canvas-document-header">
+              <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
+              <h3 aria-label={activeCanvasTitle}>
+                <input
+                  aria-label="文档标题"
+                  className="slack-canvas-title-input"
+                  onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
+                  value={normalizeChannelDocumentTitle(activeCanvas.title)}
+                />
+              </h3>
+              <div className="slack-canvas-meta">
+                <Badge tone="positive">自动保存</Badge>
+                <span>{activeCanvasBlocks.length} 个内容块</span>
+              </div>
+            </header>
+            <div className="slack-canvas-block-list">
+              {activeCanvasBlocks.map((block) => {
+                const blockTitle = block.title.trim() || '无标题块';
+
+                return (
+                  <section className="slack-canvas-block-shell maximized" key={block.id}>
+                    <div className="slack-canvas-block-content">
+                      <label className="slack-canvas-block-title-field">
+                        <span>块标题</span>
+                        <input
+                          aria-label={`块标题：${blockTitle}`}
+                          onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                          value={block.title}
+                        />
+                      </label>
+                      <textarea
+                        aria-label={`编辑块：${blockTitle}`}
+                        className="slack-canvas-block-body"
+                        onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
+                        rows={5}
+                        value={block.body}
+                      />
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </article>
         </div>
       )}
       {deleteBlockCandidate && (
@@ -10145,7 +10313,7 @@ function OpportunityRadarView({
 
     return !['dismissed', 'archived'].includes(row.status);
   });
-  const activeRow = selectedRow && visibleRows.some((row) => row.id === selectedRow.id) ? selectedRow : visibleRows[0];
+  const activeRow = selectedRow && visibleRows.some((row) => row.id === selectedRow.id) ? selectedRow : undefined;
 
   return (
     <section className="panel full-panel">
@@ -10179,17 +10347,17 @@ function OpportunityRadarView({
         ))}
       </div>
       {signalInboxRows.length > 0 && (
-        <section className="signal-inbox-panel" aria-label="待聚合 Signal">
+        <section className="signal-inbox-panel" aria-label="待判断机会来源">
           <div className="section-heading compact-heading">
             <div>
-              <strong>待聚合 Signal</strong>
-              <span>{signalInboxRows.length} 条新信号等待频道管理员判断是否形成 Opportunity</span>
+              <strong>待判断机会来源</strong>
+              <span>{signalInboxRows.length} 条新信息等待频道管理员判断是否形成机会</span>
             </div>
           </div>
           <div className="signal-inbox-grid">
             {signalInboxRows.slice(0, 4).map((signal) => (
               <article
-                aria-label={`待聚合 Signal：${signal.title}`}
+                aria-label={`待判断机会来源：${signal.title}`}
                 className="signal-inbox-card"
                 key={signal.id}
               >
@@ -10211,19 +10379,19 @@ function OpportunityRadarView({
                   onClick={() => onCreateOpportunityFromSignal(signal.id)}
                   type="button"
                 >
-                  生成 Opportunity
+                  生成机会
                 </button>
               </article>
             ))}
           </div>
         </section>
       )}
-      <div className="opportunity-radar-layout">
-        <div className="opportunity-radar-list" aria-label="机会列表">
+      <div className={activeRow ? 'opportunity-radar-layout has-selection' : 'opportunity-radar-layout'}>
+        <section className="opportunity-radar-list" role="region" aria-label="待判断机会">
           {visibleRows.length === 0 ? (
             <div className="empty-state compact">
               <strong>当前范围没有机会</strong>
-              <span>可以切换到全部频道，或等待每日摘要和外部扫描产生新 Signal。</span>
+              <span>可以切换到全部频道，或等待每日摘要和外部扫描产生新的机会来源。</span>
             </div>
           ) : (
             visibleRows.map((row) => (
@@ -10244,9 +10412,9 @@ function OpportunityRadarView({
               </button>
             ))
           )}
-        </div>
-        <aside className="opportunity-detail" aria-label="机会详情">
-          {activeRow ? (
+        </section>
+        {activeRow && (
+          <aside className="opportunity-detail" aria-label="机会详情">
             <>
               <div className="opportunity-detail-heading">
                 <div>
@@ -10285,6 +10453,22 @@ function OpportunityRadarView({
                   ['关联 Idea', activeRow.relatedIdeaIds.length > 0 ? activeRow.relatedIdeaIds.join('、') : '未生成'],
                 ]}
               />
+              <section className="opportunity-related-lists" aria-label="相关 Lists 条目">
+                <div className="section-heading compact-heading">
+                  <div>
+                    <strong>相关 Lists 条目</strong>
+                    <span>从讨论、文档或机会来源写入频道 Lists 的可追踪记录</span>
+                  </div>
+                </div>
+                <div className="opportunity-related-list-row">
+                  <span>验证任务</span>
+                  <strong>{activeRow.ownerRole ?? '待指定'} 负责补齐证据</strong>
+                </div>
+                <div className="opportunity-related-list-row">
+                  <span>决策记录</span>
+                  <strong>{activeRow.signalCount} 条来源待汇总为评估项</strong>
+                </div>
+              </section>
               {activeRow.signalSummaries.length > 0 && (
                 <div className="opportunity-signal-source-list" role="group" aria-label="机会信号来源">
                   <div className="section-heading compact-heading">
@@ -10302,7 +10486,7 @@ function OpportunityRadarView({
                           </Badge>
                           <Badge>{Math.round(signal.confidence * 100)}%</Badge>
                         </div>
-                        <h3>{signal.title}</h3>
+                        <strong className="opportunity-signal-source-title">{signal.title}</strong>
                         <p>{signal.summary}</p>
                         <span>
                           {signal.sourceLabel} · 证据 {signal.evidenceRefs.length}
@@ -10312,6 +10496,12 @@ function OpportunityRadarView({
                   ))}
                 </div>
               )}
+              <div className="section-heading compact-heading">
+                <div>
+                  <strong>处理动作</strong>
+                  <span>选中机会后再展示，减少列表态的信息压力。</span>
+                </div>
+              </div>
               <div className="workflow-actions opportunity-actions">
                 <button className="secondary-action" onClick={() => onAssignOwner(activeRow.id)} type="button">
                   指定 Owner
@@ -10330,13 +10520,8 @@ function OpportunityRadarView({
                 </button>
               </div>
             </>
-          ) : (
-            <div className="empty-state compact">
-              <strong>暂无机会详情</strong>
-              <span>当 Signal 聚合为 Opportunity 后，会在这里展示证据、知识支持和下一步动作。</span>
-            </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
     </section>
   );
@@ -13595,7 +13780,7 @@ function ChannelManagementView({
             ['归档频道', `${archivedCount} 个`],
             ['待自动归档', `${archiveCandidates.length} 个`],
             ['活跃领域频道', `${groups.domain.length} 个`],
-            ['活跃项目频道', `${groups.project.length} 个`],
+            ['活跃部门频道', `${groups.department.length} 个`],
             ['已加入', `${joinedCount} 个`],
             ['已关注', `${followedCount} 个`],
           ]}
@@ -13610,8 +13795,8 @@ function ChannelManagementView({
             <span>承载业务、产品、技术等长期主题，优先沉淀稳定知识和机会线索。</span>
           </article>
           <article>
-            <strong>项目频道</strong>
-            <span>承接立项、上线、交接、复盘和方法论沉淀，项目结束后继续保留上下文。</span>
+            <strong>部门频道</strong>
+            <span>承载职能团队职责、跨领域协作、审批支持和部门内治理沉淀。</span>
           </article>
           <article>
             <strong>管理动作</strong>
@@ -13625,7 +13810,7 @@ function ChannelManagementView({
       </div>
 
       <div className="panel wide">
-        <PanelHeader icon={Plus} title="创建频道" detail="领域或项目工作空间" />
+        <PanelHeader icon={Plus} title="创建频道" detail="领域或部门工作空间" />
         <form className="channel-create-form" onSubmit={handleCreateChannelSubmit}>
           <div className="adapter-selector" role="group" aria-label="频道类型">
             <button
@@ -13636,11 +13821,11 @@ function ChannelManagementView({
               领域频道
             </button>
             <button
-              className={draftGroup === 'project' ? 'adapter-option active' : 'adapter-option'}
-              onClick={() => setDraftGroup('project')}
+              className={draftGroup === 'department' ? 'adapter-option active' : 'adapter-option'}
+              onClick={() => setDraftGroup('department')}
               type="button"
             >
-              项目频道
+              部门频道
             </button>
           </div>
           <div className="channel-create-grid">
@@ -13649,7 +13834,7 @@ function ChannelManagementView({
               <input
                 aria-label="频道名称"
                 onChange={(event) => setDraftName(event.target.value)}
-                placeholder={draftGroup === 'domain' ? '例如：数据治理' : '例如：定价专项'}
+                placeholder={draftGroup === 'domain' ? '例如：B2C业务' : '例如：增长策略'}
                 value={draftName}
               />
             </label>
@@ -13728,7 +13913,7 @@ function ChannelManagementView({
                       <p>{channel.summary}</p>
                     </div>
                     <div className="row-badges">
-                      <Badge tone={group === 'project' ? 'accent' : 'positive'}>
+                      <Badge tone={group === 'department' ? 'accent' : 'positive'}>
                         {groupLabelByKey.get(group) ?? channel.type}
                       </Badge>
                       {isArchived && <Badge tone="neutral">已归档</Badge>}

@@ -1,4 +1,4 @@
-export type ChannelType = '领域型' | '议题型' | '项目型' | '复盘型';
+export type ChannelType = '领域型' | '部门型' | '议题型' | '项目型' | '复盘型';
 export type ChannelVisibility = 'public' | 'private' | 'restricted' | 'external';
 export type ChannelRoomMode = 'standard' | 'announcement' | 'broadcast' | 'read_only' | 'encrypted_metadata_only';
 export type ChannelTemplateKind =

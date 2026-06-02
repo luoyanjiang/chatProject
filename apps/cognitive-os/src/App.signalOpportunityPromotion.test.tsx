@@ -57,8 +57,8 @@ describe('App signal to opportunity promotion', () => {
 
     render(<App />);
 
-    const signalCard = await screen.findByRole('article', { name: `待聚合 Signal：${pendingSignal.title}` });
-    await userEvent.click(within(signalCard).getByRole('button', { name: '生成 Opportunity' }));
+    const signalCard = await screen.findByRole('article', { name: `待判断机会来源：${pendingSignal.title}` });
+    await userEvent.click(within(signalCard).getByRole('button', { name: '生成机会' }));
 
     const signalSourceGroup = await screen.findByRole('group', { name: '机会信号来源' });
     expect(within(signalSourceGroup).getByText(pendingSignal.title)).toBeTruthy();

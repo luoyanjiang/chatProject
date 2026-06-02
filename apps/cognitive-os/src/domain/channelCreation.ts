@@ -1,7 +1,7 @@
 import type { AuditEvent, Channel, ChannelMember, ChannelMessage } from './types';
 import type { UserChannelPreference } from './workspaceNavigation';
 
-export type ChannelCreationGroup = 'domain' | 'project';
+export type ChannelCreationGroup = 'domain' | 'department';
 
 export interface ChannelCreationInput {
   actorId: string;
@@ -24,18 +24,18 @@ export interface ChannelCreationResult {
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const channelTypeByGroup: Record<ChannelCreationGroup, Channel['type']> = {
+  department: '部门型',
   domain: '领域型',
-  project: '项目型',
 };
 
 const channelLabelByGroup: Record<ChannelCreationGroup, string> = {
+  department: '部门频道',
   domain: '领域频道',
-  project: '项目频道',
 };
 
 function buildDefaultSummary(name: string, group: ChannelCreationGroup): string {
-  if (group === 'project') {
-    return `围绕${name}的目标、协作、交付、上线效果和复盘学习进行沉淀。`;
+  if (group === 'department') {
+    return `围绕${name}的职责协作、跨领域支持、问题响应和部门治理进行沉淀。`;
   }
 
   return `围绕${name}持续沉淀讨论、外部信号、机会线索和可复用知识。`;

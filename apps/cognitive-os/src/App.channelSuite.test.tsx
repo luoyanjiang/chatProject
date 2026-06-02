@@ -64,6 +64,27 @@ async function renderChannelSuiteShell(
   render(<App />);
 }
 
+async function renderCognitiveOsApp(
+  snapshotOverrides: Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>> = {},
+) {
+  const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+  const nextSnapshot = {
+    ...snapshot,
+    ...snapshotOverrides,
+    uiState: {
+      ...snapshot.uiState,
+      ...snapshotOverrides.uiState,
+    },
+  };
+  window.localStorage.setItem(
+    COGNITIVE_OS_STORAGE_KEY,
+    JSON.stringify(nextSnapshot),
+  );
+
+  const { default: App } = await import('./App');
+  render(<App />);
+}
+
 async function renderChannelSuiteApp(snapshotOverrides: ChannelSuiteSnapshotOverrides = {}) {
   await renderChannelSuiteShell(snapshotOverrides);
   return screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
@@ -87,6 +108,76 @@ describe('App channel collaboration suite', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     window.localStorage.clear();
+  });
+
+  it('renders the SignalHub shell with stable domain and department channel navigation', async () => {
+    await renderChannelSuiteShell();
+
+    expect(screen.getByText('SignalHub')).toBeTruthy();
+    expect(screen.getByText('NexaOS')).toBeTruthy();
+
+    const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
+    expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'B2C业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目A' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '项目B' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '自营业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: 'C2B业务' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: /部门频道/ })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '增长策略' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '用户产品' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '中台产品' })).toBeTruthy();
+    expect(within(channelTree).getByRole('button', { name: '技术部' })).toBeTruthy();
+    expect(within(channelTree).queryByRole('button', { name: /项目频道/ })).toBeNull();
+  });
+
+  it('shows discussion groups as channel-local subspaces before the message stream', async () => {
+    await renderChannelSuiteApp();
+
+    const discussionGroups = await screen.findByRole('region', { name: '本频道讨论群' });
+    expect(within(discussionGroups).getByRole('button', { name: '预算审批叙事' })).toBeTruthy();
+    expect(within(discussionGroups).getByRole('button', { name: '客户样本' })).toBeTruthy();
+    expect(within(discussionGroups).getByRole('button', { name: 'ROI材料' })).toBeTruthy();
+    expect(within(discussionGroups).getByRole('button', { name: '新建讨论群' })).toBeTruthy();
+  });
+
+  it('opens channel documents through a channel-scoped directory and supports maximized editing', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const directory = await screen.findByRole('navigation', { name: '频道文档目录' });
+    expect(within(directory).getByText('本频道目录')).toBeTruthy();
+    expect(within(directory).getByText('讨论群文档')).toBeTruthy();
+    expect(within(directory).getByRole('button', { name: /预算审批叙事/ })).toBeTruthy();
+    expect(within(directory).getByRole('button', { name: /Idea 验证文档/ })).toBeTruthy();
+    expect(within(directory).queryByText('其他频道')).toBeNull();
+
+    expect(screen.getByRole('article', { name: 'Idea 验证文档 文档' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '最大化文档' }));
+    const maximizedDocument = await screen.findByRole('region', { name: '文档最大化' });
+    expect(within(maximizedDocument).getByRole('textbox', { name: '文档标题' })).toBeTruthy();
+    await userEvent.click(within(maximizedDocument).getByRole('button', { name: '退出最大化' }));
+    expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
+  });
+
+  it('keeps opportunity detail hidden until a user selects an opportunity row', async () => {
+    await renderCognitiveOsApp({
+      uiState: {
+        ...createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z').uiState,
+        activeView: 'radar',
+      },
+    });
+
+    const opportunityList = await screen.findByRole('region', { name: '待判断机会' });
+    expect(screen.queryByRole('complementary', { name: '机会详情' })).toBeNull();
+
+    await userEvent.click(within(opportunityList).getByRole('button', { name: /预算|ROI/ }));
+
+    const detail = await screen.findByRole('complementary', { name: '机会详情' });
+    expect(within(detail).getByRole('heading', { name: /预算|ROI/ })).toBeTruthy();
+    expect(within(detail).getByText('处理动作')).toBeTruthy();
+    expect(within(detail).getByText('相关 Lists 条目')).toBeTruthy();
   });
 
   it('shows followed threads in the attention rail', async () => {

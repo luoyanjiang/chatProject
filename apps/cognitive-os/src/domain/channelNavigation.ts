@@ -1,6 +1,6 @@
 import type { Channel } from './types';
 
-export type ChannelNavigationGroupKey = 'domain' | 'project' | 'management';
+export type ChannelNavigationGroupKey = 'domain' | 'department' | 'management';
 export type ChannelListNavigationGroupKey = Exclude<ChannelNavigationGroupKey, 'management'>;
 export type CollapsibleChannelNavigationGroupKey = ChannelListNavigationGroupKey;
 export type ChannelTreeExpansionState = Record<CollapsibleChannelNavigationGroupKey, boolean>;
@@ -11,6 +11,15 @@ export interface ChannelNavigationGroup {
   description: string;
 }
 
+export interface ChannelNavigationNode {
+  id: string;
+  label: string;
+  channelId?: string;
+  children?: ChannelNavigationNode[];
+}
+
+export type ChannelNavigationTree = Record<ChannelListNavigationGroupKey, ChannelNavigationNode[]>;
+
 export const channelNavigationGroups: ChannelNavigationGroup[] = [
   {
     key: 'domain',
@@ -18,9 +27,9 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
     description: '业务、产品、技术等长期领域讨论频道。',
   },
   {
-    key: 'project',
-    label: '项目频道',
-    description: '围绕项目上线、交接、复盘和阶段结果的频道。',
+    key: 'department',
+    label: '部门频道',
+    description: '围绕职能团队、职责边界和跨领域协作形成的部门频道。',
   },
   {
     key: 'management',
@@ -30,39 +39,155 @@ export const channelNavigationGroups: ChannelNavigationGroup[] = [
 ];
 
 export const defaultChannelTreeExpansion: ChannelTreeExpansionState = {
+  department: true,
   domain: true,
-  project: true,
 };
 
 export type ChannelNavigationGroups = Record<ChannelNavigationGroupKey, Channel[]>;
 
-export function resolveChannelNavigationGroup(channel: Pick<Channel, 'name' | 'type' | 'status'>): ChannelListNavigationGroupKey {
+const channelNavigationDisplayById: Record<
+  string,
+  {
+    group: ChannelListNavigationGroupKey;
+    label: string;
+  }
+> = {
+  'channel-c2b': {
+    group: 'domain',
+    label: 'C2B业务',
+  },
+  'channel-customer-insight': {
+    group: 'department',
+    label: '用户产品',
+  },
+  'channel-llm': {
+    group: 'department',
+    label: '中台产品',
+  },
+  'channel-owned': {
+    group: 'domain',
+    label: '自营业务',
+  },
+  'channel-review': {
+    group: 'department',
+    label: '增长策略',
+  },
+  'channel-sales': {
+    group: 'domain',
+    label: 'B2C业务',
+  },
+  'channel-tech': {
+    group: 'department',
+    label: '技术部',
+  },
+};
+
+const domainProjectLabelsByChannelId: Record<string, string[]> = {
+  'channel-c2b': ['项目C', '项目D'],
+  'channel-owned': ['项目C', '项目D'],
+  'channel-sales': ['项目A', '项目B'],
+};
+
+const hiddenLegacyProjectChannelIds = new Set(['channel-car-purchase', 'channel-franchise']);
+
+const isVisibleNavigationChannel = (channel: Channel) =>
+  channel.status !== 'Archived' && !hiddenLegacyProjectChannelIds.has(channel.id);
+
+export function getChannelNavigationLabel(channel: Pick<Channel, 'id' | 'name'>): string {
+  return channelNavigationDisplayById[channel.id]?.label ?? channel.name;
+}
+
+export function resolveChannelNavigationGroup(
+  channel: Pick<Channel, 'id' | 'name' | 'type' | 'status'>,
+): ChannelListNavigationGroupKey {
+  const displayConfig = channelNavigationDisplayById[channel.id];
+  if (displayConfig) {
+    return displayConfig.group;
+  }
+
   const searchable = `${channel.name} ${channel.type} ${channel.status}`.toLocaleLowerCase();
 
   if (
-    searchable.includes('复盘') ||
-    searchable.includes('项目') ||
-    searchable.includes('专项') ||
-    searchable.includes('review')
+    searchable.includes('技术') ||
+    searchable.includes('产品') ||
+    searchable.includes('增长') ||
+    searchable.includes('部门')
   ) {
-    return 'project';
+    return 'department';
   }
 
   return 'domain';
 }
 
 export function buildChannelNavigationGroups(channels: Channel[]): ChannelNavigationGroups {
-  return channels.filter((channel) => channel.status !== 'Archived').reduce<ChannelNavigationGroups>(
+  return channels.filter(isVisibleNavigationChannel).reduce<ChannelNavigationGroups>(
     (groups, channel) => {
       groups[resolveChannelNavigationGroup(channel)].push(channel);
       return groups;
     },
     {
+      department: [],
       domain: [],
       management: [],
-      project: [],
     },
   );
+}
+
+export function buildChannelNavigationTree(channels: Channel[]): ChannelNavigationTree {
+  const activeChannels = channels.filter(isVisibleNavigationChannel);
+  const channelById = new Map(activeChannels.map((channel) => [channel.id, channel]));
+  const activeChannelIds = new Set(activeChannels.map((channel) => channel.id));
+
+  const domainNodes = ['channel-sales', 'channel-owned', 'channel-c2b']
+    .filter((channelId) => activeChannelIds.has(channelId))
+    .map((channelId): ChannelNavigationNode => {
+      const channel = channelById.get(channelId)!;
+      return {
+        id: `nav-${channelId}`,
+        channelId,
+        children: (domainProjectLabelsByChannelId[channelId] ?? []).map((label, index) => ({
+          id: `nav-${channelId}-project-${index}`,
+          channelId,
+          label,
+        })),
+        label: getChannelNavigationLabel(channel),
+      };
+    });
+
+  const departmentNodes = ['channel-review', 'channel-customer-insight', 'channel-llm', 'channel-tech']
+    .filter((channelId) => activeChannelIds.has(channelId))
+    .map((channelId): ChannelNavigationNode => {
+      const channel = channelById.get(channelId)!;
+      return {
+        id: `nav-${channelId}`,
+        channelId,
+        label: getChannelNavigationLabel(channel),
+      };
+    });
+
+  for (const channel of activeChannels) {
+    const configured = channelNavigationDisplayById[channel.id];
+    if (configured) {
+      continue;
+    }
+
+    const group = resolveChannelNavigationGroup(channel);
+    const node = {
+      id: `nav-${channel.id}`,
+      channelId: channel.id,
+      label: getChannelNavigationLabel(channel),
+    };
+    if (group === 'department') {
+      departmentNodes.push(node);
+    } else {
+      domainNodes.push(node);
+    }
+  }
+
+  return {
+    department: departmentNodes,
+    domain: domainNodes,
+  };
 }
 
 export function toggleChannelTreeGroup(
