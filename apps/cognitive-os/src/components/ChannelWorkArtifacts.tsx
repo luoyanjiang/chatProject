@@ -154,7 +154,7 @@ type ChannelCanvasDocumentDiscussionParticipants = {
 };
 
 type ChannelCanvasBlockClipboard = {
-  block: ChannelCanvasBlock;
+  blocks: ChannelCanvasBlock[];
   operation: 'copy' | 'cut';
 };
 
@@ -1060,7 +1060,7 @@ function ChannelCanvasRichTextBlockEditor({
   };
 
   return (
-    <div className="slack-canvas-rich-text-editor" onFocus={onSelect} onPointerDown={onSelect}>
+    <div className="slack-canvas-rich-text-editor" onFocus={onSelect}>
       <div
         aria-label={`编辑块：${blockTitle}`}
         aria-multiline="true"
@@ -3043,9 +3043,11 @@ export function ChannelCanvasSurface({
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
-  const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
+  const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([]);
   const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
-  const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock | undefined>();
+  const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
+  const isBlockMultiSelectModifierActiveRef = useRef(false);
+  const shouldIgnoreNextBlockFocusSelectionRef = useRef(false);
   const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
@@ -3086,6 +3088,7 @@ export function ChannelCanvasSurface({
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
+  const selectedBlockId = selectedBlockIds.at(-1);
   const slashCommandQuery = slashCommandValue.trimStart().replace(/^\//, '').trim().toLowerCase();
   const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
     if (!slashCommandQuery) {
@@ -3150,6 +3153,77 @@ export function ChannelCanvasSurface({
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isDocumentMenuOpen]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const isMultiSelectKey = (event: globalThis.KeyboardEvent) =>
+      event.key === 'Meta' || event.key === 'Control' || event.key === 'Shift';
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isMultiSelectKey(event)) {
+        isBlockMultiSelectModifierActiveRef.current = true;
+      }
+    };
+    const handleKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (isMultiSelectKey(event)) {
+        isBlockMultiSelectModifierActiveRef.current = false;
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keyup', handleKeyUp);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keyup', handleKeyUp);
+    };
+  }, []);
+
+  const selectSingleBlock = (blockId?: string) => {
+    setSelectedBlockIds(blockId ? [blockId] : []);
+  };
+
+  const selectBlockFromEditorFocus = (blockId: string) => {
+    if (shouldIgnoreNextBlockFocusSelectionRef.current) {
+      return;
+    }
+
+    selectSingleBlock(blockId);
+  };
+
+  const handleSelectBlock = (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.slack-canvas-block-operation-toolbar, .slack-canvas-block-controls')) {
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.shiftKey || isBlockMultiSelectModifierActiveRef.current) {
+      event.preventDefault();
+      shouldIgnoreNextBlockFocusSelectionRef.current = true;
+      window.setTimeout(() => {
+        shouldIgnoreNextBlockFocusSelectionRef.current = false;
+      }, 0);
+      setSelectedBlockIds((current) => {
+        if (current.includes(block.id)) {
+          const nextSelection = current.filter((blockId) => blockId !== block.id);
+          return nextSelection.length > 0 ? nextSelection : [block.id];
+        }
+
+        return [...current, block.id];
+      });
+      return;
+    }
+
+    selectSingleBlock(block.id);
+  };
+
+  const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
+    const selectedBlockIdSet = new Set(selectedBlockIds);
+    const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
+
+    return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
+  };
+
   const persistDocumentDiscussionState = ({
     managedAgentIds = documentDiscussionManagedAgentIds,
     memberIds = documentDiscussionMemberIds,
@@ -3188,7 +3262,7 @@ export function ChannelCanvasSurface({
     const canvasId = onCreateCanvas();
     if (canvasId) {
       setActiveCanvasId(canvasId);
-      setSelectedBlockId(undefined);
+      selectSingleBlock(undefined);
     }
     setIsDocumentMenuOpen(false);
   };
@@ -3210,7 +3284,7 @@ export function ChannelCanvasSurface({
     const copiedCanvasId = onCopyCanvas(activeCanvas.id);
     if (copiedCanvasId) {
       setActiveCanvasId(copiedCanvasId);
-      setSelectedBlockId(undefined);
+      selectSingleBlock(undefined);
     }
     setIsDocumentMenuOpen(false);
   };
@@ -3220,7 +3294,7 @@ export function ChannelCanvasSurface({
     const fallbackCanvas = workspace.canvases[currentIndex + 1] ?? workspace.canvases[currentIndex - 1];
     onDeleteCanvas(canvasId);
     setActiveCanvasId(fallbackCanvas?.id);
-    setSelectedBlockId(undefined);
+    selectSingleBlock(undefined);
     setDeleteCanvasCandidate(undefined);
     setIsDocumentMenuOpen(false);
     if (isDocumentMaximized) {
@@ -3353,7 +3427,7 @@ export function ChannelCanvasSurface({
       body: message.bodyToAppend,
       title: message.titleToAppend ?? `${message.authorLabel} 讨论产出`,
     });
-    setSelectedBlockId(createdBlockId);
+    selectSingleBlock(createdBlockId);
     const nextMessages = documentDiscussionMessages.map((item) =>
       item.id === messageId ? { ...item, isAppendedToDocument: true } : item,
     );
@@ -3430,7 +3504,7 @@ export function ChannelCanvasSurface({
       body,
       title: profile.title,
     });
-    setSelectedBlockId(createdBlockId);
+    selectSingleBlock(createdBlockId);
     const resultSummary = stripChannelCanvasHtmlToText(body)
       .replace(/[：:]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -3496,7 +3570,7 @@ export function ChannelCanvasSurface({
       if (Object.keys(patch).length > 0) {
         onUpdateBlock(createdBlockId, patch);
       }
-      setSelectedBlockId(createdBlockId);
+      selectSingleBlock(createdBlockId);
     }
     setSlashCommandValue('');
     setIsSlashCommandMenuOpen(false);
@@ -3519,7 +3593,7 @@ export function ChannelCanvasSurface({
         body: directText,
         title: '',
       });
-      setSelectedBlockId(createdBlockId);
+      selectSingleBlock(createdBlockId);
     }
     setSlashCommandValue('');
     setIsSlashCommandMenuOpen(false);
@@ -3557,25 +3631,43 @@ export function ChannelCanvasSurface({
     }
   };
 
-  const getBlockInsertionOrderBelow = (targetBlock: ChannelCanvasBlock) => {
+  const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) => {
     const targetIndex = activeCanvasBlocks.findIndex((block) => block.id === targetBlock.id);
     const nextBlock = targetIndex >= 0 ? activeCanvasBlocks[targetIndex + 1] : undefined;
 
-    return nextBlock ? (targetBlock.order + nextBlock.order) / 2 : targetBlock.order + 1;
+    if (nextBlock && nextBlock.order > targetBlock.order) {
+      const orderStep = (nextBlock.order - targetBlock.order) / (insertedBlockCount + 1);
+      return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + orderStep * (index + 1));
+    }
+
+    return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + index + 1);
+  };
+
+  const handleCopyBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
+    setBlockClipboard({ blocks: operationBlocks, operation: 'copy' });
+    setSelectedBlockIds(operationBlocks.map((operationBlock) => operationBlock.id));
   };
 
   const handleCopyBlock = (block: ChannelCanvasBlock) => {
-    setBlockClipboard({ block, operation: 'copy' });
-    setSelectedBlockId(block.id);
+    handleCopyBlocks(getSelectedOperationBlocks(block));
+  };
+
+  const handleCutBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
+    const deletedBlockIds = new Set(operationBlocks.map((operationBlock) => operationBlock.id));
+    const firstDeletedIndex = Math.min(
+      ...operationBlocks.map((operationBlock) => activeCanvasBlocks.findIndex((candidate) => candidate.id === operationBlock.id)),
+    );
+    const fallbackBlock =
+      activeCanvasBlocks.find((candidate, index) => index > firstDeletedIndex && !deletedBlockIds.has(candidate.id)) ??
+      [...activeCanvasBlocks].reverse().find((candidate) => !deletedBlockIds.has(candidate.id));
+
+    setBlockClipboard({ blocks: operationBlocks, operation: 'cut' });
+    operationBlocks.forEach((operationBlock) => onDeleteBlock(operationBlock.id));
+    selectSingleBlock(fallbackBlock?.id);
   };
 
   const handleCutBlock = (block: ChannelCanvasBlock) => {
-    const blockIndex = activeCanvasBlocks.findIndex((candidate) => candidate.id === block.id);
-    const fallbackBlock = activeCanvasBlocks[blockIndex + 1] ?? activeCanvasBlocks[blockIndex - 1];
-
-    setBlockClipboard({ block, operation: 'cut' });
-    onDeleteBlock(block.id);
-    setSelectedBlockId(fallbackBlock?.id);
+    handleCutBlocks(getSelectedOperationBlocks(block));
   };
 
   const handlePasteBlockBelow = (targetBlock: ChannelCanvasBlock) => {
@@ -3583,18 +3675,27 @@ export function ChannelCanvasSurface({
       return;
     }
 
-    const pastedBlockId = onCreateBlock(activeCanvas.id, blockClipboard.block.kind);
-    if (!pastedBlockId) {
-      return;
-    }
+    const insertionOrders = getBlockInsertionOrdersBelow(targetBlock, blockClipboard.blocks.length);
+    const pastedBlockIds: string[] = [];
 
-    onUpdateBlock(pastedBlockId, {
-      body: blockClipboard.block.body,
-      kind: blockClipboard.block.kind,
-      order: getBlockInsertionOrderBelow(targetBlock),
-      title: blockClipboard.block.title,
+    blockClipboard.blocks.forEach((clipboardBlock, index) => {
+      const pastedBlockId = onCreateBlock(activeCanvas.id, clipboardBlock.kind);
+      if (!pastedBlockId) {
+        return;
+      }
+
+      onUpdateBlock(pastedBlockId, {
+        body: clipboardBlock.body,
+        kind: clipboardBlock.kind,
+        order: insertionOrders[index],
+        title: clipboardBlock.title,
+      });
+      pastedBlockIds.push(pastedBlockId);
     });
-    setSelectedBlockId(pastedBlockId);
+
+    if (pastedBlockIds.length > 0) {
+      setSelectedBlockIds(pastedBlockIds);
+    }
   };
 
   const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
@@ -3622,7 +3723,7 @@ export function ChannelCanvasSurface({
     }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
-      setDeleteBlockCandidate(block);
+      setDeleteBlockCandidate(getSelectedOperationBlocks(block));
     }
   };
 
@@ -3631,37 +3732,46 @@ export function ChannelCanvasSurface({
       return null;
     }
 
+    const operationBlocks = getSelectedOperationBlocks(block);
+    const operationBlockCount = operationBlocks.length;
+    const operationTargetLabel = operationBlockCount > 1 ? `${operationBlockCount} 个块` : `${blockTitle} 块`;
+    const pasteBlockCount = blockClipboard?.blocks.length ?? 0;
+    const clipboardTitle =
+      pasteBlockCount > 1
+        ? `${pasteBlockCount} 个块`
+        : blockClipboard?.blocks[0]?.title.trim() || '无标题块';
+
     return (
-      <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${blockTitle} 块操作`}>
+      <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
         <button
-          aria-label={`剪切块：${blockTitle}`}
-          onClick={() => handleCutBlock(block)}
+          aria-label={operationBlockCount > 1 ? `剪切选中的 ${operationBlockCount} 个块` : `剪切块：${blockTitle}`}
+          onClick={() => handleCutBlocks(operationBlocks)}
           title="剪切块"
           type="button"
         >
           <Scissors size={14} aria-hidden="true" />
         </button>
         <button
-          aria-label={`复制块：${blockTitle}`}
-          onClick={() => handleCopyBlock(block)}
+          aria-label={operationBlockCount > 1 ? `复制选中的 ${operationBlockCount} 个块` : `复制块：${blockTitle}`}
+          onClick={() => handleCopyBlocks(operationBlocks)}
           title="复制块"
           type="button"
         >
           <Copy size={14} aria-hidden="true" />
         </button>
         <button
-          aria-label={`粘贴块到下方：${blockTitle}`}
+          aria-label={pasteBlockCount > 1 ? `粘贴 ${pasteBlockCount} 个块到下方：${blockTitle}` : `粘贴块到下方：${blockTitle}`}
           disabled={!blockClipboard}
           onClick={() => handlePasteBlockBelow(block)}
-          title={blockClipboard ? `粘贴：${blockClipboard.block.title.trim() || '无标题块'}` : '剪贴板为空'}
+          title={blockClipboard ? `粘贴：${clipboardTitle}` : '剪贴板为空'}
           type="button"
         >
           <Clipboard size={14} aria-hidden="true" />
         </button>
         <button
-          aria-label={`删除块：${blockTitle}`}
+          aria-label={operationBlockCount > 1 ? `删除选中的 ${operationBlockCount} 个块` : `删除块：${blockTitle}`}
           className="danger"
-          onClick={() => setDeleteBlockCandidate(block)}
+          onClick={() => setDeleteBlockCandidate(operationBlocks)}
           title="删除块"
           type="button"
         >
@@ -3671,9 +3781,10 @@ export function ChannelCanvasSurface({
     );
   };
 
-  const handleDeleteBlock = (blockId: string) => {
-    onDeleteBlock(blockId);
-    setSelectedBlockId((current) => (current === blockId ? undefined : current));
+  const handleDeleteBlocks = (blockIds: string[]) => {
+    const deletedBlockIds = new Set(blockIds);
+    blockIds.forEach((blockId) => onDeleteBlock(blockId));
+    setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
     setDeleteBlockCandidate(undefined);
   };
 
@@ -3882,10 +3993,10 @@ export function ChannelCanvasSurface({
                   return (
                     <section
                       aria-label={`文档块：${blockTitle}`}
-                      className={`slack-canvas-block-shell${block.id === selectedBlockId ? ' selected' : ''}`}
+                      className={`slack-canvas-block-shell${selectedBlockIds.includes(block.id) ? ' selected' : ''}`}
                       key={block.id}
                       onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
-                      onPointerDown={() => setSelectedBlockId(block.id)}
+                      onPointerDown={(event) => handleSelectBlock(event, block)}
                       role="group"
                       tabIndex={0}
                     >
@@ -3895,7 +4006,7 @@ export function ChannelCanvasSurface({
                           onClick={() => {
                             const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
                             if (createdBlockId) {
-                              setSelectedBlockId(createdBlockId);
+                              selectSingleBlock(createdBlockId);
                             }
                           }}
                           type="button"
@@ -3914,7 +4025,7 @@ export function ChannelCanvasSurface({
                             <input
                               aria-label={`块标题：${blockTitle}`}
                               onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
-                              onFocus={() => setSelectedBlockId(block.id)}
+                              onFocus={() => selectBlockFromEditorFocus(block.id)}
                               value={block.title}
                             />
                           </label>
@@ -3924,7 +4035,7 @@ export function ChannelCanvasSurface({
                             autoFocusFirstItem={block.id === selectedBlockId}
                             block={block}
                             blockTitle={blockTitle}
-                            onSelect={() => setSelectedBlockId(block.id)}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
                             onUpdateBlock={onUpdateBlock}
                           />
                         ) : isChannelCanvasTableBlock(block) ? (
@@ -3932,7 +4043,7 @@ export function ChannelCanvasSurface({
                             block={block}
                             blockTitle={blockTitle}
                             onDeleteBlock={onDeleteBlock}
-                            onSelect={() => setSelectedBlockId(block.id)}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
                             onUpdateBlock={onUpdateBlock}
                           />
                         ) : isChannelCanvasListBlock(block) ? (
@@ -3951,8 +4062,8 @@ export function ChannelCanvasSurface({
                             block={block}
                             blockTitle={blockTitle}
                             onAddComment={handleAddCanvasComment}
-                            onDeleteBlock={setDeleteBlockCandidate}
-                            onSelect={() => setSelectedBlockId(block.id)}
+                            onDeleteBlock={(candidate) => setDeleteBlockCandidate([candidate])}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
                             onUpdateBlock={onUpdateBlock}
                           />
                         )}
@@ -4398,10 +4509,10 @@ export function ChannelCanvasSurface({
                 return (
                   <section
                     aria-label={`文档块：${blockTitle}`}
-                    className={`slack-canvas-maximized-block${block.id === selectedBlockId ? ' selected' : ''}`}
+                    className={`slack-canvas-maximized-block${selectedBlockIds.includes(block.id) ? ' selected' : ''}`}
                     key={block.id}
                     onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
-                    onPointerDown={() => setSelectedBlockId(block.id)}
+                    onPointerDown={(event) => handleSelectBlock(event, block)}
                     role="group"
                     tabIndex={0}
                   >
@@ -4442,8 +4553,8 @@ export function ChannelCanvasSurface({
                           block={block}
                           blockTitle={blockTitle}
                           onAddComment={handleAddCanvasComment}
-                          onDeleteBlock={setDeleteBlockCandidate}
-                          onSelect={() => setSelectedBlockId(block.id)}
+                          onDeleteBlock={(candidate) => setDeleteBlockCandidate([candidate])}
+                          onSelect={() => selectBlockFromEditorFocus(block.id)}
                           onUpdateBlock={onUpdateBlock}
                         />
                       )}
@@ -4487,13 +4598,21 @@ export function ChannelCanvasSurface({
       {deleteBlockCandidate && (
         <div className="slack-list-confirmation-layer">
           <div
-            aria-label={`确认删除块：${deleteBlockCandidate.title.trim() || '无标题块'}`}
+            aria-label={
+              deleteBlockCandidate.length > 1
+                ? `确认删除 ${deleteBlockCandidate.length} 个块`
+                : `确认删除块：${deleteBlockCandidate[0]?.title.trim() || '无标题块'}`
+            }
             aria-modal="true"
             className="slack-list-confirmation-dialog"
             role="dialog"
           >
-            <h4>删除“{deleteBlockCandidate.title.trim() || '无标题块'}”块？</h4>
-            <p>删除后，这个文档块会从当前文档移除。来源消息、讨论和审计记录仍会保留。</p>
+            <h4>
+              {deleteBlockCandidate.length > 1
+                ? `删除选中的 ${deleteBlockCandidate.length} 个块？`
+                : `删除“${deleteBlockCandidate[0]?.title.trim() || '无标题块'}”块？`}
+            </h4>
+            <p>删除后，选中的文档块会从当前文档移除。来源消息、讨论和审计记录仍会保留。</p>
             <div className="slack-list-confirmation-actions">
               <button
                 className="ghost-action compact-action"
@@ -4504,7 +4623,7 @@ export function ChannelCanvasSurface({
               </button>
               <button
                 className="slack-list-danger-button"
-                onClick={() => handleDeleteBlock(deleteBlockCandidate.id)}
+                onClick={() => handleDeleteBlocks(deleteBlockCandidate.map((block) => block.id))}
                 type="button"
               >
                 确认删除

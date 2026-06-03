@@ -578,6 +578,39 @@ describe('App channel collaboration suite', () => {
     expect(newBlock.textContent).toBe('新增访谈纪要和下一步行动。');
   });
 
+  it('supports multi-selecting document blocks for copy, paste, and delete operations', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const firstBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    const secondBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+
+    await userEvent.click(firstBlock);
+    await userEvent.keyboard('{Meta>}');
+    await userEvent.click(secondBlock);
+    await userEvent.keyboard('{/Meta}');
+
+    expect(firstBlock.classList.contains('selected')).toBe(true);
+    expect(secondBlock.classList.contains('selected')).toBe(true);
+
+    const multiBlockToolbar = within(canvasRegion).getByRole('toolbar', { name: '2 个块操作' });
+    await userEvent.click(within(multiBlockToolbar).getByRole('button', { name: '复制选中的 2 个块' }));
+    await userEvent.click(within(multiBlockToolbar).getByRole('button', { name: '粘贴 2 个块到下方：实验闭环' }));
+
+    expect(await within(canvasRegion).findAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(2);
+    expect(await within(canvasRegion).findAllByRole('textbox', { name: '编辑块：实验闭环' })).toHaveLength(2);
+
+    const pastedBlockToolbar = within(canvasRegion).getByRole('toolbar', { name: '2 个块操作' });
+    await userEvent.click(within(pastedBlockToolbar).getByRole('button', { name: '删除选中的 2 个块' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除 2 个块' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+
+    expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(1);
+    expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：实验闭环' })).toHaveLength(1);
+  });
+
   it('creates typed document blocks from the slash menu', async () => {
     await renderChannelSuiteApp();
 

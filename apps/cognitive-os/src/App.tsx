@@ -3042,7 +3042,7 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const blockId = `canvas-block-${canvas.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const blockId = `canvas-block-${canvas.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}-${createUiTemporalIdPart()}-${Math.random().toString(36).slice(2, 8)}`;
     const block: ChannelCanvasBlock = {
       id: blockId,
       body: '',
