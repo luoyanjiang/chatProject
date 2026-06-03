@@ -1,0 +1,128 @@
+# App TSX First Split Plan
+
+> This split is intentionally small and single-agent: move stable presentation code out of `App.tsx` first, then continue future feature work from a cleaner base.
+
+**Goal:** Reduce `apps/cognitive-os/src/App.tsx` by extracting stable shared UI primitives and the Agent management workspace into focused files.
+
+**Architecture:** Keep behavior unchanged. Move presentation-only helpers to `src/components/commonUi.tsx`, then move `AgentManagementView` to `src/components/AgentManagementView.tsx` with explicit props and existing domain types.
+
+**Tech Stack:** React, TypeScript, Vite, Vitest, ESLint, lucide-react.
+
+---
+
+### Task 1: Extract Shared UI Primitives
+
+**Files:**
+- Create: `apps/cognitive-os/src/components/commonUi.tsx`
+- Modify: `apps/cognitive-os/src/App.tsx`
+
+- [x] **Step 1: Create common UI component exports**
+
+Create `PanelHeader`, `StructuredList`, and `Badge` in `commonUi.tsx` while preserving the existing DOM shape and class names:
+
+```tsx
+import type { ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+
+export function PanelHeader({ icon: Icon, title, detail }: { icon: LucideIcon; title: string; detail: string }) {
+  return (
+    <div className="panel-header">
+      <div className="panel-title">
+        <Icon size={18} aria-hidden="true" />
+        <h2>{title}</h2>
+      </div>
+      <span>{detail}</span>
+    </div>
+  );
+}
+
+export function StructuredList({ items }: { items: Array<[string, string]> }) {
+  return (
+    <dl className="structured-list">
+      {items.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value || '暂无'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'positive' | 'warn' }) {
+  return <span className={`badge ${tone}`}>{children}</span>;
+}
+```
+
+- [x] **Step 2: Import common UI components from App**
+
+Add to `App.tsx`:
+
+```ts
+import { Badge, PanelHeader, StructuredList } from './components/commonUi';
+```
+
+Remove the in-file `PanelHeader`, `StructuredList`, and `Badge` definitions from `App.tsx`.
+
+- [x] **Step 3: Verify compile**
+
+Run: `npm run build`
+
+Expected: TypeScript and Vite build exit 0.
+
+### Task 2: Extract Agent Management View
+
+**Files:**
+- Create: `apps/cognitive-os/src/components/AgentManagementView.tsx`
+- Modify: `apps/cognitive-os/src/App.tsx`
+
+- [x] **Step 1: Move AgentManagementView**
+
+Create `AgentManagementView.tsx` with the current `AgentManagementView` body and these imports:
+
+```ts
+import { useState, type FormEvent } from 'react';
+import { ArrowRight, Bot, Cog, Network, Plus, Users } from 'lucide-react';
+import type { AgentModelProviderCatalogItem, AgentModelRoute, AgentModelServiceCredential } from '../domain/agentModelSettings';
+import type { AgentRoleTemplate, ManagedAgentDefinition } from '../domain/types';
+import { Badge, PanelHeader, StructuredList } from './commonUi';
+```
+
+- [x] **Step 2: Import AgentManagementView from App**
+
+Add to `App.tsx`:
+
+```ts
+import { AgentManagementView } from './components/AgentManagementView';
+```
+
+Remove the in-file `AgentManagementView` definition from `App.tsx`.
+
+- [x] **Step 3: Run focused regression**
+
+Run: `npm test -- src/App.channelSuite.test.tsx -t "Agent"`
+
+Expected: matching Agent management tests pass.
+
+### Task 3: Final Verification
+
+**Files:**
+- Verify all modified files.
+
+- [x] **Step 1: Run full tests**
+
+Run: `npm test`
+
+Expected: all Vitest files pass.
+
+- [x] **Step 2: Run production build**
+
+Run: `npm run build`
+
+Expected: build exits 0; Vite chunk-size warning is acceptable.
+
+- [x] **Step 3: Run lint**
+
+Run: `npm run lint`
+
+Expected: ESLint exits 0.
