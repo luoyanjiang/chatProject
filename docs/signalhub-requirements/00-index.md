@@ -25,6 +25,7 @@ It supersedes the older `docs/product-modules/*` docs for new planning. Older do
 | Delivery and outcome feedback | [09 Delivery Outcome Feedback](./09-delivery-outcome-feedback.md) | Low to medium: Slack lists are lightweight tracking, not project truth |
 | Governance, admin, observability | [10 Governance Admin Observability](./10-governance-admin-observability.md) | High: Slack channel management, tab permissions, retention, AI permissions |
 | Integrations: scanner, OntoCore, DeliveryHub | [11 Integrations Scanner OntoCore DeliveryHub](./11-integrations-scanner-ontocore-deliveryhub.md) | Medium: Slack apps, Workflow Builder connector steps, Enterprise Search |
+| Document product gaps and role agents | [12 Document Product Gap And Role Agents](./12-document-product-gap-and-role-agents.md) | High: Slack Canvas, Slack Lists, Notion docs, Lark Docs |
 
 ## 3. Slack Reference Baseline
 

@@ -40,6 +40,7 @@ import type {
   IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  ManagedAgentDefinition,
   Opportunity,
   PostLaunchReviewSession,
   ProductionWorkOrder,
@@ -98,6 +99,7 @@ export const resourceTableNames = [
   'agent_traces',
   'agent_model_providers',
   'agent_model_routes',
+  'managed_agents',
   'service_credentials',
   'role_bindings',
   'connector_configs',
@@ -147,6 +149,7 @@ export type ResourceRowByTable = {
   agent_traces: AgentTrace;
   agent_model_providers: AgentModelProviderCatalogItem;
   agent_model_routes: AgentModelRoute;
+  managed_agents: ManagedAgentDefinition;
   service_credentials: AgentModelServiceCredential;
   role_bindings: EnterpriseRoleBinding;
   connector_configs: ProjectManagementConnectorConfig;
@@ -415,6 +418,7 @@ export function buildResourceDatabaseFromSnapshot({
       agent_traces: toTable('agent_traces', resources.agentTraces),
       agent_model_providers: toTable('agent_model_providers', resources.agentModelProviders),
       agent_model_routes: toTable('agent_model_routes', resources.agentModelRoutes),
+      managed_agents: toTable('managed_agents', resources.managedAgents),
       service_credentials: toTable('service_credentials', resources.serviceCredentials),
       role_bindings: toTable('role_bindings', resources.roleBindings),
     },
@@ -463,6 +467,13 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: AgentModelRoute[]) => ({
       ...snapshot,
       agentModelRoutes: rows,
+    }),
+  },
+  managed_agents: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.managedAgents,
+    set: (snapshot: CognitiveOsSnapshot, rows: ManagedAgentDefinition[]) => ({
+      ...snapshot,
+      managedAgents: rows,
     }),
   },
   service_credentials: {

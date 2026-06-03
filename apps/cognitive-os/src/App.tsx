@@ -85,6 +85,7 @@ import {
   type CognitiveOsApiContract,
   type CognitiveOsApiMode,
   type CognitiveOsBackendHealth,
+  type CognitiveOsBackendDocumentAgentDraftRequest,
   type CognitiveOsBackendPostLaunchReviewBundle,
   type CognitiveOsBackendReadiness,
   type CognitiveOsBackendWorkflowCommand,
@@ -401,6 +402,7 @@ import type {
   KnowledgeCandidate,
   LearningLoopReview,
   LearningReviewAction,
+  ManagedAgentDefinition,
   Opportunity,
   ProjectManagementAdapterPayload,
   ProjectManagementConnectorConfig,
@@ -596,6 +598,7 @@ const isBackendResourceMutationBatchReceipt = (value: unknown): value is Backend
 };
 
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
+  agents: Bot,
   channels: MessageSquareText,
   opportunities: Gauge,
   settings: Cog,
@@ -619,6 +622,7 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   channelManagement: '频道管理',
   channels: '频道',
   diff: 'Daily Diff',
+  agents: 'Agent',
   knowledge: '知识素材',
   radar: '机会雷达',
   review: '复盘学习',
@@ -924,6 +928,7 @@ function App() {
     initialSnapshot.agentModelProviders,
   );
   const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
+  const [managedAgents, setManagedAgents] = useState<ManagedAgentDefinition[]>(initialSnapshot.managedAgents);
   const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
     initialSnapshot.serviceCredentials,
   );
@@ -1012,6 +1017,7 @@ function App() {
       setConnectorRemediationRecords(snapshot.connectorRemediationRecords);
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
+      setManagedAgents(snapshot.managedAgents);
       setServiceCredentials(snapshot.serviceCredentials);
       setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
@@ -1189,6 +1195,7 @@ function App() {
       connectorRemediationRecords,
       agentModelProviders,
       agentModelRoutes,
+      managedAgents,
       serviceCredentials,
       roleBindings,
       backendWorkerCycles,
@@ -1210,6 +1217,7 @@ function App() {
     activeView,
     agentModelProviders,
     agentModelRoutes,
+    managedAgents,
     serviceCredentials,
     roleBindings,
     auditEvents,
@@ -1678,6 +1686,7 @@ function App() {
       connectorRemediationRecords,
       agentModelProviders,
       agentModelRoutes,
+      managedAgents,
       serviceCredentials,
       backendWorkerCycles,
       backendResourceMutationReceipts,
@@ -1780,7 +1789,7 @@ function App() {
       preserveOrganizationScope?: boolean;
     } = {},
   ) => {
-    if (view === 'jobs' || view === 'settings') {
+    if (view === 'agents' || view === 'jobs' || view === 'settings') {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       setActiveView(view);
@@ -1905,6 +1914,11 @@ function App() {
 
     if (workspace === 'opportunities') {
       openWorkspaceView('radar');
+      return;
+    }
+
+    if (workspace === 'agents') {
+      openWorkspaceView('agents');
       return;
     }
 
@@ -5014,6 +5028,80 @@ function App() {
     }
   };
 
+  const upsertManagedAgentResource = (agent: ManagedAgentDefinition, operation: string) => {
+    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
+      return;
+    }
+
+    void cognitiveOsResourceApi.upsertResource('managed_agents', agent, agent.id).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation,
+          resourceId: agent.id,
+          resourceTable: 'managed_agents',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const deleteManagedAgentResource = (agentId: string) => {
+    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
+      return;
+    }
+
+    void cognitiveOsResourceApi.deleteResource('managed_agents', agentId).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation: '删除托管 Agent',
+          resourceId: agentId,
+          resourceTable: 'managed_agents',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const createManagedAgentId = (source: ManagedAgentDefinition['source'], name: string) =>
+    `managed-agent-${source}-${createUiTemporalIdPart()}-${name.trim().toLowerCase().replace(/[^a-z0-9]+/gi, '-') || 'agent'}`;
+
+  const handleCreateManagedAgent = (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => {
+    const createdAgent: ManagedAgentDefinition = {
+      ...agent,
+      id: createManagedAgentId(agent.source, agent.name),
+      status: 'active',
+    };
+    setManagedAgents((current) => [createdAgent, ...current]);
+    upsertManagedAgentResource(createdAgent, '创建托管 Agent');
+  };
+
+  const handleToggleManagedAgentStatus = (agentId: string) => {
+    const currentAgent = managedAgents.find((agent) => agent.id === agentId);
+    if (!currentAgent) {
+      return;
+    }
+
+    const nextAgent: ManagedAgentDefinition = {
+      ...currentAgent,
+      status: currentAgent.status === 'active' ? 'paused' : 'active',
+    };
+    setManagedAgents((current) =>
+      current.map((agent) => (agent.id === agentId ? nextAgent : agent)),
+    );
+    upsertManagedAgentResource(nextAgent, '更新托管 Agent 状态');
+  };
+
+  const handleRemoveManagedAgent = (agentId: string) => {
+    setManagedAgents((current) => current.filter((agent) => agent.id !== agentId));
+    deleteManagedAgentResource(agentId);
+  };
+
   const handleAuditExport = (filters: AuditExportFilters = {}) => {
     if (cognitiveOsApiMode.mode === 'backend') {
       const endpoint = new URL(`${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
@@ -5660,6 +5748,7 @@ function App() {
     connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
+    managedAgents,
     serviceCredentials,
     roleBindings,
     backendWorkerCycles,
@@ -5935,6 +6024,7 @@ function App() {
             }
             learningReview={learningLoopReview}
             attentionItems={channelAttentionRail}
+            managedAgents={managedAgents}
             signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
             key={channelWorkspace.channel.id}
             setActiveSmartLink={handleChannelSmartLinkChange}
@@ -6183,6 +6273,18 @@ function App() {
             />
           </>
         )}
+        {activeView === 'agents' && (
+          <AgentManagementView
+            agentModelProviders={agentModelProviders}
+            agentModelRoutes={agentModelRoutes}
+            agentRoleTemplates={agentRoleTemplates}
+            managedAgents={managedAgents}
+            serviceCredentials={serviceCredentials}
+            onCreateManagedAgent={handleCreateManagedAgent}
+            onRemoveManagedAgent={handleRemoveManagedAgent}
+            onToggleManagedAgentStatus={handleToggleManagedAgentStatus}
+          />
+        )}
         {activeView === 'jobs' && (
           <ConnectorJobsView
             apiMode={cognitiveOsApiMode}
@@ -6322,6 +6424,7 @@ function Header({
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
   const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
+  const isAgentWorkspace = activePrimaryWorkspace === 'agents';
   const isChannelManagementView = activeView === 'channelManagement';
   const selectedChannelLabel = getChannelNavigationLabel(selectedChannel);
   const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
@@ -6331,7 +6434,9 @@ function Header({
       ? '管理对象'
       : isChannelWorkspace
         ? '当前频道'
-        : '范围规则';
+        : isAgentWorkspace
+          ? '管理对象'
+          : '范围规则';
   const thirdContextValue = usesIdeaContext
     ? selectedIdea.title
     : isChannelManagementView
@@ -6340,6 +6445,8 @@ function Header({
         ? selectedChannelLabel
         : isOpportunityWorkspace
           ? '全部频道'
+          : isAgentWorkspace
+            ? 'Agent 定义'
           : '全局配置';
   const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
   const primaryContextValue = isChannelWorkspace
@@ -6348,6 +6455,8 @@ function Header({
       : selectedChannelLabel
     : isOpportunityWorkspace
       ? '机会雷达'
+      : isAgentWorkspace
+        ? 'Agent'
     : activeView === 'settings'
       ? '全局配置'
       : '后台运营';
@@ -6361,7 +6470,7 @@ function Header({
   return (
     <header className="topbar">
       <div>
-        <h1>{isChannelWorkspace ? 'SignalHub 频道工作台' : 'SignalHub 机会工作台'}</h1>
+        <h1>{isChannelWorkspace ? 'SignalHub 频道工作台' : isAgentWorkspace ? 'SignalHub Agent 工作台' : 'SignalHub 机会工作台'}</h1>
         <p>
           {isChannelManagementView
             ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
@@ -6369,6 +6478,8 @@ function Header({
             ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
             : isOpportunityWorkspace
               ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
+              : isAgentWorkspace
+                ? '创建、配置和管理可进入频道、讨论群与文档的 AI Agent，也可以接入外部 Agent。'
               : activeView === 'settings'
                 ? '配置连接器、AI 角色、权限边界和数据源。'
                 : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
@@ -6672,6 +6783,7 @@ function ChannelsView({
   knowledgePacket,
   learningReview,
   attentionItems,
+  managedAgents,
   signalLinkedChannelMessageIds,
   setActiveSmartLink,
   summary,
@@ -6728,6 +6840,7 @@ function ChannelsView({
   knowledgePacket: ChannelKnowledgePacket;
   learningReview: LearningLoopReview;
   attentionItems: ChannelAttentionRailItem[];
+  managedAgents: ManagedAgentDefinition[];
   signalLinkedChannelMessageIds: Set<string>;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
@@ -6813,6 +6926,8 @@ function ChannelsView({
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
+  const [discussionGroupAiRoleKeys, setDiscussionGroupAiRoleKeys] = useState<ChannelCanvasRoleAgentKey[]>([]);
+  const [isDiscussionGroupAiPickerOpen, setIsDiscussionGroupAiPickerOpen] = useState(false);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
@@ -6821,6 +6936,8 @@ function ChannelsView({
     { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
     { id: 'roi-materials', label: 'ROI材料', count: workspace.messages.filter((message) => /roi/i.test(message.content)).length },
   ];
+  const activeDiscussionGroup =
+    channelDiscussionGroups.find((group) => group.id === activeDiscussionGroupId) ?? channelDiscussionGroups[0];
   const listIdsByMessageId = new Map<string, Set<string>>();
   for (const item of workspace.listItems) {
     const messageRefs = item.sourceRefs.filter((ref) => ref.startsWith('message:'));
@@ -6857,6 +6974,10 @@ function ChannelsView({
   const canAddAiRole = aiRole.trim().length > 0;
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
+  const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
+    setDiscussionGroupAiRoleKeys((current) => (current.includes(roleKey) ? current : [...current, roleKey]));
+    setIsDiscussionGroupAiPickerOpen(false);
+  };
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -7209,6 +7330,7 @@ function ChannelsView({
 
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
+            managedAgents={managedAgents}
             workspace={workspace}
             onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
@@ -7235,25 +7357,6 @@ function ChannelsView({
           />
         ) : (
           <>
-            <section className="channel-discussion-groups" aria-label="本频道讨论群">
-              {channelDiscussionGroups.map((group) => (
-                <button
-                  aria-label={group.label}
-                  className={activeDiscussionGroupId === group.id ? 'discussion-group-chip active' : 'discussion-group-chip'}
-                  key={group.id}
-                  onClick={() => setActiveDiscussionGroupId(group.id)}
-                  type="button"
-                >
-                  <MessageSquareText size={14} aria-hidden="true" />
-                  <span>{group.label}</span>
-                  <strong>{group.count}</strong>
-                </button>
-              ))}
-              <button className="discussion-group-chip add" type="button">
-                <Plus size={14} aria-hidden="true" />
-                <span>新建讨论群</span>
-              </button>
-            </section>
             <div className="message-stream im-stream">
               {workspace.messages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
@@ -7460,6 +7563,95 @@ function ChannelsView({
 
       {!isToolFullscreenTab && (
       <aside className="channel-context" aria-label="频道上下文">
+        {activeTab === 'discussion' && (
+          <>
+            <section className="channel-card channel-discussion-groups-card" aria-label="本频道讨论群">
+              <div className="channel-card-header compact">
+                <MessageSquareText size={17} aria-hidden="true" />
+                <h3>本频道讨论群</h3>
+                <span>{channelDiscussionGroups.length}</span>
+              </div>
+              <div className="discussion-group-list">
+                {channelDiscussionGroups.map((group) => (
+                  <button
+                    aria-label={group.label}
+                    className={activeDiscussionGroupId === group.id ? 'discussion-group-chip active' : 'discussion-group-chip'}
+                    key={group.id}
+                    onClick={() => setActiveDiscussionGroupId(group.id)}
+                    type="button"
+                  >
+                    <MessageSquareText size={14} aria-hidden="true" />
+                    <span>{group.label}</span>
+                    <strong>{group.count}</strong>
+                  </button>
+                ))}
+                <button className="discussion-group-chip add" type="button">
+                  <Plus size={14} aria-hidden="true" />
+                  <span>新建讨论群</span>
+                </button>
+              </div>
+            </section>
+            <section className="channel-card discussion-group-ai-card" aria-label="讨论群 AI 协作">
+              <div className="channel-card-header compact">
+                <Bot size={17} aria-hidden="true" />
+                <h3>讨论群 AI 协作</h3>
+                <span>{discussionGroupAiRoleKeys.length + 1}</span>
+              </div>
+              <div className="discussion-group-ai-current">
+                <span>当前讨论群</span>
+                <strong>{activeDiscussionGroup?.label ?? '默认讨论群'}</strong>
+              </div>
+              <div className="discussion-group-ai-list" aria-label="讨论群内 AI">
+                <span className="discussion-group-ai-chip default-ai">
+                  <Bot size={13} aria-hidden="true" />
+                  通用 AI
+                </span>
+                {discussionGroupAiRoleKeys.map((roleKey) => {
+                  const profile = channelCanvasRoleAgentProfiles[roleKey];
+                  return (
+                    <span className="discussion-group-ai-chip" key={roleKey}>
+                      <Bot size={13} aria-hidden="true" />
+                      {profile.label}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="discussion-group-ai-actions">
+                <button
+                  aria-expanded={isDiscussionGroupAiPickerOpen}
+                  className="secondary-action compact-action"
+                  onClick={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
+                  type="button"
+                >
+                  <UserPlus size={14} aria-hidden="true" />
+                  拉入角色 AI
+                </button>
+              </div>
+              {isDiscussionGroupAiPickerOpen ? (
+                <div className="discussion-group-ai-menu" role="menu" aria-label="讨论群可加入的 AI">
+                  {channelCanvasRoleAgentKeys.map((roleKey) => {
+                    const profile = channelCanvasRoleAgentProfiles[roleKey];
+                    const isJoined = discussionGroupAiRoleKeys.includes(roleKey);
+                    return (
+                      <button
+                        aria-label={profile.label}
+                        disabled={isJoined}
+                        key={roleKey}
+                        onClick={() => handleAddDiscussionGroupAiRole(roleKey)}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <span>AI</span>
+                        <strong>{profile.label}</strong>
+                        <small>{isJoined ? '已在当前讨论群' : profile.focus}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </section>
+          </>
+        )}
         {activeTab === 'discussion' && (
         <section className="channel-card">
           <div className="channel-card-header">
@@ -7805,9 +7997,55 @@ type ChannelCanvasSlashCommandOption = {
   hint: string;
   defaultBody?: string;
   defaultTitle?: string;
+  iconLabel?: string;
+  opensAgentPicker?: boolean;
+  roleAgentKey?: ChannelCanvasRoleAgentKey;
 };
 
 type ChannelCanvasRichTextAction = 'bold' | 'bullet' | 'italic' | 'strike';
+
+type ChannelCanvasSlashCommandContext = {
+  blocks: ChannelCanvasBlock[];
+  canvas: ChannelCanvas;
+};
+
+type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'developer' | 'product_manager' | 'ued';
+
+type ChannelCanvasAgentChatMessage = {
+  id: string;
+  roleKey?: ChannelCanvasRoleAgentKey;
+  role: 'agent' | 'user';
+  speakerLabel?: string;
+  text: string;
+};
+
+type ChannelCanvasAgentChatState = {
+  isAgentPickerOpen?: boolean;
+  isUserPickerOpen?: boolean;
+  message?: string;
+  messages: ChannelCanvasAgentChatMessage[];
+  participantMemberIds: string[];
+  participantRoleKeys: ChannelCanvasRoleAgentKey[];
+  prompt: string;
+  roleKey: ChannelCanvasRoleAgentKey;
+  status: 'error' | 'fallback' | 'generated' | 'generating' | 'idle';
+};
+
+type ChannelCanvasDocumentDiscussionMessage = {
+  authorLabel: string;
+  authorType: 'agent' | 'user';
+  bodyToAppend?: string;
+  id: string;
+  isAppendedToDocument?: boolean;
+  titleToAppend?: string;
+  text: string;
+};
+
+type ChannelCanvasDocumentDiscussionParticipants = {
+  managedAgentIds: string[];
+  memberIds: string[];
+  roleKeys: ChannelCanvasRoleAgentKey[];
+};
 
 type ChannelCanvasComment = {
   anchorText?: string;
@@ -7821,6 +8059,9 @@ type ChannelCanvasComment = {
 type ChannelCanvasExportFormat = 'image' | 'pdf' | 'word';
 
 const channelCanvasCommentRefPrefix = 'canvas-comment:';
+const channelCanvasDocumentDiscussionRefPrefix = 'canvas-discussion-message:';
+const channelCanvasDocumentDiscussionParticipantsRefPrefix = 'canvas-discussion-participants:';
+const createUiTemporalIdPart = () => Date.now();
 
 const channelCanvasTextColorOptions = [
   { color: '#0f172a', label: '黑色' },
@@ -7936,8 +8177,187 @@ const parseChannelCanvasCommentRef = (ref: string): ChannelCanvasComment | undef
 const getChannelCanvasComments = (sourceRefs: string[]) =>
   sourceRefs.map(parseChannelCanvasCommentRef).filter((comment): comment is ChannelCanvasComment => Boolean(comment));
 
+const serializeChannelCanvasDocumentDiscussionMessageRef = (message: ChannelCanvasDocumentDiscussionMessage) =>
+  `${channelCanvasDocumentDiscussionRefPrefix}${encodeURIComponent(JSON.stringify(message))}`;
+
+const parseChannelCanvasDocumentDiscussionMessageRef = (ref: string): ChannelCanvasDocumentDiscussionMessage | undefined => {
+  if (!ref.startsWith(channelCanvasDocumentDiscussionRefPrefix)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      decodeURIComponent(ref.slice(channelCanvasDocumentDiscussionRefPrefix.length)),
+    ) as Partial<ChannelCanvasDocumentDiscussionMessage>;
+    if (!parsed.id || !parsed.authorLabel || !parsed.authorType || !parsed.text) {
+      return undefined;
+    }
+
+    return {
+      authorLabel: parsed.authorLabel,
+      authorType: parsed.authorType === 'user' ? 'user' : 'agent',
+      bodyToAppend: parsed.bodyToAppend,
+      id: parsed.id,
+      isAppendedToDocument: Boolean(parsed.isAppendedToDocument),
+      text: parsed.text,
+      titleToAppend: parsed.titleToAppend,
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const getChannelCanvasDocumentDiscussionMessages = (sourceRefs: string[]) =>
+  sourceRefs
+    .map(parseChannelCanvasDocumentDiscussionMessageRef)
+    .filter((message): message is ChannelCanvasDocumentDiscussionMessage => Boolean(message));
+
+const createEmptyChannelCanvasDocumentDiscussionParticipants = (): ChannelCanvasDocumentDiscussionParticipants => ({
+  managedAgentIds: [],
+  memberIds: [],
+  roleKeys: [],
+});
+
+const serializeChannelCanvasDocumentDiscussionParticipantsRef = (
+  participants: ChannelCanvasDocumentDiscussionParticipants,
+) => `${channelCanvasDocumentDiscussionParticipantsRefPrefix}${encodeURIComponent(JSON.stringify(participants))}`;
+
+const parseChannelCanvasDocumentDiscussionParticipantsRef = (
+  ref: string,
+): ChannelCanvasDocumentDiscussionParticipants | undefined => {
+  if (!ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      decodeURIComponent(ref.slice(channelCanvasDocumentDiscussionParticipantsRefPrefix.length)),
+    ) as Partial<ChannelCanvasDocumentDiscussionParticipants>;
+
+    return {
+      managedAgentIds: Array.isArray(parsed.managedAgentIds)
+        ? parsed.managedAgentIds.filter((agentId): agentId is string => typeof agentId === 'string')
+        : [],
+      memberIds: Array.isArray(parsed.memberIds)
+        ? parsed.memberIds.filter((memberId): memberId is string => typeof memberId === 'string')
+        : [],
+      roleKeys: Array.isArray(parsed.roleKeys)
+        ? parsed.roleKeys.filter(
+            (roleKey): roleKey is ChannelCanvasRoleAgentKey =>
+              typeof roleKey === 'string' && roleKey in channelCanvasRoleAgentProfiles,
+          )
+        : [],
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const getChannelCanvasDocumentDiscussionParticipants = (sourceRefs: string[]) =>
+  sourceRefs
+    .map(parseChannelCanvasDocumentDiscussionParticipantsRef)
+    .find((participants): participants is ChannelCanvasDocumentDiscussionParticipants => Boolean(participants)) ??
+  createEmptyChannelCanvasDocumentDiscussionParticipants();
+
 const getVisibleChannelCanvasSourceRefs = (sourceRefs: string[]) =>
-  sourceRefs.filter((ref) => !ref.startsWith(channelCanvasCommentRefPrefix));
+  sourceRefs.filter(
+    (ref) =>
+      !ref.startsWith(channelCanvasCommentRefPrefix) &&
+      !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
+      !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
+  );
+
+const channelCanvasRoleAgentProfiles: Record<
+  ChannelCanvasRoleAgentKey,
+  {
+    focus: string;
+    label: string;
+    prompt: string;
+    title: string;
+  }
+> = {
+  architect: {
+    focus: '补充系统边界、依赖、集成风险、扩展性和技术约束',
+    label: '架构师 Agent',
+    prompt: '请从架构师视角检查方案是否存在系统边界不清、依赖不可控、数据流缺口或非功能风险。',
+    title: '架构师 Agent 产出',
+  },
+  data_analyst: {
+    focus: '补充指标口径、数据来源、实验设计、样本量和验证方法',
+    label: '数据分析师 Agent',
+    prompt: '请从数据分析师视角补齐度量体系、归因方式、数据可得性和实验判断标准。',
+    title: '数据分析师 Agent 产出',
+  },
+  developer: {
+    focus: '补充实现路径、接口契约、边界用例、测试点和交付风险',
+    label: '开发工程师 Agent',
+    prompt: '请从开发工程师视角拆解可实现性、工程依赖、测试覆盖和上线风险。',
+    title: '开发工程师 Agent 产出',
+  },
+  product_manager: {
+    focus: '补充用户、场景、成功指标和决策口径',
+    label: '产品经理 Agent',
+    prompt: '请从产品经理视角补齐目标用户、关键场景、价值假设、成功指标和决策口径。',
+    title: '产品经理 Agent 产出',
+  },
+  ued: {
+    focus: '补充用户旅程、信息架构、关键交互、可用性风险和验收体验',
+    label: 'UED Agent',
+    prompt: '请从 UED 视角检查信息架构、交互负担、视觉层级和关键路径体验。',
+    title: 'UED Agent 产出',
+  },
+};
+
+const createChannelCanvasRoleAgentActionBody = (
+  roleKey: ChannelCanvasRoleAgentKey,
+  userPrompt: string,
+  { blocks, canvas }: ChannelCanvasSlashCommandContext,
+) => {
+  const profile = channelCanvasRoleAgentProfiles[roleKey];
+  const canvasTitle = formatChannelDocumentTitle(canvas.title);
+  const contextSummary = blocks
+    .slice(0, 4)
+    .map((block) => `${formatChannelDocumentTitle(block.title, '无标题块')}：${stripChannelCanvasHtmlToText(block.body).slice(0, 48)}`)
+    .filter((line) => !line.endsWith('：'))
+    .join('；');
+
+  return sanitizeChannelCanvasRichTextHtml(
+    [
+      `<p>从${profile.label.replace(' Agent', '')}视角，我会围绕《${escapeChannelCanvasRichText(canvasTitle)}》${profile.focus}。</p>`,
+      `<p><strong>你的指令：</strong>${escapeChannelCanvasRichText(userPrompt.trim() || profile.prompt)}</p>`,
+      '<ul>',
+      `<li>待补充：${profile.focus}。</li>`,
+      `<li>建议动作：${profile.prompt}</li>`,
+      `<li>当前上下文：${escapeChannelCanvasRichText(contextSummary || '暂无可引用内容，请先补充核心段落。')}</li>`,
+      '</ul>',
+    ].join(''),
+  );
+};
+
+const createChannelCanvasManagedAgentActionBody = (
+  agent: ManagedAgentDefinition,
+  userPrompt: string,
+  { blocks, canvas }: ChannelCanvasSlashCommandContext,
+) => {
+  const canvasTitle = formatChannelDocumentTitle(canvas.title);
+  const contextSummary = blocks
+    .slice(0, 4)
+    .map((block) => `${formatChannelDocumentTitle(block.title, '无标题块')}：${stripChannelCanvasHtmlToText(block.body).slice(0, 48)}`)
+    .filter((line) => !line.endsWith('：'))
+    .join('；');
+
+  return sanitizeChannelCanvasRichTextHtml(
+    [
+      `<p>从${escapeChannelCanvasRichText(agent.name)}视角，我会围绕《${escapeChannelCanvasRichText(canvasTitle)}》${escapeChannelCanvasRichText(agent.responsibility)}。</p>`,
+      `<p><strong>你的指令：</strong>${escapeChannelCanvasRichText(userPrompt.trim())}</p>`,
+      '<ul>',
+      `<li>职责范围：${escapeChannelCanvasRichText(agent.responsibility)}</li>`,
+      `<li>可用范围：${escapeChannelCanvasRichText(agent.scope)}</li>`,
+      `<li>当前上下文：${escapeChannelCanvasRichText(contextSummary || '暂无可引用内容，请先补充核心段落。')}</li>`,
+      '</ul>',
+    ].join(''),
+  );
+};
 
 const stripChannelCanvasHtmlToText = (value: string) => {
   if (!value.trim()) {
@@ -8087,6 +8507,15 @@ const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
     defaultTitle: '表格',
   },
   { kind: 'list_ref', label: 'List', hint: '插入频道 Lists 数据表', defaultTitle: 'List' },
+  { iconLabel: 'AI', kind: 'note', label: '邀请 Agent', hint: '选择角色单独对话', opensAgentPicker: true },
+];
+
+const channelCanvasRoleAgentKeys: ChannelCanvasRoleAgentKey[] = [
+  'product_manager',
+  'data_analyst',
+  'ued',
+  'architect',
+  'developer',
 ];
 
 const normalizeChannelDocumentTitle = (title: string) => title.replaceAll('Canvas', '文档').replaceAll('画布', '文档');
@@ -10529,6 +10958,7 @@ function parseChannelListFieldOptions(value: string) {
 }
 
 function ChannelCanvasSurface({
+  managedAgents,
   workspace,
   onCreateCanvas,
   onCreateBlock,
@@ -10542,6 +10972,7 @@ function ChannelCanvasSurface({
   onUpdateList,
   onUpdateListItem,
 }: {
+  managedAgents: ManagedAgentDefinition[];
   workspace: ChannelWorkspace;
   onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
@@ -10561,8 +10992,13 @@ function ChannelCanvasSurface({
   const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
+  const [isSlashAgentRoleMenuOpen, setIsSlashAgentRoleMenuOpen] = useState(false);
   const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
   const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
+  const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
+  const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
+  const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
+  const [isDocumentDiscussionAgentPickerOpen, setIsDocumentDiscussionAgentPickerOpen] = useState(false);
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
@@ -10572,7 +11008,23 @@ function ChannelCanvasSurface({
   }
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
+  const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
   const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
+  const persistedDocumentDiscussionMessages = useMemo(
+    () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
+    [activeCanvasSourceRefs],
+  );
+  const persistedDocumentDiscussionParticipants = useMemo(
+    () =>
+      activeCanvasSourceRefs
+        ? getChannelCanvasDocumentDiscussionParticipants(activeCanvasSourceRefs)
+        : createEmptyChannelCanvasDocumentDiscussionParticipants(),
+    [activeCanvasSourceRefs],
+  );
+  const documentDiscussionManagedAgentIds = persistedDocumentDiscussionParticipants.managedAgentIds;
+  const documentDiscussionMemberIds = persistedDocumentDiscussionParticipants.memberIds;
+  const documentDiscussionMessages = persistedDocumentDiscussionMessages;
+  const documentDiscussionRoleKeys = persistedDocumentDiscussionParticipants.roleKeys;
   const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
@@ -10591,6 +11043,38 @@ function ChannelCanvasSurface({
   });
   const visibleSlashCommandOptions =
     filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+  const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
+  const documentDiscussionHumanCandidates = workspace.participants.filter((member) => member.kind === 'human');
+  const documentDiscussionMembers = documentDiscussionMemberIds
+    .map((memberId) => documentDiscussionHumanCandidates.find((member) => member.id === memberId))
+    .filter((member): member is (typeof documentDiscussionHumanCandidates)[number] => Boolean(member));
+  const documentDiscussionAvailableMembers = documentDiscussionHumanCandidates.filter(
+    (member) => !documentDiscussionMemberIds.includes(member.id),
+  );
+  const documentDiscussionAvailableAgentKeys = channelCanvasRoleAgentKeys.filter(
+    (roleKey) => !documentDiscussionRoleKeys.includes(roleKey),
+  );
+  const activeManagedAgents = managedAgents.filter((agent) => agent.status === 'active');
+  const documentDiscussionManagedAgents = documentDiscussionManagedAgentIds
+    .map((agentId) => activeManagedAgents.find((agent) => agent.id === agentId))
+    .filter((agent): agent is ManagedAgentDefinition => Boolean(agent));
+  const documentDiscussionAvailableManagedAgents = activeManagedAgents.filter(
+    (agent) => !documentDiscussionManagedAgentIds.includes(agent.id),
+  );
+  const hasAvailableDocumentDiscussionAgents =
+    documentDiscussionAvailableAgentKeys.length > 0 || documentDiscussionAvailableManagedAgents.length > 0;
+  const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
+    { label: '你', type: 'user' },
+    ...(activeAgentProfile
+      ? [
+          {
+            focus: activeAgentProfile.focus,
+            label: activeAgentProfile.label,
+            type: 'agent' as const,
+          },
+        ]
+      : []),
+  ];
 
   useEffect(() => {
     if (!isDocumentMenuOpen || typeof document === 'undefined') {
@@ -10608,6 +11092,40 @@ function ChannelCanvasSurface({
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isDocumentMenuOpen]);
+
+  const persistDocumentDiscussionState = ({
+    managedAgentIds = documentDiscussionManagedAgentIds,
+    memberIds = documentDiscussionMemberIds,
+    messages = documentDiscussionMessages,
+    roleKeys = documentDiscussionRoleKeys,
+  }: {
+    managedAgentIds?: string[];
+    memberIds?: string[];
+    messages?: ChannelCanvasDocumentDiscussionMessage[];
+    roleKeys?: ChannelCanvasRoleAgentKey[];
+  }) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const participants: ChannelCanvasDocumentDiscussionParticipants = {
+      managedAgentIds,
+      memberIds,
+      roleKeys,
+    };
+
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [
+        ...activeCanvas.sourceRefs.filter(
+          (ref) =>
+            !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
+            !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
+        ),
+        serializeChannelCanvasDocumentDiscussionParticipantsRef(participants),
+        ...messages.map(serializeChannelCanvasDocumentDiscussionMessageRef),
+      ],
+    });
+  };
 
   const handleCreateDocument = () => {
     const canvasId = onCreateCanvas();
@@ -10653,8 +11171,255 @@ function ChannelCanvasSurface({
     }
   };
 
+  const handleInviteAgentToDocumentDiscussion = (roleKey: ChannelCanvasRoleAgentKey) => {
+    setAgentChat((current) => {
+      const shouldKeepConversation = current?.roleKey === roleKey;
+      return {
+        isAgentPickerOpen: false,
+        isUserPickerOpen: false,
+        message: shouldKeepConversation ? current?.message : undefined,
+        messages: shouldKeepConversation ? current?.messages ?? [] : [],
+        participantMemberIds: [],
+        participantRoleKeys: [roleKey],
+        prompt: shouldKeepConversation ? current?.prompt ?? '' : '',
+        roleKey,
+        status: shouldKeepConversation && current?.status === 'generating' ? 'generating' : 'idle',
+      };
+    });
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+  };
+
+  const handleAddDocumentDiscussionMember = (memberId: string) => {
+    const nextMemberIds = documentDiscussionMemberIds.includes(memberId)
+      ? documentDiscussionMemberIds
+      : [...documentDiscussionMemberIds, memberId];
+    persistDocumentDiscussionState({ memberIds: nextMemberIds });
+    setIsDocumentDiscussionMemberPickerOpen(false);
+  };
+
+  const handleAddDocumentDiscussionAgent = (roleKey: ChannelCanvasRoleAgentKey) => {
+    const nextRoleKeys = documentDiscussionRoleKeys.includes(roleKey)
+      ? documentDiscussionRoleKeys
+      : [...documentDiscussionRoleKeys, roleKey];
+    persistDocumentDiscussionState({ roleKeys: nextRoleKeys });
+    setIsDocumentDiscussionAgentPickerOpen(false);
+  };
+
+  const handleAddDocumentDiscussionManagedAgent = (agentId: string) => {
+    const nextManagedAgentIds = documentDiscussionManagedAgentIds.includes(agentId)
+      ? documentDiscussionManagedAgentIds
+      : [...documentDiscussionManagedAgentIds, agentId];
+    persistDocumentDiscussionState({ managedAgentIds: nextManagedAgentIds });
+    setIsDocumentDiscussionAgentPickerOpen(false);
+  };
+
+  const handleSubmitDocumentDiscussionMessage = () => {
+    const text = documentDiscussionDraft.trim();
+    if (!text || !activeCanvas) {
+      return;
+    }
+
+    const now = createUiTemporalIdPart();
+    const contextSummary = activeCanvasBlocks
+      .slice(0, 3)
+      .map((block) => formatChannelDocumentTitle(block.title, '无标题块'))
+      .join('、');
+    const sharedContextText = `已读取当前文档 ${activeCanvasBlocks.length} 个内容块${contextSummary ? `：${contextSummary}` : ''}。`;
+    const roleAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionRoleKeys.map((roleKey, index) => {
+      const profile = channelCanvasRoleAgentProfiles[roleKey];
+      const bodyToAppend = createChannelCanvasRoleAgentActionBody(roleKey, text, {
+        blocks: activeCanvasBlocks,
+        canvas: activeCanvas,
+      });
+
+      return {
+        authorLabel: profile.label,
+        authorType: 'agent',
+        bodyToAppend,
+        id: `document-discussion-${activeCanvas.id}-${now}-agent-${roleKey}-${index}`,
+        text: `${sharedContextText}我会重点处理${profile.focus}。`,
+        titleToAppend: `${profile.label} 讨论产出`,
+      };
+    });
+    const managedAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionManagedAgents.map((agent, index) => ({
+      authorLabel: agent.name,
+      authorType: 'agent',
+      bodyToAppend: createChannelCanvasManagedAgentActionBody(agent, text, {
+        blocks: activeCanvasBlocks,
+        canvas: activeCanvas,
+      }),
+      id: `document-discussion-${activeCanvas.id}-${now}-managed-${agent.id}-${index}`,
+      text: `${sharedContextText}我会按“${agent.responsibility}”补充可执行内容。`,
+      titleToAppend: `${agent.name} 讨论产出`,
+    }));
+
+    const nextMessages: ChannelCanvasDocumentDiscussionMessage[] = [
+      ...documentDiscussionMessages,
+      {
+        authorLabel: '你',
+        authorType: 'user',
+        id: `document-discussion-${activeCanvas.id}-${now}-user`,
+        text,
+      },
+      {
+        authorLabel: '通用 AI',
+        authorType: 'agent',
+        id: `document-discussion-${activeCanvas.id}-${now}-general-ai`,
+        text: `${sharedContextText}我会把讨论同步给已加入的成员和 Agent，并沉淀可写入文档的后续动作。`,
+      },
+      ...roleAgentReplies,
+      ...managedAgentReplies,
+    ];
+
+    persistDocumentDiscussionState({ messages: nextMessages });
+    setDocumentDiscussionDraft('');
+  };
+
+  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const message = documentDiscussionMessages.find((item) => item.id === messageId);
+    if (!message?.bodyToAppend || message.isAppendedToDocument) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (!createdBlockId) {
+      return;
+    }
+
+    onUpdateBlock(createdBlockId, {
+      body: message.bodyToAppend,
+      title: message.titleToAppend ?? `${message.authorLabel} 讨论产出`,
+    });
+    setSelectedBlockId(createdBlockId);
+    const nextMessages = documentDiscussionMessages.map((item) =>
+      item.id === messageId ? { ...item, isAppendedToDocument: true } : item,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  const handleGenerateAgentDocumentContent = async () => {
+    if (!activeCanvas || !agentChat) {
+      return;
+    }
+
+    const profile = channelCanvasRoleAgentProfiles[agentChat.roleKey];
+    const userPrompt = agentChat.prompt.trim();
+    if (!userPrompt) {
+      return;
+    }
+    const conversationMessages: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['conversationMessages']> = [
+      ...agentChat.messages.map((message) => ({
+        content: message.text,
+        role: message.role === 'agent' ? ('assistant' as const) : ('user' as const),
+      })),
+      { content: userPrompt, role: 'user' as const },
+    ];
+    const request: CognitiveOsBackendDocumentAgentDraftRequest = {
+      collaborators: agentDiscussionCollaborators,
+      conversationMessages,
+      contextBlocks: activeCanvasBlocks.map((block) => ({
+        body: stripChannelCanvasHtmlToText(block.body).slice(0, 1200),
+        title: formatChannelDocumentTitle(block.title, '无标题块'),
+      })),
+      documentTitle: activeCanvasTitle,
+      roleFocus: profile.focus,
+      roleLabel: profile.label,
+      userPrompt,
+    };
+    let body = createChannelCanvasRoleAgentActionBody(agentChat.roleKey, userPrompt, {
+      blocks: activeCanvasBlocks,
+      canvas: activeCanvas,
+    });
+    let status: ChannelCanvasAgentChatState['status'] = 'generated';
+    let message = '原型模式：已用本地规则生成内容，并追加到当前文档。';
+
+    if (cognitiveOsCommandApi) {
+      setAgentChat((current) => (current ? { ...current, message: '正在让 ChatGPT 生成内容...', status: 'generating' } : current));
+      try {
+        const response = await cognitiveOsCommandApi.generateDocumentAgentDraft(request);
+        body = sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(response.content));
+        status = 'generated';
+        message = '已由 ChatGPT 真实模型生成内容，并追加到当前文档。';
+      } catch (error) {
+        const errorMessage = error instanceof Error && error.message.trim() ? error.message.trim() : undefined;
+        const failureMessage = errorMessage
+          ? `ChatGPT 调用失败（${errorMessage}），未写入本地模拟内容。`
+          : 'ChatGPT 调用失败，未写入本地模拟内容。';
+        setAgentChat((current) =>
+          current
+            ? {
+                ...current,
+                message: failureMessage,
+                status: 'error',
+              }
+            : current,
+        );
+        return;
+      }
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (!createdBlockId) {
+      return;
+    }
+
+    onUpdateBlock(createdBlockId, {
+      body,
+      title: profile.title,
+    });
+    setSelectedBlockId(createdBlockId);
+    const resultSummary = stripChannelCanvasHtmlToText(body)
+      .replace(/[：:]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const resultText = `已写入文档：${resultSummary.slice(0, 120)}`;
+    const messageIdPrefix = `agent-chat-${createdBlockId}-${agentChat.messages.length}`;
+    setAgentChat((current) =>
+      current
+        ? {
+            ...current,
+            message,
+            messages: [
+              ...agentChat.messages,
+              {
+                id: `${messageIdPrefix}-user`,
+                role: 'user',
+                speakerLabel: '你',
+                text: userPrompt,
+              },
+              {
+                id: `${messageIdPrefix}-result`,
+                role: 'agent',
+                roleKey: agentChat.roleKey,
+                speakerLabel: profile.label,
+                text: resultText,
+              },
+            ],
+            prompt: '',
+            status,
+          }
+        : current,
+    );
+  };
+
   const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption) => {
     if (!activeCanvas) {
+      return;
+    }
+
+    if (option.opensAgentPicker) {
+      setIsSlashAgentRoleMenuOpen(true);
+      return;
+    }
+
+    if (option.roleAgentKey) {
+      handleInviteAgentToDocumentDiscussion(option.roleAgentKey);
       return;
     }
 
@@ -10678,6 +11443,7 @@ function ChannelCanvasSurface({
     }
     setSlashCommandValue('');
     setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
   };
 
   const handleCreateBlockFromInlineText = () => {
@@ -10705,12 +11471,20 @@ function ChannelCanvasSurface({
   const handleSlashCommandChange = (value: string) => {
     setSlashCommandValue(value);
     setIsSlashCommandMenuOpen(value.trimStart().startsWith('/'));
+    setIsSlashAgentRoleMenuOpen(false);
   };
 
   const handleSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
       setSlashCommandValue('');
       setIsSlashCommandMenuOpen(false);
+      setIsSlashAgentRoleMenuOpen(false);
+      return;
+    }
+
+    if (event.key === 'Enter' && isSlashCommandMenuOpen && isSlashAgentRoleMenuOpen) {
+      event.preventDefault();
+      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
       return;
     }
 
@@ -10746,7 +11520,7 @@ function ChannelCanvasSurface({
       ...commentInput,
       anchorText: commentInput.anchorText?.trim() || undefined,
       createdAt: new Date().toISOString(),
-      id: `comment-${activeCanvas.id}-${Date.now()}`,
+      id: `comment-${activeCanvas.id}-${createUiTemporalIdPart()}`,
       text: commentText,
     };
     onUpdateCanvas(activeCanvas.id, {
@@ -11036,33 +11810,140 @@ function ChannelCanvasSurface({
                   />
                 </div>
                 {isSlashCommandMenuOpen && (
-                  <div className="slack-canvas-slash-menu" role="menu" aria-label="文档块类型菜单">
-                    {visibleSlashCommandOptions.map((option) => (
-                      <button
-                        aria-label={option.label}
-                        key={option.label}
-                        onClick={() => handleCreateBlockByOption(option)}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
-                          {option.label === '文本'
-                            ? 'T'
-                            : option.label === '标题 1'
-                              ? 'H1'
-                              : option.label === '待办事项'
-                                ? '☐'
-                                : option.label === 'List'
-                                  ? 'L'
-                                  : '表'}
-                        </span>
-                        <span>{option.label}</span>
-                        <small aria-hidden="true">{option.hint}</small>
-                      </button>
-                    ))}
+                  <div
+                    className="slack-canvas-slash-menu"
+                    role="menu"
+                    aria-label={isSlashAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单'}
+                  >
+                    {isSlashAgentRoleMenuOpen ? (
+                      <>
+                        <button
+                          aria-label="返回块类型"
+                          onClick={() => setIsSlashAgentRoleMenuOpen(false)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <span className="slack-canvas-slash-menu-icon" aria-hidden="true">←</span>
+                          <span>返回块类型</span>
+                          <small aria-hidden="true">回到插入菜单</small>
+                        </button>
+                        {channelCanvasRoleAgentKeys.map((roleKey) => {
+                          const profile = channelCanvasRoleAgentProfiles[roleKey];
+                          return (
+                            <button
+                              aria-label={profile.label}
+                              key={roleKey}
+                              onClick={() => handleInviteAgentToDocumentDiscussion(roleKey)}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <span className="slack-canvas-slash-menu-icon" aria-hidden="true">AI</span>
+                              <span>{profile.label}</span>
+                              <small aria-hidden="true">{profile.focus}</small>
+                            </button>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      visibleSlashCommandOptions.map((option) => (
+                        <button
+                          aria-label={option.label}
+                          key={option.label}
+                          onClick={() => handleCreateBlockByOption(option)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
+                            {option.iconLabel ??
+                            (option.label === '文本'
+                              ? 'T'
+                              : option.label === '标题 1'
+                                ? 'H1'
+                                : option.label === '待办事项'
+                                  ? '☐'
+                                  : option.label === 'List'
+                                    ? 'L'
+                                    : '表')}
+                          </span>
+                          <span>{option.label}</span>
+                          <small aria-hidden="true">{option.hint}</small>
+                        </button>
+                      ))
+                    )}
                   </div>
                 )}
               </div>
+
+              {agentChat && activeAgentProfile ? (
+                <section
+                  aria-label={`${activeAgentProfile.label} 对话`}
+                  className="slack-canvas-agent-chat"
+                  role="region"
+                >
+                  <div className="slack-canvas-agent-chat-header">
+                    <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
+                    <div>
+                      <strong>{activeAgentProfile.label}</strong>
+                      <p>我可以先和你确认要补充什么，再把结果写入文档。</p>
+                    </div>
+                    <button
+                      aria-label={`关闭${activeAgentProfile.label} 对话`}
+                      className="slack-list-icon-button"
+                      onClick={() => setAgentChat(undefined)}
+                      type="button"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="slack-canvas-agent-chat-messages">
+                    <p>
+                      <strong>{activeAgentProfile.label}</strong>
+                      <span>{activeAgentProfile.prompt}</span>
+                    </p>
+                    {agentChat.messages.map((message) => (
+                      <p className={`slack-canvas-agent-chat-message ${message.role}`} key={message.id}>
+                        <strong>{message.speakerLabel ?? (message.role === 'agent' ? activeAgentProfile.label : '你')}</strong>
+                        <span>{message.text}</span>
+                      </p>
+                    ))}
+                    {agentChat.status !== 'idle' ? (
+                      <p className={`slack-canvas-agent-chat-result ${agentChat.status}`} role="status">
+                        {agentChat.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="slack-canvas-agent-chat-composer">
+                    <textarea
+                      aria-label={`对${activeAgentProfile.label} 说`}
+                      disabled={agentChat.status === 'generating'}
+                      onChange={(event) =>
+                        setAgentChat((current) =>
+                          current ? { ...current, message: undefined, prompt: event.target.value, status: 'idle' } : current,
+                        )
+                      }
+                      onKeyDown={(event) => {
+                        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                          event.preventDefault();
+                          void handleGenerateAgentDocumentContent();
+                        }
+                      }}
+                      placeholder="比如：帮我补充预算委员会复述材料和成功指标"
+                      rows={2}
+                      value={agentChat.prompt}
+                    />
+                    <button
+                      className="primary-action compact-action"
+                      disabled={agentChat.prompt.trim().length === 0 || agentChat.status === 'generating'}
+                      onClick={() => void handleGenerateAgentDocumentContent()}
+                      type="button"
+                    >
+                      {agentChat.status === 'generating' ? '生成中' : '生成文档内容'}
+                      <Send size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </section>
+              ) : null}
 
               <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
                 <div className="slack-canvas-document-comments-header">
@@ -11112,6 +11993,194 @@ function ChannelCanvasSurface({
                 </article>
               )}
             </div>
+            {activeCanvas ? (
+              <aside
+                aria-label={`${activeCanvasTitle} 文档讨论区`}
+                className="slack-canvas-document-discussion"
+                role="region"
+              >
+                <div className="slack-canvas-document-discussion-header">
+                  <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
+                  <div>
+                    <strong>文档讨论区</strong>
+                    <p>围绕当前文档讨论、分工和协作。</p>
+                  </div>
+                </div>
+
+                <div className="slack-canvas-document-discussion-context">
+                  <span>当前文档</span>
+                  <strong>{activeCanvasTitle}</strong>
+                </div>
+
+                <div className="slack-canvas-document-discussion-participants" aria-label="文档讨论参与者">
+                  <span className="slack-canvas-agent-participant user">你</span>
+                  <span className="slack-canvas-agent-participant ai">
+                    <Bot size={13} aria-hidden="true" />
+                    通用 AI
+                  </span>
+                  {documentDiscussionMembers.map((member) => (
+                    <span className="slack-canvas-agent-participant user" key={member.id}>
+                      {member.name}
+                    </span>
+                  ))}
+                  {documentDiscussionRoleKeys.map((roleKey) => {
+                    const profile = channelCanvasRoleAgentProfiles[roleKey];
+                    return (
+                      <span className="slack-canvas-agent-participant ai" key={roleKey}>
+                        <Bot size={13} aria-hidden="true" />
+                        {profile.label}
+                      </span>
+                    );
+                  })}
+                  {documentDiscussionManagedAgents.map((agent) => (
+                    <span className="slack-canvas-agent-participant ai" key={agent.id}>
+                      <Bot size={13} aria-hidden="true" />
+                      {agent.name}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="slack-canvas-document-discussion-actions">
+                  <button
+                    aria-expanded={isDocumentDiscussionMemberPickerOpen}
+                    className="secondary-action compact-action"
+                    onClick={() => {
+                      setIsDocumentDiscussionMemberPickerOpen((current) => !current);
+                      setIsDocumentDiscussionAgentPickerOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <UserPlus size={14} aria-hidden="true" />
+                    拉入成员
+                  </button>
+                  <button
+                    aria-expanded={isDocumentDiscussionAgentPickerOpen}
+                    className="secondary-action compact-action"
+                    onClick={() => {
+                      setIsDocumentDiscussionAgentPickerOpen((current) => !current);
+                      setIsDocumentDiscussionMemberPickerOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <Bot size={14} aria-hidden="true" />
+                    拉入 AI Agent
+                  </button>
+                </div>
+
+                {isDocumentDiscussionMemberPickerOpen ? (
+                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的成员">
+                    {documentDiscussionAvailableMembers.length > 0 ? (
+                      documentDiscussionAvailableMembers.slice(0, 8).map((member) => (
+                        <button
+                          aria-label={member.name}
+                          key={member.id}
+                          onClick={() => handleAddDocumentDiscussionMember(member.id)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <span>{member.name.slice(0, 1)}</span>
+                          <strong>{member.name}</strong>
+                          <small>{member.role}</small>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="empty-note">可加入的成员都已在讨论区。</p>
+                    )}
+                  </div>
+                ) : null}
+
+                {isDocumentDiscussionAgentPickerOpen ? (
+                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的 AI">
+                    {hasAvailableDocumentDiscussionAgents ? (
+                      <>
+                        {documentDiscussionAvailableAgentKeys.map((roleKey) => {
+                          const profile = channelCanvasRoleAgentProfiles[roleKey];
+                          return (
+                            <button
+                              aria-label={profile.label}
+                              key={roleKey}
+                              onClick={() => handleAddDocumentDiscussionAgent(roleKey)}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <span>AI</span>
+                              <strong>{profile.label}</strong>
+                              <small>{profile.focus}</small>
+                            </button>
+                          );
+                        })}
+                        {documentDiscussionAvailableManagedAgents.map((agent) => (
+                          <button
+                            aria-label={agent.name}
+                            key={agent.id}
+                            onClick={() => handleAddDocumentDiscussionManagedAgent(agent.id)}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <span>{agent.source === 'external' ? 'EXT' : 'AI'}</span>
+                            <strong>{agent.name}</strong>
+                            <small>{agent.source === 'external' ? agent.endpoint ?? agent.scope : `${agent.templateName} · ${agent.scope}`}</small>
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <p className="empty-note">可加入的 AI 都已在讨论区。</p>
+                    )}
+                  </div>
+                ) : null}
+
+                <div className="slack-canvas-document-discussion-messages" aria-label="文档讨论消息">
+                  <p className="slack-canvas-agent-chat-message agent">
+                    <strong>通用 AI</strong>
+                    <span>我会结合当前文档上下文协助梳理问题、分派角色和沉淀后续动作。</span>
+                  </p>
+                  {documentDiscussionMessages.map((message) => (
+                    <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
+                      <strong>{message.authorLabel}</strong>
+                      <span>{message.text}</span>
+                      {message.bodyToAppend ? (
+                        message.isAppendedToDocument ? (
+                          <small className="slack-canvas-discussion-action-status">已写入文档</small>
+                        ) : (
+                          <button
+                            className="secondary-action compact-action slack-canvas-discussion-write-action"
+                            onClick={() => handleAppendDocumentDiscussionAgentMessage(message.id)}
+                            type="button"
+                          >
+                            写入文档：{message.authorLabel}
+                          </button>
+                        )
+                      ) : null}
+                    </p>
+                  ))}
+                </div>
+
+                <div className="slack-canvas-document-discussion-composer">
+                  <textarea
+                    aria-label="在文档讨论区发言"
+                    onChange={(event) => setDocumentDiscussionDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                        event.preventDefault();
+                        handleSubmitDocumentDiscussionMessage();
+                      }
+                    }}
+                    placeholder="讨论问题、安排分工，或 @成员 / AI 跟进"
+                    rows={3}
+                    value={documentDiscussionDraft}
+                  />
+                  <button
+                    className="primary-action compact-action"
+                    disabled={documentDiscussionDraft.trim().length === 0}
+                    onClick={handleSubmitDocumentDiscussionMessage}
+                    type="button"
+                  >
+                    发送讨论消息
+                    <Send size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </aside>
+            ) : null}
           </div>
         </div>
       )}
@@ -15882,6 +16951,292 @@ const enterpriseRoleDisplayNames: Record<EnterpriseRole, string> = {
   tenant_owner: '租户 Owner',
   workspace_admin: '工作区管理员',
 };
+
+function AgentManagementView({
+  agentModelProviders,
+  agentModelRoutes,
+  agentRoleTemplates,
+  managedAgents,
+  serviceCredentials,
+  onCreateManagedAgent,
+  onRemoveManagedAgent,
+  onToggleManagedAgentStatus,
+}: {
+  agentModelProviders: AgentModelProviderCatalogItem[];
+  agentModelRoutes: AgentModelRoute[];
+  agentRoleTemplates: AgentRoleTemplate[];
+  managedAgents: ManagedAgentDefinition[];
+  serviceCredentials: AgentModelServiceCredential[];
+  onCreateManagedAgent: (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => void;
+  onRemoveManagedAgent: (agentId: string) => void;
+  onToggleManagedAgentStatus: (agentId: string) => void;
+}) {
+  const defaultTemplate = agentRoleTemplates[0];
+  const [agentName, setAgentName] = useState('');
+  const [agentScope, setAgentScope] = useState('当前工作区');
+  const [agentTemplateName, setAgentTemplateName] = useState(defaultTemplate?.name ?? '');
+  const [agentMode, setAgentMode] = useState<AgentRoleTemplate['defaultMode']>(defaultTemplate?.defaultMode ?? '协作');
+  const [externalAgentName, setExternalAgentName] = useState('');
+  const [externalAgentEndpoint, setExternalAgentEndpoint] = useState('');
+  const [externalAgentSecretRef, setExternalAgentSecretRef] = useState('');
+  const [externalAgentScope, setExternalAgentScope] = useState('频道与文档协作');
+  const providerById = new Map(agentModelProviders.map((provider) => [provider.id, provider]));
+  const credentialByProviderId = new Map(serviceCredentials.map((credential) => [credential.providerId, credential]));
+  const activeManagedAgents = managedAgents.filter((agent) => agent.status === 'active').length;
+  const externalManagedAgents = managedAgents.filter((agent) => agent.source === 'external').length;
+  const configuredRouteCount = agentModelRoutes.filter((route) => {
+    const credential = credentialByProviderId.get(route.providerId);
+    return credential?.status === 'configured' || credential?.status === 'reference_only';
+  }).length;
+  const selectedTemplate =
+    agentRoleTemplates.find((template) => template.name === agentTemplateName) ?? defaultTemplate;
+  const canCreateAgent = agentName.trim().length > 0 && Boolean(selectedTemplate);
+  const canImportExternalAgent = externalAgentName.trim().length > 0 && externalAgentEndpoint.trim().length > 0;
+  const participationModes: Array<AgentRoleTemplate['defaultMode']> = ['观察', '响应', '协作', '主持'];
+
+  const createManagedAgent = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canCreateAgent || !selectedTemplate) {
+      return;
+    }
+
+    onCreateManagedAgent({
+      mode: agentMode,
+      name: agentName.trim(),
+      responsibility: selectedTemplate.responsibility,
+      scope: agentScope.trim() || '当前工作区',
+      source: 'internal',
+      templateName: selectedTemplate.name,
+    });
+    setAgentName('');
+    setAgentScope('当前工作区');
+  };
+
+  const importExternalAgent = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canImportExternalAgent) {
+      return;
+    }
+
+    onCreateManagedAgent({
+      credentialRef: externalAgentSecretRef.trim() || 'secret://agent/external',
+      endpoint: externalAgentEndpoint.trim(),
+      mode: '响应',
+      name: externalAgentName.trim(),
+      responsibility: '通过外部 Agent Endpoint 执行特定能力，并回写到频道或文档讨论。',
+      scope: externalAgentScope.trim() || '频道与文档协作',
+      source: 'external',
+      templateName: '外部 Agent',
+    });
+    setExternalAgentName('');
+    setExternalAgentEndpoint('');
+    setExternalAgentSecretRef('');
+  };
+
+  return (
+    <section className="agent-management-workspace" aria-label="Agent 管理工作台">
+      <div className="panel wide agent-management-hero">
+        <PanelHeader icon={Bot} title="Agent 管理" detail="创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。" />
+        <div className="agent-management-summary">
+          <span>角色模板 {agentRoleTemplates.length}</span>
+          <span>模型路由 {configuredRouteCount}/{agentModelRoutes.length}</span>
+          <span>已创建 {managedAgents.length}</span>
+          <span>外部 Agent {externalManagedAgents}</span>
+          <span>运行中 {activeManagedAgents}</span>
+        </div>
+      </div>
+
+      <form className="panel agent-management-form" aria-label="创建 Agent" onSubmit={createManagedAgent}>
+        <PanelHeader icon={Plus} title="创建 Agent" detail="从内置角色模板创建可邀请的协作 Agent" />
+        <label className="channel-create-field">
+          <span>Agent 名称</span>
+          <input
+            aria-label="Agent 名称"
+            onChange={(event) => setAgentName(event.target.value)}
+            placeholder="例如：预算分析 Agent"
+            value={agentName}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>角色模板</span>
+          <select
+            aria-label="角色模板"
+            onChange={(event) => {
+              const nextTemplate = agentRoleTemplates.find((template) => template.name === event.target.value);
+              setAgentTemplateName(event.target.value);
+              if (nextTemplate) {
+                setAgentMode(nextTemplate.defaultMode);
+              }
+            }}
+            value={agentTemplateName}
+          >
+            {agentRoleTemplates.map((template) => (
+              <option key={template.id} value={template.name}>
+                {template.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>默认参与模式</span>
+          <select
+            aria-label="默认参与模式"
+            onChange={(event) => setAgentMode(event.target.value as AgentRoleTemplate['defaultMode'])}
+            value={agentMode}
+          >
+            {participationModes.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>可用范围</span>
+          <input
+            aria-label="Agent 可用范围"
+            onChange={(event) => setAgentScope(event.target.value)}
+            placeholder="例如：B2C业务 / 当前工作区"
+            value={agentScope}
+          />
+        </label>
+        <div className="agent-template-preview">
+          <strong>{selectedTemplate?.name ?? '未选择模板'}</strong>
+          <span>{selectedTemplate?.responsibility ?? '选择模板后显示职责说明'}</span>
+        </div>
+        <button className="primary-action" disabled={!canCreateAgent} type="submit">
+          创建 Agent
+          <Bot size={16} aria-hidden="true" />
+        </button>
+      </form>
+
+      <form className="panel agent-management-form" aria-label="引入外部 Agent" onSubmit={importExternalAgent}>
+        <PanelHeader icon={Network} title="引入外部 Agent" detail="接入外部 Agent Endpoint，作为可邀请协作者" />
+        <label className="channel-create-field">
+          <span>外部 Agent 名称</span>
+          <input
+            aria-label="外部 Agent 名称"
+            onChange={(event) => setExternalAgentName(event.target.value)}
+            placeholder="例如：外部客服洞察 Agent"
+            value={externalAgentName}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>外部 Agent 入口</span>
+          <input
+            aria-label="外部 Agent 入口"
+            onChange={(event) => setExternalAgentEndpoint(event.target.value)}
+            placeholder="https://agent.example.com/hook"
+            value={externalAgentEndpoint}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>鉴权 Secret Ref</span>
+          <input
+            aria-label="外部 Agent Secret Ref"
+            onChange={(event) => setExternalAgentSecretRef(event.target.value)}
+            placeholder="secret://agent/customer-insight"
+            value={externalAgentSecretRef}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>能力范围</span>
+          <input
+            aria-label="外部 Agent 能力范围"
+            onChange={(event) => setExternalAgentScope(event.target.value)}
+            placeholder="频道、文档、机会调研"
+            value={externalAgentScope}
+          />
+        </label>
+        <button className="secondary-action" disabled={!canImportExternalAgent} type="submit">
+          引入外部 Agent
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      </form>
+
+      <section className="panel wide" aria-label="Agent 目录">
+        <PanelHeader icon={Users} title="Agent 目录" detail="内置模板、已创建 Agent 与外部 Agent" />
+        <div className="agent-directory-grid">
+          {agentRoleTemplates.map((template) => (
+            <article className="agent-directory-card template" key={template.id}>
+              <div className="agent-directory-head">
+                <strong>{template.name}</strong>
+                <Badge tone={template.defaultMode === '观察' ? 'neutral' : 'positive'}>{template.defaultMode}</Badge>
+              </div>
+              <p>{template.responsibility}</p>
+              <StructuredList
+                items={[
+                  ['输出', template.primaryOutput],
+                  ['风险上限', template.maxRiskLevel],
+                  ['自治边界', template.autonomyBoundary],
+                ]}
+              />
+            </article>
+          ))}
+          {managedAgents.map((agent) => (
+            <article className="agent-directory-card managed" key={agent.id}>
+              <div className="agent-directory-head">
+                <strong>{agent.name}</strong>
+                <Badge tone={agent.status === 'active' ? 'positive' : 'neutral'}>
+                  {agent.status === 'active' ? '运行中' : '已暂停'}
+                </Badge>
+              </div>
+              <p>{agent.responsibility}</p>
+              <StructuredList
+                items={[
+                  ['来源', agent.source === 'external' ? '外部 Agent' : agent.templateName],
+                  ['模式', agent.mode],
+                  ['范围', agent.scope],
+                  ['Endpoint', agent.endpoint ?? '内部模板'],
+                  ['Secret', agent.credentialRef ?? '继承模型路由'],
+                ]}
+              />
+              <div className="package-actions">
+                <button className="secondary-action compact-action" onClick={() => onToggleManagedAgentStatus(agent.id)} type="button">
+                  {agent.status === 'active' ? '暂停' : '启用'}
+                </button>
+                <button className="ghost-action compact-action" onClick={() => onRemoveManagedAgent(agent.id)} type="button">
+                  删除
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel wide" aria-label="Agent 模型路由">
+        <PanelHeader icon={Cog} title="Agent 模型路由" detail="不同 Agent 工作负载绑定不同模型与数据外发策略" />
+        <div className="agent-route-management-grid">
+          {agentModelRoutes.map((route) => {
+            const provider = providerById.get(route.providerId);
+            const credential = credentialByProviderId.get(route.providerId);
+
+            return (
+              <article className="agent-route-management-card" key={route.id}>
+                <div className="agent-directory-head">
+                  <strong>{route.label}</strong>
+                  <Badge tone={provider?.kind === 'local' ? 'accent' : 'positive'}>
+                    {provider?.kind === 'local' ? '本地' : '托管'}
+                  </Badge>
+                </div>
+                <StructuredList
+                  items={[
+                    ['工作负载', route.agentWorkload],
+                    ['模型厂商', provider?.displayName ?? route.providerId],
+                    ['模型', route.model],
+                    ['Credential', credential?.secretRef ?? route.credentialRef],
+                    ['外发数据', route.policy.allowExternalData ? '允许，按权限审批' : '禁止外发'],
+                    ['敏感审批', route.policy.requiresApprovalForSensitiveData ? '需要审批' : '不需要'],
+                  ]}
+                />
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    </section>
+  );
+}
 
 function SettingsView({
   apiMode,

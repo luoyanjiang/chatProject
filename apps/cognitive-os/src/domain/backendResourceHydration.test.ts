@@ -330,6 +330,7 @@ describe('backend resource hydration', () => {
           connector_requests: Object.values(snapshot.connectorRequests),
           agent_model_providers: snapshot.agentModelProviders,
           agent_model_routes: snapshot.agentModelRoutes,
+          managed_agents: snapshot.managedAgents,
           service_credentials: snapshot.serviceCredentials,
           backend_resource_mutation_receipts: [resourceMutationReceipt],
           external_information_scan_runs: snapshot.externalInformationScanRuns,
@@ -417,6 +418,7 @@ describe('backend resource hydration', () => {
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
     expect(resources.agentModelProviders).toEqual(snapshot.agentModelProviders);
     expect(resources.agentModelRoutes).toEqual(snapshot.agentModelRoutes);
+    expect(resources.managedAgents).toEqual(snapshot.managedAgents);
     expect(resources.serviceCredentials).toEqual(snapshot.serviceCredentials);
     expect(
       (resources as { backendResourceMutationReceipts?: unknown[] }).backendResourceMutationReceipts,
@@ -453,6 +455,7 @@ describe('backend resource hydration', () => {
       'connector_remediation_records',
       'agent_model_providers',
       'agent_model_routes',
+      'managed_agents',
       'service_credentials',
       'role_bindings',
       'backend_resource_mutation_receipts',

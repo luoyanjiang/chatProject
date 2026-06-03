@@ -115,6 +115,7 @@ describe('App channel collaboration suite', () => {
 
     expect(screen.getByText('SignalHub')).toBeTruthy();
     expect(screen.getByText('NexaOS')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Agent' })).toBeTruthy();
 
     const channelTree = await screen.findByRole('navigation', { name: '频道树状导航' });
     expect(within(channelTree).getByRole('button', { name: /领域频道/ })).toBeTruthy();
@@ -131,14 +132,90 @@ describe('App channel collaboration suite', () => {
     expect(within(channelTree).queryByRole('button', { name: /项目频道/ })).toBeNull();
   });
 
-  it('shows discussion groups as channel-local subspaces before the message stream', async () => {
-    await renderChannelSuiteApp();
+  it('opens an Agent management workspace for creating, configuring, and importing agents', async () => {
+    await renderChannelSuiteShell();
 
-    const discussionGroups = await screen.findByRole('region', { name: '本频道讨论群' });
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
+    expect(within(agentWorkspace).getByRole('heading', { name: 'Agent 管理' })).toBeTruthy();
+    expect(within(agentWorkspace).getByText('创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。')).toBeTruthy();
+    expect(within(agentWorkspace).getByRole('form', { name: '创建 Agent' })).toBeTruthy();
+    expect(within(agentWorkspace).getByRole('region', { name: 'Agent 目录' })).toBeTruthy();
+    expect(within(agentWorkspace).getByRole('region', { name: 'Agent 模型路由' })).toBeTruthy();
+    expect(within(agentWorkspace).getByRole('form', { name: '引入外部 Agent' })).toBeTruthy();
+
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
+    expect(await within(agentWorkspace).findByText('预算分析 Agent')).toBeTruthy();
+
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
+    expect(await within(agentWorkspace).findByText('外部客服洞察 Agent')).toBeTruthy();
+    expect(within(agentWorkspace).getByText('https://agent.example.com/hook')).toBeTruthy();
+  });
+
+  it('persists managed agents and makes them inviteable in document discussions', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
+
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
+    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        managedAgents?: Array<{ endpoint?: string; name?: string; source?: string }>;
+      };
+      expect(saved.managedAgents?.map((agent) => agent.name)).toEqual(
+        expect.arrayContaining(['预算分析 Agent', '外部客服洞察 Agent']),
+      );
+      expect(saved.managedAgents?.find((agent) => agent.name === '外部客服洞察 Agent')).toMatchObject({
+        endpoint: 'https://agent.example.com/hook',
+        source: 'external',
+      });
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '频道' }));
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
+    const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
+    expect(within(agentMenu).getByRole('menuitem', { name: '预算分析 Agent' })).toBeTruthy();
+    expect(within(agentMenu).getByRole('menuitem', { name: '外部客服洞察 Agent' })).toBeTruthy();
+
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '预算分析 Agent' }));
+    expect(within(documentDiscussion).getByText('预算分析 Agent')).toBeTruthy();
+  });
+
+  it('shows discussion groups in the right rail with default and invited role AI', async () => {
+    await renderChannelSuiteApp();
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+
+    const rightRail = await screen.findByRole('complementary', { name: '频道上下文' });
+    const discussionGroups = within(rightRail).getByRole('region', { name: '本频道讨论群' });
     expect(within(discussionGroups).getByRole('button', { name: '预算审批叙事' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: '客户样本' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: 'ROI材料' })).toBeTruthy();
     expect(within(discussionGroups).getByRole('button', { name: '新建讨论群' })).toBeTruthy();
+    expect(document.querySelector('.channel-main .channel-discussion-groups')).toBeNull();
+
+    const discussionAi = within(rightRail).getByRole('region', { name: '讨论群 AI 协作' });
+    expect(within(discussionAi).getByText('通用 AI')).toBeTruthy();
+    await userEvent.click(within(discussionAi).getByRole('button', { name: '拉入角色 AI' }));
+    const roleMenu = within(discussionAi).getByRole('menu', { name: '讨论群可加入的 AI' });
+    await userEvent.click(within(roleMenu).getByRole('menuitem', { name: '数据分析师 Agent' }));
+    expect(within(discussionAi).getByText('数据分析师 Agent')).toBeTruthy();
   });
 
   it('opens channel documents through a channel-scoped directory and supports maximized editing', async () => {
@@ -251,6 +328,101 @@ describe('App channel collaboration suite', () => {
     expect(tableEditor?.classList.contains('responsive')).toBe(true);
     expect(toolbar.classList.contains('responsive')).toBe(true);
     expect(toolbar.querySelector('.slack-canvas-table-selection-summary')).toBeNull();
+  });
+
+  it('shows a right-side document discussion with default AI and inviteable collaborators', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    expect(within(documentDiscussion).getAllByText('通用 AI').length).toBeGreaterThan(0);
+    expect(within(documentDiscussion).getByText('围绕当前文档讨论、分工和协作。')).toBeTruthy();
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入成员' }));
+    const memberMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的成员' });
+    await userEvent.click(within(memberMenu).getByRole('menuitem', { name: '销售负责人' }));
+    expect(within(documentDiscussion).getByText('销售负责人')).toBeTruthy();
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
+    const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '架构师 Agent' }));
+    expect(within(documentDiscussion).getByText('架构师 Agent')).toBeTruthy();
+
+    const discussionInput = within(documentDiscussion).getByRole('textbox', { name: '在文档讨论区发言' });
+    await userEvent.type(discussionInput, '架构师先检查系统边界，销售负责人补充预算委员会口径');
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '发送讨论消息' }));
+    expect(within(documentDiscussion).getByText('架构师先检查系统边界，销售负责人补充预算委员会口径')).toBeTruthy();
+  });
+
+  it('lets invited document discussion agents reply from shared context and write results into the document', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
+    const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '架构师 Agent' }));
+
+    const discussionInput = within(documentDiscussion).getByRole('textbox', { name: '在文档讨论区发言' });
+    await userEvent.type(discussionInput, '请基于当前文档补充系统边界和依赖风险');
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '发送讨论消息' }));
+
+    expect(within(documentDiscussion).getAllByText(/已读取当前文档 2 个内容块/).length).toBeGreaterThan(0);
+    expect(within(documentDiscussion).getByText(/系统边界、依赖、集成风险/)).toBeTruthy();
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '写入文档：架构师 Agent' }));
+
+    const documentArticle = within(canvasRegion).getByRole('article', { name: 'Idea 验证文档 文档' });
+    expect(await within(documentArticle).findByDisplayValue('架构师 Agent 讨论产出')).toBeTruthy();
+    expect(await within(documentArticle).findByText(/请基于当前文档补充系统边界和依赖风险/)).toBeTruthy();
+    expect(within(documentDiscussion).getByText('已写入文档')).toBeTruthy();
+  });
+
+  it('persists document discussion agent participants and messages across reloads', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentDiscussion = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入 AI Agent' }));
+    const agentMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的 AI' });
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '架构师 Agent' }));
+
+    const discussionInput = within(documentDiscussion).getByRole('textbox', { name: '在文档讨论区发言' });
+    await userEvent.type(discussionInput, '刷新后保留这次 Agent 讨论');
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '发送讨论消息' }));
+    await userEvent.click(within(documentDiscussion).getByRole('button', { name: '写入文档：架构师 Agent' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+      };
+      const ideaCanvas = saved.channelCanvases?.find((canvas) => canvas.title === 'Idea 验证文档');
+      expect(
+        ideaCanvas?.sourceRefs?.some((ref) => decodeURIComponent(ref).includes('刷新后保留这次 Agent 讨论')),
+      ).toBe(true);
+    });
+
+    cleanup();
+    const { default: App } = await import('./App');
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const reloadedCanvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const reloadedDiscussion = within(reloadedCanvasRegion).getByRole('region', { name: 'Idea 验证文档 文档讨论区' });
+    const reloadedDiscussionParticipants = within(reloadedDiscussion).getByLabelText('文档讨论参与者');
+
+    expect(within(reloadedDiscussionParticipants).getByText('架构师 Agent')).toBeTruthy();
+    expect(within(reloadedDiscussion).getByText('刷新后保留这次 Agent 讨论')).toBeTruthy();
+    expect(within(reloadedDiscussion).getAllByText(/已读取当前文档 2 个内容块/).length).toBeGreaterThan(0);
+    expect(within(reloadedDiscussion).getByText('已写入文档')).toBeTruthy();
   });
 
   it('keeps opportunity detail hidden until a user selects an opportunity row', async () => {
@@ -505,6 +677,347 @@ describe('App channel collaboration suite', () => {
         saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 | <br> |')),
       ).toBe(true);
     });
+  });
+
+  it('opens a single role agent chat from the secondary agent menu before producing content', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+
+    await userEvent.type(slashCommandInput, '/agent');
+    const agentMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    expect(within(agentMenu).getByRole('menuitem', { name: '邀请 Agent' })).toBeTruthy();
+    expect(within(agentMenu).queryByRole('menuitem', { name: '产品经理 Agent' })).toBeNull();
+
+    await userEvent.click(within(agentMenu).getByRole('menuitem', { name: '邀请 Agent' }));
+    const agentRoleMenu = within(canvasRegion).getByRole('menu', { name: '选择文档 Agent' });
+    expect(within(agentRoleMenu).getByRole('menuitem', { name: '产品经理 Agent' })).toBeTruthy();
+    expect(within(agentRoleMenu).getByRole('menuitem', { name: '数据分析师 Agent' })).toBeTruthy();
+    expect(within(agentRoleMenu).getByRole('menuitem', { name: 'UED Agent' })).toBeTruthy();
+    expect(within(agentRoleMenu).getByRole('menuitem', { name: '架构师 Agent' })).toBeTruthy();
+    expect(within(agentRoleMenu).getByRole('menuitem', { name: '开发工程师 Agent' })).toBeTruthy();
+
+    await userEvent.click(within(agentRoleMenu).getByRole('menuitem', { name: '产品经理 Agent' }));
+
+    const agentChat = await within(canvasRegion).findByRole('region', { name: '产品经理 Agent 对话' });
+    expect(within(agentChat).getAllByText('产品经理 Agent').length).toBeGreaterThan(0);
+    expect(within(agentChat).getByText('我可以先和你确认要补充什么，再把结果写入文档。')).toBeTruthy();
+    expect(within(agentChat).queryByRole('button', { name: '添加 Agent' })).toBeNull();
+    expect(within(agentChat).queryByRole('button', { name: '邀请用户' })).toBeNull();
+    expect(within(canvasRegion).queryByRole('textbox', { name: '编辑块：产品经理 Agent 产出' })).toBeNull();
+
+    const agentPromptInput = within(agentChat).getByRole('textbox', { name: '对产品经理 Agent 说' });
+    await userEvent.type(agentPromptInput, '帮我补充预算委员会复述材料和成功指标');
+    await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
+
+    expect(within(agentChat).getByText('原型模式：已用本地规则生成内容，并追加到当前文档。')).toBeTruthy();
+    const productAgentBlock = await within(canvasRegion).findByRole('textbox', {
+      name: '编辑块：产品经理 Agent 产出',
+    });
+    expect(productAgentBlock.textContent).toContain('从产品经理视角');
+    expect(productAgentBlock.textContent).toContain('帮我补充预算委员会复述材料和成功指标');
+    expect(productAgentBlock.textContent).toContain('补充用户、场景、成功指标和决策口径');
+    expect(slashCommandInput.value).toBe('');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.title === '产品经理 Agent 产出' &&
+            block.body?.includes('从产品经理视角') &&
+            block.body?.includes('帮我补充预算委员会复述材料和成功指标') &&
+            block.body?.includes('补充用户、场景、成功指标和决策口径'),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it('uses the backend ChatGPT document agent when a role agent generates document content', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-chatgpt-agent');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeChannelTab: 'canvas' as const,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-chatgpt-agent/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-suite-chatgpt-agent/agent-chatgpt/document-draft') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          content: '<p><strong>ChatGPT 已补充：</strong>预算委员会需要能复述的成功指标。</p>',
+          model: 'gpt-5.2',
+          provider: 'openai',
+        });
+      }
+      if (url.includes('/api/workspaces/ws-app-channel-suite-chatgpt-agent/resources/') && method !== 'GET') {
+        return jsonResponse({ resource: body ?? {} });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/agent');
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '邀请 Agent' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '产品经理 Agent' }));
+    const agentChat = await within(canvasRegion).findByRole('region', { name: '产品经理 Agent 对话' });
+    await userEvent.type(within(agentChat).getByRole('textbox', { name: '对产品经理 Agent 说' }), '补充预算委员会复述材料');
+    await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith('/api/workspaces/ws-app-channel-suite-chatgpt-agent/agent-chatgpt/document-draft'),
+        ),
+      ).toBe(true);
+    });
+    expect(
+      requests.find((request) => request.url.endsWith('/agent-chatgpt/document-draft') && request.method === 'POST')
+        ?.body,
+    ).toMatchObject({
+      documentTitle: 'Idea 验证文档',
+      roleFocus: '补充用户、场景、成功指标和决策口径',
+      roleLabel: '产品经理 Agent',
+      userPrompt: '补充预算委员会复述材料',
+      collaborators: expect.arrayContaining([
+        expect.objectContaining({ label: '产品经理 Agent', type: 'agent' }),
+        expect.objectContaining({ label: '你', type: 'user' }),
+      ]),
+    });
+    expect(
+      (requests.find((request) => request.url.endsWith('/agent-chatgpt/document-draft') && request.method === 'POST')
+        ?.body as { contextBlocks?: unknown[] }).contextBlocks,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: '验证假设',
+        }),
+      ]),
+    );
+    expect(within(agentChat).getByText('已由 ChatGPT 真实模型生成内容，并追加到当前文档。')).toBeTruthy();
+    expect(
+      await within(canvasRegion).findByText('ChatGPT 已补充：', {
+        exact: false,
+      }),
+    ).toBeTruthy();
+  });
+
+  it('keeps role agent conversation history and sends it with follow-up document actions', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-agent-conversation');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeChannelTab: 'canvas' as const,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+      const agentRequestCount = requests.filter((request) => request.url.endsWith('/agent-chatgpt/document-draft')).length;
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-agent-conversation/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-suite-agent-conversation/agent-chatgpt/document-draft') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          content:
+            agentRequestCount === 1
+              ? '<p><strong>第一轮成功指标：</strong>预算委员会可复述 ROI 证据。</p>'
+              : '<p><strong>第二轮风险补充：</strong>需要明确样本量和决策人。</p>',
+          model: 'gpt-5.2',
+          provider: 'openai',
+        });
+      }
+      if (url.includes('/api/workspaces/ws-app-channel-suite-agent-conversation/resources/') && method !== 'GET') {
+        return jsonResponse({ resource: body ?? {} });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+    await userEvent.type(slashCommandInput, '/agent');
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '邀请 Agent' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '产品经理 Agent' }));
+    const agentChat = await within(canvasRegion).findByRole('region', { name: '产品经理 Agent 对话' });
+    const agentPromptInput = within(agentChat).getByRole('textbox', { name: '对产品经理 Agent 说' }) as HTMLTextAreaElement;
+
+    await userEvent.type(agentPromptInput, '补充预算委员会复述材料');
+    await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
+
+    expect(await within(agentChat).findByText('补充预算委员会复述材料')).toBeTruthy();
+    expect(await within(agentChat).findByText(/已写入文档：第一轮成功指标/)).toBeTruthy();
+    expect(agentPromptInput.value).toBe('');
+
+    await userEvent.type(agentPromptInput, '再补充风险前提');
+    await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
+
+    await within(agentChat).findByText(/已写入文档：第二轮风险补充/);
+    const agentRequests = requests.filter(
+      (request) => request.url.endsWith('/agent-chatgpt/document-draft') && request.method === 'POST',
+    );
+    expect(agentRequests).toHaveLength(2);
+    expect((agentRequests[1].body as { conversationMessages?: unknown[] }).conversationMessages).toEqual([
+      { content: '补充预算委员会复述材料', role: 'user' },
+      { content: expect.stringContaining('第一轮成功指标'), role: 'assistant' },
+      { content: '再补充风险前提', role: 'user' },
+    ]);
+    expect(agentRequests[1].body).toMatchObject({
+      roleLabel: '产品经理 Agent',
+      collaborators: expect.arrayContaining([
+        expect.objectContaining({ label: '产品经理 Agent', type: 'agent' }),
+        expect.objectContaining({ label: '你', type: 'user' }),
+      ]),
+    });
+    expect(JSON.stringify(agentRequests[1].body)).not.toContain('数据分析师 Agent');
+    expect(await within(canvasRegion).findAllByRole('textbox', { name: '编辑块：产品经理 Agent 产出' })).toHaveLength(2);
+  });
+
+  it('shows the backend ChatGPT error without writing local fake agent content', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-chatgpt-agent-error');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      uiState: {
+        ...snapshot.uiState,
+        activeChannelTab: 'canvas' as const,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+
+      if (url.endsWith('/api/workspaces/ws-app-channel-suite-chatgpt-agent-error/snapshot')) {
+        return jsonResponse(backendSnapshot);
+      }
+      if (
+        url.endsWith('/api/workspaces/ws-app-channel-suite-chatgpt-agent-error/agent-chatgpt/document-draft') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({ error: 'OpenAI Responses API: Internal server error' }, 502);
+      }
+      if (url.includes('/api/workspaces/ws-app-channel-suite-chatgpt-agent-error/resources/') && method !== 'GET') {
+        return jsonResponse({ resource: body ?? {} });
+      }
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+      if (url.endsWith('/api/readiness')) {
+        return jsonResponse({ ok: true, status: 'ready' });
+      }
+      if (url.endsWith('/api/contracts/cognitive-os')) {
+        return jsonResponse({
+          capabilityContracts: [],
+          endpointGroups: [],
+          generatedAt: '2026-05-24T08:00:00.000Z',
+          schemaVersion: 'test',
+        });
+      }
+
+      return jsonResponse({ error: 'not implemented in test' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+    await userEvent.type(slashCommandInput, '/agent');
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '邀请 Agent' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '产品经理 Agent' }));
+    const agentChat = await within(canvasRegion).findByRole('region', { name: '产品经理 Agent 对话' });
+    const agentPromptInput = within(agentChat).getByRole('textbox', { name: '对产品经理 Agent 说' }) as HTMLTextAreaElement;
+    await userEvent.type(agentPromptInput, '补充预算委员会复述材料');
+    await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
+
+    expect(
+      await within(agentChat).findByText('ChatGPT 调用失败（OpenAI Responses API: Internal server error），未写入本地模拟内容。'),
+    ).toBeTruthy();
+    expect(agentPromptInput.value).toBe('补充预算委员会复述材料');
+    expect(within(canvasRegion).queryByRole('textbox', {
+      name: '编辑块：产品经理 Agent 产出',
+    })).toBeNull();
   });
 
   it('embeds an editable channel List block in documents', async () => {

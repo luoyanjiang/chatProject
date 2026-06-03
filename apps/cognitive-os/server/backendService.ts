@@ -201,6 +201,12 @@ export interface CognitiveOsBackendServiceOptions {
     fetchFn?: typeof fetch;
   };
   knowledgeCallbackSharedSecret?: string;
+  openAiDocumentAgent?: {
+    apiKey?: string;
+    baseUrl?: string;
+    fetchFn?: typeof fetch;
+    model?: string;
+  };
   planeConnector?: Omit<PlaneProjectManagementAdapterConfig, 'now'>;
   projectManagementCallbackSharedSecret?: string;
   secretResolver?: SecretResolver;
@@ -271,6 +277,199 @@ const parseJsonBodyText = <T>(text: string): T | undefined => {
   }
 
   return JSON.parse(text) as T;
+};
+
+type DocumentAgentDraftRequestBody = {
+  collaborators?: Array<{
+    focus?: unknown;
+    label?: unknown;
+    type?: unknown;
+  }>;
+  conversationMessages?: Array<{
+    content?: unknown;
+    role?: unknown;
+  }>;
+  contextBlocks?: Array<{
+    body?: unknown;
+    title?: unknown;
+  }>;
+  documentTitle?: unknown;
+  roleFocus?: unknown;
+  roleLabel?: unknown;
+  userPrompt?: unknown;
+};
+
+type OpenAiResponsesApiPayload = {
+  output?: Array<{
+    content?: Array<{
+      text?: unknown;
+      type?: unknown;
+    }>;
+  }>;
+  output_text?: unknown;
+};
+
+const openAiDocumentAgentDefaultModels = ['gpt-5.2', 'gpt-5.2-chat-latest', 'gpt-4o-mini', 'gpt-4.1-mini'];
+
+const normalizeDocumentAgentText = (value: unknown, fallback = '') =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
+
+const normalizeDocumentAgentConversationMessages = (value: DocumentAgentDraftRequestBody['conversationMessages']) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 12)
+    .map((message) => ({
+      content: normalizeDocumentAgentText(message.content).slice(0, 1200),
+      role: message.role === 'assistant' ? 'assistant' : 'user',
+    }))
+    .filter((message) => message.content.length > 0);
+
+const normalizeDocumentAgentCollaborators = (value: DocumentAgentDraftRequestBody['collaborators']) =>
+  (Array.isArray(value) ? value : [])
+    .slice(0, 16)
+    .map((collaborator) => ({
+      focus: normalizeDocumentAgentText(collaborator.focus).slice(0, 400),
+      label: normalizeDocumentAgentText(collaborator.label).slice(0, 80),
+      type: collaborator.type === 'agent' ? ('agent' as const) : ('user' as const),
+    }))
+    .filter((collaborator) => collaborator.label.length > 0);
+
+const resolveOpenAiDocumentAgentModels = (configuredModel?: string) => {
+  const models = (configuredModel?.trim() ? configuredModel.split(',') : openAiDocumentAgentDefaultModels)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  return Array.from(new Set(models));
+};
+
+const buildDocumentAgentPrompt = (body: Required<DocumentAgentDraftRequestBody>) => {
+  const contextLines = body.contextBlocks
+    .slice(0, 8)
+    .map((block, index) => {
+      const title = normalizeDocumentAgentText(block.title, `段落 ${index + 1}`);
+      const content = normalizeDocumentAgentText(block.body, '暂无正文').slice(0, 1200);
+      return `${index + 1}. ${title}\n${content}`;
+    })
+    .join('\n\n');
+  const conversationLines = body.conversationMessages
+    .map((message) => `${message.role === 'assistant' ? 'Agent' : '用户'}：${message.content}`)
+    .join('\n');
+  const collaboratorLines = body.collaborators
+    .map((collaborator) =>
+      collaborator.focus
+        ? `${collaborator.label}（${collaborator.type === 'agent' ? 'Agent' : '用户'}）：${collaborator.focus}`
+        : `${collaborator.label}（${collaborator.type === 'agent' ? 'Agent' : '用户'}）`,
+    )
+    .join('\n');
+
+  return [
+    '你是 SignalHub 文档内的角色 Agent，会像 Notion AI 一样先理解用户意图，再产生可直接写入文档的内容。',
+    '请用简洁、可执行的中文输出一段安全 HTML 片段，只允许使用 p、strong、em、ul、ol、li、br、span、s 标签。',
+    '不要输出 Markdown，不要输出完整 HTML 页面，不要解释你调用了模型。',
+    '',
+    `角色：${body.roleLabel}`,
+    `角色关注点：${body.roleFocus}`,
+    `当前文档：${body.documentTitle}`,
+    `用户指令：${body.userPrompt}`,
+    '',
+    '当前讨论参与者：',
+    collaboratorLines || '你（用户）',
+    '',
+    '对话历史：',
+    conversationLines || '暂无对话历史。',
+    '',
+    '当前文档上下文：',
+    contextLines || '暂无上下文。',
+  ].join('\n');
+};
+
+const extractOpenAiResponsesText = (payload: OpenAiResponsesApiPayload) => {
+  if (typeof payload.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text.trim();
+  }
+
+  const text = payload.output
+    ?.flatMap((item) => item.content ?? [])
+    .map((content) => (typeof content.text === 'string' ? content.text : ''))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+
+  return text || undefined;
+};
+
+const generateOpenAiDocumentAgentDraft = async ({
+  body,
+  options,
+}: {
+  body: Required<DocumentAgentDraftRequestBody>;
+  options: CognitiveOsBackendServiceOptions;
+}) => {
+  const apiKey = options.openAiDocumentAgent?.apiKey?.trim();
+  if (!apiKey) {
+    return jsonResponse({ error: 'OPENAI_API_KEY is required for ChatGPT document agent generation.' }, 503);
+  }
+
+  const baseUrl = (options.openAiDocumentAgent?.baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const models = resolveOpenAiDocumentAgentModels(options.openAiDocumentAgent?.model);
+  const fetchFn = options.openAiDocumentAgent?.fetchFn ?? fetch;
+  const attemptedModels: string[] = [];
+  let lastErrorMessage = 'OpenAI Responses API request failed.';
+
+  for (const model of models) {
+    attemptedModels.push(model);
+    let response: Response;
+    try {
+      response = await fetchFn(`${baseUrl}/responses`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          input: buildDocumentAgentPrompt(body),
+          model,
+        }),
+      });
+    } catch (error) {
+      lastErrorMessage = error instanceof Error ? error.message : 'OpenAI Responses API request failed.';
+      continue;
+    }
+
+    if (!response.ok) {
+      let errorMessage = `OpenAI Responses API failed with HTTP ${response.status}`;
+      try {
+        const errorPayload = (await response.clone().json()) as { error?: { message?: unknown } };
+        if (typeof errorPayload.error?.message === 'string') {
+          errorMessage = `OpenAI Responses API: ${errorPayload.error.message}`;
+        }
+      } catch {
+        errorMessage = `OpenAI Responses API failed with HTTP ${response.status}`;
+      }
+
+      lastErrorMessage = errorMessage;
+      if (response.status >= 500 && attemptedModels.length < models.length) {
+        continue;
+      }
+
+      return jsonResponse({ attemptedModels, error: errorMessage, model }, 502);
+    }
+
+    const payload = (await response.json()) as OpenAiResponsesApiPayload;
+    const content = extractOpenAiResponsesText(payload);
+    if (!content) {
+      lastErrorMessage = 'OpenAI Responses API returned no document content.';
+      continue;
+    }
+
+    return jsonResponse({
+      attemptedModels,
+      content,
+      model,
+      provider: 'openai',
+    });
+  }
+
+  return jsonResponse({ attemptedModels, error: lastErrorMessage }, 502);
 };
 
 const getWorkspaceId = (pathWorkspaceId?: string, body?: { workspaceId?: string }) =>
@@ -4658,6 +4857,7 @@ const enterpriseResourceWriteTarget = (
   if (
     tableName === 'agent_model_providers' ||
     tableName === 'agent_model_routes' ||
+    tableName === 'managed_agents' ||
     tableName === 'service_credentials'
   ) {
     return {
@@ -4935,6 +5135,7 @@ const enterpriseResourceReadTarget = (
     tableName === 'connector_configs' ||
     tableName === 'agent_model_providers' ||
     tableName === 'agent_model_routes' ||
+    tableName === 'managed_agents' ||
     tableName === 'service_credentials'
   ) {
     return {
@@ -12226,6 +12427,65 @@ export function createCognitiveOsBackendService(
             workspaceIds: body?.workspaceIds,
           }),
         );
+      }
+
+      const documentAgentDraftMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/agent-chatgpt\/document-draft$/);
+      if (documentAgentDraftMatch && request.method === 'POST') {
+        const body = await readJsonBody<DocumentAgentDraftRequestBody>(request);
+        const workspaceId = documentAgentDraftMatch[1];
+        const contextBlocks = Array.isArray(body?.contextBlocks)
+          ? body.contextBlocks
+              .slice(0, 8)
+              .map((block) => ({
+                body: normalizeDocumentAgentText(block.body),
+                title: normalizeDocumentAgentText(block.title, '无标题块'),
+              }))
+          : [];
+        const normalizedBody: Required<DocumentAgentDraftRequestBody> = {
+          collaborators: normalizeDocumentAgentCollaborators(body?.collaborators),
+          conversationMessages: normalizeDocumentAgentConversationMessages(body?.conversationMessages),
+          contextBlocks,
+          documentTitle: normalizeDocumentAgentText(body?.documentTitle),
+          roleFocus: normalizeDocumentAgentText(body?.roleFocus),
+          roleLabel: normalizeDocumentAgentText(body?.roleLabel),
+          userPrompt: normalizeDocumentAgentText(body?.userPrompt),
+        };
+
+        if (!normalizedBody.documentTitle || !normalizedBody.roleFocus || !normalizedBody.roleLabel) {
+          return jsonResponse({ error: 'Document title, role label, and role focus are required.' }, 400);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'operations.manage',
+          body: normalizedBody,
+          idempotencyKey: `agent-chatgpt-document-draft:${normalizedBody.roleLabel}:${normalizedBody.documentTitle}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: 'agent-chatgpt:document-draft',
+            type: 'operations',
+          },
+          sourceRefs: [`workspace:${workspaceId}`, `document:${normalizedBody.documentTitle}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        return generateOpenAiDocumentAgentDraft({
+          body: normalizedBody,
+          options,
+        });
       }
 
       const agentRuntimeRunMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/agent-runtime\/run$/);

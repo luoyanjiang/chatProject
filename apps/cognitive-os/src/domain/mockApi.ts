@@ -61,6 +61,7 @@ import type {
   IdeaResearchDossier,
   KnowledgeCandidate,
   KnowledgeInteractionRecord,
+  ManagedAgentDefinition,
   Opportunity,
   ProjectHandoffPayload,
   ProjectInitiationPackage,
@@ -91,6 +92,7 @@ export type CognitiveOsWorkspaceView =
   | 'pipeline'
   | 'workOrders'
   | 'jobs'
+  | 'agents'
   | 'settings';
 
 export interface CognitiveOsUiState {
@@ -145,6 +147,7 @@ export interface CognitiveOsSnapshot {
   connectorRemediationRecords: ConnectorRemediationRecord[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
+  managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
   roleBindings: EnterpriseRoleBinding[];
   backendWorkerCycles: BackendWorkerCycleRun[];
@@ -495,6 +498,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorRemediationRecords: [],
     agentModelProviders: buildAgentModelProviderCatalog(),
     agentModelRoutes: buildDefaultAgentModelRoutes(),
+    managedAgents: [],
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
     roleBindings: [],
     backendWorkerCycles: [],
@@ -586,6 +590,7 @@ export function normalizeCognitiveOsSnapshot(
     ),
     agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
+    managedAgents: arrayOr<ManagedAgentDefinition>(input.managedAgents, base.managedAgents),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),

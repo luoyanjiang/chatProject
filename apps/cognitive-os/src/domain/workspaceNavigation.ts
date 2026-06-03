@@ -13,6 +13,7 @@ export type WorkspaceViewKey =
   | 'pipeline'
   | 'workOrders'
   | 'jobs'
+  | 'agents'
   | 'settings';
 
 export type ChannelWorkspaceTabKey =
@@ -36,7 +37,7 @@ export type ChannelLifecycleStageKey = Exclude<
 >;
 export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
-export type PrimaryWorkspaceKey = 'channels' | 'opportunities' | 'settings';
+export type PrimaryWorkspaceKey = 'channels' | 'opportunities' | 'agents' | 'settings';
 
 export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
 export type OrganizationScope =
@@ -230,6 +231,11 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '跨频道查看信号聚合后的机会、热度、证据强度和下一步动作。',
   },
   {
+    key: 'agents',
+    label: 'Agent',
+    description: '创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。',
+  },
+  {
     key: 'settings',
     label: '设置',
     description: '管理员配置系统连接器、AI 角色、权限边界和后台运营。',
@@ -301,6 +307,10 @@ export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): 
 export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
   if (view === 'radar') {
     return 'opportunities';
+  }
+
+  if (view === 'agents') {
+    return 'agents';
   }
 
   if (view === 'jobs' || view === 'settings') {

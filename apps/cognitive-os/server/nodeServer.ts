@@ -1,4 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createCognitiveOsBackendService, type CognitiveOsBackendServiceOptions } from './backendService';
 import { runCognitiveOsBackendWorkerCycle } from './backendWorker';
 import {
@@ -33,6 +36,9 @@ export interface CognitiveOsNodeServerOptions {
   knowledgeIntegrationBaseUrl?: string;
   knowledgeIntegrationUserId?: string;
   knowledgeIntegrationUserRoles?: string[];
+  openAiApiKey?: string;
+  openAiBaseUrl?: string;
+  openAiModel?: string;
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
   planeApiKey?: string;
@@ -111,7 +117,65 @@ const parseKnowledgeIntegrationUserRoles = (value?: string) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
+const parseLocalEnvValue = (value: string) => {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+
+  return trimmed;
+};
+
+const loadLocalEnvFile = (filePath: string) => {
+  if (!existsSync(filePath)) {
+    return;
+  }
+
+  const content = readFileSync(filePath, 'utf8');
+  for (const line of content.split(/\r?\n/)) {
+    const normalizedLine = line.trim();
+    if (!normalizedLine || normalizedLine.startsWith('#')) {
+      continue;
+    }
+
+    const separatorIndex = normalizedLine.indexOf('=');
+    if (separatorIndex <= 0) {
+      continue;
+    }
+
+    const key = normalizedLine.slice(0, separatorIndex).trim();
+    if (!key || process.env[key]) {
+      continue;
+    }
+
+    process.env[key] = parseLocalEnvValue(normalizedLine.slice(separatorIndex + 1));
+  }
+};
+
+const loadCognitiveOsLocalEnv = () => {
+  const serverDir = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    join(process.cwd(), '.env.local'),
+    join(process.cwd(), '.env'),
+    join(process.cwd(), '..', '..', '.env.local'),
+    join(process.cwd(), '..', '..', '.env'),
+    join(serverDir, '..', '.env.local'),
+    join(serverDir, '..', '.env'),
+    join(serverDir, '..', '..', '..', '.env.local'),
+    join(serverDir, '..', '..', '..', '.env'),
+  ];
+
+  for (const filePath of Array.from(new Set(candidates))) {
+    loadLocalEnvFile(filePath);
+  }
+};
+
 export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptions = {}) {
+  loadCognitiveOsLocalEnv();
+
   const port = options.port ?? Number(process.env.PORT ?? 4180);
   const workspaceStoreFile = options.workspaceStoreFile ?? process.env.WORKSPACE_STORE_FILE;
   const store: WorkspaceStore = options.store ?? (workspaceStoreFile
@@ -157,6 +221,11 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   };
   const projectManagementCallbackSharedSecret =
     options.projectManagementCallbackSharedSecret ?? process.env.PROJECT_MANAGEMENT_CALLBACK_SHARED_SECRET;
+  const openAiDocumentAgent = {
+    apiKey: options.openAiApiKey ?? process.env.OPENAI_API_KEY,
+    baseUrl: options.openAiBaseUrl ?? process.env.OPENAI_BASE_URL,
+    model: options.openAiModel ?? process.env.OPENAI_MODEL,
+  };
   const enterpriseAccess = resolveEnterpriseAccess(options.enterpriseAccess);
   const resourceRepositoryMode = resolveResourceRepositoryMode(
     options.resourceRepositoryMode ?? process.env.RESOURCE_REPOSITORY_MODE,
@@ -199,6 +268,7 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
     jiraConnector,
     knowledgeCallbackSharedSecret,
     knowledgeIntegration,
+    openAiDocumentAgent,
     planeConnector,
     projectManagementCallbackSharedSecret,
     now,

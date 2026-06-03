@@ -164,8 +164,10 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         group: 'agent-runtime',
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-runtime/run', summary: 'Run a deterministic agent runtime task.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agent-chatgpt/document-draft', summary: 'Generate channel document content through the ChatGPT document role agent proxy.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_model_providers', summary: 'List AI model provider catalog rows.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/agent_model_routes', summary: 'List workload-to-model route rows.' },
+          { method: 'GET', path: '/api/workspaces/:workspaceId/resources/managed_agents', summary: 'List workspace-managed internal and external AI agents.' },
           { method: 'GET', path: '/api/workspaces/:workspaceId/resources/service_credentials', summary: 'List service credential references without plaintext secrets.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/agent-model-routes/:routeId/dry-run', summary: 'Validate an AI model route and credential reference without exposing secrets.' },
         ],

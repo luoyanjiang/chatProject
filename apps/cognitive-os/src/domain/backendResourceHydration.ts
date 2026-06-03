@@ -36,6 +36,7 @@ import type {
   IdeaRecord,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  ManagedAgentDefinition,
   Opportunity,
   ProductionWorkOrder,
   ProjectManagementConnectorConfig,
@@ -76,6 +77,7 @@ export interface BackendResourceHydrationInput {
   connectorWorkerRuns?: ConnectorWorkerRun[];
   agentModelProviders?: AgentModelProviderCatalogItem[];
   agentModelRoutes?: AgentModelRoute[];
+  managedAgents?: ManagedAgentDefinition[];
   serviceCredentials?: AgentModelServiceCredential[];
   roleBindings?: EnterpriseRoleBinding[];
   backendResourceMutationReceipts?: BackendResourceMutationBatchReceipt[];
@@ -115,6 +117,7 @@ const resourceStartupTables = [
   'connector_remediation_records',
   'agent_model_providers',
   'agent_model_routes',
+  'managed_agents',
   'service_credentials',
   'role_bindings',
   'backend_resource_mutation_receipts',
@@ -199,6 +202,7 @@ export async function loadBackendResourceHydrationInput(
     connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
+    managedAgents,
     serviceCredentials,
     roleBindings,
     backendResourceMutationReceipts,
@@ -229,6 +233,7 @@ export async function loadBackendResourceHydrationInput(
     ConnectorRemediationRecord[],
     AgentModelProviderCatalogItem[],
     AgentModelRoute[],
+    ManagedAgentDefinition[],
     AgentModelServiceCredential[],
     EnterpriseRoleBinding[],
     BackendResourceMutationBatchReceipt[],
@@ -253,6 +258,7 @@ export async function loadBackendResourceHydrationInput(
     connectorRemediationRecords,
     agentModelProviders,
     agentModelRoutes,
+    managedAgents,
     serviceCredentials,
     roleBindings,
     externalInformationScanRuns,
@@ -300,6 +306,7 @@ export function hydrateSnapshotWithBackendResources(
       snapshot.connectorRemediationRecords,
     agentModelProviders: resources.agentModelProviders ?? snapshot.agentModelProviders,
     agentModelRoutes: resources.agentModelRoutes ?? snapshot.agentModelRoutes,
+    managedAgents: resources.managedAgents ?? snapshot.managedAgents,
     serviceCredentials: resources.serviceCredentials ?? snapshot.serviceCredentials,
     roleBindings: resources.roleBindings ?? snapshot.roleBindings,
     externalInformationScanRuns: resources.externalInformationScanRuns ?? snapshot.externalInformationScanRuns,

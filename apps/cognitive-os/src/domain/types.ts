@@ -1334,6 +1334,22 @@ export interface AgentRoleTemplate {
   autonomyBoundary: string;
 }
 
+export type ManagedAgentSource = 'internal' | 'external';
+export type ManagedAgentStatus = 'active' | 'paused';
+
+export interface ManagedAgentDefinition {
+  credentialRef?: string;
+  endpoint?: string;
+  id: string;
+  mode: AgentRoleParticipationMode;
+  name: string;
+  responsibility: string;
+  scope: string;
+  source: ManagedAgentSource;
+  status: ManagedAgentStatus;
+  templateName: string;
+}
+
 export interface AgentTraceToolCall {
   toolName: string;
   status: 'planned' | 'succeeded' | 'failed' | 'blocked';

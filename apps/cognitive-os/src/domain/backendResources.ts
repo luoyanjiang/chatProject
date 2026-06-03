@@ -31,6 +31,7 @@ import type {
   IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  ManagedAgentDefinition,
   Opportunity,
   PostLaunchReviewSession,
   ProductionWorkOrder,
@@ -142,6 +143,7 @@ export interface BackendResourceProjection {
   agentTraces: AgentTrace[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
+  managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
   roleBindings: EnterpriseRoleBinding[];
   auditEvents: AuditEvent[];
@@ -223,6 +225,7 @@ export function projectBackendResources(
     agentTraces,
     agentModelProviders: snapshot.agentModelProviders,
     agentModelRoutes: snapshot.agentModelRoutes,
+    managedAgents: snapshot.managedAgents,
     serviceCredentials: snapshot.serviceCredentials,
     roleBindings: snapshot.roleBindings,
     auditEvents: snapshot.auditEvents,
@@ -739,6 +742,20 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'approval_required',
       persistenceNote: 'Agent 工作负载到模型厂商、模型名、fallback 和敏感数据策略的路由表，写入必须经集成管理员权限校验。',
+    },
+    {
+      key: 'managed_agents',
+      aggregateRoot: 'ManagedAgent',
+      collectionName: 'managed_agents',
+      count: resources.managedAgents.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/managed_agents',
+        detail: '/api/workspaces/:workspaceId/resources/managed_agents/:agentId',
+        create: '/api/workspaces/:workspaceId/resources/managed_agents',
+        update: '/api/workspaces/:workspaceId/resources/managed_agents/:agentId',
+      },
+      writeModel: 'approval_required',
+      persistenceNote: 'ManagedAgent 保存用户创建和外部引入的 Agent 定义，供频道、文档讨论和 / Agent 对话复用。',
     },
     {
       key: 'service_credentials',

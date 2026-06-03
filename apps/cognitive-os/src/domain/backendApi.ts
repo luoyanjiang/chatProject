@@ -54,6 +54,7 @@ import type {
   IdeaResearchDossier,
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
+  ManagedAgentDefinition,
   Opportunity,
   PostLaunchAnalysisModel,
   PostLaunchReviewSession,
@@ -217,6 +218,32 @@ export interface CognitiveOsBackendAgentRuntimeRunResponse {
   auditEvent: AuditEvent;
   agentRun: AgentRuntimeRun;
   createdMessages: ChannelMessage[];
+}
+
+export interface CognitiveOsBackendDocumentAgentDraftRequest {
+  collaborators?: Array<{
+    focus?: string;
+    label: string;
+    type: 'agent' | 'user';
+  }>;
+  conversationMessages?: Array<{
+    content: string;
+    role: 'assistant' | 'user';
+  }>;
+  contextBlocks: Array<{
+    body: string;
+    title: string;
+  }>;
+  documentTitle: string;
+  roleFocus: string;
+  roleLabel: string;
+  userPrompt: string;
+}
+
+export interface CognitiveOsBackendDocumentAgentDraftResponse {
+  content: string;
+  model: string;
+  provider: 'openai';
 }
 
 export interface CognitiveOsBackendChannelInvitationResponse {
@@ -478,6 +505,9 @@ export interface CognitiveOsBackendCommandApi {
     ideaId?: string;
     kind: 'discussion_intervention' | 'daily_summary' | 'idea_research';
   }) => Promise<CognitiveOsBackendAgentRuntimeRunResponse>;
+  generateDocumentAgentDraft: (
+    request: CognitiveOsBackendDocumentAgentDraftRequest,
+  ) => Promise<CognitiveOsBackendDocumentAgentDraftResponse>;
   executeChannelWorkflowCommand: (
     channelId: string,
     input: CognitiveOsBackendChannelWorkflowCommandRequest,
@@ -634,6 +664,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'agent_traces'
   | 'agent_model_providers'
   | 'agent_model_routes'
+  | 'managed_agents'
   | 'service_credentials'
   | 'role_bindings'
   | 'connector_configs'
@@ -717,21 +748,23 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                         ? AgentModelProviderCatalogItem
                                                         : TableName extends 'agent_model_routes'
                                                           ? AgentModelRoute
-                                                          : TableName extends 'service_credentials'
-                                                            ? AgentModelServiceCredential
-                                                            : TableName extends 'role_bindings'
-                                                              ? EnterpriseRoleBinding
-                                                              : TableName extends 'connector_configs'
-                                                                ? ProjectManagementConnectorConfig
-                                                                : TableName extends 'connector_requests'
-                                                                  ? ProjectManagementConnectorRequest
-                                                                  : TableName extends 'connector_jobs'
-                                                                    ? ProjectManagementConnectorJob
-                                                                    : TableName extends 'connector_remediation_records'
-                                                                      ? ConnectorRemediationRecord
-                                                                      : TableName extends 'audit_events'
-                                                                        ? AuditEvent
-                                                                        : unknown;
+                                                          : TableName extends 'managed_agents'
+                                                            ? ManagedAgentDefinition
+                                                            : TableName extends 'service_credentials'
+                                                              ? AgentModelServiceCredential
+                                                              : TableName extends 'role_bindings'
+                                                                ? EnterpriseRoleBinding
+                                                                : TableName extends 'connector_configs'
+                                                                  ? ProjectManagementConnectorConfig
+                                                                  : TableName extends 'connector_requests'
+                                                                    ? ProjectManagementConnectorRequest
+                                                                    : TableName extends 'connector_jobs'
+                                                                      ? ProjectManagementConnectorJob
+                                                                      : TableName extends 'connector_remediation_records'
+                                                                        ? ConnectorRemediationRecord
+                                                                        : TableName extends 'audit_events'
+                                                                          ? AuditEvent
+                                                                          : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {
@@ -926,6 +959,11 @@ const jiraConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(base
 
 const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+const documentAgentDraftPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-chatgpt/document-draft`;
 
 const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
@@ -1310,6 +1348,13 @@ export function createCognitiveOsBackendCommandApi(
         snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
       };
     },
+    generateDocumentAgentDraft: async (request) =>
+      readJson<CognitiveOsBackendDocumentAgentDraftResponse>(
+        await fetchFn(documentAgentDraftPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(request),
+        }),
+      ),
     executeChannelWorkflowCommand: async (channelId, input) => {
       const payload = await readJson<
         Omit<CognitiveOsBackendChannelWorkflowCommandResponse, 'snapshot'> & { snapshot: unknown }

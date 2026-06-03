@@ -12532,6 +12532,201 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('proxies document role agent prompts to OpenAI Responses API', async () => {
+    const openAiRequests: Array<{ body: unknown; headers: Headers; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (input, init) => {
+          openAiRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')),
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(
+            JSON.stringify({
+              output_text: '<p><strong>ChatGPT 产出：</strong>补齐预算委员会复述材料。</p>',
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+        model: 'gpt-test-document-agent',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-chatgpt-agent/agent-chatgpt/document-draft', {
+        contextBlocks: [
+          {
+            body: '明确待验证假设、目标用户、关键证据和退出标准。',
+            title: '验证假设',
+          },
+        ],
+        documentTitle: 'Idea 验证文档',
+        roleFocus: '补充用户、场景、成功指标和决策口径',
+        roleLabel: '产品经理 Agent',
+        userPrompt: '补充预算委员会复述材料',
+      }),
+    );
+    const payload = await readJson<{ content: string; model: string; provider: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      content: '<p><strong>ChatGPT 产出：</strong>补齐预算委员会复述材料。</p>',
+      model: 'gpt-test-document-agent',
+      provider: 'openai',
+    });
+    expect(openAiRequests).toHaveLength(1);
+    expect(openAiRequests[0].url).toBe('https://api.openai.test/v1/responses');
+    expect(openAiRequests[0].headers.get('authorization')).toBe('Bearer test-openai-key');
+    expect(openAiRequests[0].body).toMatchObject({
+      model: 'gpt-test-document-agent',
+    });
+    expect(JSON.stringify(openAiRequests[0].body)).toContain('产品经理 Agent');
+    expect(JSON.stringify(openAiRequests[0].body)).toContain('补充预算委员会复述材料');
+    expect(JSON.stringify(openAiRequests[0].body)).toContain('验证假设');
+  });
+
+  it('tries backup OpenAI models when the primary document role agent model returns a server error', async () => {
+    const openAiRequests: Array<{ body: { model?: string }; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (input, init) => {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string };
+          openAiRequests.push({
+            body,
+            url: String(input),
+          });
+
+          if (body.model === 'gpt-primary-test') {
+            return new Response(
+              JSON.stringify({
+                error: {
+                  message: 'primary model had a transient server error',
+                },
+              }),
+              { headers: { 'content-type': 'application/json' }, status: 500 },
+            );
+          }
+
+          return new Response(
+            JSON.stringify({
+              output_text: '<p><strong>备用模型产出：</strong>已补齐成功指标。</p>',
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+        model: 'gpt-primary-test,gpt-backup-test',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-chatgpt-agent/agent-chatgpt/document-draft', {
+        contextBlocks: [],
+        documentTitle: 'Idea 验证文档',
+        roleFocus: '补充用户、场景、成功指标和决策口径',
+        roleLabel: '产品经理 Agent',
+        userPrompt: '补充预算委员会复述材料',
+      }),
+    );
+    const payload = await readJson<{ attemptedModels: string[]; content: string; model: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      attemptedModels: ['gpt-primary-test', 'gpt-backup-test'],
+      content: '<p><strong>备用模型产出：</strong>已补齐成功指标。</p>',
+      model: 'gpt-backup-test',
+    });
+    expect(openAiRequests.map((request) => request.body.model)).toEqual(['gpt-primary-test', 'gpt-backup-test']);
+  });
+
+  it('includes document role agent conversation history in the OpenAI prompt', async () => {
+    const openAiRequests: Array<{ body: { input?: string } }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'test-openai-key',
+        baseUrl: 'https://api.openai.test/v1',
+        fetchFn: async (_input, init) => {
+          openAiRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as { input?: string },
+          });
+
+          return new Response(
+            JSON.stringify({
+              output_text: '<p><strong>第二轮风险补充：</strong>需要明确样本量和决策人。</p>',
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+        model: 'gpt-test-document-agent',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-chatgpt-agent/agent-chatgpt/document-draft', {
+        collaborators: [
+          {
+            focus: '补充用户、场景、成功指标和决策口径',
+            label: '产品经理 Agent',
+            type: 'agent',
+          },
+          {
+            focus: '补充指标口径、数据来源、实验设计、样本量和验证方法',
+            label: '数据分析师 Agent',
+            type: 'agent',
+          },
+          { label: '你', type: 'user' },
+        ],
+        conversationMessages: [
+          { content: '补充预算委员会复述材料', role: 'user' },
+          { content: '第一轮成功指标：预算委员会可复述 ROI 证据。', role: 'assistant' },
+          { content: '再补充风险前提', role: 'user' },
+        ],
+        contextBlocks: [],
+        documentTitle: 'Idea 验证文档',
+        roleFocus: '补充用户、场景、成功指标和决策口径',
+        roleLabel: '产品经理 Agent',
+        userPrompt: '再补充风险前提',
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(openAiRequests[0].body.input).toContain('当前讨论参与者');
+    expect(openAiRequests[0].body.input).toContain('产品经理 Agent（Agent）：补充用户、场景、成功指标和决策口径');
+    expect(openAiRequests[0].body.input).toContain('数据分析师 Agent（Agent）：补充指标口径、数据来源、实验设计、样本量和验证方法');
+    expect(openAiRequests[0].body.input).toContain('对话历史');
+    expect(openAiRequests[0].body.input).toContain('用户：补充预算委员会复述材料');
+    expect(openAiRequests[0].body.input).toContain('Agent：第一轮成功指标：预算委员会可复述 ROI 证据。');
+    expect(openAiRequests[0].body.input).toContain('用户：再补充风险前提');
+  });
+
+  it('rejects document role agent prompts when OPENAI_API_KEY is not configured', async () => {
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-chatgpt-agent/agent-chatgpt/document-draft', {
+        contextBlocks: [],
+        documentTitle: 'Idea 验证文档',
+        roleFocus: '补充用户、场景、成功指标和决策口径',
+        roleLabel: '产品经理 Agent',
+        userPrompt: '补充预算委员会复述材料',
+      }),
+    );
+    const payload = await readJson<{ error: string }>(response);
+
+    expect(response.status).toBe(503);
+    expect(payload.error).toBe('OPENAI_API_KEY is required for ChatGPT document agent generation.');
+  });
+
   it('persists agent runtime tasks through resource mutation batches when configured', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const store = new MemoryWorkspaceStore({
