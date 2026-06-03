@@ -433,6 +433,9 @@ type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> &
   fieldValues?: ChannelListItem['fieldValues'];
 };
 type ChannelListPatch = Partial<Pick<ChannelList, 'fields' | 'title'>>;
+type ChannelListCreateOptions = {
+  preserveActiveTab?: boolean;
+};
 type ChannelListFieldType = ChannelList['fields'][number]['type'];
 type ChannelListViewFilter = 'all' | 'done' | 'open';
 type ChannelListSortDirection = 'asc' | 'desc';
@@ -2655,7 +2658,7 @@ function App() {
     setActiveChannelTab('lists');
   };
 
-  const handleCreateChannelList = () => {
+  const handleCreateChannelList = (options?: ChannelListCreateOptions) => {
     const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
     if (!actor) {
       return undefined;
@@ -2689,7 +2692,9 @@ function App() {
         resourceTable: 'channel_lists',
       },
     );
-    setActiveChannelTab('lists');
+    if (!options?.preserveActiveTab) {
+      setActiveChannelTab('lists');
+    }
 
     return list.id;
   };
@@ -6579,7 +6584,7 @@ function ChannelsView({
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
   onCreateExternalSource: () => void;
-  onCreateList: () => string | undefined;
+  onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
   onDeleteCanvasBlock: (blockId: string) => void;
   onDeleteListItem: (itemId: string) => void;
@@ -7048,6 +7053,7 @@ function ChannelsView({
           <ChannelCanvasSurface
             workspace={workspace}
             onCreateBlock={onCreateCanvasBlock}
+            onCreateList={(options) => onCreateList(options)}
             onCreateListItem={(listId) => onCreateListItem(listId, { preserveActiveTab: true })}
             onDeleteBlock={onDeleteCanvasBlock}
             onUpdateBlock={onUpdateCanvasBlock}
@@ -8819,6 +8825,7 @@ function ChannelCanvasListBlockEditor({
   block,
   listItems,
   lists,
+  onCreateList,
   onCreateItem,
   onUpdateBlock,
   onUpdateList,
@@ -8827,6 +8834,7 @@ function ChannelCanvasListBlockEditor({
   block: ChannelCanvasBlock;
   listItems: ChannelListItem[];
   lists: ChannelList[];
+  onCreateList: () => string | undefined;
   onCreateItem: (listId: string) => string | undefined;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -8917,6 +8925,21 @@ function ChannelCanvasListBlockEditor({
       closeFieldMenu();
       onCreateItem(selectedList.id);
     }
+  };
+
+  const handleCreateList = () => {
+    closeFieldMenu();
+    resetEditFieldState();
+    setDeleteFieldCandidate(undefined);
+    setFieldFormError(undefined);
+    setIsFieldFormOpen(false);
+
+    const listId = onCreateList();
+    if (!listId) {
+      return;
+    }
+
+    onUpdateBlock(block.id, { body: serializeChannelCanvasListRef(listId) });
   };
 
   const handleListEmbedPointerDown = (event: PointerEvent<HTMLElement>) => {
@@ -9029,6 +9052,15 @@ function ChannelCanvasListBlockEditor({
     return (
       <section className="slack-canvas-list-embed empty" role="region" aria-label="文档 List：空">
         <p className="empty-note">当前频道还没有可插入的 List。</p>
+        <button
+          aria-label="新建 List：空"
+          className="slack-canvas-list-embed-add-field"
+          onClick={handleCreateList}
+          type="button"
+        >
+          <Plus aria-hidden="true" size={14} />
+          新建 List
+        </button>
       </section>
     );
   }
@@ -9073,6 +9105,15 @@ function ChannelCanvasListBlockEditor({
             })}
           </select>
         </label>
+        <button
+          aria-label={`新建 List：${selectedListTitle}`}
+          className="slack-canvas-list-embed-add-field"
+          onClick={handleCreateList}
+          type="button"
+        >
+          <Plus aria-hidden="true" size={14} />
+          新建 List
+        </button>
         <button
           aria-expanded={isFieldFormOpen}
           aria-label={`添加列：${selectedListTitle}`}
@@ -9479,6 +9520,7 @@ function parseChannelListFieldOptions(value: string) {
 function ChannelCanvasSurface({
   workspace,
   onCreateBlock,
+  onCreateList,
   onCreateListItem,
   onDeleteBlock,
   onUpdateBlock,
@@ -9488,6 +9530,7 @@ function ChannelCanvasSurface({
 }: {
   workspace: ChannelWorkspace;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
   onDeleteBlock: (blockId: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
@@ -9780,6 +9823,7 @@ function ChannelCanvasSurface({
                             block={block}
                             listItems={workspace.listItems}
                             lists={workspace.lists}
+                            onCreateList={() => onCreateList({ preserveActiveTab: true })}
                             onCreateItem={onCreateListItem}
                             onUpdateBlock={onUpdateBlock}
                             onUpdateList={onUpdateList}
@@ -9975,6 +10019,7 @@ function ChannelCanvasSurface({
                           block={block}
                           listItems={workspace.listItems}
                           lists={workspace.lists}
+                          onCreateList={() => onCreateList({ preserveActiveTab: true })}
                           onCreateItem={onCreateListItem}
                           onUpdateBlock={onUpdateBlock}
                           onUpdateList={onUpdateList}

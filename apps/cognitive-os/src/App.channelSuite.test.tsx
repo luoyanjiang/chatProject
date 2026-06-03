@@ -507,6 +507,41 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('creates a new List from an embedded document List block without leaving documents', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '新建 List：项目任务表' }));
+
+    const createdListEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：未命名表格' });
+    expect(within(createdListEmbed).getByRole('columnheader', { name: '名称' })).toBeTruthy();
+    expect(within(createdListEmbed).getByRole('columnheader', { name: '负责人' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '频道文档' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '频道 Lists' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; kind?: string }>;
+        channelLists?: Array<{ id: string; title?: string }>;
+      };
+      const createdList = saved.channelLists?.find((list) => list.title === '未命名表格');
+      expect(createdList).toBeTruthy();
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) => block.kind === 'list_ref' && createdList && block.body === `list:${createdList.id}`,
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('adds editable fields to an embedded document List block', async () => {
     await renderChannelSuiteApp();
 
