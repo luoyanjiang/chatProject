@@ -74,7 +74,10 @@ import {
 } from 'lucide-react';
 import './App.css';
 import { AgentManagementView } from './components/AgentManagementView';
+import { Header } from './components/AppHeader';
+import { ChannelWorkspaceTabs } from './components/ChannelWorkspaceTabs';
 import { Badge, PanelHeader, StructuredList } from './components/commonUi';
+import { OpportunityLifecycleSpineBanner } from './components/OpportunityLifecycleSpineBanner';
 import {
   createInitialCognitiveOsSnapshot,
   type CognitiveOsSnapshot,
@@ -200,9 +203,6 @@ import {
 } from './domain/governanceApproval';
 import {
   buildChannelScopeOptions,
-  channelGovernanceEntry,
-  channelLifecycleStages,
-  channelTools,
   channelWorkspaceTabs,
   createAllOrganizationScope,
   createDefaultChannelPreference,
@@ -237,7 +237,6 @@ import {
 import { buildIdeaDetailViewModel, type IdeaDetailViewModel } from './domain/ideaDetailView';
 import {
   buildOpportunityLifecycleSpine,
-  type OpportunityLifecycleSpine,
   type OpportunityLifecycleTargetView,
 } from './domain/opportunityLifecycle';
 import {
@@ -632,21 +631,6 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   settings: '设置',
 };
 
-const channelTabIconByKey: Record<ChannelWorkspaceTabKey, typeof MessageSquareText> = {
-  discussion: MessageSquareText,
-  summary: FileText,
-  canvas: FileText,
-  lists: ListChecks,
-  knowledge: DatabaseZap,
-  ideas: Lightbulb,
-  validation: Search,
-  package: PackageCheck,
-  handoff: GitBranch,
-  workOrders: ListChecks,
-  review: RefreshCw,
-  governance: ShieldCheck,
-};
-
 const riskLevels: RiskLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4'];
 const productionWorkOrderStatusOptions: Array<{ key: ProductionWorkOrderStatus | 'all'; label: string }> = [
   { key: 'all', label: '全部' },
@@ -709,16 +693,6 @@ const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: s
 ];
 
 const p0LifecycleViews: ViewKey[] = ['ideas', 'package', 'pipeline', 'workOrders', 'review'];
-const lifecycleStepTargetView: Record<OpportunityLifecycleSpine['steps'][number]['key'], OpportunityLifecycleTargetView> = {
-  handoff: 'pipeline',
-  idea: 'ideas',
-  insight: 'channels',
-  knowledge: 'knowledge',
-  package: 'package',
-  production: 'workOrders',
-  research: 'ideas',
-  review: 'review',
-};
 
 type JiraConnectorSettings = NonNullable<ProjectManagementConnectorConfig['jira']>;
 
@@ -6408,118 +6382,6 @@ function App() {
   );
 }
 
-function Header({
-  activeView,
-  activeWorkspaceLabel,
-  aiEventCount,
-  selectedChannel,
-  selectedIdea,
-  onOpenAiEvents,
-  onPrepareProject,
-}: {
-  activeView: ViewKey;
-  activeWorkspaceLabel: string;
-  aiEventCount: number;
-  selectedChannel: Channel;
-  selectedIdea: IdeaRecord;
-  onOpenAiEvents: () => void;
-  onPrepareProject: () => void;
-}) {
-  const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
-  const isChannelWorkspace = activePrimaryWorkspace === 'channels';
-  const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
-  const isAgentWorkspace = activePrimaryWorkspace === 'agents';
-  const isChannelManagementView = activeView === 'channelManagement';
-  const selectedChannelLabel = getChannelNavigationLabel(selectedChannel);
-  const usesIdeaContext = ['ideas', 'package', 'pipeline', 'workOrders', 'review'].includes(activeView);
-  const thirdContextLabel = usesIdeaContext
-    ? '当前对象'
-    : isChannelManagementView
-      ? '管理对象'
-      : isChannelWorkspace
-        ? '当前频道'
-        : isAgentWorkspace
-          ? '管理对象'
-          : '范围规则';
-  const thirdContextValue = usesIdeaContext
-    ? selectedIdea.title
-    : isChannelManagementView
-      ? '全部频道'
-    : isChannelWorkspace
-        ? selectedChannelLabel
-        : isOpportunityWorkspace
-          ? '全部频道'
-          : isAgentWorkspace
-            ? 'Agent 定义'
-          : '全局配置';
-  const primaryContextLabel = isChannelWorkspace ? '当前频道' : '工作空间';
-  const primaryContextValue = isChannelWorkspace
-    ? isChannelManagementView
-      ? '频道管理'
-      : selectedChannelLabel
-    : isOpportunityWorkspace
-      ? '机会雷达'
-      : isAgentWorkspace
-        ? 'Agent'
-    : activeView === 'settings'
-      ? '全局配置'
-      : '后台运营';
-  const secondaryContextLabel = isChannelManagementView ? '维护范围' : isChannelWorkspace ? 'AI 模式' : '当前模块';
-  const secondaryContextValue = isChannelManagementView
-    ? '频道目录'
-    : isChannelWorkspace
-      ? selectedChannel.aiMode
-      : activeWorkspaceLabel;
-
-  return (
-    <header className="topbar">
-      <div>
-        <h1>{isChannelWorkspace ? 'SignalHub 频道工作台' : isAgentWorkspace ? 'SignalHub Agent 工作台' : 'SignalHub 机会工作台'}</h1>
-        <p>
-          {isChannelManagementView
-            ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
-            : isChannelWorkspace
-            ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
-            : isOpportunityWorkspace
-              ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
-              : isAgentWorkspace
-                ? '创建、配置和管理可进入频道、讨论群与文档的 AI Agent，也可以接入外部 Agent。'
-              : activeView === 'settings'
-                ? '配置连接器、AI 角色、权限边界和数据源。'
-                : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
-        </p>
-      </div>
-      <div className="topbar-actions">
-        <button className="event-action" onClick={onOpenAiEvents} type="button" aria-label="打开 AI 事件">
-          <Bot size={17} aria-hidden="true" />
-          <span>AI 事件</span>
-          {aiEventCount > 0 && <strong>{aiEventCount}</strong>}
-        </button>
-        {isChannelWorkspace && !isChannelManagementView && (
-          <button className="primary-action" onClick={onPrepareProject} type="button">
-            准备立项
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      <div className="context-strip">
-        <ContextStat label={primaryContextLabel} value={primaryContextValue} />
-        <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
-        <ContextStat label={thirdContextLabel} value={thirdContextValue} />
-      </div>
-    </header>
-  );
-}
-
-function ContextStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="context-stat">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
 function formatChannelPreferenceLabel(preference: UserChannelPreference) {
   const labels = [];
   if (preference.isPinned) {
@@ -6533,171 +6395,6 @@ function formatChannelPreferenceLabel(preference: UserChannelPreference) {
   }
 
   return labels.length > 0 ? labels.join(' / ') : '最近或全部';
-}
-
-function ChannelWorkspaceTabs({
-  activeLifecycleStage,
-  activeTab,
-  smartLinks,
-  workspace,
-  onSelectTab,
-}: {
-  activeLifecycleStage: ChannelLifecycleStageKey;
-  activeTab: ChannelWorkspaceTabKey;
-  smartLinks: ChannelWorkspace['smartLinks'];
-  workspace: ChannelWorkspace;
-  onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
-}) {
-  const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
-  const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
-    canvas: workspace.canvases.length,
-    lists: workspace.lists.length,
-  };
-
-  return (
-    <div className="channel-workspace-navigation" aria-label="频道工作区导航">
-      <button
-        aria-label="讨论"
-        className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}
-        onClick={() => onSelectTab('discussion')}
-        title="频道 IM 讨论、参与人和即时 AI 介入。"
-        type="button"
-      >
-        <MessageSquareText size={16} aria-hidden="true" />
-        <span>讨论</span>
-      </button>
-
-      <section className="channel-nav-group channel-tool-group" aria-label="频道工具">
-        <span className="channel-nav-label">工具</span>
-        <div className="channel-tabbar compact">
-          {channelTools.map((tool) => {
-            const Icon = channelTabIconByKey[tool.key];
-            const count = toolCounts[tool.key];
-
-            return (
-              <button
-                aria-label={typeof count === 'number' ? `${tool.label} ${count}` : tool.label}
-                className={activeTab === tool.key ? 'channel-tab tool active' : 'channel-tab tool'}
-                key={tool.key}
-                onClick={() => onSelectTab(tool.key)}
-                title={tool.description}
-                type="button"
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>{tool.label}</span>
-                {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
-              </button>
-            );
-          })}
-          <button
-            aria-label="添加工具"
-            className="channel-tab add-tool"
-            disabled
-            title="后续支持添加文件夹、工作流命令和更多频道工具。"
-            type="button"
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
-        </div>
-      </section>
-
-      <nav className="channel-nav-group channel-stage-group" aria-label="孵化流程阶段">
-        <span className="channel-nav-label">流程</span>
-        <div className="channel-tabbar stage">
-          {channelLifecycleStages.map((stage) => {
-            const Icon = channelTabIconByKey[stage.key];
-            const count = stage.smartLink ? smartLinkCounts.get(stage.smartLink) : undefined;
-
-            return (
-              <button
-                aria-label={typeof count === 'number' ? `${stage.label} ${count}` : stage.label}
-                className={activeLifecycleStage === stage.key ? 'channel-tab stage active' : 'channel-tab stage'}
-                key={stage.key}
-                onClick={() => onSelectTab(stage.key)}
-                title={stage.description}
-                type="button"
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>{stage.label}</span>
-                {typeof count === 'number' && <small aria-hidden="true">{count}</small>}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      <button
-        aria-label={channelGovernanceEntry.label}
-        className={activeTab === channelGovernanceEntry.key ? 'channel-tab governance active' : 'channel-tab governance'}
-        onClick={() => onSelectTab(channelGovernanceEntry.key)}
-        title={channelGovernanceEntry.description}
-        type="button"
-      >
-        <ShieldCheck size={16} aria-hidden="true" />
-        <span>{channelGovernanceEntry.label}</span>
-      </button>
-    </div>
-  );
-}
-
-function OpportunityLifecycleSpineBanner({
-  onAdvance,
-  onOpenStep,
-  spine,
-}: {
-  onAdvance: () => void;
-  onOpenStep: (view: OpportunityLifecycleTargetView) => void;
-  spine: OpportunityLifecycleSpine;
-}) {
-  const completionPercent = Math.round(spine.completionRatio * 100);
-  const nextActionCompleted = spine.nextAction.key === 'closed_loop';
-
-  return (
-    <section className="opportunity-spine" aria-label="P0 机会闭环主线">
-      <div className="opportunity-spine-header">
-        <div>
-          <span>P0 闭环主线</span>
-          <strong>{spine.currentStep.label} · {resolveIdeaLifecycleStage(spine.resolvedIdeaStatus)}</strong>
-        </div>
-        <div className="opportunity-spine-progress" aria-label={`闭环完成度 ${completionPercent}%`}>
-          <span style={{ width: `${completionPercent}%` }} />
-        </div>
-        <Badge tone={nextActionCompleted ? 'positive' : spine.currentStep.status === 'blocked' ? 'warn' : 'accent'}>
-          {spine.completedCount}/{spine.steps.length}
-        </Badge>
-      </div>
-      <div className="opportunity-spine-steps">
-        {spine.steps.map((step) => {
-          const targetView = lifecycleStepTargetView[step.key];
-          const StepIcon = step.status === 'completed' ? CheckCircle2 : step.status === 'blocked' ? CircleAlert : Clock;
-
-          return (
-            <button
-              className={`opportunity-spine-step ${step.status}`}
-              key={step.key}
-              onClick={() => onOpenStep(targetView)}
-              title={step.description}
-              type="button"
-            >
-              <StepIcon size={14} aria-hidden="true" />
-              <span>{step.label}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="opportunity-spine-footer">
-        <div>
-          <span>下一步</span>
-          <strong>{spine.nextAction.label}</strong>
-          <p>{spine.blockers[0] ?? spine.nextAction.description}</p>
-        </div>
-        <button className={nextActionCompleted ? 'secondary-action' : 'primary-action'} onClick={onAdvance} type="button">
-          {spine.nextAction.label}
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
-      </div>
-    </section>
-  );
 }
 
 function formatChannelMemberMeta(member: ChannelMember) {

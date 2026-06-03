@@ -126,3 +126,29 @@ Expected: build exits 0; Vite chunk-size warning is acceptable.
 Run: `npm run lint`
 
 Expected: ESLint exits 0.
+
+### Task 4: Extract Header and Channel Navigation
+
+**Files:**
+- Create: `apps/cognitive-os/src/components/AppHeader.tsx`
+- Create: `apps/cognitive-os/src/components/ChannelWorkspaceTabs.tsx`
+- Create: `apps/cognitive-os/src/components/OpportunityLifecycleSpineBanner.tsx`
+- Modify: `apps/cognitive-os/src/App.tsx`
+
+- [x] **Step 1: Move top header**
+
+Move `Header` and its private `ContextStat` helper into `AppHeader.tsx`.
+
+- [x] **Step 2: Move channel workspace tabs**
+
+Move `ChannelWorkspaceTabs` and the private channel tab icon map into `ChannelWorkspaceTabs.tsx`.
+
+- [x] **Step 3: Move opportunity lifecycle banner**
+
+Move `OpportunityLifecycleSpineBanner` and its private lifecycle target view map into `OpportunityLifecycleSpineBanner.tsx`.
+
+- [x] **Step 4: Verify compile**
+
+Run: `npm run build`
+
+Expected: build exits 0; Vite chunk-size warning is acceptable.
