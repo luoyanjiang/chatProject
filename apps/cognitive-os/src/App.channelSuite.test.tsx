@@ -574,6 +574,27 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('focuses the embedded document List title after creating a new List', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '新建 List：项目任务表' }));
+
+    const createdListEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：未命名表格' });
+    const titleInput = within(createdListEmbed).getByRole('textbox', { name: '文档 List 名称' }) as HTMLInputElement;
+    await waitFor(() => expect(document.activeElement).toBe(titleInput));
+    expect(titleInput.selectionStart).toBe(0);
+    expect(titleInput.selectionEnd).toBe('未命名表格'.length);
+  });
+
   it('adds editable fields to an embedded document List block', async () => {
     await renderChannelSuiteApp();
 

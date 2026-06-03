@@ -8851,6 +8851,8 @@ function ChannelCanvasListBlockEditor({
   const [editFieldType, setEditFieldType] = useState<ChannelListFieldType>('text');
   const [editFieldOptions, setEditFieldOptions] = useState('');
   const [editFieldError, setEditFieldError] = useState<string | undefined>();
+  const [pendingTitleFocusListId, setPendingTitleFocusListId] = useState<string | undefined>();
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const activeLists = lists.filter((list) => list.status === 'active');
   const referencedListId = getChannelCanvasListRefId(block.body);
   const selectedList =
@@ -8892,6 +8894,16 @@ function ChannelCanvasListBlockEditor({
       document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
     };
   }, [activeFieldMenuId, closeFieldMenu]);
+
+  useEffect(() => {
+    if (!selectedList || selectedList.id !== pendingTitleFocusListId || !titleInputRef.current) {
+      return;
+    }
+
+    titleInputRef.current.focus();
+    titleInputRef.current.select();
+    setPendingTitleFocusListId(undefined);
+  }, [pendingTitleFocusListId, selectedList]);
 
   const resetEditFieldState = () => {
     setEditFieldCandidate(undefined);
@@ -8947,6 +8959,7 @@ function ChannelCanvasListBlockEditor({
       return;
     }
 
+    setPendingTitleFocusListId(listId);
     onUpdateBlock(block.id, { body: serializeChannelCanvasListRef(listId) });
   };
 
@@ -9092,6 +9105,7 @@ function ChannelCanvasListBlockEditor({
             className="slack-canvas-list-embed-title-input"
             onChange={(event) => handleListTitleChange(event.target.value)}
             placeholder="未命名表格"
+            ref={titleInputRef}
             value={selectedList.title}
           />
           <small>{selectedListItems.length} 项</small>
