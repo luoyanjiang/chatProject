@@ -1906,14 +1906,18 @@ describe('App channel collaboration suite', () => {
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const blockInput = within(canvasRegion).getByRole('textbox', { name: `编辑块：${canvasBlock.title}` });
+    const blockGroup = within(canvasRegion).getByRole('group', { name: `文档块：${canvasBlock.title}` });
     await userEvent.click(blockInput);
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: `删除块：${canvasBlock.title}` }));
+    const blockToolbar = within(blockGroup).getByRole('toolbar', { name: `${canvasBlock.title} 块操作` });
+    await userEvent.click(within(blockToolbar).getByRole('button', { name: `删除块：${canvasBlock.title}` }));
 
     const cancelDialog = await screen.findByRole('dialog', { name: `确认删除块：${canvasBlock.title}` });
     await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
     expect(within(canvasRegion).getByRole('textbox', { name: `编辑块：${canvasBlock.title}` })).toBeTruthy();
 
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: `删除块：${canvasBlock.title}` }));
+    await userEvent.click(blockGroup);
+    const blockToolbarAfterCancel = within(blockGroup).getByRole('toolbar', { name: `${canvasBlock.title} 块操作` });
+    await userEvent.click(within(blockToolbarAfterCancel).getByRole('button', { name: `删除块：${canvasBlock.title}` }));
     const confirmDialog = await screen.findByRole('dialog', { name: `确认删除块：${canvasBlock.title}` });
     await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
 
@@ -1927,6 +1931,56 @@ describe('App channel collaboration suite', () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it('selects document content blocks and supports copy, paste, cut, and delete operations', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const assumptionBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    await userEvent.click(assumptionBlock);
+
+    const assumptionToolbar = within(assumptionBlock).getByRole('toolbar', { name: '验证假设 块操作' });
+    expect(within(assumptionToolbar).getByRole('button', { name: '剪切块：验证假设' })).toBeTruthy();
+    expect(within(assumptionToolbar).getByRole('button', { name: '复制块：验证假设' })).toBeTruthy();
+    const pasteAssumptionButton = within(assumptionToolbar).getByRole('button', {
+      name: '粘贴块到下方：验证假设',
+    }) as HTMLButtonElement;
+    expect(pasteAssumptionButton.disabled).toBe(true);
+    expect(within(assumptionToolbar).getByRole('button', { name: '删除块：验证假设' })).toBeTruthy();
+
+    await userEvent.click(within(assumptionToolbar).getByRole('button', { name: '复制块：验证假设' }));
+    expect(pasteAssumptionButton.disabled).toBe(false);
+
+    const experimentBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    await userEvent.click(experimentBlock);
+    const experimentToolbar = within(experimentBlock).getByRole('toolbar', { name: '实验闭环 块操作' });
+    await userEvent.click(within(experimentToolbar).getByRole('button', { name: '粘贴块到下方：实验闭环' }));
+
+    expect(await within(canvasRegion).findAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(2);
+
+    const pastedAssumptionBlock = within(canvasRegion).getAllByRole('group', { name: '文档块：验证假设' }).at(-1);
+    expect(pastedAssumptionBlock).toBeTruthy();
+    await userEvent.click(pastedAssumptionBlock!);
+    await userEvent.click(within(pastedAssumptionBlock!).getByRole('button', { name: '剪切块：验证假设' }));
+    expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(1);
+
+    const remainingExperimentBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    await userEvent.click(remainingExperimentBlock);
+    const remainingExperimentToolbar = within(remainingExperimentBlock).getByRole('toolbar', { name: '实验闭环 块操作' });
+    await userEvent.click(within(remainingExperimentToolbar).getByRole('button', { name: '粘贴块到下方：实验闭环' }));
+    expect(await within(canvasRegion).findAllByRole('textbox', { name: '编辑块：验证假设' })).toHaveLength(2);
+
+    const experimentBlockForDelete = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    await userEvent.click(experimentBlockForDelete);
+    const deleteExperimentToolbar = within(experimentBlockForDelete).getByRole('toolbar', { name: '实验闭环 块操作' });
+    await userEvent.click(within(deleteExperimentToolbar).getByRole('button', { name: '删除块：实验闭环' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除块：实验闭环' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+
+    expect(within(canvasRegion).queryByRole('textbox', { name: '编辑块：实验闭环' })).toBeNull();
   });
 
   it('renders documents and Lists as tools apart from lifecycle stages', async () => {

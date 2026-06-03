@@ -448,7 +448,7 @@ type ChannelListSortState = {
   fieldId: string;
 };
 type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'sourceRefs' | 'title'>>;
-type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
+type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'order' | 'title'>>;
 
 type ViewKey = WorkspaceViewKey;
 type IdeaDiscussionExtractionKind = 'evidence' | 'assumption' | 'counter_evidence' | 'risk';
@@ -3176,6 +3176,7 @@ function App() {
     const persistedPatch: Partial<ChannelCanvasBlock> = {
       ...('body' in patch ? { body: patch.body ?? '' } : {}),
       ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+      ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       updatedAt: now,
     };
@@ -3190,6 +3191,7 @@ function App() {
           ...block,
           ...('body' in patch ? { body: patch.body ?? '' } : {}),
           ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+          ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           updatedAt: now,
         };
@@ -8047,6 +8049,11 @@ type ChannelCanvasDocumentDiscussionParticipants = {
   roleKeys: ChannelCanvasRoleAgentKey[];
 };
 
+type ChannelCanvasBlockClipboard = {
+  block: ChannelCanvasBlock;
+  operation: 'copy' | 'cut';
+};
+
 type ChannelCanvasComment = {
   anchorText?: string;
   blockId?: string;
@@ -10988,6 +10995,7 @@ function ChannelCanvasSurface({
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
+  const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock | undefined>();
   const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
@@ -11500,6 +11508,120 @@ function ChannelCanvasSurface({
     }
   };
 
+  const getBlockInsertionOrderBelow = (targetBlock: ChannelCanvasBlock) => {
+    const targetIndex = activeCanvasBlocks.findIndex((block) => block.id === targetBlock.id);
+    const nextBlock = targetIndex >= 0 ? activeCanvasBlocks[targetIndex + 1] : undefined;
+
+    return nextBlock ? (targetBlock.order + nextBlock.order) / 2 : targetBlock.order + 1;
+  };
+
+  const handleCopyBlock = (block: ChannelCanvasBlock) => {
+    setBlockClipboard({ block, operation: 'copy' });
+    setSelectedBlockId(block.id);
+  };
+
+  const handleCutBlock = (block: ChannelCanvasBlock) => {
+    const blockIndex = activeCanvasBlocks.findIndex((candidate) => candidate.id === block.id);
+    const fallbackBlock = activeCanvasBlocks[blockIndex + 1] ?? activeCanvasBlocks[blockIndex - 1];
+
+    setBlockClipboard({ block, operation: 'cut' });
+    onDeleteBlock(block.id);
+    setSelectedBlockId(fallbackBlock?.id);
+  };
+
+  const handlePasteBlockBelow = (targetBlock: ChannelCanvasBlock) => {
+    if (!activeCanvas || !blockClipboard) {
+      return;
+    }
+
+    const pastedBlockId = onCreateBlock(activeCanvas.id, blockClipboard.block.kind);
+    if (!pastedBlockId) {
+      return;
+    }
+
+    onUpdateBlock(pastedBlockId, {
+      body: blockClipboard.block.body,
+      kind: blockClipboard.block.kind,
+      order: getBlockInsertionOrderBelow(targetBlock),
+      title: blockClipboard.block.title,
+    });
+    setSelectedBlockId(pastedBlockId);
+  };
+
+  const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+
+    const shortcutKey = event.key.toLowerCase();
+    const hasClipboardModifier = event.metaKey || event.ctrlKey;
+    if (hasClipboardModifier && shortcutKey === 'c') {
+      event.preventDefault();
+      handleCopyBlock(block);
+      return;
+    }
+    if (hasClipboardModifier && shortcutKey === 'x') {
+      event.preventDefault();
+      handleCutBlock(block);
+      return;
+    }
+    if (hasClipboardModifier && shortcutKey === 'v') {
+      event.preventDefault();
+      handlePasteBlockBelow(block);
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setDeleteBlockCandidate(block);
+    }
+  };
+
+  const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
+    if (block.id !== selectedBlockId) {
+      return null;
+    }
+
+    return (
+      <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${blockTitle} 块操作`}>
+        <button
+          aria-label={`剪切块：${blockTitle}`}
+          onClick={() => handleCutBlock(block)}
+          title="剪切块"
+          type="button"
+        >
+          <Scissors size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`复制块：${blockTitle}`}
+          onClick={() => handleCopyBlock(block)}
+          title="复制块"
+          type="button"
+        >
+          <Copy size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`粘贴块到下方：${blockTitle}`}
+          disabled={!blockClipboard}
+          onClick={() => handlePasteBlockBelow(block)}
+          title={blockClipboard ? `粘贴：${blockClipboard.block.title.trim() || '无标题块'}` : '剪贴板为空'}
+          type="button"
+        >
+          <Clipboard size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`删除块：${blockTitle}`}
+          className="danger"
+          onClick={() => setDeleteBlockCandidate(block)}
+          title="删除块"
+          type="button"
+        >
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
   const handleDeleteBlock = (blockId: string) => {
     onDeleteBlock(blockId);
     setSelectedBlockId((current) => (current === blockId ? undefined : current));
@@ -11710,9 +11832,13 @@ function ChannelCanvasSurface({
 
                   return (
                     <section
+                      aria-label={`文档块：${blockTitle}`}
                       className={`slack-canvas-block-shell${block.id === selectedBlockId ? ' selected' : ''}`}
                       key={block.id}
+                      onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
                       onPointerDown={() => setSelectedBlockId(block.id)}
+                      role="group"
+                      tabIndex={0}
                     >
                       <div className="slack-canvas-block-controls">
                         <button
@@ -11731,6 +11857,7 @@ function ChannelCanvasSurface({
                           ⋮⋮
                         </button>
                       </div>
+                      {renderBlockOperationToolbar(block, blockTitle)}
                       <div className="slack-canvas-block-content">
                         {shouldShowChannelCanvasBlockTitleField(block) ? (
                           <label className="slack-canvas-block-title-field">
@@ -12220,7 +12347,16 @@ function ChannelCanvasSurface({
                 const blockTitle = block.title.trim() || '无标题块';
 
                 return (
-                  <section className="slack-canvas-maximized-block" key={block.id}>
+                  <section
+                    aria-label={`文档块：${blockTitle}`}
+                    className={`slack-canvas-maximized-block${block.id === selectedBlockId ? ' selected' : ''}`}
+                    key={block.id}
+                    onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
+                    onPointerDown={() => setSelectedBlockId(block.id)}
+                    role="group"
+                    tabIndex={0}
+                  >
+                    {renderBlockOperationToolbar(block, blockTitle)}
                     <div className="slack-canvas-block-content">
                       {shouldShowChannelCanvasBlockTitleField(block) ? (
                         <label className="slack-canvas-block-title-field">

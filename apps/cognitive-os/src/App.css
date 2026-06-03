@@ -3494,6 +3494,11 @@
   border-radius: 7px;
 }
 
+.slack-canvas-maximized-block.selected,
+.slack-canvas-maximized-block:focus-within {
+  background: #f7fbf9;
+}
+
 .slack-canvas-block-controls {
   display: flex;
   align-items: flex-start;
@@ -3528,6 +3533,57 @@
   background: #f4faf7;
   color: #0e6256;
   outline: none;
+}
+
+.slack-canvas-block-operation-toolbar {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  margin: 0 0 2px;
+  padding: 3px;
+  border: 1px solid #d6e5de;
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.slack-canvas-maximized-block .slack-canvas-block-operation-toolbar {
+  grid-column: 1;
+}
+
+.slack-canvas-block-operation-toolbar button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+}
+
+.slack-canvas-block-operation-toolbar button:hover,
+.slack-canvas-block-operation-toolbar button:focus-visible {
+  border-color: #b9d8cd;
+  background: #eef8f4;
+  color: #0f766e;
+  outline: none;
+}
+
+.slack-canvas-block-operation-toolbar button:disabled {
+  cursor: not-allowed;
+  color: #94a3b8;
+  background: transparent;
+}
+
+.slack-canvas-block-operation-toolbar button.danger:hover,
+.slack-canvas-block-operation-toolbar button.danger:focus-visible {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #be123c;
 }
 
 .slack-canvas-block-content {
