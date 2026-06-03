@@ -163,6 +163,61 @@ describe('App channel collaboration suite', () => {
     expect(screen.queryByRole('region', { name: '文档最大化' })).toBeNull();
   });
 
+  it('creates, exports, copies, and deletes channel documents from the document toolbar', async () => {
+    const createObjectUrl = vi.fn((blob: Blob) => `blob:${blob.type || 'channel-document-export'}`);
+    const revokeObjectUrl = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectUrl,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectUrl,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '新建文档' }));
+    expect(await within(canvasRegion).findByRole('article', { name: '未命名文档 文档' })).toBeTruthy();
+    expect(within(canvasRegion).getByRole('tab', { name: '未命名文档' })).toBeTruthy();
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    const documentMenu = await within(canvasRegion).findByRole('menu', { name: '文档更多操作菜单' });
+    await userEvent.click(within(documentMenu).getByRole('menuitem', { name: '导出为 Word' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '导出为 PDF' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '导出为图片' }));
+
+    expect(createObjectUrl.mock.calls.map(([blob]) => (blob as Blob).type)).toEqual([
+      'application/msword',
+      'application/pdf',
+      'image/svg+xml',
+    ]);
+    expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '复制文档' }));
+    expect(await within(canvasRegion).findByRole('article', { name: '未命名文档 副本 文档' })).toBeTruthy();
+    expect(within(canvasRegion).getByRole('textbox', { name: '编辑块：无标题块' })).toBeTruthy();
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '删除文档' }));
+    const cancelDialog = await screen.findByRole('dialog', { name: '确认删除文档：未命名文档 副本' });
+    await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
+    expect(within(canvasRegion).getByRole('article', { name: '未命名文档 副本 文档' })).toBeTruthy();
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '删除文档' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除文档：未命名文档 副本' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+    expect(within(canvasRegion).queryByRole('article', { name: '未命名文档 副本 文档' })).toBeNull();
+  });
+
   it('keeps the open document in a wide working layout for table editing', async () => {
     await renderChannelSuiteApp();
 
@@ -195,6 +250,7 @@ describe('App channel collaboration suite', () => {
     const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
     expect(tableEditor?.classList.contains('responsive')).toBe(true);
     expect(toolbar.classList.contains('responsive')).toBe(true);
+    expect(toolbar.querySelector('.slack-canvas-table-selection-summary')).toBeNull();
   });
 
   it('keeps opportunity detail hidden until a user selects an opportunity row', async () => {
@@ -309,10 +365,10 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(titleInput, 'ROI 验证计划');
     expect(titleInput.value).toBe('ROI 验证计划');
 
-    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' }) as HTMLTextAreaElement;
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
     await userEvent.clear(assumptionBlock);
     await userEvent.type(assumptionBlock, '补齐预算委员会的复述材料和成功标准。');
-    expect(assumptionBlock.value).toBe('补齐预算委员会的复述材料和成功标准。');
+    expect(assumptionBlock.textContent).toBe('补齐预算委员会的复述材料和成功标准。');
     expect(within(canvasRegion).queryByRole('button', { name: '选择块：验证假设' })).toBeNull();
     expect(within(canvasRegion).queryByRole('combobox', { name: '块类型：验证假设' })).toBeNull();
     expect(within(canvasRegion).queryByText('#1')).toBeNull();
@@ -344,10 +400,10 @@ describe('App channel collaboration suite', () => {
       consoleErrorSpy.mockRestore();
     }
 
-    const newBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' }) as HTMLTextAreaElement;
+    const newBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' });
     expect(slashCommandInput.value).toBe('');
     await userEvent.type(newBlock, '新增访谈纪要和下一步行动。');
-    expect(newBlock.value).toBe('新增访谈纪要和下一步行动。');
+    expect(newBlock.textContent).toBe('新增访谈纪要和下一步行动。');
   });
 
   it('creates typed document blocks from the slash menu', async () => {
@@ -418,8 +474,10 @@ describe('App channel collaboration suite', () => {
     }) as HTMLInputElement;
     await userEvent.click(rowEndCell);
     await userEvent.keyboard('{Enter}');
+    expect(rowEndCell.value).toBe('\n');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '在当前行下方插入行：表格' }));
     const addedRowCell = within(tableBlock).getByRole('textbox', {
-      name: '表格单元格：第 3 行第 1 列',
+      name: '表格单元格：第 3 行第 2 列',
     }) as HTMLInputElement;
     expect(addedRowCell.value).toBe('');
     await waitFor(() => expect(document.activeElement).toBe(addedRowCell));
@@ -444,7 +502,7 @@ describe('App channel collaboration suite', () => {
         channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
       };
       expect(
-        saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 |  |')),
+        saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('| 数据 | <br> |')),
       ).toBe(true);
     });
   });
@@ -463,11 +521,13 @@ describe('App channel collaboration suite', () => {
 
     const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
     expect(within(listEmbed).getByRole('table', { name: '文档 List 表：项目任务表' })).toBeTruthy();
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加项目：项目任务表' }));
+    const listNameInput = await within(listEmbed).findByRole('textbox', { name: /编辑名称：/ });
+    expect(listNameInput.classList.contains('slack-canvas-list-embed-cell-input')).toBe(true);
     expect(within(listEmbed).getByRole('columnheader', { name: '假设' })).toBeTruthy();
     expect(within(listEmbed).getByRole('columnheader', { name: '成功指标' })).toBeTruthy();
     expect(within(listEmbed).queryByDisplayValue('| 列 1 | 列 2 |')).toBeNull();
 
-    await userEvent.click(within(listEmbed).getByRole('button', { name: '添加项目：项目任务表' }));
     expect(screen.getByRole('region', { name: '频道文档' })).toBeTruthy();
 
     const nameInput = (await within(listEmbed).findByRole('textbox', {
@@ -593,6 +653,52 @@ describe('App channel collaboration suite', () => {
     await waitFor(() => expect(document.activeElement).toBe(titleInput));
     expect(titleInput.selectionStart).toBe(0);
     expect(titleInput.selectionEnd).toBe('未命名表格'.length);
+  });
+
+  it('restores document content from local draft when the backend is offline during refresh', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-channel-suite-offline-refresh');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const canvas =
+      snapshot.channelCanvases.find((item) => item.purpose === 'idea_validation') ?? snapshot.channelCanvases[0];
+    const canvasBlock =
+      snapshot.channelCanvasBlocks.find((block) => block.canvasId === canvas.id && block.title === '验证假设') ??
+      snapshot.channelCanvasBlocks[0];
+    const offlineSnapshot = {
+      ...snapshot,
+      channelMessages: [...snapshot.channelMessages, suiteMessage],
+      channelCanvasBlocks: snapshot.channelCanvasBlocks.map((block) =>
+        block.id === canvasBlock.id
+          ? {
+              ...block,
+              body: '断网刷新后仍然保留的文档正文',
+              updatedAt: '2026-05-24T08:20:00.000Z',
+            }
+          : block,
+      ),
+      uiState: {
+        ...snapshot.uiState,
+        activeChannelTab: 'canvas' as const,
+        activeView: 'channels' as const,
+        selectedChannelId: 'channel-sales',
+      },
+    };
+    window.localStorage.setItem(COGNITIVE_OS_STORAGE_KEY, JSON.stringify(offlineSnapshot));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('backend offline');
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const restoredBlock = within(canvasRegion).getByRole('textbox', {
+      name: `编辑块：${canvasBlock.title}`,
+    });
+    expect(restoredBlock.textContent).toBe('断网刷新后仍然保留的文档正文');
   });
 
   it('adds editable fields to an embedded document List block', async () => {
@@ -861,6 +967,185 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).queryByRole('table', { name: '表格：表格' })).toBeNull();
   });
 
+  it('supports real merged cells, multiline wrapping, and drag resizing in document tables', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLTextAreaElement;
+
+    await userEvent.type(firstBodyCell, '第一行');
+    await userEvent.keyboard('{Enter}第二行');
+    expect(firstBodyCell.value).toBe('第一行\n第二行');
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(saved.channelCanvasBlocks?.some((block) => block.title === '表格' && block.body?.includes('第一行<br>第二行'))).toBe(true);
+    });
+
+    await userEvent.type(secondBodyCell, '右侧');
+    fireEvent.pointerDown(firstBodyCell);
+    fireEvent.pointerEnter(secondBodyCell);
+    fireEvent.pointerUp(secondBodyCell);
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '合并选中单元格：表格' }));
+
+    const mergedCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    expect(mergedCell.closest('th,td')?.getAttribute('colspan')).toBe('2');
+    expect(
+      within(tableBlock).queryByRole('textbox', {
+        name: '表格单元格：第 2 行第 2 列',
+      }),
+    ).toBeNull();
+
+    const firstColumnHandle = within(tableBlock).getByRole('separator', { name: '调整第 1 列宽度：表格' });
+    fireEvent.pointerDown(firstColumnHandle, { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 160 });
+    fireEvent.pointerUp(document);
+    expect(tableBlock.querySelector('col[data-table-column-index="0"]')?.getAttribute('style')).toContain('210px');
+
+    const firstRowHandle = within(tableBlock).getByRole('separator', { name: '调整第 2 行高度：表格' });
+    fireEvent.pointerDown(firstRowHandle, { clientY: 100 });
+    fireEvent.pointerMove(document, { clientY: 140 });
+    fireEvent.pointerUp(document);
+    expect(tableBlock.querySelector('tr[data-table-row-index="1"]')?.getAttribute('style')).toContain('76px');
+  });
+
+  it('keeps merged document table cells after refreshing the app', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLTextAreaElement;
+
+    await userEvent.type(firstBodyCell, '左侧');
+    await userEvent.type(secondBodyCell, '右侧');
+    fireEvent.pointerDown(firstBodyCell);
+    fireEvent.pointerEnter(secondBodyCell);
+    fireEvent.pointerUp(secondBodyCell);
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+    await userEvent.click(within(toolbar).getByRole('button', { name: '合并选中单元格：表格' }));
+
+    expect(firstBodyCell.closest('th,td')?.getAttribute('colspan')).toBe('2');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.title === '表格' &&
+            block.body?.includes('cognitive-os-table-meta') &&
+            block.body.includes('"columnSpan":2'),
+        ),
+      ).toBe(true);
+    });
+
+    cleanup();
+    const { default: App } = await import('./App');
+    render(<App />);
+
+    const restoredCanvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const restoredTableBlock = await within(restoredCanvasRegion).findByRole('table', { name: '表格：表格' });
+    const restoredMergedCell = within(restoredTableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    expect(restoredMergedCell.closest('th,td')?.getAttribute('colspan')).toBe('2');
+    expect(
+      within(restoredTableBlock).queryByRole('textbox', {
+        name: '表格单元格：第 2 行第 2 列',
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps document table formatting after refreshing the app', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const bodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    await userEvent.click(bodyCell);
+    const toolbar = within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' });
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: '单元格内容垂直居中：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置最左列为标题列：表格' }));
+    await userEvent.click(within(toolbar).getByRole('button', { name: '设置选中单元格底色：表格' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置底色为黄色：表格' }));
+
+    const formattedBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    expect(tableBlock.closest('.slack-canvas-table-editor')?.classList.contains('vertical-middle')).toBe(true);
+    expect(formattedBodyCell.closest('th,td')?.tagName).toBe('TH');
+    expect(formattedBodyCell.closest('th,td')?.classList.contains('highlight-yellow')).toBe(true);
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.title === '表格' &&
+            block.body?.includes('cognitive-os-table-meta') &&
+            block.body.includes('"verticalAlign":"middle"') &&
+            block.body.includes('"hasLeftHeaderColumn":true') &&
+            block.body.includes('"highlightedCells":{"1:0":"yellow"}'),
+        ),
+      ).toBe(true);
+    });
+
+    cleanup();
+    const { default: App } = await import('./App');
+    render(<App />);
+
+    const restoredCanvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const restoredTableBlock = await within(restoredCanvasRegion).findByRole('table', { name: '表格：表格' });
+    const restoredBodyCell = within(restoredTableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    expect(restoredTableBlock.closest('.slack-canvas-table-editor')?.classList.contains('vertical-middle')).toBe(true);
+    expect(restoredBodyCell.closest('th,td')?.tagName).toBe('TH');
+    expect(restoredBodyCell.closest('th,td')?.classList.contains('highlight-yellow')).toBe(true);
+  });
+
   it('supports range, row, column selection, color choices, and real table filtering', async () => {
     await renderChannelSuiteApp();
 
@@ -980,35 +1265,72 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.type(insertInput, '123{enter}');
 
-    const textBlock = (await within(canvasRegion).findByDisplayValue('123')) as HTMLTextAreaElement;
+    const textBlock = await within(canvasRegion).findByRole('textbox', { name: '编辑块：无标题块' });
     expect(textBlock.closest('.slack-canvas-block-content')?.querySelector('.slack-canvas-block-title-field')).toBeNull();
-    expect(textBlock.rows).toBe(1);
-    expect(textBlock.value).toBe('123');
+    expect(textBlock.classList.contains('compact')).toBe(true);
+    expect(textBlock.textContent).toBe('123');
     expect(insertInput.value).toBe('');
   });
 
-  it('formats selected document blocks with the inline editing toolbar', async () => {
+  it('formats document text as WYSIWYG and supports annotations and comments', async () => {
     await renderChannelSuiteApp();
 
     await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
-    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' }) as HTMLTextAreaElement;
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
     await userEvent.click(assumptionBlock);
 
     await userEvent.clear(assumptionBlock);
     await userEvent.type(assumptionBlock, '预算委员会材料');
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '加粗：验证假设' }));
-    expect(assumptionBlock.value).toBe('**预算委员会材料**');
+    expect(assumptionBlock.textContent).toBe('预算委员会材料');
+    expect(assumptionBlock.innerHTML).not.toContain('**');
+    expect(assumptionBlock.querySelector('strong')).toBeTruthy();
 
-    fireEvent.change(assumptionBlock, { target: { value: '访谈 A\n访谈 B' } });
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '项目符号：验证假设' }));
-    expect(assumptionBlock.value).toBe('- 访谈 A\n- 访谈 B');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '删除线：验证假设' }));
+    expect(assumptionBlock.querySelector('s, strike')).toBeTruthy();
 
-    await userEvent.clear(assumptionBlock);
-    await userEvent.type(assumptionBlock, '跟进预算委员会访谈');
-    await userEvent.click(within(canvasRegion).getByRole('button', { name: '待办事项：验证假设' }));
-    expect(assumptionBlock.value).toBe('- [ ] 跟进预算委员会访谈');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文字颜色：验证假设' }));
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '设置文字颜色为蓝色：验证假设' }));
+    expect(assumptionBlock.innerHTML).toContain('color');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '批注：验证假设' }));
+    const annotationInput = within(canvasRegion).getByRole('textbox', { name: '批注内容：验证假设' });
+    await userEvent.type(annotationInput, '需要补充预算委员会证据');
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '保存批注' }));
+    expect(within(canvasRegion).getByText('需要补充预算委员会证据')).toBeTruthy();
+    expect(assumptionBlock.querySelector('.slack-canvas-annotation-mark')).toBeTruthy();
+
+    const documentComments = within(canvasRegion).getByRole('region', { name: 'Idea 验证文档 文档评论' });
+    const documentCommentInput = within(documentComments).getByRole('textbox', { name: '文档评论输入' });
+    await userEvent.type(documentCommentInput, '整体文档需要同步给销售负责人');
+    await userEvent.click(within(documentComments).getByRole('button', { name: '发表评论' }));
+    expect(within(documentComments).getByText('整体文档需要同步给销售负责人')).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) => block.title === '验证假设' && block.body?.includes('<strong>') && !block.body.includes('**'),
+        ),
+      ).toBe(true);
+      expect(
+        saved.channelCanvases?.some(
+          (canvas) =>
+            canvas.title === 'Idea 验证文档' &&
+            canvas.sourceRefs?.some(
+              (ref) => ref.startsWith('canvas-comment:') && decodeURIComponent(ref).includes('需要补充预算委员会证据'),
+            ) &&
+            canvas.sourceRefs?.some(
+              (ref) => ref.startsWith('canvas-comment:') && decodeURIComponent(ref).includes('整体文档需要同步给销售负责人'),
+            ),
+        ),
+      ).toBe(true);
+    });
   });
 
   it('deletes document blocks after confirmation and persists backend delete', async () => {
@@ -1575,7 +1897,7 @@ describe('App channel collaboration suite', () => {
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const blockInput = within(canvasRegion).getByRole('textbox', {
       name: `编辑块：${canvasBlock.title}`,
-    }) as HTMLTextAreaElement;
+    });
     await userEvent.clear(blockInput);
     await userEvent.type(blockInput, '后端持久化文档正文');
     await waitFor(() => {
@@ -2503,8 +2825,8 @@ describe('App channel collaboration suite', () => {
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const canvasBlockInput = within(canvasRegion).getByRole('textbox', {
       name: `编辑块：${canonicalCanvasBlock.title}`,
-    }) as HTMLTextAreaElement;
-    expect(canvasBlockInput.value).toBe(canonicalCanvasBlock.body);
+    });
+    expect(canvasBlockInput.textContent).toBe(canonicalCanvasBlock.body);
     expect(
       within(canvasRegion).queryByRole('textbox', {
         name: `编辑块：${responseCanvasBlock.title}`,

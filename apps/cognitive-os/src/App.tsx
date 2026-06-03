@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type PointerEvent,
@@ -60,6 +61,7 @@ import {
   ShieldCheck,
   Scissors,
   Star,
+  Strikethrough,
   Table2,
   TableCellsMerge,
   TableCellsSplit,
@@ -114,7 +116,7 @@ import {
   type BackendResourceMutationBatchReceipt,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
-import { persistWorkspaceSnapshot } from './domain/workspacePersistence';
+import { loadWorkspaceSnapshotWithOfflineFallback, persistWorkspaceSnapshot } from './domain/workspacePersistence';
 import { buildBackendResourceCatalog, type BackendResourceDescriptor } from './domain/backendResources';
 import {
   buildExternalScannerOperationsOverview,
@@ -443,7 +445,7 @@ type ChannelListSortState = {
   direction: ChannelListSortDirection;
   fieldId: string;
 };
-type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'title'>>;
+type ChannelCanvasPatch = Partial<Pick<ChannelCanvas, 'sourceRefs' | 'title'>>;
 type ChannelCanvasBlockPatch = Partial<Pick<ChannelCanvasBlock, 'body' | 'kind' | 'title'>>;
 
 type ViewKey = WorkspaceViewKey;
@@ -1070,7 +1072,7 @@ function App() {
   useEffect(() => {
     let isMounted = true;
 
-    void cognitiveOsApi.loadSnapshot().then(async (loadedSnapshot) => {
+    void loadWorkspaceSnapshotWithOfflineFallback(cognitiveOsApi, cognitiveOsApiMode).then(async (loadedSnapshot) => {
       if (!isMounted) {
         return;
       }
@@ -2933,6 +2935,151 @@ function App() {
     }
   };
 
+  const handleCreateChannelCanvas = () => {
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const safeNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const canvasId = `canvas-${selectedChannel.id}-custom-${safeNow}`;
+    const sourceRefs = [`channel:${selectedChannel.id}`, 'manual:document-created'];
+    const canvas: ChannelCanvas = {
+      id: canvasId,
+      channelId: selectedChannel.id,
+      createdAt: now,
+      createdBy: actor.id,
+      purpose: 'custom',
+      sourceRefs,
+      status: 'active',
+      title: '未命名文档',
+      updatedAt: now,
+    };
+    const firstBlock: ChannelCanvasBlock = {
+      id: `canvas-block-${canvasId}-manual-1`,
+      body: '',
+      canvasId,
+      channelId: selectedChannel.id,
+      createdAt: now,
+      createdBy: actor.id,
+      kind: 'note',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      order: 1,
+      sourceRefs: [...sourceRefs, `canvas:${canvasId}`, 'manual:document-first-block'],
+      title: '',
+      updatedAt: now,
+    };
+
+    setChannelCanvases((current) => [...current, canvas]);
+    setChannelCanvasBlocks((current) => [...current, firstBlock]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', canvas, canvas.id),
+      {
+        operation: 'channel_canvas.create',
+        resourceId: canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', firstBlock, firstBlock.id),
+      {
+        operation: 'channel_canvas_block.create',
+        resourceId: firstBlock.id,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+    setActiveChannelTab('canvas');
+
+    return canvas.id;
+  };
+
+  const handleCopyChannelCanvas = (canvasId: string) => {
+    const sourceCanvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+    if (!sourceCanvas || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const safeNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const nextCanvasId = `canvas-${selectedChannel.id}-copy-${safeNow}`;
+    const sourceRefs = Array.from(
+      new Set([...sourceCanvas.sourceRefs, `channel:${selectedChannel.id}`, `canvas:${sourceCanvas.id}`, 'manual:document-copy']),
+    );
+    const copiedCanvas: ChannelCanvas = {
+      ...sourceCanvas,
+      id: nextCanvasId,
+      createdAt: now,
+      createdBy: actor.id,
+      sourceRefs,
+      status: 'active',
+      title: `${formatChannelDocumentTitle(sourceCanvas.title)} 副本`,
+      updatedAt: now,
+    };
+    const copiedBlocks = channelCanvasBlocks
+      .filter((block) => block.canvasId === sourceCanvas.id)
+      .sort((first, second) => first.order - second.order)
+      .map((block, index): ChannelCanvasBlock => ({
+        ...block,
+        id: `canvas-block-${nextCanvasId}-copy-${index + 1}`,
+        canvasId: nextCanvasId,
+        createdAt: now,
+        createdBy: actor.id,
+        sourceRefs: Array.from(new Set([...block.sourceRefs, `canvas:${nextCanvasId}`, 'manual:document-copy'])),
+        updatedAt: now,
+      }));
+
+    setChannelCanvases((current) => [...current, copiedCanvas]);
+    setChannelCanvasBlocks((current) => [...current, ...copiedBlocks]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', copiedCanvas, copiedCanvas.id),
+      {
+        operation: 'channel_canvas.copy',
+        resourceId: copiedCanvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+    for (const block of copiedBlocks) {
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+        {
+          operation: 'channel_canvas_block.copy',
+          resourceId: block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+    }
+    setActiveChannelTab('canvas');
+
+    return copiedCanvas.id;
+  };
+
+  const handleDeleteChannelCanvas = (canvasId: string) => {
+    const deletedBlockIds = channelCanvasBlocks.filter((block) => block.canvasId === canvasId).map((block) => block.id);
+    setChannelCanvases((current) => current.filter((canvas) => canvas.id !== canvasId));
+    setChannelCanvasBlocks((current) => current.filter((block) => block.canvasId !== canvasId));
+    for (const blockId of deletedBlockIds) {
+      persistBackendResourceMutation(
+        (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
+        {
+          operation: 'channel_canvas_block.delete',
+          resourceId: blockId,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+    }
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelCanvas>('channel_canvases', canvasId),
+      {
+        operation: 'channel_canvas.delete',
+        resourceId: canvasId,
+        resourceTable: 'channel_canvases',
+      },
+    );
+  };
+
   const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
     const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
     const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
@@ -2981,6 +3128,7 @@ function App() {
   const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
     const now = new Date().toISOString();
     const persistedPatch: Partial<ChannelCanvas> = {
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
       ...('title' in patch ? { title: patch.title ?? '' } : {}),
       updatedAt: now,
     };
@@ -2993,6 +3141,7 @@ function App() {
 
         return {
           ...canvas,
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
           ...('title' in patch ? { title: patch.title ?? '' } : {}),
           updatedAt: now,
         };
@@ -5792,6 +5941,7 @@ function App() {
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
+            onCreateCanvas={handleCreateChannelCanvas}
             onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
             onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateDiscussion={handleCreateChannelDiscussion}
@@ -5800,6 +5950,8 @@ function App() {
             onCreateCanvasBlock={handleCreateChannelCanvasBlock}
             onCreateList={handleCreateChannelList}
             onCreateListItem={handleCreateChannelListItem}
+            onCopyCanvas={handleCopyChannelCanvas}
+            onDeleteCanvas={handleDeleteChannelCanvas}
             onDeleteCanvasBlock={handleDeleteChannelCanvasBlock}
             onDeleteListItem={handleDeleteChannelListItem}
             onCreateThread={handleCreateChannelThread}
@@ -6526,6 +6678,7 @@ function ChannelsView({
   workspace,
   onAddAiRole,
   onCreateCanvasBlockFromDiscussion,
+  onCreateCanvas,
   onCreateCanvasBlock,
   onCreateDailyDiff,
   onCreateDiscussion,
@@ -6533,6 +6686,8 @@ function ChannelsView({
   onCreateExternalSource,
   onCreateList,
   onCreateListItem,
+  onCopyCanvas,
+  onDeleteCanvas,
   onDeleteCanvasBlock,
   onDeleteListItem,
   onCreateThread,
@@ -6579,6 +6734,7 @@ function ChannelsView({
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
+  onCreateCanvas: () => string | undefined;
   onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
@@ -6586,6 +6742,8 @@ function ChannelsView({
   onCreateExternalSource: () => void;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
+  onCopyCanvas: (canvasId: string) => string | undefined;
+  onDeleteCanvas: (canvasId: string) => void;
   onDeleteCanvasBlock: (blockId: string) => void;
   onDeleteListItem: (itemId: string) => void;
   onCreateThread: (message: ChannelMessage) => void;
@@ -7052,9 +7210,12 @@ function ChannelsView({
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             workspace={workspace}
+            onCreateCanvas={onCreateCanvas}
             onCreateBlock={onCreateCanvasBlock}
             onCreateList={(options) => onCreateList(options)}
             onCreateListItem={(listId) => onCreateListItem(listId, { preserveActiveTab: true })}
+            onCopyCanvas={onCopyCanvas}
+            onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
@@ -7646,7 +7807,273 @@ type ChannelCanvasSlashCommandOption = {
   defaultTitle?: string;
 };
 
-type ChannelCanvasFormatAction = 'bold' | 'italic' | 'bullet' | 'todo';
+type ChannelCanvasRichTextAction = 'bold' | 'bullet' | 'italic' | 'strike';
+
+type ChannelCanvasComment = {
+  anchorText?: string;
+  blockId?: string;
+  createdAt: string;
+  id: string;
+  scope: 'annotation' | 'document';
+  text: string;
+};
+
+type ChannelCanvasExportFormat = 'image' | 'pdf' | 'word';
+
+const channelCanvasCommentRefPrefix = 'canvas-comment:';
+
+const channelCanvasTextColorOptions = [
+  { color: '#0f172a', label: '黑色' },
+  { color: '#0f766e', label: '绿色' },
+  { color: '#2563eb', label: '蓝色' },
+  { color: '#b45309', label: '橙色' },
+  { color: '#be123c', label: '红色' },
+  { color: '#7c3aed', label: '紫色' },
+];
+
+const escapeChannelCanvasRichText = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+const sanitizeChannelCanvasRichTextHtml = (html: string) => {
+  if (typeof document === 'undefined') {
+    return escapeChannelCanvasRichText(html);
+  }
+
+  const allowedTags = new Set(['B', 'BR', 'DIV', 'EM', 'FONT', 'I', 'LI', 'MARK', 'OL', 'P', 'S', 'SPAN', 'STRIKE', 'STRONG', 'U', 'UL']);
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  container.querySelectorAll('script, style').forEach((node) => node.remove());
+  Array.from(container.querySelectorAll('*')).forEach((element) => {
+    if (!allowedTags.has(element.tagName)) {
+      const textNode = document.createTextNode(element.textContent ?? '');
+      element.replaceWith(textNode);
+      return;
+    }
+
+    Array.from(element.attributes).forEach((attribute) => {
+      const attributeName = attribute.name.toLowerCase();
+      const isAllowedStyle =
+        attributeName === 'style' &&
+        element instanceof HTMLElement &&
+        /(^|;)\s*color\s*:\s*(#[0-9a-fA-F]{3,6}|rgb\([^)]+\))\s*;?\s*$/.test(element.getAttribute('style') ?? '');
+      const isAllowedColor = attributeName === 'color' && element.tagName === 'FONT';
+      const isAllowedCommentId = attributeName === 'data-comment-id' && element.tagName === 'MARK';
+      const isAllowedClass =
+        attributeName === 'class' &&
+        element.tagName === 'MARK' &&
+        (element.getAttribute('class') ?? '').split(/\s+/).every((className) => className === 'slack-canvas-annotation-mark');
+
+      if (!isAllowedStyle && !isAllowedColor && !isAllowedCommentId && !isAllowedClass) {
+        element.removeAttribute(attribute.name);
+      }
+    });
+  });
+
+  return container.innerHTML;
+};
+
+const normalizeLegacyChannelCanvasTextLine = (line: string) => line.replace(/^-\s*\[[ xX]\]\s*/, '');
+
+const formatChannelCanvasRichTextBody = (body: string) => {
+  const normalizedBody = body.trim();
+  if (!normalizedBody) {
+    return '';
+  }
+
+  if (/<\/?[a-z][\s\S]*>/i.test(normalizedBody)) {
+    return sanitizeChannelCanvasRichTextHtml(normalizedBody);
+  }
+
+  const lines = body.split('\n');
+  const bulletLines = lines.filter((line) => /^-\s+(?!\[[ xX]\])/.test(line.trim()));
+  if (bulletLines.length === lines.length && bulletLines.length > 0) {
+    return `<ul>${lines
+      .map((line) => `<li>${escapeChannelCanvasRichText(line.trim().replace(/^-\s+/, ''))}</li>`)
+      .join('')}</ul>`;
+  }
+
+  return sanitizeChannelCanvasRichTextHtml(
+    lines
+      .map((line) => escapeChannelCanvasRichText(normalizeLegacyChannelCanvasTextLine(line)))
+      .join('<br>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/_([^_]+)_/g, '<em>$1</em>'),
+  );
+};
+
+const serializeChannelCanvasCommentRef = (comment: ChannelCanvasComment) =>
+  `${channelCanvasCommentRefPrefix}${encodeURIComponent(JSON.stringify(comment))}`;
+
+const parseChannelCanvasCommentRef = (ref: string): ChannelCanvasComment | undefined => {
+  if (!ref.startsWith(channelCanvasCommentRefPrefix)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(ref.slice(channelCanvasCommentRefPrefix.length))) as Partial<ChannelCanvasComment>;
+    if (!parsed.id || !parsed.text || !parsed.scope || !parsed.createdAt) {
+      return undefined;
+    }
+
+    return {
+      anchorText: parsed.anchorText,
+      blockId: parsed.blockId,
+      createdAt: parsed.createdAt,
+      id: parsed.id,
+      scope: parsed.scope === 'annotation' ? 'annotation' : 'document',
+      text: parsed.text,
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const getChannelCanvasComments = (sourceRefs: string[]) =>
+  sourceRefs.map(parseChannelCanvasCommentRef).filter((comment): comment is ChannelCanvasComment => Boolean(comment));
+
+const getVisibleChannelCanvasSourceRefs = (sourceRefs: string[]) =>
+  sourceRefs.filter((ref) => !ref.startsWith(channelCanvasCommentRefPrefix));
+
+const stripChannelCanvasHtmlToText = (value: string) => {
+  if (!value.trim()) {
+    return '';
+  }
+
+  if (typeof document === 'undefined') {
+    return value.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+  }
+
+  const container = document.createElement('div');
+  container.innerHTML = formatChannelCanvasRichTextBody(value);
+  return container.textContent ?? '';
+};
+
+const sanitizeChannelCanvasExportFileName = (value: string) => {
+  const normalizedValue = value.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-');
+  return normalizedValue || '未命名文档';
+};
+
+const getChannelCanvasExportLines = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
+  const title = formatChannelDocumentTitle(canvas.title);
+  return [
+    title,
+    '',
+    ...blocks.flatMap((block) => {
+      const blockTitle = formatChannelDocumentTitle(block.title, '无标题块');
+      const bodyText = stripChannelCanvasHtmlToText(block.body);
+      return [blockTitle, bodyText, ''].filter((line) => line.length > 0);
+    }),
+  ];
+};
+
+const escapeChannelCanvasPdfText = (value: string) =>
+  value
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7E]/g, '?')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+
+const createChannelCanvasPdfBlob = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
+  const lines = getChannelCanvasExportLines(canvas, blocks)
+    .map((line) => escapeChannelCanvasPdfText(line))
+    .slice(0, 38);
+  const stream = lines
+    .map((line, index) => `BT /F1 ${index === 0 ? 18 : 11} Tf 48 ${790 - index * 19} Td (${line}) Tj ET`)
+    .join('\n');
+  const objects = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >> endobj',
+    `4 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`,
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const object of objects) {
+    offsets.push(pdf.length);
+    pdf += `${object}\n`;
+  }
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
+    .join('');
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
+};
+
+const createChannelCanvasWordBlob = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
+  const title = formatChannelDocumentTitle(canvas.title);
+  const body = blocks
+    .map((block) => {
+      const blockTitle = formatChannelDocumentTitle(block.title, '无标题块');
+      const blockBody = sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(block.body));
+      return `<section><h2>${escapeChannelCanvasRichText(blockTitle)}</h2><div>${blockBody}</div></section>`;
+    })
+    .join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeChannelCanvasRichText(title)}</title></head><body><h1>${escapeChannelCanvasRichText(title)}</h1>${body}</body></html>`;
+  return new Blob([html], { type: 'application/msword' });
+};
+
+const createChannelCanvasImageBlob = (canvas: ChannelCanvas, blocks: ChannelCanvasBlock[]) => {
+  const lines = getChannelCanvasExportLines(canvas, blocks).slice(0, 32);
+  const height = Math.max(260, 90 + lines.length * 24);
+  const text = lines
+    .map(
+      (line, index) =>
+        `<text x="44" y="${62 + index * 24}" class="${index === 0 ? 'title' : 'body'}">${escapeChannelCanvasRichText(line)}</text>`,
+    )
+    .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="${height}" viewBox="0 0 960 ${height}"><style>.title{font:700 28px Arial,sans-serif;fill:#0f172a}.body{font:500 16px Arial,sans-serif;fill:#334155}</style><rect width="960" height="${height}" rx="18" fill="#ffffff"/><rect x="24" y="24" width="912" height="${height - 48}" rx="14" fill="#f8fbfa" stroke="#d9e4df"/>${text}</svg>`;
+  return new Blob([svg], { type: 'image/svg+xml' });
+};
+
+const createChannelCanvasExportBlob = (
+  canvas: ChannelCanvas,
+  blocks: ChannelCanvasBlock[],
+  format: ChannelCanvasExportFormat,
+) => {
+  if (format === 'word') {
+    return createChannelCanvasWordBlob(canvas, blocks);
+  }
+  if (format === 'pdf') {
+    return createChannelCanvasPdfBlob(canvas, blocks);
+  }
+
+  return createChannelCanvasImageBlob(canvas, blocks);
+};
+
+const downloadChannelCanvasDocument = (
+  canvas: ChannelCanvas,
+  blocks: ChannelCanvasBlock[],
+  format: ChannelCanvasExportFormat,
+) => {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return;
+  }
+
+  const extensionByFormat: Record<ChannelCanvasExportFormat, string> = {
+    image: 'svg',
+    pdf: 'pdf',
+    word: 'doc',
+  };
+  const blob = createChannelCanvasExportBlob(canvas, blocks, format);
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = `${sanitizeChannelCanvasExportFileName(formatChannelDocumentTitle(canvas.title))}.${extensionByFormat[format]}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL?.(objectUrl);
+};
 
 const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
   { kind: 'note', label: '文本', hint: '普通段落内容' },
@@ -7683,21 +8110,6 @@ const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
 const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && block.title.trim().length === 0;
 
-const getChannelCanvasBlockBodyRows = (block: ChannelCanvasBlock, fallbackRows: number) =>
-  isPlainChannelCanvasTextBlock(block) ? 1 : fallbackRows;
-
-const getChannelCanvasBlockBodyClassName = (block: ChannelCanvasBlock) =>
-  isPlainChannelCanvasTextBlock(block) ? 'slack-canvas-block-body compact' : 'slack-canvas-block-body';
-
-const fitCompactChannelCanvasBlockBodyHeight = (element: HTMLTextAreaElement | null) => {
-  if (!element || !element.classList.contains('compact')) {
-    return;
-  }
-
-  element.style.height = '0px';
-  element.style.height = `${Math.max(element.scrollHeight, 26)}px`;
-};
-
 type ChannelCanvasTodoItem = {
   checked: boolean;
   text: string;
@@ -7722,8 +8134,142 @@ const formatChannelCanvasTodoItems = (items: ChannelCanvasTodoItem[]) =>
 const isChannelCanvasTodoBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && /^\s*-\s*\[[ xX]\]/.test(block.body);
 
+type ChannelCanvasTableMergedCell = {
+  columnSpan: number;
+  rowSpan: number;
+};
+
+const channelCanvasTableHighlightColors = [
+  'blue',
+  'gray',
+  'green',
+  'orange',
+  'pink',
+  'purple',
+  'red',
+  'teal',
+  'yellow',
+] as const;
+
+type ChannelCanvasTableHighlightColor = (typeof channelCanvasTableHighlightColors)[number];
+
+type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
+
+type ChannelCanvasTableMetadata = {
+  columnWidths?: Record<number, number>;
+  hasLeftHeaderColumn?: boolean;
+  highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
+  mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
+  rowHeights?: Record<number, number>;
+  verticalAlign?: ChannelCanvasTableVerticalAlign;
+};
+
+const channelCanvasTableMetadataPattern = /<!--\s*cognitive-os-table-meta:(.*?)\s*-->/s;
+
+const stripChannelCanvasTableMetadata = (body: string) => body.replace(channelCanvasTableMetadataPattern, '').trimEnd();
+
+const sanitizeChannelCanvasTableSizeRecord = (value: unknown) => {
+  const sizeRecord: Record<number, number> = {};
+
+  if (!value || typeof value !== 'object') {
+    return sizeRecord;
+  }
+
+  Object.entries(value as Record<string, unknown>).forEach(([rawIndex, rawSize]) => {
+    const index = Number(rawIndex);
+    const size = typeof rawSize === 'number' ? rawSize : Number(rawSize);
+    if (Number.isInteger(index) && index >= 0 && Number.isFinite(size) && size > 0) {
+      sizeRecord[index] = size;
+    }
+  });
+
+  return sizeRecord;
+};
+
+const sanitizeChannelCanvasTableMergedCells = (value: unknown) => {
+  const mergedCells: Record<string, ChannelCanvasTableMergedCell> = {};
+
+  if (!value || typeof value !== 'object') {
+    return mergedCells;
+  }
+
+  Object.entries(value as Record<string, unknown>).forEach(([cellKey, rawSpan]) => {
+    if (!/^\d+:\d+$/.test(cellKey) || !rawSpan || typeof rawSpan !== 'object') {
+      return;
+    }
+
+    const span = rawSpan as Record<string, unknown>;
+    const columnSpan = typeof span.columnSpan === 'number' ? span.columnSpan : Number(span.columnSpan);
+    const rowSpan = typeof span.rowSpan === 'number' ? span.rowSpan : Number(span.rowSpan);
+    if (Number.isInteger(columnSpan) && columnSpan >= 1 && Number.isInteger(rowSpan) && rowSpan >= 1) {
+      mergedCells[cellKey] = { columnSpan, rowSpan };
+    }
+  });
+
+  return mergedCells;
+};
+
+const sanitizeChannelCanvasTableHighlightedCells = (value: unknown) => {
+  const highlightedCells: Record<string, ChannelCanvasTableHighlightColor> = {};
+
+  if (!value || typeof value !== 'object') {
+    return highlightedCells;
+  }
+
+  Object.entries(value as Record<string, unknown>).forEach(([cellKey, color]) => {
+    if (/^\d+:\d+$/.test(cellKey) && channelCanvasTableHighlightColors.includes(color as ChannelCanvasTableHighlightColor)) {
+      highlightedCells[cellKey] = color as ChannelCanvasTableHighlightColor;
+    }
+  });
+
+  return highlightedCells;
+};
+
+const sanitizeChannelCanvasTableVerticalAlign = (value: unknown): ChannelCanvasTableVerticalAlign | undefined =>
+  value === 'bottom' || value === 'middle' || value === 'top' ? value : undefined;
+
+const normalizeChannelCanvasTableMetadata = (metadata?: ChannelCanvasTableMetadata): ChannelCanvasTableMetadata => {
+  const columnWidths = sanitizeChannelCanvasTableSizeRecord(metadata?.columnWidths);
+  const highlightedCells = sanitizeChannelCanvasTableHighlightedCells(metadata?.highlightedCells);
+  const mergedCells = sanitizeChannelCanvasTableMergedCells(metadata?.mergedCells);
+  const rowHeights = sanitizeChannelCanvasTableSizeRecord(metadata?.rowHeights);
+  const verticalAlign = sanitizeChannelCanvasTableVerticalAlign(metadata?.verticalAlign);
+
+  return {
+    ...(Object.keys(columnWidths).length > 0 ? { columnWidths } : {}),
+    ...(metadata?.hasLeftHeaderColumn ? { hasLeftHeaderColumn: true } : {}),
+    ...(Object.keys(highlightedCells).length > 0 ? { highlightedCells } : {}),
+    ...(Object.keys(mergedCells).length > 0 ? { mergedCells } : {}),
+    ...(Object.keys(rowHeights).length > 0 ? { rowHeights } : {}),
+    ...(verticalAlign && verticalAlign !== 'top' ? { verticalAlign } : {}),
+  };
+};
+
+const hasChannelCanvasTableMetadata = (metadata: ChannelCanvasTableMetadata) =>
+  Boolean(
+    (metadata.columnWidths && Object.keys(metadata.columnWidths).length > 0) ||
+      metadata.hasLeftHeaderColumn ||
+      (metadata.highlightedCells && Object.keys(metadata.highlightedCells).length > 0) ||
+      (metadata.mergedCells && Object.keys(metadata.mergedCells).length > 0) ||
+      (metadata.rowHeights && Object.keys(metadata.rowHeights).length > 0) ||
+      (metadata.verticalAlign && metadata.verticalAlign !== 'top'),
+  );
+
+const parseChannelCanvasTableMetadata = (body: string): ChannelCanvasTableMetadata => {
+  const metadataMatch = body.match(channelCanvasTableMetadataPattern);
+  if (!metadataMatch) {
+    return {};
+  }
+
+  try {
+    return normalizeChannelCanvasTableMetadata(JSON.parse(metadataMatch[1]) as ChannelCanvasTableMetadata);
+  } catch {
+    return {};
+  }
+};
+
 const parseChannelCanvasTableBody = (body: string) => {
-  const rows = body
+  const rows = stripChannelCanvasTableMetadata(body)
     .split('\n')
     .map((line) => {
       const trimmedLine = line.trim();
@@ -7732,7 +8278,7 @@ const parseChannelCanvasTableBody = (body: string) => {
       }
 
       const trimmedCells = trimmedLine.replace(/^\|/, '').replace(/\|$/, '');
-      return trimmedCells.split('|').map((cell) => cell.trim());
+      return trimmedCells.split('|').map((cell) => cell.trim().replace(/<br\s*\/?>/gi, '\n'));
     })
     .filter((cells) => cells.length > 0)
     .filter((cells) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell)));
@@ -7745,10 +8291,12 @@ const parseChannelCanvasTableBody = (body: string) => {
   return normalizedRows.length > 1 ? normalizedRows : [...normalizedRows, Array.from({ length: columnCount }, () => '')];
 };
 
-const formatChannelCanvasTableBody = (rows: string[][]) => {
+const formatChannelCanvasTableBody = (rows: string[][], metadata?: ChannelCanvasTableMetadata) => {
   const columnCount = Math.max(2, ...rows.map((row) => row.length));
   const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
-    Array.from({ length: columnCount }, (_, index) => (row[index] ?? '').replaceAll('|', '｜').replaceAll('\n', ' ')),
+    Array.from({ length: columnCount }, (_, index) =>
+      (row[index] ?? '').replaceAll('|', '｜').replace(/\r?\n/g, '<br>'),
+    ),
   );
   const [headerRow, ...bodyRows] = normalizedRows.length > 1 ? normalizedRows : [normalizedRows[0], []];
   const tableRows = [
@@ -7757,7 +8305,13 @@ const formatChannelCanvasTableBody = (rows: string[][]) => {
     ...bodyRows.map((row) => `| ${row.join(' | ')} |`),
   ];
 
-  return tableRows.join('\n');
+  const tableBody = tableRows.join('\n');
+  const normalizedMetadata = normalizeChannelCanvasTableMetadata(metadata);
+  if (!hasChannelCanvasTableMetadata(normalizedMetadata)) {
+    return tableBody;
+  }
+
+  return `${tableBody}\n<!-- cognitive-os-table-meta:${JSON.stringify(normalizedMetadata)} -->`;
 };
 
 const isChannelCanvasTableBlock = (block: ChannelCanvasBlock) =>
@@ -7778,18 +8332,10 @@ type ChannelCanvasTableClipboard =
   | { kind: 'row'; rows: string[][] }
   | { kind: 'table'; rows: string[][] };
 
-type ChannelCanvasTableHighlightColor =
-  | 'blue'
-  | 'gray'
-  | 'green'
-  | 'orange'
-  | 'pink'
-  | 'purple'
-  | 'red'
-  | 'teal'
-  | 'yellow';
-
-type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
+const defaultChannelCanvasTableColumnWidth = 150;
+const defaultChannelCanvasTableRowHeight = 36;
+const minimumChannelCanvasTableColumnWidth = 72;
+const minimumChannelCanvasTableRowHeight = 32;
 
 const channelCanvasTableHighlightColorOptions: Array<{
   color: ChannelCanvasTableHighlightColor;
@@ -7835,53 +8381,315 @@ const formatChannelDocumentTitle = (title: string | undefined, fallback = '未�
   return normalizedTitle ? normalizeChannelDocumentTitle(normalizedTitle) : fallback;
 };
 
-const formatInlineCanvasBlockBody = (body: string, marker: '**' | '_', placeholder: string) => {
-  const normalizedBody = body.trim().length > 0 ? body : placeholder;
-  const trimmedBody = normalizedBody.trim();
+function ChannelCanvasRichTextBlockEditor({
+  block,
+  blockTitle,
+  onAddComment,
+  onDeleteBlock,
+  onSelect,
+  onUpdateBlock,
+}: {
+  block: ChannelCanvasBlock;
+  blockTitle: string;
+  onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onDeleteBlock?: (block: ChannelCanvasBlock) => void;
+  onSelect?: () => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+}) {
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const savedAnnotationRangeRef = useRef<Range | undefined>(undefined);
+  const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
+  const [annotationAnchorText, setAnnotationAnchorText] = useState('');
+  const [annotationDraft, setAnnotationDraft] = useState('');
+  const [isAnnotationComposerOpen, setIsAnnotationComposerOpen] = useState(false);
+  const normalizedBody = formatChannelCanvasRichTextBody(block.body);
 
-  if (trimmedBody.startsWith(marker) && trimmedBody.endsWith(marker) && trimmedBody.length > marker.length * 2) {
-    return trimmedBody.slice(marker.length, -marker.length);
-  }
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || editor.innerHTML === normalizedBody) {
+      return;
+    }
 
-  return `${marker}${normalizedBody}${marker}`;
-};
+    editor.innerHTML = normalizedBody;
+  }, [block.id, normalizedBody]);
 
-const prefixCanvasBlockLines = (body: string, prefix: '- ' | '- [ ] ', placeholder: string) => {
-  const normalizedBody = body.trim().length > 0 ? body : placeholder;
+  const persistEditorBody = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
 
-  return normalizedBody
-    .split('\n')
-    .map((line) => {
-      const trimmedLine = line.trimStart();
+    onUpdateBlock(block.id, { body: sanitizeChannelCanvasRichTextHtml(editor.innerHTML) });
+  };
 
-      if (prefix === '- ' && (trimmedLine.startsWith('- ') || trimmedLine.startsWith('- [ ] '))) {
-        return line;
+  const getSelectionRangeInsideEditor = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection || selection.rangeCount === 0) {
+      return undefined;
+    }
+
+    const range = selection.getRangeAt(0);
+    if (!editor.contains(range.commonAncestorContainer)) {
+      return undefined;
+    }
+
+    return range;
+  };
+
+  const selectWholeEditorIfNeeded = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    const currentRange = getSelectionRangeInsideEditor();
+    if (currentRange && !currentRange.collapsed) {
+      return;
+    }
+
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const applyFallbackRichTextAction = (action: ChannelCanvasRichTextAction, color?: string) => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    const currentHtml = editor.innerHTML || escapeChannelCanvasRichText(editor.textContent ?? '');
+    if (action === 'bold') {
+      editor.innerHTML = `<strong>${currentHtml}</strong>`;
+    } else if (action === 'italic') {
+      editor.innerHTML = `<em>${currentHtml}</em>`;
+    } else if (action === 'strike') {
+      editor.innerHTML = `<s>${currentHtml}</s>`;
+    } else if (action === 'bullet') {
+      const lines = (editor.textContent ?? '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      editor.innerHTML = `<ul>${(lines.length > 0 ? lines : ['列表项'])
+        .map((line) => `<li>${escapeChannelCanvasRichText(line)}</li>`)
+        .join('')}</ul>`;
+    }
+
+    if (color) {
+      editor.innerHTML = `<span style="color: ${color};">${editor.innerHTML}</span>`;
+    }
+  };
+
+  const applyRichTextAction = (action: ChannelCanvasRichTextAction, color?: string) => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.focus();
+    selectWholeEditorIfNeeded();
+    const commandByAction: Record<ChannelCanvasRichTextAction, string> = {
+      bold: 'bold',
+      bullet: 'insertUnorderedList',
+      italic: 'italic',
+      strike: 'strikeThrough',
+    };
+
+    if (typeof document.execCommand === 'function') {
+      document.execCommand(commandByAction[action], false, color);
+      if (color) {
+        document.execCommand('foreColor', false, color);
       }
+    } else {
+      applyFallbackRichTextAction(action, color);
+    }
 
-      if (prefix === '- [ ] ' && trimmedLine.startsWith('- [ ] ')) {
-        return line;
+    persistEditorBody();
+    setIsColorPaletteOpen(false);
+  };
+
+  const applyTextColor = (color: string) => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.focus();
+    selectWholeEditorIfNeeded();
+    if (typeof document.execCommand === 'function') {
+      document.execCommand('foreColor', false, color);
+    } else {
+      applyFallbackRichTextAction('bold', color);
+    }
+    persistEditorBody();
+    setIsColorPaletteOpen(false);
+  };
+
+  const openAnnotationComposer = () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+
+    editor.focus();
+    selectWholeEditorIfNeeded();
+    const range = getSelectionRangeInsideEditor();
+    savedAnnotationRangeRef.current = range?.cloneRange();
+    setAnnotationAnchorText((range?.toString() || editor.textContent || blockTitle).trim());
+    setAnnotationDraft('');
+    setIsAnnotationComposerOpen(true);
+  };
+
+  const saveAnnotation = () => {
+    const annotationText = annotationDraft.trim();
+    if (!annotationText) {
+      return;
+    }
+
+    const comment = onAddComment({
+      anchorText: annotationAnchorText,
+      blockId: block.id,
+      scope: 'annotation',
+      text: annotationText,
+    });
+    const editor = editorRef.current;
+    const savedRange = savedAnnotationRangeRef.current;
+    if (comment && editor && savedRange) {
+      const marker = document.createElement('mark');
+      marker.className = 'slack-canvas-annotation-mark';
+      marker.dataset.commentId = comment.id;
+      try {
+        savedRange.surroundContents(marker);
+      } catch {
+        marker.textContent = savedRange.toString() || annotationAnchorText;
+        savedRange.deleteContents();
+        savedRange.insertNode(marker);
       }
+      persistEditorBody();
+    }
 
-      return `${prefix}${line}`;
-    })
-    .join('\n');
-};
+    savedAnnotationRangeRef.current = undefined;
+    setAnnotationDraft('');
+    setIsAnnotationComposerOpen(false);
+  };
 
-const formatChannelCanvasBlockBody = (body: string, action: ChannelCanvasFormatAction) => {
-  if (action === 'bold') {
-    return formatInlineCanvasBlockBody(body, '**', '加粗文本');
-  }
-
-  if (action === 'italic') {
-    return formatInlineCanvasBlockBody(body, '_', '斜体文本');
-  }
-
-  if (action === 'bullet') {
-    return prefixCanvasBlockLines(body, '- ', '列表项');
-  }
-
-  return prefixCanvasBlockLines(body, '- [ ] ', '待办事项');
-};
+  return (
+    <div className="slack-canvas-rich-text-editor" onFocus={onSelect} onPointerDown={onSelect}>
+      <div
+        aria-label={`编辑块：${blockTitle}`}
+        aria-multiline="true"
+        className={`slack-canvas-block-body rich${isPlainChannelCanvasTextBlock(block) ? ' compact' : ''}`}
+        contentEditable
+        data-placeholder="输入内容"
+        onInput={persistEditorBody}
+        ref={editorRef}
+        role="textbox"
+        suppressContentEditableWarning
+        tabIndex={0}
+      />
+      <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
+        <button
+          aria-label={`加粗：${blockTitle}`}
+          onClick={() => applyRichTextAction('bold')}
+          onMouseDown={(event) => event.preventDefault()}
+          title="加粗"
+          type="button"
+        >
+          <Bold size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`斜体：${blockTitle}`}
+          onClick={() => applyRichTextAction('italic')}
+          onMouseDown={(event) => event.preventDefault()}
+          title="斜体"
+          type="button"
+        >
+          <Italic size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`删除线：${blockTitle}`}
+          onClick={() => applyRichTextAction('strike')}
+          onMouseDown={(event) => event.preventDefault()}
+          title="删除线"
+          type="button"
+        >
+          <Strikethrough size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`项目符号：${blockTitle}`}
+          onClick={() => applyRichTextAction('bullet')}
+          onMouseDown={(event) => event.preventDefault()}
+          title="项目符号"
+          type="button"
+        >
+          <List size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-expanded={isColorPaletteOpen}
+          aria-label={`文字颜色：${blockTitle}`}
+          onClick={() => setIsColorPaletteOpen((current) => !current)}
+          onMouseDown={(event) => event.preventDefault()}
+          title="文字颜色"
+          type="button"
+        >
+          <PaintBucket size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`批注：${blockTitle}`}
+          onClick={openAnnotationComposer}
+          onMouseDown={(event) => event.preventDefault()}
+          title="批注"
+          type="button"
+        >
+          <MessageSquareText size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={`删除块：${blockTitle}`}
+          onClick={() => onDeleteBlock?.(block)}
+          onMouseDown={(event) => event.preventDefault()}
+          title="删除块"
+          type="button"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+      {isColorPaletteOpen ? (
+        <div className="slack-canvas-text-color-palette" role="menu" aria-label={`文字颜色：${blockTitle}`}>
+          {channelCanvasTextColorOptions.map((option) => (
+            <button
+              aria-label={`设置文字颜色为${option.label}：${blockTitle}`}
+              key={option.color}
+              onClick={() => applyTextColor(option.color)}
+              onMouseDown={(event) => event.preventDefault()}
+              style={{ '--text-swatch-color': option.color } as CSSProperties}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {isAnnotationComposerOpen ? (
+        <div className="slack-canvas-annotation-composer" role="region" aria-label={`批注输入：${blockTitle}`}>
+          <span>批注到：{annotationAnchorText || blockTitle}</span>
+          <input
+            aria-label={`批注内容：${blockTitle}`}
+            onChange={(event) => setAnnotationDraft(event.target.value)}
+            placeholder="输入批注意见"
+            type="text"
+            value={annotationDraft}
+          />
+          <button className="secondary-action compact-action" onClick={saveAnnotation} type="button">
+            保存批注
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function ChannelCanvasTodoBlockEditor({
   autoFocusFirstItem = false,
@@ -7980,25 +8788,70 @@ function ChannelCanvasTableBlockEditor({
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
   const tableRows = parseChannelCanvasTableBody(block.body);
+  const initialTableMetadata = parseChannelCanvasTableMetadata(block.body);
   const [activeTableCell, setActiveTableCell] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [selectedTableRange, setSelectedTableRange] = useState<ChannelCanvasTableSelectionRange | undefined>();
   const [tableClipboard, setTableClipboard] = useState<ChannelCanvasTableClipboard | undefined>();
   const [tableClipboardStatus, setTableClipboardStatus] = useState('');
   const [tableFilterStatus, setTableFilterStatus] = useState('');
-  const [verticalAlign, setVerticalAlign] = useState<ChannelCanvasTableVerticalAlign>('top');
-  const [hasLeftHeaderColumn, setHasLeftHeaderColumn] = useState(false);
+  const [verticalAlign, setVerticalAlign] = useState<ChannelCanvasTableVerticalAlign>(
+    () => initialTableMetadata.verticalAlign ?? 'top',
+  );
+  const [hasLeftHeaderColumn, setHasLeftHeaderColumn] = useState(() => initialTableMetadata.hasLeftHeaderColumn ?? false);
   const [isFilterActive, setIsFilterActive] = useState(false);
   const [tableFilterQuery, setTableFilterQuery] = useState('');
-  const [highlightedTableCells, setHighlightedTableCells] = useState<Record<string, ChannelCanvasTableHighlightColor>>({});
+  const [highlightedTableCells, setHighlightedTableCells] = useState<Record<string, ChannelCanvasTableHighlightColor>>(
+    () => initialTableMetadata.highlightedCells ?? {},
+  );
+  const [mergedTableCells, setMergedTableCells] = useState<Record<string, ChannelCanvasTableMergedCell>>(
+    () => initialTableMetadata.mergedCells ?? {},
+  );
+  const [tableColumnWidths, setTableColumnWidths] = useState<Record<number, number>>(
+    () => initialTableMetadata.columnWidths ?? {},
+  );
+  const [tableRowHeights, setTableRowHeights] = useState<Record<number, number>>(
+    () => initialTableMetadata.rowHeights ?? {},
+  );
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
   const [tableSelectionAnchor, setTableSelectionAnchor] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [pendingTableFocus, setPendingTableFocus] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [trendChartValues, setTrendChartValues] = useState<number[] | undefined>();
-  const tableInputRefs = useRef<Array<Array<HTMLInputElement | null>>>([]);
+  const tableInputRefs = useRef<Array<Array<HTMLTextAreaElement | null>>>([]);
   const isSelectingTableRangeRef = useRef(false);
   const skipNextFocusSelectionRef = useRef(false);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
+
+  const getTableColumnWidth = (columnIndex: number) =>
+    tableColumnWidths[columnIndex] ?? defaultChannelCanvasTableColumnWidth;
+  const getTableRowHeight = (rowIndex: number) => tableRowHeights[rowIndex] ?? defaultChannelCanvasTableRowHeight;
+  const getPersistableTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata> = {}) =>
+    normalizeChannelCanvasTableMetadata({
+      columnWidths: overrides.columnWidths ?? tableColumnWidths,
+      hasLeftHeaderColumn: overrides.hasLeftHeaderColumn ?? hasLeftHeaderColumn,
+      highlightedCells: overrides.highlightedCells ?? highlightedTableCells,
+      mergedCells: overrides.mergedCells ?? mergedTableCells,
+      rowHeights: overrides.rowHeights ?? tableRowHeights,
+      verticalAlign: overrides.verticalAlign ?? verticalAlign,
+    });
+  const persistTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata>) => {
+    const nextMetadata = getPersistableTableMetadata(overrides);
+    setHasLeftHeaderColumn(nextMetadata.hasLeftHeaderColumn ?? false);
+    setHighlightedTableCells(nextMetadata.highlightedCells ?? {});
+    setMergedTableCells(nextMetadata.mergedCells ?? {});
+    setTableColumnWidths(nextMetadata.columnWidths ?? {});
+    setTableRowHeights(nextMetadata.rowHeights ?? {});
+    setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
+  };
+  const resizeTableTextarea = (element: HTMLTextAreaElement | null) => {
+    if (!element) {
+      return;
+    }
+
+    element.style.height = 'auto';
+    element.style.height = `${Math.max(defaultChannelCanvasTableRowHeight, element.scrollHeight)}px`;
+  };
 
   useEffect(() => {
     if (!pendingTableFocus) {
@@ -8014,10 +8867,17 @@ function ChannelCanvasTableBlockEditor({
     setPendingTableFocus(undefined);
   }, [pendingTableFocus, tableColumnCount, tableRows.length]);
 
-  const updateTableCell = (rowIndex: number, columnIndex: number, value: string) => {
+  useEffect(() => {
+    tableInputRefs.current.forEach((row) => {
+      row.forEach((element) => resizeTableTextarea(element));
+    });
+  }, [tableRows, mergedTableCells]);
+
+  const updateTableCell = (rowIndex: number, columnIndex: number, value: string, element?: HTMLTextAreaElement) => {
+    resizeTableTextarea(element ?? null);
     const nextRows = tableRows.map((row) => [...row]);
     nextRows[rowIndex][columnIndex] = value;
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, getPersistableTableMetadata()) });
   };
   const normalizeRowsForCommit = (rows: string[][]) => {
     const columnCount = Math.max(2, ...rows.map((row) => row.length));
@@ -8082,12 +8942,23 @@ function ChannelCanvasTableBlockEditor({
       { columnIndex: 0, rowIndex: 0 },
     );
   };
-  const commitTableRows = (rows: string[][], focusCell: ChannelCanvasTableCellPosition) => {
+  const commitTableRows = (
+    rows: string[][],
+    focusCell: ChannelCanvasTableCellPosition,
+    metadataOverrides: Partial<ChannelCanvasTableMetadata> = { mergedCells: {} },
+  ) => {
     const nextRows = normalizeRowsForCommit(rows);
     const nextFocus = clampTableCell(nextRows, focusCell);
+    const nextMetadata = getPersistableTableMetadata(metadataOverrides);
+    setHasLeftHeaderColumn(nextMetadata.hasLeftHeaderColumn ?? false);
+    setHighlightedTableCells(nextMetadata.highlightedCells ?? {});
+    setMergedTableCells(nextMetadata.mergedCells ?? {});
+    setTableColumnWidths(nextMetadata.columnWidths ?? {});
+    setTableRowHeights(nextMetadata.rowHeights ?? {});
+    setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
     setPendingTableFocus(nextFocus);
     selectTableCell(nextFocus);
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows) });
+    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, nextMetadata) });
   };
   const getSelectedTableCell = () => activeTableCell;
   const getNormalizedSelectedRange = () => {
@@ -8119,6 +8990,68 @@ function ChannelCanvasTableBlockEditor({
       { length: normalizedRange.endColumnIndex - normalizedRange.startColumnIndex + 1 },
       (_, offset) => normalizedRange.startColumnIndex + offset,
     );
+  };
+  const getMergedCellForRender = (cell: ChannelCanvasTableCellPosition) =>
+    mergedTableCells[getChannelCanvasTableCellKey(cell)];
+  const isCellCoveredByMerge = (cell: ChannelCanvasTableCellPosition) =>
+    Object.entries(mergedTableCells).some(([mergedCellKey, span]) => {
+      const [rowIndex, columnIndex] = mergedCellKey.split(':').map(Number);
+      const isRootCell = rowIndex === cell.rowIndex && columnIndex === cell.columnIndex;
+
+      return (
+        !isRootCell &&
+        cell.rowIndex >= rowIndex &&
+        cell.rowIndex < rowIndex + span.rowSpan &&
+        cell.columnIndex >= columnIndex &&
+        cell.columnIndex < columnIndex + span.columnSpan
+      );
+    });
+  const startTableColumnResize = (columnIndex: number, event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = getTableColumnWidth(columnIndex);
+    let nextWidth = startWidth;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      nextWidth = Math.max(minimumChannelCanvasTableColumnWidth, startWidth + moveEvent.clientX - startX);
+      setTableColumnWidths((current) => ({ ...current, [columnIndex]: nextWidth }));
+    };
+    const handlePointerUp = () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+      const nextColumnWidths = { ...tableColumnWidths, [columnIndex]: nextWidth };
+      setTableColumnWidths(nextColumnWidths);
+      onUpdateBlock(block.id, {
+        body: formatChannelCanvasTableBody(
+          tableRows,
+          getPersistableTableMetadata({ columnWidths: nextColumnWidths }),
+        ),
+      });
+    };
+
+    document.addEventListener('pointermove', handlePointerMove);
+    document.addEventListener('pointerup', handlePointerUp, { once: true });
+  };
+  const startTableRowResize = (rowIndex: number, event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startY = event.clientY;
+    const startHeight = getTableRowHeight(rowIndex);
+    let nextHeight = startHeight;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      nextHeight = Math.max(minimumChannelCanvasTableRowHeight, startHeight + moveEvent.clientY - startY);
+      setTableRowHeights((current) => ({ ...current, [rowIndex]: nextHeight }));
+    };
+    const handlePointerUp = () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+      const nextRowHeights = { ...tableRowHeights, [rowIndex]: nextHeight };
+      setTableRowHeights(nextRowHeights);
+      onUpdateBlock(block.id, {
+        body: formatChannelCanvasTableBody(tableRows, getPersistableTableMetadata({ rowHeights: nextRowHeights })),
+      });
+    };
+
+    document.addEventListener('pointermove', handlePointerMove);
+    document.addEventListener('pointerup', handlePointerUp, { once: true });
   };
   const insertTableRowAt = (rowIndex: number, focusColumnIndex?: number) => {
     const selectedCell = getSelectedTableCell();
@@ -8257,6 +9190,12 @@ function ChannelCanvasTableBlockEditor({
       return;
     }
 
+    const rowSpan = normalizedRange.endRowIndex - normalizedRange.startRowIndex + 1;
+    const columnSpan = normalizedRange.endColumnIndex - normalizedRange.startColumnIndex + 1;
+    if (rowSpan <= 1 && columnSpan <= 1) {
+      return;
+    }
+
     const nextRows = tableRows.map((row) => [...row]);
     const mergedValue = nextRows
       .slice(normalizedRange.startRowIndex, normalizedRange.endRowIndex + 1)
@@ -8271,10 +9210,23 @@ function ChannelCanvasTableBlockEditor({
           rowIndex === normalizedRange.startRowIndex && columnIndex === normalizedRange.startColumnIndex ? mergedValue : '';
       }
     }
-    commitTableRows(nextRows, {
-      columnIndex: normalizedRange.startColumnIndex,
-      rowIndex: normalizedRange.startRowIndex,
-    });
+    const nextMergedCells = {
+      [getChannelCanvasTableCellKey({
+        columnIndex: normalizedRange.startColumnIndex,
+        rowIndex: normalizedRange.startRowIndex,
+      })]: {
+        columnSpan,
+        rowSpan,
+      },
+    };
+    commitTableRows(
+      nextRows,
+      {
+        columnIndex: normalizedRange.startColumnIndex,
+        rowIndex: normalizedRange.startRowIndex,
+      },
+      { mergedCells: nextMergedCells },
+    );
   };
   const splitCurrentTableCell = () => {
     const selectedCell = getSelectedTableCell();
@@ -8285,6 +9237,8 @@ function ChannelCanvasTableBlockEditor({
     const cellValue = tableRows[selectedCell.rowIndex]?.[selectedCell.columnIndex] ?? '';
     const parts = cellValue.split(/\s+/).filter(Boolean);
     const nextRows = tableRows.map((row) => [...row]);
+    const nextMergedCells = { ...mergedTableCells };
+    delete nextMergedCells[getChannelCanvasTableCellKey(selectedCell)];
     if (parts.length <= 1) {
       nextRows.forEach((row) => row.splice(selectedCell.columnIndex + 1, 0, ''));
     } else {
@@ -8295,7 +9249,7 @@ function ChannelCanvasTableBlockEditor({
         nextRows[selectedCell.rowIndex][selectedCell.columnIndex + partIndex] = part;
       });
     }
-    commitTableRows(nextRows, selectedCell);
+    commitTableRows(nextRows, selectedCell, { mergedCells: nextMergedCells });
   };
   const setCurrentRowAsHeader = () => {
     const selectedCell = getSelectedTableCell();
@@ -8343,15 +9297,13 @@ function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    setHighlightedTableCells((current) => {
-      const next = { ...current };
-      for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-        for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-          next[getChannelCanvasTableCellKey({ columnIndex, rowIndex })] = color;
-        }
+    const nextHighlightedCells = { ...highlightedTableCells };
+    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+        nextHighlightedCells[getChannelCanvasTableCellKey({ columnIndex, rowIndex })] = color;
       }
-      return next;
-    });
+    }
+    persistTableMetadata({ highlightedCells: nextHighlightedCells });
     setIsColorPaletteOpen(false);
   };
   const clearSelectedCellColor = () => {
@@ -8360,15 +9312,13 @@ function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    setHighlightedTableCells((current) => {
-      const next = { ...current };
-      for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-        for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-          delete next[getChannelCanvasTableCellKey({ columnIndex, rowIndex })];
-        }
+    const nextHighlightedCells = { ...highlightedTableCells };
+    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
+      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
+        delete nextHighlightedCells[getChannelCanvasTableCellKey({ columnIndex, rowIndex })];
       }
-      return next;
-    });
+    }
+    persistTableMetadata({ highlightedCells: nextHighlightedCells });
     setIsColorPaletteOpen(false);
   };
   const toggleTableFilter = () => {
@@ -8547,21 +9497,21 @@ function ChannelCanvasTableBlockEditor({
       alignAxis: 'vertical',
       icon: <AlignVerticalJustifyStart size={17} aria-hidden="true" />,
       label: '单元格内容靠上',
-      onClick: () => setVerticalAlign('top'),
+      onClick: () => persistTableMetadata({ verticalAlign: 'top' }),
     },
     {
       active: verticalAlign === 'middle',
       alignAxis: 'vertical',
       icon: <AlignVerticalJustifyCenter size={17} aria-hidden="true" />,
       label: '单元格内容垂直居中',
-      onClick: () => setVerticalAlign('middle'),
+      onClick: () => persistTableMetadata({ verticalAlign: 'middle' }),
     },
     {
       active: verticalAlign === 'bottom',
       alignAxis: 'vertical',
       icon: <AlignVerticalJustifyEnd size={17} aria-hidden="true" />,
       label: '单元格内容靠下',
-      onClick: () => setVerticalAlign('bottom'),
+      onClick: () => persistTableMetadata({ verticalAlign: 'bottom' }),
       separatorAfter: true,
     },
     { icon: <PanelTop size={17} aria-hidden="true" />, label: '设置当前行为标题行', onClick: setCurrentRowAsHeader },
@@ -8569,7 +9519,7 @@ function ChannelCanvasTableBlockEditor({
       active: hasLeftHeaderColumn,
       icon: <PanelLeft size={17} aria-hidden="true" />,
       label: '设置最左列为标题列',
-      onClick: () => setHasLeftHeaderColumn((current) => !current),
+      onClick: () => persistTableMetadata({ hasLeftHeaderColumn: !hasLeftHeaderColumn }),
       separatorAfter: true,
     },
     { active: isFilterActive, icon: <ListFilter size={17} aria-hidden="true" />, label: '筛选', onClick: toggleTableFilter },
@@ -8603,9 +9553,6 @@ function ChannelCanvasTableBlockEditor({
     <div className={tableEditorClassName} onFocus={onSelect} onPointerDown={onSelect}>
       {activeTableCell ? (
         <div className="slack-canvas-table-toolbar responsive" role="toolbar" aria-label={`表格工具：${blockTitle}`}>
-          <span className="slack-canvas-table-selection-summary" role="status" aria-label="表格选区">
-            {tableSelectionSummary}
-          </span>
           {tableToolbarActions.map((action) => (
             <Fragment key={action.label}>
               <button
@@ -8658,6 +9605,9 @@ function ChannelCanvasTableBlockEditor({
       <span className="slack-canvas-table-status" role="status" aria-label="表格筛选状态">
         {tableFilterStatus}
       </span>
+      <span className="slack-canvas-table-status" role="status" aria-label="表格选区">
+        {tableSelectionSummary}
+      </span>
       {isFilterActive ? (
         <div className="slack-canvas-table-filter-bar">
           <Search size={15} aria-hidden="true" />
@@ -8687,6 +9637,16 @@ function ChannelCanvasTableBlockEditor({
         </div>
       ) : null}
       <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
+        <colgroup>
+          <col className="slack-canvas-table-row-number-col" />
+          {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
+            <col
+              data-table-column-index={columnIndex}
+              key={`${block.id}-table-column-width-${columnIndex}`}
+              style={{ width: `${getTableColumnWidth(columnIndex)}px` }}
+            />
+          ))}
+        </colgroup>
         <thead>
           <tr className="slack-canvas-table-column-selector-row">
             <th className="slack-canvas-table-selector-cell slack-canvas-table-corner-selector" scope="col">
@@ -8716,13 +9676,25 @@ function ChannelCanvasTableBlockEditor({
                   <Columns3 size={12} aria-hidden="true" />
                   <span>{columnIndex + 1}</span>
                 </button>
+                <span
+                  aria-label={`调整第 ${columnIndex + 1} 列宽度：${blockTitle}`}
+                  className="slack-canvas-table-column-resize-handle"
+                  onPointerDown={(event) => startTableColumnResize(columnIndex, event)}
+                  role="separator"
+                  tabIndex={0}
+                />
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
           {visibleTableRowEntries.map(({ row, rowIndex }) => (
-            <tr className={rowIndex === 0 ? 'header-row' : undefined} key={`${block.id}-table-row-${rowIndex}`}>
+            <tr
+              className={rowIndex === 0 ? 'header-row' : undefined}
+              data-table-row-index={rowIndex}
+              key={`${block.id}-table-row-${rowIndex}`}
+              style={{ height: `${getTableRowHeight(rowIndex)}px` }}
+            >
               <th className={`slack-canvas-table-selector-cell${isTableRowSelected(rowIndex) ? ' selected' : ''}`} scope="row">
                 <button
                   aria-label={`选择第 ${rowIndex + 1} 行：${blockTitle}`}
@@ -8734,12 +9706,23 @@ function ChannelCanvasTableBlockEditor({
                   <Rows3 size={12} aria-hidden="true" />
                   <span>{rowIndex + 1}</span>
                 </button>
+                <span
+                  aria-label={`调整第 ${rowIndex + 1} 行高度：${blockTitle}`}
+                  className="slack-canvas-table-row-resize-handle"
+                  onPointerDown={(event) => startTableRowResize(rowIndex, event)}
+                  role="separator"
+                  tabIndex={0}
+                />
               </th>
               {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
                 const cell = row[columnIndex] ?? '';
                 const cellPosition = { columnIndex, rowIndex };
+                if (isCellCoveredByMerge(cellPosition)) {
+                  return null;
+                }
                 const CellTag = rowIndex === 0 || (hasLeftHeaderColumn && columnIndex === 0) ? 'th' : 'td';
                 const cellKey = getChannelCanvasTableCellKey(cellPosition);
+                const mergedCell = getMergedCellForRender(cellPosition);
                 const highlightColor = highlightedTableCells[cellKey];
                 const cellClassName = [
                   'slack-canvas-table-data-cell',
@@ -8752,10 +9735,16 @@ function ChannelCanvasTableBlockEditor({
                   .join(' ');
 
                 return (
-                  <CellTag className={cellClassName} key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}>
-                    <input
+                  <CellTag
+                    className={cellClassName}
+                    colSpan={mergedCell?.columnSpan}
+                    key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}
+                    rowSpan={mergedCell?.rowSpan}
+                  >
+                    <textarea
                       aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
-                      onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value)}
+                      onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value, event.currentTarget)}
+                      onInput={(event) => resizeTableTextarea(event.currentTarget)}
                       onFocus={() => {
                         if (skipNextFocusSelectionRef.current) {
                           skipNextFocusSelectionRef.current = false;
@@ -8780,18 +9769,12 @@ function ChannelCanvasTableBlockEditor({
                         selectTableCell(cellPosition, true);
                       }}
                       onPointerUp={stopTableRangeSelection}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' || columnIndex !== tableColumnCount - 1) {
-                          return;
-                        }
-
-                        event.preventDefault();
-                        insertTableRowAfter(rowIndex, 0);
-                      }}
                       ref={(element) => {
                         tableInputRefs.current[rowIndex] = tableInputRefs.current[rowIndex] ?? [];
                         tableInputRefs.current[rowIndex][columnIndex] = element;
+                        resizeTableTextarea(element);
                       }}
+                      rows={1}
                       value={cell}
                     />
                   </CellTag>
@@ -9294,7 +10277,7 @@ function ChannelCanvasListBlockEditor({
                     <td className="slack-list-name-cell">
                       <input
                         aria-label={`编辑名称：${itemLabel}`}
-                        className="slack-list-cell-input slack-list-name-input"
+                        className="slack-list-cell-input slack-list-name-input slack-canvas-list-embed-cell-input"
                         onChange={(event) => handleTitleChange(item, event.target.value)}
                         placeholder="无标题项目"
                         value={item.title}
@@ -9307,7 +10290,7 @@ function ChannelCanvasListBlockEditor({
                           <td key={field.id}>
                             <select
                               aria-label={`编辑${field.label}：${itemLabel}`}
-                              className="slack-list-cell-input"
+                              className="slack-list-cell-input slack-canvas-list-embed-cell-input"
                               onChange={(event) => {
                                 onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
                               }}
@@ -9328,7 +10311,7 @@ function ChannelCanvasListBlockEditor({
                         <td key={field.id}>
                           <input
                             aria-label={`编辑${field.label}：${itemLabel}`}
-                            className="slack-list-cell-input"
+                            className="slack-list-cell-input slack-canvas-list-embed-cell-input"
                             onChange={(event) => {
                               onUpdateItem(item.id, { fieldValues: { [field.id]: event.target.value } });
                             }}
@@ -9342,7 +10325,7 @@ function ChannelCanvasListBlockEditor({
                     <td>
                       <input
                         aria-label={`编辑截止日期：${itemLabel}`}
-                        className="slack-list-cell-input"
+                        className="slack-list-cell-input slack-canvas-list-embed-cell-input"
                         onChange={(event) => {
                           onUpdateItem(item.id, { fieldValues: { dueDate: event.target.value } });
                         }}
@@ -9547,9 +10530,12 @@ function parseChannelListFieldOptions(value: string) {
 
 function ChannelCanvasSurface({
   workspace,
+  onCreateCanvas,
   onCreateBlock,
   onCreateList,
   onCreateListItem,
+  onCopyCanvas,
+  onDeleteCanvas,
   onDeleteBlock,
   onUpdateBlock,
   onUpdateCanvas,
@@ -9557,9 +10543,12 @@ function ChannelCanvasSurface({
   onUpdateListItem,
 }: {
   workspace: ChannelWorkspace;
+  onCreateCanvas: () => string | undefined;
   onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string) => string | undefined;
+  onCopyCanvas: (canvasId: string) => string | undefined;
+  onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
@@ -9569,9 +10558,12 @@ function ChannelCanvasSurface({
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockId, setSelectedBlockId] = useState<string | undefined>();
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock | undefined>();
+  const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
+  const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
   const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
+  const [documentCommentDraft, setDocumentCommentDraft] = useState('');
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -9580,6 +10572,8 @@ function ChannelCanvasSurface({
   }
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
+  const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
+  const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
@@ -9597,6 +10591,67 @@ function ChannelCanvasSurface({
   });
   const visibleSlashCommandOptions =
     filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+
+  useEffect(() => {
+    if (!isDocumentMenuOpen || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.slack-canvas-document-menu-shell')) {
+        return;
+      }
+      setIsDocumentMenuOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [isDocumentMenuOpen]);
+
+  const handleCreateDocument = () => {
+    const canvasId = onCreateCanvas();
+    if (canvasId) {
+      setActiveCanvasId(canvasId);
+      setSelectedBlockId(undefined);
+    }
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleExportDocument = (format: ChannelCanvasExportFormat) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleCopyDocument = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const copiedCanvasId = onCopyCanvas(activeCanvas.id);
+    if (copiedCanvasId) {
+      setActiveCanvasId(copiedCanvasId);
+      setSelectedBlockId(undefined);
+    }
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleConfirmDeleteDocument = (canvasId: string) => {
+    const currentIndex = workspace.canvases.findIndex((canvas) => canvas.id === canvasId);
+    const fallbackCanvas = workspace.canvases[currentIndex + 1] ?? workspace.canvases[currentIndex - 1];
+    onDeleteCanvas(canvasId);
+    setActiveCanvasId(fallbackCanvas?.id);
+    setSelectedBlockId(undefined);
+    setDeleteCanvasCandidate(undefined);
+    setIsDocumentMenuOpen(false);
+    if (isDocumentMaximized) {
+      setIsDocumentMaximized(false);
+    }
+  };
 
   const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption) => {
     if (!activeCanvas) {
@@ -9671,23 +10726,56 @@ function ChannelCanvasSurface({
     }
   };
 
-  const handleFormatBlock = (block: ChannelCanvasBlock, action: ChannelCanvasFormatAction) => {
-    onUpdateBlock(block.id, {
-      body: formatChannelCanvasBlockBody(block.body, action),
-    });
-    setSelectedBlockId(block.id);
-  };
-
   const handleDeleteBlock = (blockId: string) => {
     onDeleteBlock(blockId);
     setSelectedBlockId((current) => (current === blockId ? undefined : current));
     setDeleteBlockCandidate(undefined);
   };
 
+  const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
+    if (!activeCanvas) {
+      return undefined;
+    }
+
+    const commentText = commentInput.text.trim();
+    if (!commentText) {
+      return undefined;
+    }
+
+    const comment: ChannelCanvasComment = {
+      ...commentInput,
+      anchorText: commentInput.anchorText?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      id: `comment-${activeCanvas.id}-${Date.now()}`,
+      text: commentText,
+    };
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasCommentRef(comment)],
+    });
+
+    return comment;
+  };
+
+  const handleSubmitDocumentComment = () => {
+    const comment = handleAddCanvasComment({
+      scope: 'document',
+      text: documentCommentDraft,
+    });
+    if (comment) {
+      setDocumentCommentDraft('');
+    }
+  };
+
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
       {workspace.canvases.length === 0 ? (
-        <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
+        <div className="slack-canvas-empty">
+          <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
+          <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
+            <Plus size={14} aria-hidden="true" />
+            新建文档
+          </button>
+        </div>
       ) : (
         <div className="slack-canvas-page">
           <div className="slack-canvas-library-layout document-focused">
@@ -9749,6 +10837,10 @@ function ChannelCanvasSurface({
                   })}
                 </div>
                 <div className="slack-canvas-toolbar">
+                  <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
+                    <Plus size={14} aria-hidden="true" />
+                    新建文档
+                  </button>
                   <button className="ghost-action compact-action" type="button">
                     打开目录
                   </button>
@@ -9759,9 +10851,56 @@ function ChannelCanvasSurface({
                   >
                     最大化文档
                   </button>
-                  <button className="slack-list-icon-button" type="button" aria-label="文档更多操作">
-                    <MoreVertical size={15} aria-hidden="true" />
-                  </button>
+                  <div className="slack-canvas-document-menu-shell">
+                    <button
+                      aria-expanded={isDocumentMenuOpen}
+                      aria-label="文档更多操作"
+                      className="slack-list-icon-button"
+                      onClick={() => setIsDocumentMenuOpen((current) => !current)}
+                      type="button"
+                    >
+                      <MoreVertical size={15} aria-hidden="true" />
+                    </button>
+                    {isDocumentMenuOpen && (
+                      <div
+                        aria-label="文档更多操作菜单"
+                        className="slack-list-column-menu slack-canvas-document-menu"
+                        role="menu"
+                      >
+                        <button onClick={() => handleExportDocument('word')} role="menuitem" type="button">
+                          <FileText size={14} aria-hidden="true" />
+                          导出为 Word
+                        </button>
+                        <button onClick={() => handleExportDocument('pdf')} role="menuitem" type="button">
+                          <FileText size={14} aria-hidden="true" />
+                          导出为 PDF
+                        </button>
+                        <button onClick={() => handleExportDocument('image')} role="menuitem" type="button">
+                          <PanelTop size={14} aria-hidden="true" />
+                          导出为图片
+                        </button>
+                        <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
+                        <button onClick={handleCopyDocument} role="menuitem" type="button">
+                          <Copy size={14} aria-hidden="true" />
+                          复制文档
+                        </button>
+                        <button
+                          className="danger"
+                          onClick={() => {
+                            if (activeCanvas) {
+                              setDeleteCanvasCandidate(activeCanvas);
+                            }
+                            setIsDocumentMenuOpen(false);
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          删除文档
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -9786,7 +10925,7 @@ function ChannelCanvasSurface({
               </header>
 
               <div className="artifact-ref-row" aria-label={`${activeCanvasTitle} 来源`}>
-                {activeCanvas.sourceRefs.slice(0, 5).map((ref) => (
+                {activeCanvasVisibleSourceRefs.slice(0, 5).map((ref) => (
                   <span key={ref}>{ref}</span>
                 ))}
               </div>
@@ -9858,69 +10997,14 @@ function ChannelCanvasSurface({
                             onUpdateItem={onUpdateListItem}
                           />
                         ) : (
-                          <textarea
-                            aria-label={`编辑块：${blockTitle}`}
-                            className={getChannelCanvasBlockBodyClassName(block)}
-                            onClick={() => setSelectedBlockId(block.id)}
-                            onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
-                            onFocus={() => setSelectedBlockId(block.id)}
-                            onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
-                            ref={fitCompactChannelCanvasBlockBodyHeight}
-                            rows={getChannelCanvasBlockBodyRows(block, 4)}
-                            value={block.body}
+                          <ChannelCanvasRichTextBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            onAddComment={handleAddCanvasComment}
+                            onDeleteBlock={setDeleteBlockCandidate}
+                            onSelect={() => setSelectedBlockId(block.id)}
+                            onUpdateBlock={onUpdateBlock}
                           />
-                        )}
-                        {block.id === selectedBlockId &&
-                          !isChannelCanvasTodoBlock(block) &&
-                          !isChannelCanvasTableBlock(block) &&
-                          !isChannelCanvasListBlock(block) && (
-                          <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
-                            <button
-                              aria-label={`加粗：${blockTitle}`}
-                              onClick={() => handleFormatBlock(block, 'bold')}
-                              onMouseDown={(event) => event.preventDefault()}
-                              title="加粗"
-                              type="button"
-                            >
-                              <Bold size={14} aria-hidden="true" />
-                            </button>
-                            <button
-                              aria-label={`斜体：${blockTitle}`}
-                              onClick={() => handleFormatBlock(block, 'italic')}
-                              onMouseDown={(event) => event.preventDefault()}
-                              title="斜体"
-                              type="button"
-                            >
-                              <Italic size={14} aria-hidden="true" />
-                            </button>
-                            <button
-                              aria-label={`项目符号：${blockTitle}`}
-                              onClick={() => handleFormatBlock(block, 'bullet')}
-                              onMouseDown={(event) => event.preventDefault()}
-                              title="项目符号"
-                              type="button"
-                            >
-                              <List size={14} aria-hidden="true" />
-                            </button>
-                            <button
-                              aria-label={`待办事项：${blockTitle}`}
-                              onClick={() => handleFormatBlock(block, 'todo')}
-                              onMouseDown={(event) => event.preventDefault()}
-                              title="待办事项"
-                              type="button"
-                            >
-                              <ListChecks size={14} aria-hidden="true" />
-                            </button>
-                            <button
-                              aria-label={`删除块：${blockTitle}`}
-                              onClick={() => setDeleteBlockCandidate(block)}
-                              onMouseDown={(event) => event.preventDefault()}
-                              title="删除块"
-                              type="button"
-                            >
-                              <X size={14} aria-hidden="true" />
-                            </button>
-                          </div>
                         )}
                         {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
                           <div className="artifact-ref-row">
@@ -9979,6 +11063,52 @@ function ChannelCanvasSurface({
                   </div>
                 )}
               </div>
+
+              <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
+                <div className="slack-canvas-document-comments-header">
+                  <strong>评论</strong>
+                  <span>{activeCanvasComments.length} 条</span>
+                </div>
+                {activeCanvasComments.length > 0 ? (
+                  <div className="slack-canvas-document-comment-list">
+                    {activeCanvasComments.map((comment) => (
+                      <article className="slack-canvas-document-comment" key={comment.id}>
+                        <div>
+                          <strong>{comment.scope === 'annotation' ? '批注' : '评论'}</strong>
+                          <time>{comment.createdAt.slice(0, 10)}</time>
+                        </div>
+                        {comment.anchorText ? <small>引用：{comment.anchorText}</small> : null}
+                        <p>{comment.text}</p>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="slack-canvas-document-comment-empty">暂无评论。</p>
+                )}
+                <div className="slack-canvas-document-comment-composer">
+                  <input
+                    aria-label="文档评论输入"
+                    onChange={(event) => setDocumentCommentDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        handleSubmitDocumentComment();
+                      }
+                    }}
+                    placeholder="添加文档评论"
+                    type="text"
+                    value={documentCommentDraft}
+                  />
+                  <button
+                    className="secondary-action compact-action"
+                    disabled={documentCommentDraft.trim().length === 0}
+                    onClick={handleSubmitDocumentComment}
+                    type="button"
+                  >
+                    发表评论
+                  </button>
+                </div>
+              </section>
                 </article>
               )}
             </div>
@@ -10054,14 +11184,13 @@ function ChannelCanvasSurface({
                           onUpdateItem={onUpdateListItem}
                         />
                       ) : (
-                        <textarea
-                          aria-label={`编辑块：${blockTitle}`}
-                          className={getChannelCanvasBlockBodyClassName(block)}
-                          onChange={(event) => onUpdateBlock(block.id, { body: event.target.value })}
-                          onInput={(event) => fitCompactChannelCanvasBlockBodyHeight(event.currentTarget)}
-                          ref={fitCompactChannelCanvasBlockBodyHeight}
-                          rows={getChannelCanvasBlockBodyRows(block, 5)}
-                          value={block.body}
+                        <ChannelCanvasRichTextBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          onAddComment={handleAddCanvasComment}
+                          onDeleteBlock={setDeleteBlockCandidate}
+                          onSelect={() => setSelectedBlockId(block.id)}
+                          onUpdateBlock={onUpdateBlock}
                         />
                       )}
                     </div>
@@ -10070,6 +11199,35 @@ function ChannelCanvasSurface({
               })}
             </div>
           </article>
+        </div>
+      )}
+      {deleteCanvasCandidate && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`确认删除文档：${formatChannelDocumentTitle(deleteCanvasCandidate.title)}`}
+            aria-modal="true"
+            className="slack-list-confirmation-dialog"
+            role="dialog"
+          >
+            <h4>删除“{formatChannelDocumentTitle(deleteCanvasCandidate.title)}”？</h4>
+            <p>删除后，这个文档和文档内的内容块会从当前频道移除。相关讨论、来源消息和审计记录仍会保留。</p>
+            <div className="slack-list-confirmation-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setDeleteCanvasCandidate(undefined)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="slack-list-danger-button"
+                onClick={() => handleConfirmDeleteDocument(deleteCanvasCandidate.id)}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {deleteBlockCandidate && (
