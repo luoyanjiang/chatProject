@@ -152,3 +152,48 @@ Move `OpportunityLifecycleSpineBanner` and its private lifecycle target view map
 Run: `npm run build`
 
 Expected: build exits 0; Vite chunk-size warning is acceptable.
+
+### Task 5: Extract Channel Work Artifacts
+
+**Files:**
+- Create: `apps/cognitive-os/src/components/ChannelWorkArtifacts.tsx`
+- Modify: `apps/cognitive-os/src/App.tsx`
+
+- [x] **Step 1: Move document and List work surfaces**
+
+Move the Slack/Notion-style document editor, document discussion, rich text blocks, todo blocks, table blocks, embedded Lists, and standalone Lists surface into `ChannelWorkArtifacts.tsx`.
+
+- [x] **Step 2: Preserve explicit API boundary**
+
+Pass the backend document-agent API into `ChannelCanvasSurface` as `documentAgentApi` instead of relying on the `App.tsx` module-level command API.
+
+- [x] **Step 3: Export shared artifact types**
+
+Export `ChannelCanvasPatch`, `ChannelCanvasBlockPatch`, `ChannelListPatch`, `ChannelListItemPatch`, `ChannelListCreateOptions`, role-agent constants, and document title helpers from the artifact module.
+
+- [x] **Step 4: Verify compile**
+
+Run: `npm run build`
+
+Expected: build exits 0; Vite chunk-size warning is acceptable.
+
+### Task 6: Extract Channel Insight and Opportunity Panels
+
+**Files:**
+- Create: `apps/cognitive-os/src/components/ChannelInsightPanels.tsx`
+- Create: `apps/cognitive-os/src/components/OpportunityRadarView.tsx`
+- Modify: `apps/cognitive-os/src/App.tsx`
+
+- [x] **Step 1: Move channel insight panels**
+
+Move `ChannelSmartPanel`, daily insight, governance, knowledge packet preview, Idea candidate preview, Daily Diff, research playbook panels, validation sections, and action queue into `ChannelInsightPanels.tsx`.
+
+- [x] **Step 2: Move opportunity radar and scope picker**
+
+Move `OpportunityRadarView` and `OrganizationScopeBar` into `OpportunityRadarView.tsx`.
+
+- [x] **Step 3: Verify compile**
+
+Run: `npm run build`
+
+Expected: build exits 0; Vite chunk-size warning is acceptable.
