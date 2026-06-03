@@ -8920,6 +8920,14 @@ function ChannelCanvasListBlockEditor({
     });
   };
 
+  const handleListTitleChange = (value: string) => {
+    if (!selectedList) {
+      return;
+    }
+
+    onUpdateList(selectedList.id, { title: value });
+  };
+
   const handleAddItem = () => {
     if (selectedList) {
       closeFieldMenu();
@@ -9079,7 +9087,13 @@ function ChannelCanvasListBlockEditor({
       <div className="slack-canvas-list-embed-header">
         <div>
           <span>List</span>
-          <strong>{selectedListTitle}</strong>
+          <input
+            aria-label="文档 List 名称"
+            className="slack-canvas-list-embed-title-input"
+            onChange={(event) => handleListTitleChange(event.target.value)}
+            placeholder="未命名表格"
+            value={selectedList.title}
+          />
           <small>{selectedListItems.length} 项</small>
         </div>
         <label>

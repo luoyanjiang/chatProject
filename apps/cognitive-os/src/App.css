@@ -3743,6 +3743,28 @@
   white-space: nowrap;
 }
 
+.slack-canvas-list-embed-title-input {
+  min-width: 120px;
+  max-width: 220px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 850;
+  outline: none;
+}
+
+.slack-canvas-list-embed-title-input:hover,
+.slack-canvas-list-embed-title-input:focus {
+  border-color: #bcd7cf;
+  background: #f8fbfa;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.1);
+}
+
 .slack-canvas-list-embed-header small {
   flex: 0 0 auto;
   color: var(--text-muted);

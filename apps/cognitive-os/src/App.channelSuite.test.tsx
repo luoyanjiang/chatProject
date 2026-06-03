@@ -542,6 +542,38 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('renames an embedded document List inline', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' }) as HTMLInputElement;
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: 'List' }));
+
+    const listEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：项目任务表' });
+    await userEvent.click(within(listEmbed).getByRole('button', { name: '新建 List：项目任务表' }));
+
+    const createdListEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：未命名表格' });
+    const titleInput = within(createdListEmbed).getByRole('textbox', { name: '文档 List 名称' }) as HTMLInputElement;
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, '预算跟进表');
+
+    const renamedListEmbed = await within(canvasRegion).findByRole('region', { name: '文档 List：预算跟进表' });
+    expect((within(renamedListEmbed).getByRole('textbox', { name: '文档 List 名称' }) as HTMLInputElement).value).toBe(
+      '预算跟进表',
+    );
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelLists?: Array<{ title?: string }>;
+      };
+      expect(saved.channelLists?.some((list) => list.title === '预算跟进表')).toBe(true);
+    });
+  });
+
   it('adds editable fields to an embedded document List block', async () => {
     await renderChannelSuiteApp();
 
