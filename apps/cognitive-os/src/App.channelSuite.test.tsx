@@ -320,9 +320,9 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(versionDialog).getByRole('button', { name: '对比版本：版本 1' }));
     const compareRegion = within(versionDialog).getByRole('region', { name: '版本 1 与当前版本对比' });
-    expect(within(compareRegion).getByText('历史版本')).toBeTruthy();
-    expect(within(compareRegion).getByText('当前版本')).toBeTruthy();
-    expect(within(compareRegion).getByText('当前版本：增加销售负责人确认口径。')).toBeTruthy();
+    expect(within(compareRegion).getByRole('heading', { name: '历史版本' })).toBeTruthy();
+    expect(within(compareRegion).getByRole('heading', { name: '当前版本' })).toBeTruthy();
+    expect(compareRegion.textContent).toContain('当前版本：增加销售负责人确认口径。');
 
     await userEvent.click(within(versionDialog).getByRole('button', { name: '恢复此版本：版本 1' }));
     expect(assumptionBlock.textContent).toBe('历史版本：先验证预算委员会复述材料。');
@@ -353,13 +353,13 @@ describe('App channel collaboration suite', () => {
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
     await userEvent.clear(assumptionBlock);
-    await userEvent.type(assumptionBlock, '版本一：先确认预算委员会复述材料。');
+    await userEvent.type(assumptionBlock, '共同开头。旧口径。删除动作。共同中段。共同结尾。');
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
     await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '保存当前版本' }));
 
     await userEvent.clear(assumptionBlock);
-    await userEvent.type(assumptionBlock, '版本二：补充销售负责人确认口径。');
+    await userEvent.type(assumptionBlock, '共同开头。新口径。共同中段。新增动作。共同结尾。');
 
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
     await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '保存当前版本' }));
@@ -377,8 +377,16 @@ describe('App channel collaboration suite', () => {
     const checkedCompareRegion = within(versionDialog).getByRole('region', { name: '版本 1 与版本 2 对比' });
     expect(within(checkedCompareRegion).getByText('版本 1')).toBeTruthy();
     expect(within(checkedCompareRegion).getByText('版本 2')).toBeTruthy();
-    expect(within(checkedCompareRegion).getByText('版本一：先确认预算委员会复述材料。')).toBeTruthy();
-    expect(within(checkedCompareRegion).getByText('版本二：补充销售负责人确认口径。')).toBeTruthy();
+    expect(checkedCompareRegion.querySelector('.slack-canvas-version-diff-modified')?.textContent).toContain('旧口径');
+    expect(
+      Array.from(checkedCompareRegion.querySelectorAll('.slack-canvas-version-diff-modified')).some((node) =>
+        node.textContent?.includes('新口径'),
+      ),
+    ).toBe(true);
+    const deletedDifference = checkedCompareRegion.querySelector('.slack-canvas-version-diff-deleted');
+    expect(deletedDifference?.textContent).toContain('删除动作');
+    expect(deletedDifference?.classList.contains('slack-canvas-version-diff-deleted')).toBe(true);
+    expect(checkedCompareRegion.querySelector('.slack-canvas-version-diff-added')?.textContent).toContain('新增动作');
     expect(within(checkedCompareRegion).queryByText('当前版本：准备进入下一轮验证。')).toBeNull();
   });
 

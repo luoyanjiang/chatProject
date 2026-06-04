@@ -3581,6 +3581,29 @@
   white-space: pre-wrap;
 }
 
+.slack-canvas-version-diff {
+  border-radius: 4px;
+  padding: 0 2px;
+  font-weight: 760;
+}
+
+.slack-canvas-version-diff-added {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.slack-canvas-version-diff-deleted {
+  background: #fee2e2;
+  color: #991b1b;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.slack-canvas-version-diff-modified {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .slack-canvas-version-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

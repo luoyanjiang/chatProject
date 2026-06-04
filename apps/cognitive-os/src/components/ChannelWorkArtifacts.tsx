@@ -180,6 +180,19 @@ type ChannelCanvasVersionSnapshot = {
   title: string;
 };
 
+type ChannelCanvasVersionDiffTone = 'added' | 'deleted' | 'modified' | 'unchanged';
+
+type ChannelCanvasVersionDiffPart = {
+  text: string;
+  tone: ChannelCanvasVersionDiffTone;
+};
+
+type ChannelCanvasVersionCompareBlock = {
+  bodyParts: ChannelCanvasVersionDiffPart[];
+  key: string;
+  title: string;
+};
+
 type ChannelCanvasExportFormat = 'image' | 'pdf' | 'word';
 
 const channelCanvasCommentRefPrefix = 'canvas-comment:';
@@ -525,6 +538,176 @@ const stripChannelCanvasHtmlToText = (value: string) => {
   const container = document.createElement('div');
   container.innerHTML = formatChannelCanvasRichTextBody(value);
   return container.textContent ?? '';
+};
+
+const tokenizeChannelCanvasVersionDiffText = (value: string) =>
+  value.match(/[\u3400-\u9fff]+|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u3400-\u9fff]+/g) ?? [];
+
+const appendChannelCanvasVersionDiffPart = (
+  parts: ChannelCanvasVersionDiffPart[],
+  tone: ChannelCanvasVersionDiffTone,
+  text: string,
+) => {
+  if (!text) {
+    return;
+  }
+
+  const lastPart = parts.at(-1);
+  if (lastPart?.tone === tone) {
+    lastPart.text += text;
+    return;
+  }
+
+  parts.push({ text, tone });
+};
+
+const createChannelCanvasVersionBodyDiffParts = (
+  lowVersionText: string,
+  highVersionText: string,
+): { highParts: ChannelCanvasVersionDiffPart[]; lowParts: ChannelCanvasVersionDiffPart[] } => {
+  const lowTokens = tokenizeChannelCanvasVersionDiffText(lowVersionText);
+  const highTokens = tokenizeChannelCanvasVersionDiffText(highVersionText);
+  const lcs = Array.from({ length: lowTokens.length + 1 }, () => Array<number>(highTokens.length + 1).fill(0));
+
+  for (let lowIndex = lowTokens.length - 1; lowIndex >= 0; lowIndex -= 1) {
+    for (let highIndex = highTokens.length - 1; highIndex >= 0; highIndex -= 1) {
+      lcs[lowIndex][highIndex] =
+        lowTokens[lowIndex] === highTokens[highIndex]
+          ? lcs[lowIndex + 1][highIndex + 1] + 1
+          : Math.max(lcs[lowIndex + 1][highIndex], lcs[lowIndex][highIndex + 1]);
+    }
+  }
+
+  const operations: Array<{ text: string; type: 'add' | 'delete' | 'equal' }> = [];
+  const appendOperation = (type: 'add' | 'delete' | 'equal', text: string) => {
+    const lastOperation = operations.at(-1);
+    if (lastOperation?.type === type) {
+      lastOperation.text += text;
+      return;
+    }
+    operations.push({ text, type });
+  };
+
+  let lowIndex = 0;
+  let highIndex = 0;
+  while (lowIndex < lowTokens.length || highIndex < highTokens.length) {
+    if (lowIndex < lowTokens.length && highIndex < highTokens.length && lowTokens[lowIndex] === highTokens[highIndex]) {
+      appendOperation('equal', lowTokens[lowIndex]);
+      lowIndex += 1;
+      highIndex += 1;
+      continue;
+    }
+
+    if (highIndex >= highTokens.length || (lowIndex < lowTokens.length && lcs[lowIndex + 1][highIndex] >= lcs[lowIndex][highIndex + 1])) {
+      appendOperation('delete', lowTokens[lowIndex]);
+      lowIndex += 1;
+      continue;
+    }
+
+    appendOperation('add', highTokens[highIndex]);
+    highIndex += 1;
+  }
+
+  const lowParts: ChannelCanvasVersionDiffPart[] = [];
+  const highParts: ChannelCanvasVersionDiffPart[] = [];
+  const appendReplacementParts = (deletedText: string, addedText: string) => {
+    const deletedTokens = tokenizeChannelCanvasVersionDiffText(deletedText);
+    const addedTokens = tokenizeChannelCanvasVersionDiffText(addedText);
+    const pairedTokenCount = Math.min(deletedTokens.length, addedTokens.length);
+    const deletedReplacement = deletedTokens.slice(0, pairedTokenCount).join('');
+    const addedReplacement = addedTokens.slice(0, pairedTokenCount).join('');
+    const deletedRemainder = deletedTokens.slice(pairedTokenCount).join('');
+    const addedRemainder = addedTokens.slice(pairedTokenCount).join('');
+
+    appendChannelCanvasVersionDiffPart(lowParts, 'modified', deletedReplacement);
+    appendChannelCanvasVersionDiffPart(highParts, 'modified', addedReplacement);
+    appendChannelCanvasVersionDiffPart(lowParts, 'deleted', deletedRemainder);
+    appendChannelCanvasVersionDiffPart(highParts, 'added', addedRemainder);
+  };
+
+  for (let operationIndex = 0; operationIndex < operations.length; operationIndex += 1) {
+    const operation = operations[operationIndex];
+    const nextOperation = operations[operationIndex + 1];
+    if (operation.type === 'equal') {
+      appendChannelCanvasVersionDiffPart(lowParts, 'unchanged', operation.text);
+      appendChannelCanvasVersionDiffPart(highParts, 'unchanged', operation.text);
+      continue;
+    }
+
+    if (operation.type === 'delete' && nextOperation?.type === 'add') {
+      appendReplacementParts(operation.text, nextOperation.text);
+      operationIndex += 1;
+      continue;
+    }
+
+    if (operation.type === 'add' && nextOperation?.type === 'delete') {
+      appendReplacementParts(nextOperation.text, operation.text);
+      operationIndex += 1;
+      continue;
+    }
+
+    if (operation.type === 'delete') {
+      appendChannelCanvasVersionDiffPart(lowParts, 'deleted', operation.text);
+      continue;
+    }
+
+    appendChannelCanvasVersionDiffPart(highParts, 'added', operation.text);
+  }
+
+  return { highParts, lowParts };
+};
+
+const getChannelCanvasVersionCompareBlocks = (
+  version: ChannelCanvasVersionSnapshot,
+  otherVersion: ChannelCanvasVersionSnapshot,
+  highVersionId: string,
+) => {
+  const isVersionHigh = version.id === highVersionId;
+  const lowBlocks = isVersionHigh ? otherVersion.blocks : version.blocks;
+  const highBlocks = isVersionHigh ? version.blocks : otherVersion.blocks;
+  const maxBlockCount = Math.max(lowBlocks.length, highBlocks.length);
+  const compareBlocks: ChannelCanvasVersionCompareBlock[] = [];
+
+  for (let blockIndex = 0; blockIndex < maxBlockCount; blockIndex += 1) {
+    const lowBlock = lowBlocks[blockIndex];
+    const highBlock = highBlocks[blockIndex];
+    const versionBlock = isVersionHigh ? highBlock : lowBlock;
+    const fallbackBlock = highBlock ?? lowBlock;
+    if (!versionBlock && !fallbackBlock) {
+      continue;
+    }
+
+    const lowText = lowBlock ? stripChannelCanvasHtmlToText(lowBlock.body) : '';
+    const highText = highBlock ? stripChannelCanvasHtmlToText(highBlock.body) : '';
+    const { highParts, lowParts } = createChannelCanvasVersionBodyDiffParts(lowText, highText);
+    const bodyParts = isVersionHigh ? highParts : lowParts;
+    compareBlocks.push({
+      bodyParts,
+      key: `${version.id}-compare-block-${blockIndex}`,
+      title: formatChannelDocumentTitle(versionBlock?.title ?? fallbackBlock?.title, '无标题块'),
+    });
+  }
+
+  return compareBlocks;
+};
+
+const getHigherChannelCanvasVersionId = (firstVersion: ChannelCanvasVersionSnapshot, secondVersion: ChannelCanvasVersionSnapshot) =>
+  firstVersion.createdAt.localeCompare(secondVersion.createdAt) >= 0 ? firstVersion.id : secondVersion.id;
+
+const renderChannelCanvasVersionDiffParts = (parts: ChannelCanvasVersionDiffPart[]) => {
+  if (parts.length === 0) {
+    return '空内容';
+  }
+
+  return parts.map((part, index) =>
+    part.tone === 'unchanged' ? (
+      <Fragment key={`${part.tone}-${index}`}>{part.text}</Fragment>
+    ) : (
+      <span className={`slack-canvas-version-diff slack-canvas-version-diff-${part.tone}`} key={`${part.tone}-${index}`}>
+        {part.text}
+      </span>
+    ),
+  );
 };
 
 const sanitizeChannelCanvasExportFileName = (value: string) => {
@@ -3187,6 +3370,20 @@ export function ChannelCanvasSurface({
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
+  const activeCanvasCurrentVersion: ChannelCanvasVersionSnapshot | undefined = activeCanvas
+    ? {
+        blocks: activeCanvasBlocks.map((block) => ({
+          body: block.body,
+          kind: block.kind,
+          order: block.order,
+          title: block.title,
+        })),
+        createdAt: activeCanvas.updatedAt,
+        id: `${activeCanvas.id}-current-version`,
+        label: '当前版本',
+        title: activeCanvas.title,
+      }
+    : undefined;
   const selectedBlockId = selectedBlockIds.at(-1);
   const slashCommandQuery = slashCommandValue.trimStart().replace(/^\//, '').trim().toLowerCase();
   const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
@@ -4880,17 +5077,21 @@ export function ChannelCanvasSurface({
                             <div className="slack-canvas-version-compare-column" key={`${version.id}-checked-compare`}>
                               <h5>{version.label}</h5>
                               <div className="slack-canvas-version-compare-blocks">
-                                {version.blocks.map((block, index) => (
-                                  <article key={`${version.id}-checked-compare-${index}`}>
-                                    <strong>{block.title.trim() || '无标题块'}</strong>
-                                    <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                                {getChannelCanvasVersionCompareBlocks(
+                                  version,
+                                  version.id === checkedCanvasVersions[0].id ? checkedCanvasVersions[1] : checkedCanvasVersions[0],
+                                  getHigherChannelCanvasVersionId(checkedCanvasVersions[0], checkedCanvasVersions[1]),
+                                ).map((block) => (
+                                  <article key={block.key}>
+                                    <strong>{block.title}</strong>
+                                    <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
                                   </article>
                                 ))}
                               </div>
                             </div>
                           ))}
                         </section>
-                      ) : compareCanvasVersion ? (
+                      ) : compareCanvasVersion && activeCanvasCurrentVersion ? (
                         <section
                           aria-label={`${compareCanvasVersion.label} 与当前版本对比`}
                           className="slack-canvas-version-compare"
@@ -4898,10 +5099,14 @@ export function ChannelCanvasSurface({
                           <div className="slack-canvas-version-compare-column">
                             <h5>历史版本</h5>
                             <div className="slack-canvas-version-compare-blocks">
-                              {compareCanvasVersion.blocks.map((block, index) => (
-                                <article key={`${compareCanvasVersion.id}-compare-old-${index}`}>
-                                  <strong>{block.title.trim() || '无标题块'}</strong>
-                                  <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                              {getChannelCanvasVersionCompareBlocks(
+                                compareCanvasVersion,
+                                activeCanvasCurrentVersion,
+                                activeCanvasCurrentVersion.id,
+                              ).map((block) => (
+                                <article key={block.key}>
+                                  <strong>{block.title}</strong>
+                                  <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
                                 </article>
                               ))}
                             </div>
@@ -4909,10 +5114,14 @@ export function ChannelCanvasSurface({
                           <div className="slack-canvas-version-compare-column">
                             <h5>当前版本</h5>
                             <div className="slack-canvas-version-compare-blocks">
-                              {activeCanvasBlocks.map((block) => (
-                                <article key={`${block.id}-compare-current`}>
-                                  <strong>{block.title.trim() || '无标题块'}</strong>
-                                  <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                              {getChannelCanvasVersionCompareBlocks(
+                                activeCanvasCurrentVersion,
+                                compareCanvasVersion,
+                                activeCanvasCurrentVersion.id,
+                              ).map((block) => (
+                                <article key={block.key}>
+                                  <strong>{block.title}</strong>
+                                  <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
                                 </article>
                               ))}
                             </div>
