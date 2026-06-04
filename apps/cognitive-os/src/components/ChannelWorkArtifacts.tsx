@@ -3142,6 +3142,7 @@ export function ChannelCanvasSurface({
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | undefined>();
   const [compareVersionId, setCompareVersionId] = useState<string | undefined>();
+  const [checkedVersionIds, setCheckedVersionIds] = useState<string[]>([]);
   const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
   const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
   const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
@@ -3163,6 +3164,10 @@ export function ChannelCanvasSurface({
   const compareCanvasVersion =
     activeCanvasVersions.find((version) => version.id === compareVersionId) ??
     (compareVersionId ? selectedCanvasVersion : undefined);
+  const checkedCanvasVersions = checkedVersionIds
+    .map((versionId) => activeCanvasVersions.find((version) => version.id === versionId))
+    .filter((version): version is ChannelCanvasVersionSnapshot => Boolean(version))
+    .slice(0, 2);
   const persistedDocumentDiscussionMessages = useMemo(
     () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
     [activeCanvasSourceRefs],
@@ -3395,14 +3400,30 @@ export function ChannelCanvasSurface({
     });
     setSelectedVersionId(version.id);
     setCompareVersionId(undefined);
+    setCheckedVersionIds([]);
     setIsDocumentMenuOpen(false);
   };
 
   const handleOpenVersionHistory = () => {
     setSelectedVersionId((current) => current ?? activeCanvasVersions.at(-1)?.id);
     setCompareVersionId(undefined);
+    setCheckedVersionIds([]);
     setIsVersionHistoryOpen(true);
     setIsDocumentMenuOpen(false);
+  };
+
+  const handleToggleVersionComparison = (versionId: string) => {
+    setSelectedVersionId(versionId);
+    setCompareVersionId(undefined);
+    setCheckedVersionIds((current) => {
+      if (current.includes(versionId)) {
+        return current.filter((checkedVersionId) => checkedVersionId !== versionId);
+      }
+      if (current.length >= 2) {
+        return current;
+      }
+      return [...current, versionId];
+    });
   };
 
   const handleRestoreVersion = (version: ChannelCanvasVersionSnapshot) => {
@@ -4777,22 +4798,39 @@ export function ChannelCanvasSurface({
             ) : (
               <div className="slack-canvas-version-layout">
                 <nav className="slack-canvas-version-list" aria-label={`${activeCanvasTitle} 历史版本列表`}>
-                  {[...activeCanvasVersions].reverse().map((version) => (
-                    <button
-                      aria-label={`查看版本：${version.label}`}
-                      className={version.id === selectedCanvasVersion?.id ? 'active' : undefined}
-                      key={version.id}
-                      onClick={() => {
-                        setSelectedVersionId(version.id);
-                        setCompareVersionId(undefined);
-                      }}
-                      type="button"
-                    >
-                      <strong>{version.label}</strong>
-                      <span>{formatChannelCanvasVersionTime(version.createdAt)}</span>
-                      <small>{version.blocks.length} 个块</small>
-                    </button>
-                  ))}
+                  {[...activeCanvasVersions].reverse().map((version) => {
+                    const isCheckedForComparison = checkedVersionIds.includes(version.id);
+                    const isComparisonDisabled = !isCheckedForComparison && checkedVersionIds.length >= 2;
+                    return (
+                      <div
+                        className={version.id === selectedCanvasVersion?.id ? 'slack-canvas-version-list-item active' : 'slack-canvas-version-list-item'}
+                        key={version.id}
+                      >
+                        <label className="slack-canvas-version-check">
+                          <input
+                            aria-label={`选择对比版本：${version.label}`}
+                            checked={isCheckedForComparison}
+                            disabled={isComparisonDisabled}
+                            onChange={() => handleToggleVersionComparison(version.id)}
+                            type="checkbox"
+                          />
+                          <span>对比</span>
+                        </label>
+                        <button
+                          aria-label={`查看版本：${version.label}`}
+                          onClick={() => {
+                            setSelectedVersionId(version.id);
+                            setCompareVersionId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <strong>{version.label}</strong>
+                          <span>{formatChannelCanvasVersionTime(version.createdAt)}</span>
+                          <small>{version.blocks.length} 个块</small>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </nav>
                 <div className="slack-canvas-version-detail">
                   {selectedCanvasVersion ? (
@@ -4806,7 +4844,10 @@ export function ChannelCanvasSurface({
                           <div className="slack-canvas-version-detail-actions">
                             <button
                               className="ghost-action compact-action"
-                              onClick={() => setCompareVersionId(selectedCanvasVersion.id)}
+                              onClick={() => {
+                                setCheckedVersionIds([]);
+                                setCompareVersionId(selectedCanvasVersion.id);
+                              }}
                               type="button"
                             >
                               对比版本：{selectedCanvasVersion.label}
@@ -4830,7 +4871,26 @@ export function ChannelCanvasSurface({
                           ))}
                         </div>
                       </section>
-                      {compareCanvasVersion ? (
+                      {checkedCanvasVersions.length === 2 ? (
+                        <section
+                          aria-label={`${checkedCanvasVersions[0].label} 与${checkedCanvasVersions[1].label} 对比`}
+                          className="slack-canvas-version-compare"
+                        >
+                          {checkedCanvasVersions.map((version) => (
+                            <div className="slack-canvas-version-compare-column" key={`${version.id}-checked-compare`}>
+                              <h5>{version.label}</h5>
+                              <div className="slack-canvas-version-compare-blocks">
+                                {version.blocks.map((block, index) => (
+                                  <article key={`${version.id}-checked-compare-${index}`}>
+                                    <strong>{block.title.trim() || '无标题块'}</strong>
+                                    <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                                  </article>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </section>
+                      ) : compareCanvasVersion ? (
                         <section
                           aria-label={`${compareCanvasVersion.label} 与当前版本对比`}
                           className="slack-canvas-version-compare"

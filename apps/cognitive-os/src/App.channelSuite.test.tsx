@@ -345,6 +345,43 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('compares two checked document history versions from the version list', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '版本一：先确认预算委员会复述材料。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '保存当前版本' }));
+
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '版本二：补充销售负责人确认口径。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '保存当前版本' }));
+
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '当前版本：准备进入下一轮验证。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '版本历史' }));
+
+    const versionDialog = await screen.findByRole('dialog', { name: 'Idea 验证文档 版本历史' });
+    await userEvent.click(within(versionDialog).getByRole('checkbox', { name: '选择对比版本：版本 1' }));
+    await userEvent.click(within(versionDialog).getByRole('checkbox', { name: '选择对比版本：版本 2' }));
+
+    const checkedCompareRegion = within(versionDialog).getByRole('region', { name: '版本 1 与版本 2 对比' });
+    expect(within(checkedCompareRegion).getByText('版本 1')).toBeTruthy();
+    expect(within(checkedCompareRegion).getByText('版本 2')).toBeTruthy();
+    expect(within(checkedCompareRegion).getByText('版本一：先确认预算委员会复述材料。')).toBeTruthy();
+    expect(within(checkedCompareRegion).getByText('版本二：补充销售负责人确认口径。')).toBeTruthy();
+    expect(within(checkedCompareRegion).queryByText('当前版本：准备进入下一轮验证。')).toBeNull();
+  });
+
   it('keeps the open document in a wide working layout for table editing', async () => {
     await renderChannelSuiteApp();
 
