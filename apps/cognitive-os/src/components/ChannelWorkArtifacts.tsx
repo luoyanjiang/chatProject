@@ -30,6 +30,7 @@ import {
   Gauge,
   Grid2x2X,
   GripVertical,
+  History,
   Italic,
   List,
   ListFilter,
@@ -39,6 +40,7 @@ import {
   PanelLeft,
   PanelTop,
   Plus,
+  RotateCcw,
   Rows3,
   Search,
   Send,
@@ -59,6 +61,7 @@ import type {
 import type {
   ChannelCanvas,
   ChannelCanvasBlock,
+  ChannelCanvasBlockKind,
   ChannelList,
   ChannelListItem,
   ChannelWorkspace,
@@ -167,11 +170,31 @@ type ChannelCanvasComment = {
   text: string;
 };
 
+type ChannelCanvasVersionBlockSnapshot = Pick<ChannelCanvasBlock, 'body' | 'kind' | 'order' | 'title'>;
+
+type ChannelCanvasVersionSnapshot = {
+  blocks: ChannelCanvasVersionBlockSnapshot[];
+  createdAt: string;
+  id: string;
+  label: string;
+  title: string;
+};
+
 type ChannelCanvasExportFormat = 'image' | 'pdf' | 'word';
 
 const channelCanvasCommentRefPrefix = 'canvas-comment:';
 const channelCanvasDocumentDiscussionRefPrefix = 'canvas-discussion-message:';
 const channelCanvasDocumentDiscussionParticipantsRefPrefix = 'canvas-discussion-participants:';
+const channelCanvasVersionRefPrefix = 'canvas-version:';
+const channelCanvasVersionBlockKinds = new Set<ChannelCanvasBlockKind>([
+  'note',
+  'evidence',
+  'assumption',
+  'decision',
+  'experiment',
+  'list_ref',
+  'package_ref',
+]);
 
 const channelCanvasTextColorOptions = [
   { color: '#0f172a', label: '黑色' },
@@ -287,6 +310,67 @@ const parseChannelCanvasCommentRef = (ref: string): ChannelCanvasComment | undef
 const getChannelCanvasComments = (sourceRefs: string[]) =>
   sourceRefs.map(parseChannelCanvasCommentRef).filter((comment): comment is ChannelCanvasComment => Boolean(comment));
 
+const serializeChannelCanvasVersionRef = (version: ChannelCanvasVersionSnapshot) =>
+  `${channelCanvasVersionRefPrefix}${encodeURIComponent(JSON.stringify(version))}`;
+
+const normalizeChannelCanvasVersionBlockKind = (kind: unknown): ChannelCanvasBlockKind =>
+  typeof kind === 'string' && channelCanvasVersionBlockKinds.has(kind as ChannelCanvasBlockKind)
+    ? (kind as ChannelCanvasBlockKind)
+    : 'note';
+
+const parseChannelCanvasVersionRef = (ref: string): ChannelCanvasVersionSnapshot | undefined => {
+  if (!ref.startsWith(channelCanvasVersionRefPrefix)) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(ref.slice(channelCanvasVersionRefPrefix.length))) as Partial<ChannelCanvasVersionSnapshot>;
+    if (!parsed.id || !parsed.label || !parsed.createdAt || !Array.isArray(parsed.blocks)) {
+      return undefined;
+    }
+
+    const parsedBlocks = parsed.blocks as unknown[];
+
+    return {
+      blocks: parsedBlocks
+        .filter(
+          (block): block is Partial<ChannelCanvasVersionBlockSnapshot> =>
+            typeof block === 'object' && block !== null,
+        )
+        .map((block, index) => ({
+          body: typeof block.body === 'string' ? block.body : '',
+          kind: normalizeChannelCanvasVersionBlockKind(block.kind),
+          order: typeof block.order === 'number' ? block.order : index + 1,
+          title: typeof block.title === 'string' ? block.title : '',
+        })),
+      createdAt: parsed.createdAt,
+      id: parsed.id,
+      label: parsed.label,
+      title: typeof parsed.title === 'string' ? parsed.title : '未命名文档',
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const getChannelCanvasVersions = (sourceRefs: string[]) =>
+  sourceRefs
+    .map(parseChannelCanvasVersionRef)
+    .filter((version): version is ChannelCanvasVersionSnapshot => Boolean(version))
+    .sort((first, second) => first.createdAt.localeCompare(second.createdAt));
+
+const formatChannelCanvasVersionTime = (createdAt: string) => {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return createdAt;
+  }
+
+  return `${date.toLocaleDateString('zh-CN')} ${date.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+};
+
 const serializeChannelCanvasDocumentDiscussionMessageRef = (message: ChannelCanvasDocumentDiscussionMessage) =>
   `${channelCanvasDocumentDiscussionRefPrefix}${encodeURIComponent(JSON.stringify(message))}`;
 
@@ -374,7 +458,8 @@ const getVisibleChannelCanvasSourceRefs = (sourceRefs: string[]) =>
     (ref) =>
       !ref.startsWith(channelCanvasCommentRefPrefix) &&
       !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
-      !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
+      !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix) &&
+      !ref.startsWith(channelCanvasVersionRefPrefix),
   );
 
 const createChannelCanvasRoleAgentActionBody = (
@@ -3054,6 +3139,9 @@ export function ChannelCanvasSurface({
   const [isSlashAgentRoleMenuOpen, setIsSlashAgentRoleMenuOpen] = useState(false);
   const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
   const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
+  const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | undefined>();
+  const [compareVersionId, setCompareVersionId] = useState<string | undefined>();
   const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
   const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
   const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
@@ -3069,6 +3157,12 @@ export function ChannelCanvasSurface({
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
   const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
   const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
+  const activeCanvasVersions = activeCanvas ? getChannelCanvasVersions(activeCanvas.sourceRefs) : [];
+  const selectedCanvasVersion =
+    activeCanvasVersions.find((version) => version.id === selectedVersionId) ?? activeCanvasVersions.at(-1);
+  const compareCanvasVersion =
+    activeCanvasVersions.find((version) => version.id === compareVersionId) ??
+    (compareVersionId ? selectedCanvasVersion : undefined);
   const persistedDocumentDiscussionMessages = useMemo(
     () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
     [activeCanvasSourceRefs],
@@ -3274,6 +3368,79 @@ export function ChannelCanvasSurface({
 
     downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format);
     setIsDocumentMenuOpen(false);
+  };
+
+  const handleSaveCurrentVersion = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const versionNumber = activeCanvasVersions.length + 1;
+    const now = new Date().toISOString();
+    const version: ChannelCanvasVersionSnapshot = {
+      blocks: activeCanvasBlocks.map((block) => ({
+        body: block.body,
+        kind: block.kind,
+        order: block.order,
+        title: block.title,
+      })),
+      createdAt: now,
+      id: `canvas-version-${activeCanvas.id}-${createUiTemporalIdPart()}`,
+      label: `版本 ${versionNumber}`,
+      title: activeCanvas.title,
+    };
+
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasVersionRef(version)],
+    });
+    setSelectedVersionId(version.id);
+    setCompareVersionId(undefined);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleOpenVersionHistory = () => {
+    setSelectedVersionId((current) => current ?? activeCanvasVersions.at(-1)?.id);
+    setCompareVersionId(undefined);
+    setIsVersionHistoryOpen(true);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleRestoreVersion = (version: ChannelCanvasVersionSnapshot) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    onUpdateCanvas(activeCanvas.id, { title: version.title });
+    let restoredFirstBlockId: string | undefined;
+    version.blocks.forEach((versionBlock, index) => {
+      const existingBlock = activeCanvasBlocks[index];
+      if (existingBlock) {
+        restoredFirstBlockId = restoredFirstBlockId ?? existingBlock.id;
+        onUpdateBlock(existingBlock.id, {
+          body: versionBlock.body,
+          kind: versionBlock.kind,
+          order: versionBlock.order,
+          title: versionBlock.title,
+        });
+        return;
+      }
+
+      const createdBlockId = onCreateBlock(activeCanvas.id, versionBlock.kind);
+      if (createdBlockId) {
+        restoredFirstBlockId = restoredFirstBlockId ?? createdBlockId;
+        onUpdateBlock(createdBlockId, {
+          body: versionBlock.body,
+          kind: versionBlock.kind,
+          order: versionBlock.order,
+          title: versionBlock.title,
+        });
+      }
+    });
+    activeCanvasBlocks.slice(version.blocks.length).forEach((block) => onDeleteBlock(block.id));
+    selectSingleBlock(restoredFirstBlockId);
+    setSelectedVersionId(version.id);
+    setCompareVersionId(undefined);
+    setIsVersionHistoryOpen(false);
   };
 
   const handleCopyDocument = () => {
@@ -3936,6 +4103,15 @@ export function ChannelCanvasSurface({
                           导出为图片
                         </button>
                         <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
+                        <button onClick={handleSaveCurrentVersion} role="menuitem" type="button">
+                          <History size={14} aria-hidden="true" />
+                          保存当前版本
+                        </button>
+                        <button onClick={handleOpenVersionHistory} role="menuitem" type="button">
+                          <RotateCcw size={14} aria-hidden="true" />
+                          版本历史
+                        </button>
+                        <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
                         <button onClick={handleCopyDocument} role="menuitem" type="button">
                           <Copy size={14} aria-hidden="true" />
                           复制文档
@@ -4564,6 +4740,131 @@ export function ChannelCanvasSurface({
               })}
             </div>
           </article>
+        </div>
+      )}
+      {isVersionHistoryOpen && activeCanvas && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`${activeCanvasTitle} 版本历史`}
+            aria-modal="true"
+            className="slack-canvas-version-dialog"
+            role="dialog"
+          >
+            <header className="slack-canvas-version-header">
+              <div>
+                <span className="slack-canvas-version-eyebrow">版本管理</span>
+                <h4>{activeCanvasTitle} 版本历史</h4>
+                <p>保存当前文档快照后，可查看历史内容、与当前版本对比，并恢复到某个历史版本。</p>
+              </div>
+              <button
+                aria-label="关闭版本历史"
+                className="slack-list-icon-button"
+                onClick={() => setIsVersionHistoryOpen(false)}
+                type="button"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-canvas-version-actions">
+              <button className="secondary-action compact-action" onClick={handleSaveCurrentVersion} type="button">
+                <History size={14} aria-hidden="true" />
+                保存当前版本
+              </button>
+              <span>{activeCanvasVersions.length} 个历史版本</span>
+            </div>
+            {activeCanvasVersions.length === 0 ? (
+              <p className="empty-note">暂无历史版本。先保存当前版本，后续修改后即可对比和恢复。</p>
+            ) : (
+              <div className="slack-canvas-version-layout">
+                <nav className="slack-canvas-version-list" aria-label={`${activeCanvasTitle} 历史版本列表`}>
+                  {[...activeCanvasVersions].reverse().map((version) => (
+                    <button
+                      aria-label={`查看版本：${version.label}`}
+                      className={version.id === selectedCanvasVersion?.id ? 'active' : undefined}
+                      key={version.id}
+                      onClick={() => {
+                        setSelectedVersionId(version.id);
+                        setCompareVersionId(undefined);
+                      }}
+                      type="button"
+                    >
+                      <strong>{version.label}</strong>
+                      <span>{formatChannelCanvasVersionTime(version.createdAt)}</span>
+                      <small>{version.blocks.length} 个块</small>
+                    </button>
+                  ))}
+                </nav>
+                <div className="slack-canvas-version-detail">
+                  {selectedCanvasVersion ? (
+                    <>
+                      <section className="slack-canvas-version-preview" aria-label={`${selectedCanvasVersion.label} 历史版本内容`}>
+                        <div className="slack-canvas-version-detail-heading">
+                          <div>
+                            <span>历史版本</span>
+                            <h5>{selectedCanvasVersion.label}</h5>
+                          </div>
+                          <div className="slack-canvas-version-detail-actions">
+                            <button
+                              className="ghost-action compact-action"
+                              onClick={() => setCompareVersionId(selectedCanvasVersion.id)}
+                              type="button"
+                            >
+                              对比版本：{selectedCanvasVersion.label}
+                            </button>
+                            <button
+                              className="secondary-action compact-action"
+                              onClick={() => handleRestoreVersion(selectedCanvasVersion)}
+                              type="button"
+                            >
+                              恢复此版本：{selectedCanvasVersion.label}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="slack-canvas-version-title">标题：{formatChannelDocumentTitle(selectedCanvasVersion.title)}</p>
+                        <div className="slack-canvas-version-blocks">
+                          {selectedCanvasVersion.blocks.map((block, index) => (
+                            <article key={`${selectedCanvasVersion.id}-${index}`}>
+                              <strong>{block.title.trim() || '无标题块'}</strong>
+                              <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                            </article>
+                          ))}
+                        </div>
+                      </section>
+                      {compareCanvasVersion ? (
+                        <section
+                          aria-label={`${compareCanvasVersion.label} 与当前版本对比`}
+                          className="slack-canvas-version-compare"
+                        >
+                          <div className="slack-canvas-version-compare-column">
+                            <h5>历史版本</h5>
+                            <div className="slack-canvas-version-compare-blocks">
+                              {compareCanvasVersion.blocks.map((block, index) => (
+                                <article key={`${compareCanvasVersion.id}-compare-old-${index}`}>
+                                  <strong>{block.title.trim() || '无标题块'}</strong>
+                                  <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="slack-canvas-version-compare-column">
+                            <h5>当前版本</h5>
+                            <div className="slack-canvas-version-compare-blocks">
+                              {activeCanvasBlocks.map((block) => (
+                                <article key={`${block.id}-compare-current`}>
+                                  <strong>{block.title.trim() || '无标题块'}</strong>
+                                  <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                        </section>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {deleteCanvasCandidate && (

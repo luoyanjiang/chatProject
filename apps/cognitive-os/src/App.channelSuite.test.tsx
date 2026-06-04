@@ -295,6 +295,56 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).queryByRole('article', { name: '未命名文档 副本 文档' })).toBeNull();
   });
 
+  it('saves, compares, and restores channel document history versions', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '历史版本：先验证预算委员会复述材料。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '保存当前版本' }));
+
+    await userEvent.clear(assumptionBlock);
+    await userEvent.type(assumptionBlock, '当前版本：增加销售负责人确认口径。');
+
+    await userEvent.click(within(canvasRegion).getByRole('button', { name: '文档更多操作' }));
+    await userEvent.click(within(canvasRegion).getByRole('menuitem', { name: '版本历史' }));
+
+    const versionDialog = await screen.findByRole('dialog', { name: 'Idea 验证文档 版本历史' });
+    expect(within(versionDialog).getByRole('button', { name: '查看版本：版本 1' })).toBeTruthy();
+    expect(within(versionDialog).getByText('历史版本：先验证预算委员会复述材料。')).toBeTruthy();
+
+    await userEvent.click(within(versionDialog).getByRole('button', { name: '对比版本：版本 1' }));
+    const compareRegion = within(versionDialog).getByRole('region', { name: '版本 1 与当前版本对比' });
+    expect(within(compareRegion).getByText('历史版本')).toBeTruthy();
+    expect(within(compareRegion).getByText('当前版本')).toBeTruthy();
+    expect(within(compareRegion).getByText('当前版本：增加销售负责人确认口径。')).toBeTruthy();
+
+    await userEvent.click(within(versionDialog).getByRole('button', { name: '恢复此版本：版本 1' }));
+    expect(assumptionBlock.textContent).toBe('历史版本：先验证预算委员会复述材料。');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvases?: Array<{ sourceRefs?: string[]; title?: string }>;
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvases
+          ?.find((canvas) => canvas.title === 'Idea 验证文档')
+          ?.sourceRefs?.some((ref) => ref.startsWith('canvas-version:')),
+      ).toBe(true);
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) => block.title === '验证假设' && block.body === '历史版本：先验证预算委员会复述材料。',
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('keeps the open document in a wide working layout for table editing', async () => {
     await renderChannelSuiteApp();
 

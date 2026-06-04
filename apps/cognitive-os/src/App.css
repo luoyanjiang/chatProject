@@ -3339,6 +3339,226 @@
   background: #e5eee9;
 }
 
+.slack-canvas-version-dialog {
+  display: grid;
+  gap: 14px;
+  width: min(1040px, calc(100vw - 48px));
+  max-height: min(84vh, 760px);
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid #d9e4df;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 22px 58px rgba(15, 23, 42, 0.22);
+}
+
+.slack-canvas-version-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.slack-canvas-version-header > div {
+  min-width: 0;
+}
+
+.slack-canvas-version-eyebrow {
+  display: inline-flex;
+  margin-bottom: 4px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.slack-canvas-version-header h4,
+.slack-canvas-version-preview h5,
+.slack-canvas-version-compare h5 {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.slack-canvas-version-header h4 {
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.slack-canvas-version-header p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 720;
+  line-height: 1.5;
+}
+
+.slack-canvas-version-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid #eef4f1;
+  border-bottom: 1px solid #eef4f1;
+}
+
+.slack-canvas-version-actions span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.slack-canvas-version-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 390px;
+  overflow: hidden;
+}
+
+.slack-canvas-version-list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.slack-canvas-version-list button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid #dce6e1;
+  border-radius: 7px;
+  background: #fbfdfc;
+  color: var(--text);
+  text-align: left;
+}
+
+.slack-canvas-version-list button:hover,
+.slack-canvas-version-list button:focus-visible,
+.slack-canvas-version-list button.active {
+  border-color: #99d4ca;
+  background: #f1fbf8;
+  outline: none;
+}
+
+.slack-canvas-version-list strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.slack-canvas-version-list span,
+.slack-canvas-version-list small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.slack-canvas-version-detail {
+  min-width: 0;
+  overflow: auto;
+}
+
+.slack-canvas-version-preview {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #dce6e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.slack-canvas-version-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.slack-canvas-version-detail-heading span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-canvas-version-detail-heading h5 {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.slack-canvas-version-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.slack-canvas-version-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.slack-canvas-version-blocks,
+.slack-canvas-version-compare-blocks {
+  display: grid;
+  gap: 8px;
+}
+
+.slack-canvas-version-blocks article,
+.slack-canvas-version-compare-blocks article {
+  display: grid;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid #eef4f1;
+  border-radius: 7px;
+  background: #fbfdfc;
+}
+
+.slack-canvas-version-blocks strong,
+.slack-canvas-version-compare-blocks strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.slack-canvas-version-blocks p,
+.slack-canvas-version-compare-blocks p {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.slack-canvas-version-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.slack-canvas-version-compare-column {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dce6e1;
+  border-radius: 8px;
+  background: #f8fbfa;
+}
+
+.slack-canvas-version-compare-column h5 {
+  font-size: 14px;
+  font-weight: 900;
+}
+
 .slack-canvas-document {
   display: grid;
   gap: 14px;
@@ -5232,6 +5452,24 @@
 
   .slack-canvas-document {
     padding: 18px;
+  }
+
+  .slack-canvas-version-dialog {
+    width: calc(100vw - 24px);
+    max-height: 90vh;
+    padding: 14px;
+  }
+
+  .slack-canvas-version-header,
+  .slack-canvas-version-actions,
+  .slack-canvas-version-detail-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .slack-canvas-version-layout,
+  .slack-canvas-version-compare {
+    grid-template-columns: 1fr;
   }
 
   .slack-canvas-title-input {
