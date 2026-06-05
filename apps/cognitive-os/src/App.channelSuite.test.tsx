@@ -846,6 +846,42 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('extends table cell selection from the mouseup endpoint when drag move events are sparse', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLTextAreaElement;
+    const originalElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: vi.fn((clientX: number) => (clientX > 160 ? secondBodyCell : firstBodyCell)),
+    });
+
+    fireEvent.mouseDown(firstBodyCell, { button: 0, clientX: 96, clientY: 96 });
+    fireEvent.mouseUp(document, { clientX: 220, clientY: 112 });
+
+    expect(firstBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(canvasRegion).getByRole('status', { name: '表格选区' }).textContent).toBe('已选 1 行 x 2 列');
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: originalElementFromPoint,
+    });
+  });
+
   it('keeps table controls hidden outside edit mode and supports resizing the table width', async () => {
     await renderChannelSuiteApp();
 

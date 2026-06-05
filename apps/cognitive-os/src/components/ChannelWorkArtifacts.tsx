@@ -1814,7 +1814,8 @@ function ChannelCanvasTableBlockEditor({
 
       selectTableCellFromPoint(moveEvent.clientX, moveEvent.clientY);
     };
-    const handlePointerUp = () => {
+    const handlePointerUp = (upEvent: globalThis.MouseEvent | globalThis.PointerEvent) => {
+      selectTableCellFromPoint(upEvent.clientX, upEvent.clientY);
       stopTableRangeSelection();
       clearTableRangeSelectionListeners();
     };
