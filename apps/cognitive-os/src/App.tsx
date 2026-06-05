@@ -21,6 +21,7 @@ import {
   FileText,
   Gauge,
   GitBranch,
+  Inbox,
   Lightbulb,
   ListChecks,
   MessageSquareText,
@@ -42,6 +43,11 @@ import './App.css';
 import { AgentManagementView } from './components/AgentManagementView';
 import { Header } from './components/AppHeader';
 import { ChannelWorkspaceTabs } from './components/ChannelWorkspaceTabs';
+import {
+  SignalHubInboxView,
+  type SignalHubInboxFilterKey,
+  type SignalHubInboxItem,
+} from './components/SignalHubInboxView';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
@@ -566,6 +572,7 @@ const isBackendResourceMutationBatchReceipt = (value: unknown): value is Backend
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   agents: Bot,
   channels: MessageSquareText,
+  inbox: Inbox,
   opportunities: Gauge,
   settings: Cog,
 };
@@ -589,6 +596,7 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   channels: '频道',
   diff: 'Daily Diff',
   agents: 'Agent',
+  inbox: '收件箱',
   knowledge: '知识素材',
   radar: '机会雷达',
   review: '复盘学习',
@@ -814,6 +822,8 @@ function App() {
   const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
   const [selectedOpportunityId, setSelectedOpportunityId] = useState('');
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
+  const [signalHubInboxFilter, setSignalHubInboxFilter] = useState<SignalHubInboxFilterKey>('all');
+  const [handledSignalHubInboxItemIds, setHandledSignalHubInboxItemIds] = useState<string[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
   const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
   const [opportunityRows, setOpportunityRows] = useState<Opportunity[]>(initialSnapshot.opportunities);
@@ -1651,6 +1661,100 @@ function App() {
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
   const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
   const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
+  const firstInboxChannelMessage = channelMessageRows.find((message) => message.channelId === selectedChannel.id);
+  const activeInboxCanvas = channelCanvases.find((canvas) => canvas.channelId === selectedChannel.id);
+  const activeInboxList = channelLists.find((list) => list.channelId === selectedChannel.id);
+  const activeInboxListItem = activeInboxList
+    ? channelListItems.find((item) => item.listId === activeInboxList.id)
+    : channelListItems[0];
+  const pendingInboxOpportunityRow = selectedOpportunityRow ?? opportunityRadarRows[0];
+  const pendingInboxOutboxItem =
+    workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
+    workflowOutboxItems[0];
+  const signalHubInboxTimestamp = channelSummary.updatedAt;
+  const signalHubInboxItems: SignalHubInboxItem[] = [
+    {
+      actionLabel: '打开消息',
+      channelLabel: selectedChannel.name,
+      createdAt: firstInboxChannelMessage?.createdAt ?? signalHubInboxTimestamp,
+      id: `inbox-mention-${firstInboxChannelMessage?.id ?? selectedChannel.id}`,
+      kind: 'mention',
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '频道讨论',
+      summary:
+        firstInboxChannelMessage?.content ??
+        '频道中有新的提及和讨论需要你确认，处理后可继续沉淀为文档或机会线索。',
+      title: '频道消息需要你回应',
+    },
+    {
+      actionLabel: '打开文档',
+      channelLabel: selectedChannel.name,
+      createdAt: activeInboxCanvas?.updatedAt ?? signalHubInboxTimestamp,
+      id: `inbox-document-${activeInboxCanvas?.id ?? selectedChannel.id}`,
+      kind: 'document_comment',
+      priority: 'P2',
+      requiresAction: false,
+      sourceLabel: activeInboxCanvas ? `文档：${formatChannelDocumentTitle(activeInboxCanvas.title)}` : '频道文档',
+      summary: '文档中有新的批注或协作讨论，建议确认是否需要写入正文或转成待办。',
+      title: '文档批注等待确认',
+    },
+    {
+      actionLabel: '打开 List',
+      channelLabel: selectedChannel.name,
+      createdAt: activeInboxListItem?.updatedAt ?? activeInboxListItem?.createdAt ?? signalHubInboxTimestamp,
+      id: `inbox-list-${activeInboxListItem?.id ?? activeInboxList?.id ?? selectedChannel.id}`,
+      kind: 'list_assignment',
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: activeInboxList ? `List：${activeInboxList.title}` : '频道 List',
+      summary: activeInboxListItem
+        ? `${activeInboxListItem.title} 需要负责人补充字段、截止日期或处理状态。`
+        : '当前频道有 List 条目需要补充字段或确认状态。',
+      title: 'List 条目需要处理',
+    },
+    {
+      actionLabel: '审核写入',
+      channelLabel: selectedChannel.name,
+      createdAt: aiEventPanelState.latestEvent?.createdAt ?? signalHubInboxTimestamp,
+      id: `inbox-agent-${aiEventPanelState.latestEvent?.id ?? selectedChannel.id}`,
+      kind: 'agent_request',
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: '文档讨论区',
+      summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
+      title: '写入文档前需要确认',
+    },
+    {
+      actionLabel: '进入机会',
+      channelLabel: pendingInboxOpportunityRow?.channelNames[0] ?? selectedChannel.name,
+      createdAt: signalHubInboxTimestamp,
+      id: `inbox-opportunity-${pendingInboxOpportunityRow?.id ?? activeWorkflowOpportunity?.id ?? selectedChannel.id}`,
+      kind: 'opportunity',
+      priority: 'P1',
+      requiresAction: true,
+      sourceLabel: '机会雷达',
+      summary:
+        pendingInboxOpportunityRow?.summary ??
+        activeWorkflowOpportunity?.summary ??
+        '有待判断机会需要确认 owner、证据强度和下一步处理动作。',
+      title: '机会待处理',
+    },
+    {
+      actionLabel: '查看审批',
+      channelLabel: selectedChannel.name,
+      createdAt: pendingInboxOutboxItem?.createdAt ?? signalHubInboxTimestamp,
+      id: `inbox-system-${pendingInboxOutboxItem?.id ?? selectedChannel.id}`,
+      kind: 'system',
+      priority: 'P0',
+      requiresAction: true,
+      sourceLabel: '系统审批',
+      summary: pendingInboxOutboxItem
+        ? `工作流意图 ${pendingInboxOutboxItem.status}，需要管理员确认、修复或等待回执。`
+        : '跨频道证据复用、外部协作或连接器动作需要权限确认。',
+      title: '系统审批等待处理',
+    },
+  ];
 
   const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
     const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
@@ -1729,7 +1833,7 @@ function App() {
       preserveOrganizationScope?: boolean;
     } = {},
   ) => {
-    if (view === 'agents' || view === 'jobs' || view === 'settings') {
+    if (view === 'agents' || view === 'inbox' || view === 'jobs' || view === 'settings') {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       setActiveView(view);
@@ -1849,6 +1953,11 @@ function App() {
   const handlePrimaryWorkspaceSelect = (workspace: PrimaryWorkspaceKey) => {
     if (workspace === 'settings') {
       openWorkspaceView('settings');
+      return;
+    }
+
+    if (workspace === 'inbox') {
+      openWorkspaceView('inbox');
       return;
     }
 
@@ -5931,6 +6040,19 @@ function App() {
             spine={opportunityLifecycleSpine}
             onAdvance={handleAdvanceOpportunityLifecycle}
             onOpenStep={(view) => handleOpenOpportunityLifecycleView(view)}
+          />
+        )}
+        {activeView === 'inbox' && (
+          <SignalHubInboxView
+            activeFilter={signalHubInboxFilter}
+            handledItemIds={handledSignalHubInboxItemIds}
+            items={signalHubInboxItems}
+            onFilterChange={setSignalHubInboxFilter}
+            onMarkHandled={(itemId) => {
+              setHandledSignalHubInboxItemIds((current) =>
+                current.includes(itemId) ? current : [...current, itemId],
+              );
+            }}
           />
         )}
         {activeView === 'channelManagement' && (

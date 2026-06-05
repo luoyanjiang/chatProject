@@ -4,9 +4,11 @@ export type ChannelCanvasRoleAgentKey = 'architect' | 'data_analyst' | 'develope
 
 export const channelCanvasDefaultBlockTitleByKind: Record<ChannelCanvasBlock['kind'], string> = {
   assumption: '无标题假设',
+  attachment: '附件',
   decision: '无标题决策',
   evidence: '无标题证据',
   experiment: '无标题实验',
+  image: '图片',
   list_ref: 'List',
   note: '',
   package_ref: '无标题立项引用',

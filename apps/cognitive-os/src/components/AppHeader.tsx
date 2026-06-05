@@ -22,6 +22,7 @@ export function Header({
 }) {
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
+  const isInboxWorkspace = activePrimaryWorkspace === 'inbox';
   const isOpportunityWorkspace = activePrimaryWorkspace === 'opportunities';
   const isAgentWorkspace = activePrimaryWorkspace === 'agents';
   const isChannelManagementView = activeView === 'channelManagement';
@@ -42,6 +43,8 @@ export function Header({
       ? '全部频道'
       : isChannelWorkspace
         ? selectedChannelLabel
+        : isInboxWorkspace
+          ? '全部待处理事项'
         : isOpportunityWorkspace
           ? '全部频道'
           : isAgentWorkspace
@@ -52,6 +55,8 @@ export function Header({
     ? isChannelManagementView
       ? '频道管理'
       : selectedChannelLabel
+    : isInboxWorkspace
+      ? '收件箱'
     : isOpportunityWorkspace
       ? '机会雷达'
       : isAgentWorkspace
@@ -69,12 +74,22 @@ export function Header({
   return (
     <header className="topbar">
       <div>
-        <h1>{isChannelWorkspace ? 'SignalHub 频道工作台' : isAgentWorkspace ? 'SignalHub Agent 工作台' : 'SignalHub 机会工作台'}</h1>
+        <h1>
+          {isChannelWorkspace
+            ? 'SignalHub 频道工作台'
+            : isInboxWorkspace
+              ? 'SignalHub 收件箱'
+              : isAgentWorkspace
+                ? 'SignalHub Agent 工作台'
+                : 'SignalHub 机会工作台'}
+        </h1>
         <p>
           {isChannelManagementView
             ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
             : isChannelWorkspace
               ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
+              : isInboxWorkspace
+                ? '集中处理提及、线程回复、文档批注、List 分配、Agent 请求、机会待判断和系统审批。'
               : isOpportunityWorkspace
                 ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
                 : isAgentWorkspace

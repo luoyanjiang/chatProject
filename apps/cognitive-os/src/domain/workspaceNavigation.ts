@@ -3,6 +3,7 @@ import type { ChannelSmartLinkKey } from './types';
 export type WorkspaceViewKey =
   | 'channels'
   | 'channelManagement'
+  | 'inbox'
   | 'diff'
   | 'radar'
   | 'actions'
@@ -37,7 +38,7 @@ export type ChannelLifecycleStageKey = Exclude<
 >;
 export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
-export type PrimaryWorkspaceKey = 'channels' | 'opportunities' | 'agents' | 'settings';
+export type PrimaryWorkspaceKey = 'channels' | 'inbox' | 'opportunities' | 'agents' | 'settings';
 
 export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
 export type OrganizationScope =
@@ -226,6 +227,11 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '选择业务、产品或技术频道，在频道内完成机会孵化闭环。',
   },
   {
+    key: 'inbox',
+    label: '收件箱',
+    description: '聚合提及、线程、文档批注、List 分配、Agent 请求、机会待处理和系统审批。',
+  },
+  {
     key: 'opportunities',
     label: '机会雷达',
     description: '跨频道查看信号聚合后的机会、热度、证据强度和下一步动作。',
@@ -305,6 +311,10 @@ export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): 
 }
 
 export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
+  if (view === 'inbox') {
+    return 'inbox';
+  }
+
   if (view === 'radar') {
     return 'opportunities';
   }

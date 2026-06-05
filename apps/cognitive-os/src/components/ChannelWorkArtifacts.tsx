@@ -5,6 +5,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type ClipboardEvent as ReactClipboardEvent,
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
@@ -33,6 +35,7 @@ import {
   Grid2x2X,
   GripVertical,
   History,
+  Image as ImageIcon,
   Italic,
   List,
   ListFilter,
@@ -40,6 +43,7 @@ import {
   MessageSquareText,
   MoreVertical,
   PaintBucket,
+  Paperclip,
   PanelLeft,
   PanelTop,
   Plus,
@@ -54,6 +58,7 @@ import {
   TableCellsSplit,
   TableColumnsSplit,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -225,6 +230,8 @@ const channelCanvasDocumentDiscussionParticipantsRefPrefix = 'canvas-discussion-
 const channelCanvasVersionRefPrefix = 'canvas-version:';
 const channelCanvasVersionBlockKinds = new Set<ChannelCanvasBlockKind>([
   'note',
+  'image',
+  'attachment',
   'evidence',
   'assumption',
   'decision',
@@ -249,6 +256,129 @@ const escapeChannelCanvasRichText = (value: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+
+type ChannelCanvasMediaPayload = {
+  dataUrl: string;
+  displayHeight?: number;
+  displayWidth?: number;
+  mimeType: string;
+  name: string;
+  size: number;
+};
+
+const channelCanvasMediaFallbackDataUrl = (file: { mimeType?: string; name?: string; type?: string }) =>
+  `data:${file.type || file.mimeType || 'application/octet-stream'};name=${encodeURIComponent(file.name || 'file')};base64,`;
+
+const directChannelCanvasImageInputId = 'channel-canvas-direct-image-input';
+const directChannelCanvasAttachmentInputId = 'channel-canvas-direct-attachment-input';
+
+const parseChannelCanvasMediaPayload = (body: string): ChannelCanvasMediaPayload | undefined => {
+  try {
+    const parsed = JSON.parse(body) as Partial<ChannelCanvasMediaPayload>;
+    if (typeof parsed.name !== 'string' || !parsed.name.trim()) {
+      return undefined;
+    }
+
+    return {
+      dataUrl: typeof parsed.dataUrl === 'string' ? parsed.dataUrl : '',
+      displayHeight:
+        typeof parsed.displayHeight === 'number' && Number.isFinite(parsed.displayHeight)
+          ? parsed.displayHeight
+          : undefined,
+      displayWidth:
+        typeof parsed.displayWidth === 'number' && Number.isFinite(parsed.displayWidth)
+          ? parsed.displayWidth
+          : undefined,
+      mimeType: typeof parsed.mimeType === 'string' && parsed.mimeType ? parsed.mimeType : 'application/octet-stream',
+      name: parsed.name,
+      size: typeof parsed.size === 'number' && Number.isFinite(parsed.size) ? parsed.size : 0,
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const serializeChannelCanvasMediaPayload = (payload: ChannelCanvasMediaPayload) => JSON.stringify(payload);
+
+const formatChannelCanvasFileSize = (size: number) => {
+  if (!Number.isFinite(size) || size <= 0) {
+    return '大小未知';
+  }
+
+  if (size < 1024) {
+    return `${size} B`;
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`;
+  }
+
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+};
+
+const defaultChannelCanvasImageDisplayWidth = 640;
+const defaultChannelCanvasImageDisplayHeight = 360;
+const minChannelCanvasImageDisplayWidth = 180;
+const minChannelCanvasImageDisplayHeight = 120;
+const maxChannelCanvasImageDisplayWidth = 2400;
+const maxChannelCanvasImageDisplayHeight = 900;
+
+const clampChannelCanvasImageDisplayWidth = (width: number) =>
+  Math.min(maxChannelCanvasImageDisplayWidth, Math.max(minChannelCanvasImageDisplayWidth, Math.round(width)));
+
+const clampChannelCanvasImageDisplayHeight = (height: number) =>
+  Math.min(maxChannelCanvasImageDisplayHeight, Math.max(minChannelCanvasImageDisplayHeight, Math.round(height)));
+
+const readChannelCanvasFileAsDataUrl = (file: File) =>
+  new Promise<string>((resolve) => {
+    if (typeof FileReader === 'undefined') {
+      resolve(channelCanvasMediaFallbackDataUrl(file));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      resolve(typeof reader.result === 'string' ? reader.result : channelCanvasMediaFallbackDataUrl(file));
+    });
+    reader.addEventListener('error', () => {
+      resolve(channelCanvasMediaFallbackDataUrl(file));
+    });
+    reader.readAsDataURL(file);
+  });
+
+const createChannelCanvasMediaPayloadFromFile = async (file: File): Promise<ChannelCanvasMediaPayload> => ({
+  dataUrl: await readChannelCanvasFileAsDataUrl(file),
+  mimeType: file.type || 'application/octet-stream',
+  name: file.name || '未命名文件',
+  size: file.size,
+});
+
+const getChannelCanvasPastedImageFiles = (clipboardData: DataTransfer | null | undefined) => {
+  if (!clipboardData) {
+    return [];
+  }
+
+  const filesFromItems = Array.from(clipboardData.items ?? [])
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
+
+  if (filesFromItems.length > 0) {
+    return filesFromItems;
+  }
+
+  return Array.from(clipboardData.files ?? []).filter((file) => file.type.startsWith('image/'));
+};
+
+const getChannelCanvasMediaExportText = (block: ChannelCanvasBlock) => {
+  const payload = parseChannelCanvasMediaPayload(block.body);
+  if (!payload) {
+    return block.kind === 'image' ? '图片未选择' : '附件未选择';
+  }
+
+  const kindLabel = block.kind === 'image' ? '图片' : '附件';
+  return `${kindLabel}：${payload.name} (${payload.mimeType}, ${formatChannelCanvasFileSize(payload.size)})`;
+};
 
 const sanitizeChannelCanvasRichTextHtml = (html: string) => {
   if (typeof document === 'undefined') {
@@ -746,7 +876,10 @@ const getChannelCanvasExportLines = (canvas: ChannelCanvas, blocks: ChannelCanva
     '',
     ...blocks.flatMap((block) => {
       const blockTitle = formatChannelDocumentTitle(block.title, '无标题块');
-      const bodyText = stripChannelCanvasHtmlToText(block.body);
+      const bodyText =
+        block.kind === 'image' || block.kind === 'attachment'
+          ? getChannelCanvasMediaExportText(block)
+          : stripChannelCanvasHtmlToText(block.body);
       return [blockTitle, bodyText, ''].filter((line) => line.length > 0);
     }),
   ];
@@ -795,7 +928,10 @@ const createChannelCanvasWordBlob = (canvas: ChannelCanvas, blocks: ChannelCanva
   const body = blocks
     .map((block) => {
       const blockTitle = formatChannelDocumentTitle(block.title, '无标题块');
-      const blockBody = sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(block.body));
+      const blockBody =
+        block.kind === 'image' || block.kind === 'attachment'
+          ? escapeChannelCanvasRichText(getChannelCanvasMediaExportText(block))
+          : sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(block.body));
       return `<section><h2>${escapeChannelCanvasRichText(blockTitle)}</h2><div>${blockBody}</div></section>`;
     })
     .join('');
@@ -867,6 +1003,8 @@ const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
     defaultBody: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
     defaultTitle: '表格',
   },
+  { iconLabel: '图', kind: 'image', label: '图片', hint: '上传或粘贴图片', defaultTitle: '图片' },
+  { iconLabel: '附', kind: 'attachment', label: '附件', hint: '上传文件附件', defaultTitle: '附件' },
   { kind: 'list_ref', label: 'List', hint: '插入频道 Lists 数据表', defaultTitle: 'List' },
   { iconLabel: 'AI', kind: 'note', label: '邀请 Agent', hint: '选择角色单独对话', opensAgentPicker: true },
 ];
@@ -884,8 +1022,12 @@ const getChannelCanvasListRefId = (body: string) => {
 
 const isChannelCanvasListBlock = (block: ChannelCanvasBlock) => block.kind === 'list_ref';
 
+const isChannelCanvasMediaBlock = (block: ChannelCanvasBlock) => block.kind === 'image' || block.kind === 'attachment';
+
 const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
-  !isChannelCanvasListBlock(block) && (block.kind !== 'note' || block.title.trim().length > 0);
+  !isChannelCanvasListBlock(block) &&
+  !isChannelCanvasMediaBlock(block) &&
+  (block.kind !== 'note' || block.title.trim().length > 0);
 
 const isPlainChannelCanvasTextBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && block.title.trim().length === 0;
@@ -1172,6 +1314,7 @@ function ChannelCanvasRichTextBlockEditor({
   blockTitle,
   isNativeSelectionMode = false,
   onAddComment,
+  onExitToInsertLine,
   onSelect,
   onUpdateBlock,
 }: {
@@ -1179,10 +1322,12 @@ function ChannelCanvasRichTextBlockEditor({
   blockTitle: string;
   isNativeSelectionMode?: boolean;
   onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onExitToInsertLine?: () => void;
   onSelect?: () => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const pendingExitEnterRef = useRef(false);
   const savedAnnotationRangeRef = useRef<Range | undefined>(undefined);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isFormatMenuOpen, setIsFormatMenuOpen] = useState(false);
@@ -1207,6 +1352,23 @@ function ChannelCanvasRichTextBlockEditor({
     }
 
     onUpdateBlock(block.id, { body: sanitizeChannelCanvasRichTextHtml(editor.innerHTML) });
+  };
+
+  const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey) {
+      pendingExitEnterRef.current = false;
+      return;
+    }
+
+    if (!pendingExitEnterRef.current) {
+      pendingExitEnterRef.current = true;
+      return;
+    }
+
+    event.preventDefault();
+    pendingExitEnterRef.current = false;
+    persistEditorBody();
+    onExitToInsertLine?.();
   };
 
   const getSelectionRangeInsideEditor = () => {
@@ -1372,6 +1534,7 @@ function ChannelCanvasRichTextBlockEditor({
         contentEditable={!isNativeSelectionMode}
         data-placeholder="输入内容"
         onInput={persistEditorBody}
+        onKeyDown={handleEditorKeyDown}
         ref={editorRef}
         role="textbox"
         suppressContentEditableWarning
@@ -1482,6 +1645,195 @@ function ChannelCanvasRichTextBlockEditor({
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ChannelCanvasMediaBlockEditor({
+  block,
+  blockTitle,
+  isEditing,
+  onSelect,
+  onUpdateBlock,
+}: {
+  block: ChannelCanvasBlock;
+  blockTitle: string;
+  isEditing: boolean;
+  onSelect?: () => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+}) {
+  const isImageBlock = block.kind === 'image';
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const payload = parseChannelCanvasMediaPayload(block.body);
+  const inputLabel = `选择${isImageBlock ? '图片' : '附件'}：${blockTitle}`;
+  const emptyTitle = isImageBlock ? '插入图片' : '插入附件';
+  const emptyHint = isImageBlock ? '选择图片文件，或直接把剪贴板图片粘贴到文档。' : '选择要附加到当前文档的文件。';
+  const imageDisplayWidth = clampChannelCanvasImageDisplayWidth(
+    payload?.displayWidth ?? defaultChannelCanvasImageDisplayWidth,
+  );
+  const imageDisplayHeight = clampChannelCanvasImageDisplayHeight(
+    payload?.displayHeight ?? defaultChannelCanvasImageDisplayHeight,
+  );
+
+  const handleFileChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) {
+      return;
+    }
+
+    const mediaPayload = await createChannelCanvasMediaPayloadFromFile(file);
+    onUpdateBlock(block.id, {
+      body: serializeChannelCanvasMediaPayload(mediaPayload),
+      title: file.name || block.title || (isImageBlock ? '图片' : '附件'),
+    });
+  };
+
+  const handleUploadButtonClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const fileInput = fileInputRef.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+    if (typeof fileInput?.showPicker === 'function') {
+      fileInput.showPicker();
+      return;
+    }
+
+    fileInput?.click();
+  };
+
+  const handleResizePointerDown =
+    (mode: 'corner' | 'height' | 'width') => (event: PointerEvent<HTMLButtonElement>) => {
+      if (!payload || !isImageBlock) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startWidth = imageDisplayWidth;
+      const startHeight = imageDisplayHeight;
+      const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+        const nextWidth =
+          mode === 'width' || mode === 'corner'
+            ? clampChannelCanvasImageDisplayWidth(startWidth + moveEvent.clientX - startX)
+            : startWidth;
+        const nextHeight =
+          mode === 'height' || mode === 'corner'
+            ? clampChannelCanvasImageDisplayHeight(startHeight + moveEvent.clientY - startY)
+            : startHeight;
+
+        onUpdateBlock(block.id, {
+          body: serializeChannelCanvasMediaPayload({
+            ...payload,
+            displayHeight: nextHeight,
+            displayWidth: nextWidth,
+          }),
+        });
+      };
+      const handlePointerUp = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerUp);
+      };
+
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp, { once: true });
+    };
+
+  return (
+    <div className={`slack-canvas-media-block ${isImageBlock ? 'image' : 'attachment'}`} onFocus={onSelect}>
+      <input
+        accept={isImageBlock ? 'image/*' : undefined}
+        aria-label={inputLabel}
+        className="slack-canvas-media-file-input"
+        onChange={(event) => void handleFileChange(event.target.files)}
+        ref={fileInputRef}
+        type="file"
+      />
+      {payload ? (
+        isImageBlock ? (
+          <figure
+            aria-label={`图片：${payload.name}`}
+            className="slack-canvas-image-figure"
+            style={
+              {
+                '--slack-canvas-image-height': `${imageDisplayHeight}px`,
+                '--slack-canvas-image-width': `${imageDisplayWidth}px`,
+              } as CSSProperties
+            }
+          >
+            <div className="slack-canvas-image-frame">
+              <img alt={payload.name} src={payload.dataUrl || channelCanvasMediaFallbackDataUrl(payload)} />
+              {isEditing ? (
+                <>
+                  <button
+                    aria-label="拖拽调整图片宽度"
+                    className="slack-canvas-image-resize-handle width"
+                    onPointerDown={handleResizePointerDown('width')}
+                    title="拖拽调整图片宽度"
+                    type="button"
+                  />
+                  <button
+                    aria-label="拖拽调整图片高度"
+                    className="slack-canvas-image-resize-handle height"
+                    onPointerDown={handleResizePointerDown('height')}
+                    title="拖拽调整图片高度"
+                    type="button"
+                  />
+                  <button
+                    aria-label="拖拽调整图片宽高"
+                    className="slack-canvas-image-resize-handle corner"
+                    onPointerDown={handleResizePointerDown('corner')}
+                    title="拖拽调整图片宽高"
+                    type="button"
+                  />
+                </>
+              ) : null}
+            </div>
+            <div className="slack-canvas-media-actions">
+              <button className="ghost-action compact-action" onClick={handleUploadButtonClick} type="button">
+                更换图片
+              </button>
+            </div>
+          </figure>
+        ) : (
+          <div className="slack-canvas-attachment-row">
+            <a
+              aria-label={`附件：${payload.name}`}
+              className="slack-canvas-attachment-card"
+              download={payload.name}
+              href={payload.dataUrl || channelCanvasMediaFallbackDataUrl(payload)}
+            >
+              <Paperclip size={18} aria-hidden="true" />
+              <span>
+                <strong>{payload.name}</strong>
+                <small>
+                  {payload.mimeType} · {formatChannelCanvasFileSize(payload.size)}
+                </small>
+              </span>
+            </a>
+            <button className="ghost-action compact-action" onClick={handleUploadButtonClick} type="button">
+              更换附件
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="slack-canvas-media-empty">
+          {isImageBlock ? <ImageIcon size={20} aria-hidden="true" /> : <Paperclip size={20} aria-hidden="true" />}
+          <span>
+            <strong>{emptyTitle}</strong>
+            <small>{emptyHint}</small>
+          </span>
+          <button
+            aria-label={`上传${isImageBlock ? '图片' : '附件'}：${blockTitle}`}
+            className="secondary-action compact-action"
+            onClick={handleUploadButtonClick}
+            type="button"
+          >
+            <Upload size={14} aria-hidden="true" />
+            上传{isImageBlock ? '图片' : '附件'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1611,6 +1963,7 @@ function ChannelCanvasTableBlockEditor({
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isTableMaximized, setIsTableMaximized] = useState(false);
   const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
+  const [tableSelectionMode, setTableSelectionMode] = useState<'cell' | 'column' | 'row' | 'table'>('cell');
   const [tableSelectionAnchor, setTableSelectionAnchor] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [pendingTableFocus, setPendingTableFocus] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [trendChartValues, setTrendChartValues] = useState<number[] | undefined>();
@@ -1688,6 +2041,7 @@ function ChannelCanvasTableBlockEditor({
 
       setActiveTableCell(undefined);
       setSelectedTableRange(undefined);
+      setTableSelectionMode('cell');
       setTableSelectionAnchor(undefined);
       tableSelectionAnchorRef.current = undefined;
       setIsColorPaletteOpen(false);
@@ -1723,11 +2077,60 @@ function ChannelCanvasTableBlockEditor({
 
     return { columnIndex, rowIndex };
   };
+  const getAdjacentTableCell = (
+    cell: ChannelCanvasTableCellPosition,
+    direction: 'down' | 'left' | 'right' | 'up',
+  ): ChannelCanvasTableCellPosition => {
+    const nextCell = {
+      columnIndex:
+        direction === 'left' ? cell.columnIndex - 1 : direction === 'right' ? cell.columnIndex + 1 : cell.columnIndex,
+      rowIndex: direction === 'up' ? cell.rowIndex - 1 : direction === 'down' ? cell.rowIndex + 1 : cell.rowIndex,
+    };
+
+    return clampTableCell(tableRows, nextCell);
+  };
+  const getTabTargetTableCell = (
+    cell: ChannelCanvasTableCellPosition,
+    reverse = false,
+  ): ChannelCanvasTableCellPosition => {
+    if (reverse) {
+      if (cell.columnIndex > 0) {
+        return { columnIndex: cell.columnIndex - 1, rowIndex: cell.rowIndex };
+      }
+
+      if (cell.rowIndex > 0) {
+        return { columnIndex: tableColumnCount - 1, rowIndex: cell.rowIndex - 1 };
+      }
+
+      return cell;
+    }
+
+    if (cell.columnIndex < tableColumnCount - 1) {
+      return { columnIndex: cell.columnIndex + 1, rowIndex: cell.rowIndex };
+    }
+
+    if (cell.rowIndex < tableRows.length - 1) {
+      return { columnIndex: 0, rowIndex: cell.rowIndex + 1 };
+    }
+
+    return { columnIndex: 0, rowIndex: tableRows.length };
+  };
+  const focusTableCellInput = (cell: ChannelCanvasTableCellPosition) => {
+    const targetInput = tableInputRefs.current[cell.rowIndex]?.[cell.columnIndex];
+    if (targetInput) {
+      targetInput.focus();
+      return;
+    }
+
+    setPendingTableFocus(cell);
+  };
   const selectTableRange = (
     start: ChannelCanvasTableCellPosition,
     end: ChannelCanvasTableCellPosition,
     activeCell = end,
+    mode: 'cell' | 'column' | 'row' | 'table' = 'cell',
   ) => {
+    setTableSelectionMode(mode);
     setTableSelectionAnchor(start);
     setActiveTableCell(activeCell);
     setSelectedTableRange({ end, start });
@@ -1741,6 +2144,7 @@ function ChannelCanvasTableBlockEditor({
     if (!extendSelection) {
       setTableSelectionAnchor(cell);
     }
+    setTableSelectionMode('cell');
     setActiveTableCell(cell);
     setSelectedTableRange({
       end: cell,
@@ -1831,6 +2235,57 @@ function ChannelCanvasTableBlockEditor({
       ownerDocument.removeEventListener('mouseup', handlePointerUp);
     };
   };
+  const handleTableCellKeyDown = (
+    event: KeyboardEvent<HTMLTextAreaElement>,
+    cellPosition: ChannelCanvasTableCellPosition,
+  ) => {
+    if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      const targetCell = getTabTargetTableCell(cellPosition, event.shiftKey);
+      if (targetCell.rowIndex >= tableRows.length) {
+        const nextRows = tableRows.map((row) => [...row]);
+        nextRows.push(Array.from({ length: tableColumnCount }, () => ''));
+        commitTableRows(nextRows, targetCell);
+        return;
+      }
+
+      tableSelectionAnchorRef.current = targetCell;
+      selectTableCell(targetCell);
+      skipNextFocusSelectionRef.current = true;
+      focusTableCellInput(targetCell);
+      return;
+    }
+
+    const directionByKey: Record<string, 'down' | 'left' | 'right' | 'up' | undefined> = {
+      ArrowDown: 'down',
+      ArrowLeft: 'left',
+      ArrowRight: 'right',
+      ArrowUp: 'up',
+    };
+    const direction = directionByKey[event.key];
+    if (!direction || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    const targetCell = getAdjacentTableCell(cellPosition, direction);
+    if (targetCell.rowIndex === cellPosition.rowIndex && targetCell.columnIndex === cellPosition.columnIndex) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    skipNextFocusSelectionRef.current = true;
+    if (event.shiftKey) {
+      const selectionAnchor = tableSelectionAnchor ?? activeTableCell ?? cellPosition;
+      tableSelectionAnchorRef.current = selectionAnchor;
+      selectTableCell(targetCell, true, selectionAnchor);
+    } else {
+      tableSelectionAnchorRef.current = targetCell;
+      selectTableCell(targetCell);
+    }
+    focusTableCellInput(targetCell);
+  };
   useEffect(
     () => () => {
       clearTableRangeSelectionListeners();
@@ -1842,6 +2297,7 @@ function ChannelCanvasTableBlockEditor({
       { columnIndex: 0, rowIndex },
       { columnIndex: tableColumnCount - 1, rowIndex },
       { columnIndex: 0, rowIndex },
+      'row',
     );
   };
   const selectTableColumn = (columnIndex: number) => {
@@ -1849,6 +2305,7 @@ function ChannelCanvasTableBlockEditor({
       { columnIndex, rowIndex: 0 },
       { columnIndex, rowIndex: tableRows.length - 1 },
       { columnIndex, rowIndex: 0 },
+      'column',
     );
   };
   const selectEntireTable = () => {
@@ -1856,6 +2313,7 @@ function ChannelCanvasTableBlockEditor({
       { columnIndex: 0, rowIndex: 0 },
       { columnIndex: tableColumnCount - 1, rowIndex: tableRows.length - 1 },
       { columnIndex: 0, rowIndex: 0 },
+      'table',
     );
   };
   const commitTableRows = (
@@ -2319,10 +2777,10 @@ function ChannelCanvasTableBlockEditor({
     const selectedRowCount = selectedRangeForRender.endRowIndex - selectedRangeForRender.startRowIndex + 1;
     const selectedColumnCount = selectedRangeForRender.endColumnIndex - selectedRangeForRender.startColumnIndex + 1;
 
-    const isExplicitRowSelection = selectedColumnCount === tableColumnCount && activeTableCell?.columnIndex === 0;
-    const isExplicitColumnSelection = selectedRowCount === tableRows.length && activeTableCell?.rowIndex === 0;
+    const isExplicitRowSelection = tableSelectionMode === 'row';
+    const isExplicitColumnSelection = tableSelectionMode === 'column';
 
-    if (isExplicitRowSelection && isExplicitColumnSelection) {
+    if (tableSelectionMode === 'table') {
       return '已选整张表格';
     }
 
@@ -2763,6 +3221,7 @@ function ChannelCanvasTableBlockEditor({
                       aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
                       onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value, event.currentTarget)}
                       onInput={(event) => resizeTableTextarea(event.currentTarget)}
+                      onKeyDown={(event) => handleTableCellKeyDown(event, cellPosition)}
                       onFocus={() => {
                         if (skipNextFocusSelectionRef.current) {
                           skipNextFocusSelectionRef.current = false;
@@ -3629,6 +4088,10 @@ export function ChannelCanvasSurface({
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
   const [isSlashAgentRoleMenuOpen, setIsSlashAgentRoleMenuOpen] = useState(false);
+  const [inlineSlashAnchorBlockId, setInlineSlashAnchorBlockId] = useState<string | undefined>();
+  const [inlineSlashCommandValue, setInlineSlashCommandValue] = useState('');
+  const [isInlineSlashCommandMenuOpen, setIsInlineSlashCommandMenuOpen] = useState(false);
+  const [isInlineSlashAgentRoleMenuOpen, setIsInlineSlashAgentRoleMenuOpen] = useState(false);
   const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
   const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
@@ -3640,6 +4103,15 @@ export function ChannelCanvasSurface({
   const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
   const [isDocumentDiscussionAgentPickerOpen, setIsDocumentDiscussionAgentPickerOpen] = useState(false);
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
+  const [pendingDirectMediaInsertion, setPendingDirectMediaInsertion] = useState<
+    | {
+        anchorBlockId?: string;
+        kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>;
+      }
+    | undefined
+  >(undefined);
+  const slashCommandInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineSlashCommandInputRef = useRef<HTMLInputElement | null>(null);
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -3694,20 +4166,25 @@ export function ChannelCanvasSurface({
       }
     : undefined;
   const selectedBlockId = selectedBlockIds.at(-1);
-  const slashCommandQuery = slashCommandValue.trimStart().replace(/^\//, '').trim().toLowerCase();
-  const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
-    if (!slashCommandQuery) {
-      return true;
-    }
+  const getVisibleSlashCommandOptions = (value: string) => {
+    const slashCommandQuery = value.trimStart().replace(/^\//, '').trim().toLowerCase();
+    const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
+      if (!slashCommandQuery) {
+        return true;
+      }
 
-    return (
-      option.kind.includes(slashCommandQuery) ||
-      option.label.toLowerCase().includes(slashCommandQuery) ||
-      option.hint.toLowerCase().includes(slashCommandQuery)
-    );
-  });
-  const visibleSlashCommandOptions =
-    filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+      return (
+        option.kind.includes(slashCommandQuery) ||
+        option.label.toLowerCase().includes(slashCommandQuery) ||
+        option.hint.toLowerCase().includes(slashCommandQuery)
+      );
+    });
+
+    return filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+  };
+  const visibleSlashCommandOptions = getVisibleSlashCommandOptions(slashCommandValue);
+  const visibleInlineSlashCommandOptions = getVisibleSlashCommandOptions(inlineSlashCommandValue);
+  const inlineSlashAnchorBlock = activeCanvasBlocks.find((block) => block.id === inlineSlashAnchorBlockId);
   const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
   const documentDiscussionHumanCandidates = workspace.participants.filter((member) => member.kind === 'human');
   const documentDiscussionMembers = documentDiscussionMemberIds
@@ -3728,6 +4205,36 @@ export function ChannelCanvasSurface({
   );
   const hasAvailableDocumentDiscussionAgents =
     documentDiscussionAvailableAgentKeys.length > 0 || documentDiscussionAvailableManagedAgents.length > 0;
+
+  useEffect(() => {
+    if (!inlineSlashAnchorBlockId) {
+      return;
+    }
+
+    inlineSlashCommandInputRef.current?.focus();
+  }, [inlineSlashAnchorBlockId]);
+
+  const clearBottomSlashCommand = () => {
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+  };
+
+  const closeInlineSlashCommand = () => {
+    setInlineSlashAnchorBlockId(undefined);
+    setInlineSlashCommandValue('');
+    setIsInlineSlashCommandMenuOpen(false);
+    setIsInlineSlashAgentRoleMenuOpen(false);
+  };
+
+  const openInlineSlashCommandAfterBlock = (block: ChannelCanvasBlock) => {
+    setInlineSlashAnchorBlockId(block.id);
+    setInlineSlashCommandValue('');
+    setIsInlineSlashCommandMenuOpen(false);
+    setIsInlineSlashAgentRoleMenuOpen(false);
+    clearBottomSlashCommand();
+  };
+
   const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
     { label: '你', type: 'user' },
     ...(activeAgentProfile
@@ -4527,24 +5034,123 @@ export function ChannelCanvasSurface({
     );
   };
 
-  const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption) => {
+  const handleCreateMediaBlockFromFile = async (
+    file: File,
+    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
+    anchorBlock?: ChannelCanvasBlock,
+  ) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, kind);
+    if (!createdBlockId) {
+      return;
+    }
+
+    const mediaPayload = await createChannelCanvasMediaPayloadFromFile(file);
+    const patch: ChannelCanvasBlockPatch = {
+      body: serializeChannelCanvasMediaPayload(mediaPayload),
+      title: file.name || (kind === 'image' ? '图片' : '附件'),
+    };
+    if (anchorBlock) {
+      patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+    }
+    onUpdateBlock(createdBlockId, patch);
+    selectSingleBlock(createdBlockId);
+  };
+
+  const handleDocumentPaste = (event: ReactClipboardEvent<HTMLElement>) => {
+    const imageFiles = getChannelCanvasPastedImageFiles(event.clipboardData);
+    if (imageFiles.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+    void Promise.all(imageFiles.map((file) => handleCreateMediaBlockFromFile(file, 'image')));
+  };
+
+  const openDirectMediaFilePicker = (
+    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
+    anchorBlock?: ChannelCanvasBlock,
+  ) => {
+    const inputId = kind === 'image' ? directChannelCanvasImageInputId : directChannelCanvasAttachmentInputId;
+    const input =
+      typeof document === 'undefined' ? null : (document.getElementById(inputId) as HTMLInputElement | null);
+    if (!input) {
+      return;
+    }
+
+    setPendingDirectMediaInsertion({
+      anchorBlockId: anchorBlock?.id,
+      kind,
+    });
+    input.value = '';
+    const fileInput = input as HTMLInputElement & { showPicker?: () => void };
+    if (typeof fileInput.showPicker === 'function') {
+      fileInput.showPicker();
+    } else {
+      fileInput.click();
+    }
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
+  };
+
+  const handleDirectMediaFileChange =
+    (kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>) =>
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0];
+      const pendingInsertion = pendingDirectMediaInsertion;
+      setPendingDirectMediaInsertion(undefined);
+      const anchorBlock = pendingInsertion?.anchorBlockId
+        ? activeCanvasBlocks.find((block) => block.id === pendingInsertion.anchorBlockId)
+        : undefined;
+      if (!file) {
+        return;
+      }
+
+      void handleCreateMediaBlockFromFile(file, pendingInsertion?.kind ?? kind, anchorBlock);
+    };
+
+  const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption, anchorBlock?: ChannelCanvasBlock) => {
     if (!activeCanvas) {
       return;
     }
 
     if (option.opensAgentPicker) {
-      setIsSlashAgentRoleMenuOpen(true);
+      if (anchorBlock) {
+        setIsInlineSlashAgentRoleMenuOpen(true);
+      } else {
+        setIsSlashAgentRoleMenuOpen(true);
+      }
       return;
     }
 
     if (option.roleAgentKey) {
       handleInviteAgentToDocumentDiscussion(option.roleAgentKey);
+      if (anchorBlock) {
+        closeInlineSlashCommand();
+      }
+      return;
+    }
+
+    if (option.kind === 'image' || option.kind === 'attachment') {
+      openDirectMediaFilePicker(option.kind, anchorBlock);
       return;
     }
 
     const createdBlockId = onCreateBlock(activeCanvas.id, option.kind);
     if (createdBlockId) {
       const patch: ChannelCanvasBlockPatch = {};
+      if (anchorBlock) {
+        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+      }
       if (option.defaultTitle) {
         patch.title = option.defaultTitle;
       }
@@ -4560,31 +5166,38 @@ export function ChannelCanvasSurface({
       }
       selectSingleBlock(createdBlockId);
     }
-    setSlashCommandValue('');
-    setIsSlashCommandMenuOpen(false);
-    setIsSlashAgentRoleMenuOpen(false);
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
   };
 
-  const handleCreateBlockFromInlineText = () => {
+  const handleCreateBlockFromInlineText = (value = slashCommandValue, anchorBlock?: ChannelCanvasBlock) => {
     if (!activeCanvas) {
       return;
     }
 
-    const directText = slashCommandValue.trim();
+    const directText = value.trim();
     if (!directText) {
       return;
     }
 
     const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
     if (createdBlockId) {
-      onUpdateBlock(createdBlockId, {
+      const patch: ChannelCanvasBlockPatch = {
         body: directText,
         title: '',
-      });
+      };
+      if (anchorBlock) {
+        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+      }
+      onUpdateBlock(createdBlockId, patch);
       selectSingleBlock(createdBlockId);
     }
-    setSlashCommandValue('');
-    setIsSlashCommandMenuOpen(false);
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
   };
 
   const handleSlashCommandChange = (value: string) => {
@@ -4616,6 +5229,41 @@ export function ChannelCanvasSurface({
     if (event.key === 'Enter') {
       event.preventDefault();
       handleCreateBlockFromInlineText();
+    }
+  };
+
+  const handleInlineSlashCommandChange = (value: string) => {
+    setInlineSlashCommandValue(value);
+    setIsInlineSlashCommandMenuOpen(value.trimStart().startsWith('/'));
+    setIsInlineSlashAgentRoleMenuOpen(false);
+  };
+
+  const handleInlineSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      closeInlineSlashCommand();
+      return;
+    }
+
+    if (!inlineSlashAnchorBlock) {
+      return;
+    }
+
+    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen && isInlineSlashAgentRoleMenuOpen) {
+      event.preventDefault();
+      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
+      closeInlineSlashCommand();
+      return;
+    }
+
+    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen) {
+      event.preventDefault();
+      handleCreateBlockByOption(visibleInlineSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0], inlineSlashAnchorBlock);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleCreateBlockFromInlineText(inlineSlashCommandValue, inlineSlashAnchorBlock);
     }
   };
 
@@ -4715,6 +5363,84 @@ export function ChannelCanvasSurface({
       setDeleteBlockCandidate(getSelectedOperationBlocks(block));
     }
   };
+
+  const getSlashCommandOptionIconLabel = (option: ChannelCanvasSlashCommandOption) =>
+    option.iconLabel ??
+    (option.label === '文本'
+      ? 'T'
+      : option.label === '标题 1'
+        ? 'H1'
+        : option.label === '待办事项'
+          ? '☐'
+          : option.label === '图片'
+            ? '图'
+            : option.label === '附件'
+              ? '附'
+              : option.label === 'List'
+                ? 'L'
+                : '表');
+
+  const renderSlashCommandMenu = ({
+    isAgentRoleMenuOpen,
+    onBackToBlockTypes,
+    onInviteAgent,
+    onSelectOption,
+    options,
+  }: {
+    isAgentRoleMenuOpen: boolean;
+    onBackToBlockTypes: () => void;
+    onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+    onSelectOption: (option: ChannelCanvasSlashCommandOption) => void;
+    options: ChannelCanvasSlashCommandOption[];
+  }) => (
+    <div
+      className="slack-canvas-slash-menu"
+      role="menu"
+      aria-label={isAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单'}
+    >
+      {isAgentRoleMenuOpen ? (
+        <>
+          <button aria-label="返回块类型" onClick={onBackToBlockTypes} role="menuitem" type="button">
+            <span className="slack-canvas-slash-menu-icon" aria-hidden="true">←</span>
+            <span>返回块类型</span>
+            <small aria-hidden="true">回到插入菜单</small>
+          </button>
+          {channelCanvasRoleAgentKeys.map((roleKey) => {
+            const profile = channelCanvasRoleAgentProfiles[roleKey];
+            return (
+              <button
+                aria-label={profile.label}
+                key={roleKey}
+                onClick={() => onInviteAgent(roleKey)}
+                role="menuitem"
+                type="button"
+              >
+                <span className="slack-canvas-slash-menu-icon" aria-hidden="true">AI</span>
+                <span>{profile.label}</span>
+                <small aria-hidden="true">{profile.focus}</small>
+              </button>
+            );
+          })}
+        </>
+      ) : (
+        options.map((option) => (
+          <button
+            aria-label={option.label}
+            key={option.label}
+            onClick={() => onSelectOption(option)}
+            role="menuitem"
+            type="button"
+          >
+            <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
+              {getSlashCommandOptionIconLabel(option)}
+            </span>
+            <span>{option.label}</span>
+            <small aria-hidden="true">{option.hint}</small>
+          </button>
+        ))
+      )}
+    </div>
+  );
 
   const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
     if (block.id !== selectedBlockId) {
@@ -4838,6 +5564,21 @@ export function ChannelCanvasSurface({
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
+      <input
+        accept="image/*"
+        aria-label="选择要插入的图片"
+        className="slack-canvas-media-file-input"
+        id={directChannelCanvasImageInputId}
+        onChange={handleDirectMediaFileChange('image')}
+        type="file"
+      />
+      <input
+        aria-label="选择要插入的附件"
+        className="slack-canvas-media-file-input"
+        id={directChannelCanvasAttachmentInputId}
+        onChange={handleDirectMediaFileChange('attachment')}
+        type="file"
+      />
       {workspace.canvases.length === 0 ? (
         <div className="slack-canvas-empty">
           <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
@@ -4984,7 +5725,7 @@ export function ChannelCanvasSurface({
               </div>
 
               {activeCanvas && (
-                <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`}>
+                <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`} onPaste={handleDocumentPaste}>
               <header className="slack-canvas-document-header">
                 <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
                 <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
@@ -5019,13 +5760,13 @@ export function ChannelCanvasSurface({
                   const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                   return (
+                    <Fragment key={block.id}>
                     <section
                       aria-label={`文档块：${blockTitle}`}
                       className={`slack-canvas-block-shell${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
                         hasLineSelection ? ' line-selected' : ''
                       }${hasTableLineSelection ? ' table-line-selected' : ''}`}
                       data-canvas-block-id={block.id}
-                      key={block.id}
                       onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
                       onPointerDown={(event) => handleSelectBlock(event, block)}
                       role="group"
@@ -5062,7 +5803,15 @@ export function ChannelCanvasSurface({
                             />
                           </label>
                         ) : null}
-                        {isChannelCanvasTodoBlock(block) ? (
+                        {isChannelCanvasMediaBlock(block) ? (
+                          <ChannelCanvasMediaBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            isEditing={block.id === selectedBlockId}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasTodoBlock(block) ? (
                           <ChannelCanvasTodoBlockEditor
                             autoFocusFirstItem={block.id === selectedBlockId}
                             block={block}
@@ -5095,6 +5844,7 @@ export function ChannelCanvasSurface({
                             blockTitle={blockTitle}
                             isNativeSelectionMode={isBlockNativeSelectionMode}
                             onAddComment={handleAddCanvasComment}
+                            onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
                             onSelect={() => selectBlockFromEditorFocus(block.id)}
                             onUpdateBlock={onUpdateBlock}
                           />
@@ -5108,6 +5858,44 @@ export function ChannelCanvasSurface({
                         )}
                       </div>
                     </section>
+                    {inlineSlashAnchorBlockId === block.id ? (
+                      <div className="slack-canvas-slash-command slack-canvas-inline-slash-command">
+                        <div
+                          className={
+                            inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                          }
+                        >
+                          <GripVertical size={15} aria-hidden="true" />
+                          <input
+                            aria-label={`当前行输入 / 添加块：${blockTitle}`}
+                            onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
+                            onFocus={() => {
+                              if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                                setIsInlineSlashCommandMenuOpen(true);
+                              }
+                            }}
+                            onKeyDown={handleInlineSlashCommandKeyDown}
+                            onPaste={handleDocumentPaste}
+                            placeholder="键入 / 以插入..."
+                            ref={inlineSlashCommandInputRef}
+                            value={inlineSlashCommandValue}
+                          />
+                        </div>
+                        {isInlineSlashCommandMenuOpen
+                          ? renderSlashCommandMenu({
+                              isAgentRoleMenuOpen: isInlineSlashAgentRoleMenuOpen,
+                              onBackToBlockTypes: () => setIsInlineSlashAgentRoleMenuOpen(false),
+                              onInviteAgent: (roleKey) => {
+                                handleInviteAgentToDocumentDiscussion(roleKey);
+                                closeInlineSlashCommand();
+                              },
+                              onSelectOption: (option) => handleCreateBlockByOption(option, block),
+                              options: visibleInlineSlashCommandOptions,
+                            })
+                          : null}
+                      </div>
+                    ) : null}
+                    </Fragment>
                   );
                 })}
               </div>
@@ -5124,73 +5912,21 @@ export function ChannelCanvasSurface({
                       }
                     }}
                     onKeyDown={handleSlashCommandKeyDown}
+                    onPaste={handleDocumentPaste}
                     placeholder="键入 / 以插入..."
+                    ref={slashCommandInputRef}
                     value={slashCommandValue}
                   />
                 </div>
-                {isSlashCommandMenuOpen && (
-                  <div
-                    className="slack-canvas-slash-menu"
-                    role="menu"
-                    aria-label={isSlashAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单'}
-                  >
-                    {isSlashAgentRoleMenuOpen ? (
-                      <>
-                        <button
-                          aria-label="返回块类型"
-                          onClick={() => setIsSlashAgentRoleMenuOpen(false)}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <span className="slack-canvas-slash-menu-icon" aria-hidden="true">←</span>
-                          <span>返回块类型</span>
-                          <small aria-hidden="true">回到插入菜单</small>
-                        </button>
-                        {channelCanvasRoleAgentKeys.map((roleKey) => {
-                          const profile = channelCanvasRoleAgentProfiles[roleKey];
-                          return (
-                            <button
-                              aria-label={profile.label}
-                              key={roleKey}
-                              onClick={() => handleInviteAgentToDocumentDiscussion(roleKey)}
-                              role="menuitem"
-                              type="button"
-                            >
-                              <span className="slack-canvas-slash-menu-icon" aria-hidden="true">AI</span>
-                              <span>{profile.label}</span>
-                              <small aria-hidden="true">{profile.focus}</small>
-                            </button>
-                          );
-                        })}
-                      </>
-                    ) : (
-                      visibleSlashCommandOptions.map((option) => (
-                        <button
-                          aria-label={option.label}
-                          key={option.label}
-                          onClick={() => handleCreateBlockByOption(option)}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
-                            {option.iconLabel ??
-                            (option.label === '文本'
-                              ? 'T'
-                              : option.label === '标题 1'
-                                ? 'H1'
-                                : option.label === '待办事项'
-                                  ? '☐'
-                                  : option.label === 'List'
-                                    ? 'L'
-                                    : '表')}
-                          </span>
-                          <span>{option.label}</span>
-                          <small aria-hidden="true">{option.hint}</small>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
+                {isSlashCommandMenuOpen
+                  ? renderSlashCommandMenu({
+                      isAgentRoleMenuOpen: isSlashAgentRoleMenuOpen,
+                      onBackToBlockTypes: () => setIsSlashAgentRoleMenuOpen(false),
+                      onInviteAgent: handleInviteAgentToDocumentDiscussion,
+                      onSelectOption: handleCreateBlockByOption,
+                      options: visibleSlashCommandOptions,
+                    })
+                  : null}
               </div>
 
               {agentChat && activeAgentProfile ? (
@@ -5518,7 +6254,7 @@ export function ChannelCanvasSurface({
               <span>频道文档 · 自动保存</span>
             </div>
           </div>
-          <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`}>
+          <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`} onPaste={handleDocumentPaste}>
             <header className="slack-canvas-document-header">
               <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
               <h3 aria-label={activeCanvasTitle}>
@@ -5544,13 +6280,13 @@ export function ChannelCanvasSurface({
                 const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                 return (
+                  <Fragment key={block.id}>
                   <section
                     aria-label={`文档块：${blockTitle}`}
                     className={`slack-canvas-maximized-block${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
                       hasLineSelection ? ' line-selected' : ''
                     }${hasTableLineSelection ? ' table-line-selected' : ''}`}
                     data-canvas-block-id={block.id}
-                    key={block.id}
                     onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
                     onPointerDown={(event) => handleSelectBlock(event, block)}
                     role="group"
@@ -5569,7 +6305,15 @@ export function ChannelCanvasSurface({
                           />
                         </label>
                       ) : null}
-                      {isChannelCanvasTodoBlock(block) ? (
+                      {isChannelCanvasMediaBlock(block) ? (
+                        <ChannelCanvasMediaBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          isEditing={block.id === selectedBlockId}
+                          onSelect={() => selectBlockFromEditorFocus(block.id)}
+                          onUpdateBlock={onUpdateBlock}
+                        />
+                      ) : isChannelCanvasTodoBlock(block) ? (
                         <ChannelCanvasTodoBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
                       ) : isChannelCanvasTableBlock(block) ? (
                         <ChannelCanvasTableBlockEditor
@@ -5595,12 +6339,51 @@ export function ChannelCanvasSurface({
                           blockTitle={blockTitle}
                           isNativeSelectionMode={isBlockNativeSelectionMode}
                           onAddComment={handleAddCanvasComment}
+                          onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
                           onSelect={() => selectBlockFromEditorFocus(block.id)}
                           onUpdateBlock={onUpdateBlock}
                         />
                       )}
                     </div>
                   </section>
+                  {inlineSlashAnchorBlockId === block.id ? (
+                    <div className="slack-canvas-slash-command slack-canvas-inline-slash-command maximized">
+                      <div
+                        className={
+                          inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                        }
+                      >
+                        <GripVertical size={15} aria-hidden="true" />
+                        <input
+                          aria-label={`当前行输入 / 添加块：${blockTitle}`}
+                          onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
+                          onFocus={() => {
+                            if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                              setIsInlineSlashCommandMenuOpen(true);
+                            }
+                          }}
+                          onKeyDown={handleInlineSlashCommandKeyDown}
+                          onPaste={handleDocumentPaste}
+                          placeholder="键入 / 以插入..."
+                          ref={inlineSlashCommandInputRef}
+                          value={inlineSlashCommandValue}
+                        />
+                      </div>
+                      {isInlineSlashCommandMenuOpen
+                        ? renderSlashCommandMenu({
+                            isAgentRoleMenuOpen: isInlineSlashAgentRoleMenuOpen,
+                            onBackToBlockTypes: () => setIsInlineSlashAgentRoleMenuOpen(false),
+                            onInviteAgent: (roleKey) => {
+                              handleInviteAgentToDocumentDiscussion(roleKey);
+                              closeInlineSlashCommand();
+                            },
+                            onSelectOption: (option) => handleCreateBlockByOption(option, block),
+                            options: visibleInlineSlashCommandOptions,
+                          })
+                        : null}
+                    </div>
+                  ) : null}
+                  </Fragment>
                 );
               })}
             </div>

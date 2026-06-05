@@ -26,6 +26,7 @@ It supersedes the older `docs/product-modules/*` docs for new planning. Older do
 | Governance, admin, observability | [10 Governance Admin Observability](./10-governance-admin-observability.md) | High: Slack channel management, tab permissions, retention, AI permissions |
 | Integrations: scanner, OntoCore, DeliveryHub | [11 Integrations Scanner OntoCore DeliveryHub](./11-integrations-scanner-ontocore-deliveryhub.md) | Medium: Slack apps, Workflow Builder connector steps, Enterprise Search |
 | Document product gaps and role agents | [12 Document Product Gap And Role Agents](./12-document-product-gap-and-role-agents.md) | High: Slack Canvas, Slack Lists, Notion docs, Lark Docs |
+| Slack gap product plan and roadmap | [13 Slack Gap Product Plan](./13-slack-gap-product-plan.md) | High: Activity, search, threads, Lists, Canvas, Workflow Builder, Connect, governance |
 
 ## 3. Slack Reference Baseline
 

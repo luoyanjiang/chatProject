@@ -21,10 +21,17 @@ import {
 } from './workspaceNavigation';
 
 describe('workspace navigation model', () => {
-  it('keeps primary navigation focused on channels, opportunities, agents, and bottom settings', () => {
-    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '机会雷达', 'Agent', '设置']);
-    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual(['channels', 'opportunities', 'agents', 'settings']);
+  it('keeps primary navigation focused on channels, inbox, opportunities, agents, and bottom settings', () => {
+    expect(primaryWorkspaceItems.map((item) => item.label)).toEqual(['频道', '收件箱', '机会雷达', 'Agent', '设置']);
+    expect(primaryWorkspaceItems.map((item) => item.key)).toEqual([
+      'channels',
+      'inbox',
+      'opportunities',
+      'agents',
+      'settings',
+    ]);
     expect(resolvePrimaryWorkspaceFromView('channels')).toBe('channels');
+    expect(resolvePrimaryWorkspaceFromView('inbox')).toBe('inbox');
     expect(resolvePrimaryWorkspaceFromView('radar')).toBe('opportunities');
     expect(resolvePrimaryWorkspaceFromView('agents')).toBe('agents');
     expect(resolvePrimaryWorkspaceFromView('package')).toBe('channels');

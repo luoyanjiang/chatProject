@@ -172,6 +172,8 @@ export interface ChannelCanvas {
 
 export type ChannelCanvasBlockKind =
   | 'note'
+  | 'image'
+  | 'attachment'
   | 'evidence'
   | 'assumption'
   | 'decision'

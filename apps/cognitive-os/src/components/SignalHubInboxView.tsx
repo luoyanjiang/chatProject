@@ -1,0 +1,264 @@
+import {
+  Bot,
+  CheckCircle2,
+  FileText,
+  Inbox,
+  ListChecks,
+  MessageCircle,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+
+export type SignalHubInboxItemKind =
+  | 'mention'
+  | 'document_comment'
+  | 'list_assignment'
+  | 'agent_request'
+  | 'opportunity'
+  | 'system';
+
+export type SignalHubInboxFilterKey =
+  | 'all'
+  | 'mentions'
+  | 'pending'
+  | 'comments'
+  | 'agent'
+  | 'opportunities'
+  | 'system'
+  | 'cleared';
+
+export interface SignalHubInboxItem {
+  id: string;
+  kind: SignalHubInboxItemKind;
+  title: string;
+  summary: string;
+  sourceLabel: string;
+  channelLabel?: string;
+  createdAt: string;
+  priority: 'P0' | 'P1' | 'P2';
+  requiresAction: boolean;
+  actionLabel: string;
+}
+
+const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
+  agent_request: 'Agent 请求',
+  document_comment: '文档批注',
+  list_assignment: 'List 分配',
+  mention: '提及我',
+  opportunity: '机会待处理',
+  system: '系统审批',
+};
+
+const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> = {
+  agent_request: Bot,
+  document_comment: FileText,
+  list_assignment: ListChecks,
+  mention: MessageCircle,
+  opportunity: Sparkles,
+  system: ShieldCheck,
+};
+
+const filterOptions: Array<{ key: SignalHubInboxFilterKey; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'mentions', label: '提及我' },
+  { key: 'pending', label: '待处理' },
+  { key: 'comments', label: '评论' },
+  { key: 'agent', label: 'Agent' },
+  { key: 'opportunities', label: '机会' },
+  { key: 'system', label: '系统' },
+  { key: 'cleared', label: '已清理' },
+];
+
+function filterInboxItems(
+  items: SignalHubInboxItem[],
+  handledItemIds: Set<string>,
+  activeFilter: SignalHubInboxFilterKey,
+) {
+  return items.filter((item) => {
+    const isHandled = handledItemIds.has(item.id);
+
+    if (activeFilter === 'cleared') {
+      return isHandled;
+    }
+
+    if (isHandled) {
+      return false;
+    }
+
+    if (activeFilter === 'all') {
+      return true;
+    }
+
+    if (activeFilter === 'mentions') {
+      return item.kind === 'mention';
+    }
+
+    if (activeFilter === 'pending') {
+      return item.requiresAction;
+    }
+
+    if (activeFilter === 'comments') {
+      return item.kind === 'document_comment';
+    }
+
+    if (activeFilter === 'agent') {
+      return item.kind === 'agent_request';
+    }
+
+    if (activeFilter === 'opportunities') {
+      return item.kind === 'opportunity';
+    }
+
+    return item.kind === 'system';
+  });
+}
+
+function formatInboxTime(timestamp: string) {
+  const date = new Date(timestamp);
+
+  if (Number.isNaN(date.getTime())) {
+    return timestamp;
+  }
+
+  return new Intl.DateTimeFormat('zh-CN', {
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    month: '2-digit',
+  }).format(date);
+}
+
+export function SignalHubInboxView({
+  activeFilter,
+  handledItemIds,
+  items,
+  onFilterChange,
+  onMarkHandled,
+}: {
+  activeFilter: SignalHubInboxFilterKey;
+  handledItemIds: string[];
+  items: SignalHubInboxItem[];
+  onFilterChange: (filter: SignalHubInboxFilterKey) => void;
+  onMarkHandled: (itemId: string) => void;
+}) {
+  const handledIdSet = new Set(handledItemIds);
+  const visibleItems = filterInboxItems(items, handledIdSet, activeFilter);
+  const openItems = items.filter((item) => !handledIdSet.has(item.id));
+  const handledCount = handledItemIds.length;
+  const mentionCount = openItems.filter((item) => item.kind === 'mention').length;
+  const commentCount = openItems.filter((item) => item.kind === 'document_comment').length;
+  const listCount = openItems.filter((item) => item.kind === 'list_assignment').length;
+  const agentCount = openItems.filter((item) => item.kind === 'agent_request').length;
+  const opportunityCount = openItems.filter((item) => item.kind === 'opportunity').length;
+  const systemCount = openItems.filter((item) => item.kind === 'system').length;
+  const pendingCount = openItems.filter((item) => item.requiresAction).length;
+
+  return (
+    <section className="signalhub-inbox" aria-label="SignalHub 收件箱">
+      <div className="signalhub-inbox-header">
+        <div>
+          <span className="module-kicker">
+            <Inbox size={16} aria-hidden="true" />
+            Activity
+          </span>
+          <h2>收件箱</h2>
+          <p>聚合你在频道、文档、Lists、Agent、机会和系统审批里需要响应的事项。</p>
+        </div>
+        <div className="signalhub-inbox-total" aria-label="收件箱待处理总览">
+          <strong>{openItems.length}</strong>
+          <span>待处理</span>
+          <small>{`已清理 ${handledCount}`}</small>
+        </div>
+      </div>
+
+      <div className="signalhub-inbox-summary-grid" aria-label="收件箱分类统计">
+        <InboxSummaryCard label="提及我" value={mentionCount} />
+        <InboxSummaryCard label="文档批注" value={commentCount} />
+        <InboxSummaryCard label="List 分配" value={listCount} />
+        <InboxSummaryCard label="Agent 请求" value={agentCount} />
+        <InboxSummaryCard label="机会待处理" value={opportunityCount} />
+        <InboxSummaryCard label="系统审批" value={systemCount} />
+      </div>
+
+      <div className="signalhub-inbox-filterbar" role="toolbar" aria-label="收件箱筛选">
+        {filterOptions.map((filter) => (
+          <button
+            className={activeFilter === filter.key ? 'active' : undefined}
+            key={filter.key}
+            onClick={() => onFilterChange(filter.key)}
+            type="button"
+          >
+            {filter.label}
+          </button>
+        ))}
+        <span>{`待处理 ${pendingCount}`}</span>
+        <span>{`已清理 ${handledCount}`}</span>
+      </div>
+
+      <div className="signalhub-inbox-list" aria-label="收件箱事项列表">
+        {visibleItems.length > 0 ? (
+          visibleItems.map((item) => {
+            const Icon = inboxKindIconByKind[item.kind];
+            const isHandled = handledIdSet.has(item.id);
+
+            return (
+              <article className={isHandled ? 'signalhub-inbox-item handled' : 'signalhub-inbox-item'} key={item.id}>
+                <div className="signalhub-inbox-kind">
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{inboxKindLabelByKind[item.kind]}</span>
+                </div>
+                <div className="signalhub-inbox-item-main">
+                  <div className="signalhub-inbox-item-title">
+                    <strong>{item.title}</strong>
+                    <span>{item.priority}</span>
+                  </div>
+                  <p>{item.summary}</p>
+                  <div className="signalhub-inbox-meta">
+                    <span>{item.sourceLabel}</span>
+                    {item.channelLabel && <span>{item.channelLabel}</span>}
+                    <span>{formatInboxTime(item.createdAt)}</span>
+                  </div>
+                </div>
+                <div className="signalhub-inbox-actions">
+                  <button className="secondary-action compact-action" type="button">
+                    {item.actionLabel}
+                  </button>
+                  {!isHandled && (
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => onMarkHandled(item.id)}
+                      type="button"
+                    >
+                      {`标记已处理：${item.title}`}
+                    </button>
+                  )}
+                  {isHandled && (
+                    <span className="signalhub-inbox-handled">
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      已处理
+                    </span>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        ) : (
+          <div className="signalhub-inbox-empty">
+            <CheckCircle2 size={20} aria-hidden="true" />
+            <strong>当前筛选下没有待处理事项</strong>
+            <p>清理动作只影响收件箱状态，不删除原始消息、文档、List 或机会记录。</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function InboxSummaryCard({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="signalhub-inbox-summary-card">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
