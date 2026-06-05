@@ -706,6 +706,212 @@ describe('App channel collaboration suite', () => {
     expect(within(canvasRegion).getAllByRole('textbox', { name: '编辑块：实验闭环' })).toHaveLength(1);
   });
 
+  it('selects document blocks by dragging across the document block area', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const firstBlock = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
+    const secondBlock = within(canvasRegion).getByRole('group', { name: '文档块：实验闭环' });
+    const blockList = firstBlock.closest('.slack-canvas-block-list') as HTMLElement;
+    const createRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+      bottom: top + height,
+      height,
+      left,
+      right: left + width,
+      toJSON: () => ({}),
+      top,
+      width,
+      x: left,
+      y: top,
+    });
+
+    vi.spyOn(blockList, 'getBoundingClientRect').mockReturnValue(createRect(0, 0, 640, 240));
+    vi.spyOn(firstBlock, 'getBoundingClientRect').mockReturnValue(createRect(0, 12, 640, 56));
+    vi.spyOn(secondBlock, 'getBoundingClientRect').mockReturnValue(createRect(0, 78, 640, 62));
+
+    const firstBlockBody = within(firstBlock).getByRole('textbox', { name: '编辑块：验证假设' });
+
+    fireEvent.pointerDown(firstBlockBody, { button: 0, clientX: 48, clientY: 44, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 48, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 48, clientY: 100, pointerId: 1 });
+
+    expect(firstBlock.classList.contains('selected')).toBe(true);
+    expect(secondBlock.classList.contains('selected')).toBe(true);
+    expect(within(canvasRegion).getByRole('toolbar', { name: '2 个块操作' })).toBeTruthy();
+    const lineSelections = Array.from(canvasRegion.querySelectorAll<HTMLElement>('.slack-canvas-block-line-selection'));
+    expect(lineSelections).toHaveLength(2);
+    expect(lineSelections[0].style.top).toBe('32px');
+    expect(lineSelections[0].style.height).toBe('24px');
+    expect(lineSelections[1].style.top).toBe('0px');
+    expect(lineSelections[1].style.height).toBe('22px');
+    expect(canvasRegion.querySelector('.slack-canvas-block-drag-selection')).toBeNull();
+    const nativeSelectedText = window.getSelection()?.toString() ?? '';
+    expect(nativeSelectedText).toContain('明确待验证假设');
+    expect(nativeSelectedText).toContain('实验完成后将结论同步回 Idea 证据');
+    expect(nativeSelectedText).not.toContain('块标题');
+    expect(nativeSelectedText).not.toContain('⋮⋮');
+  });
+
+  it('keeps table cell drag selection from starting document block drag selection', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const tableShell = tableBlock.closest('[data-canvas-block-id]') as HTMLElement;
+    const blockList = tableShell.closest('.slack-canvas-block-list') as HTMLElement;
+    const createRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+      bottom: top + height,
+      height,
+      left,
+      right: left + width,
+      toJSON: () => ({}),
+      top,
+      width,
+      x: left,
+      y: top,
+    });
+
+    vi.spyOn(blockList, 'getBoundingClientRect').mockReturnValue(createRect(0, 0, 640, 240));
+    vi.spyOn(tableShell, 'getBoundingClientRect').mockReturnValue(createRect(0, 24, 640, 120));
+
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLTextAreaElement;
+    const originalElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: vi.fn((clientX: number) => (clientX > 160 ? secondBodyCell : firstBodyCell)),
+    });
+
+    fireEvent.pointerDown(firstBodyCell, { button: 0, clientX: 96, clientY: 96, pointerId: 1 });
+    fireEvent.pointerMove(document, { clientX: 220, clientY: 112, pointerId: 1 });
+    fireEvent.pointerUp(document, { clientX: 220, clientY: 112, pointerId: 1 });
+
+    expect(firstBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(canvasRegion).getByRole('status', { name: '表格选区' }).textContent).toBe('已选 1 行 x 2 列');
+    expect(canvasRegion.querySelector('.slack-canvas-block-line-selection')).toBeNull();
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: originalElementFromPoint,
+    });
+  });
+
+  it('selects multiple table cells through mouse drag events', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const firstBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 1 列',
+    }) as HTMLTextAreaElement;
+    const secondBodyCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 2 行第 2 列',
+    }) as HTMLTextAreaElement;
+    const originalElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: vi.fn((clientX: number) => (clientX > 160 ? secondBodyCell : firstBodyCell)),
+    });
+
+    fireEvent.mouseDown(firstBodyCell, { button: 0, clientX: 96, clientY: 96 });
+    fireEvent.mouseMove(document, { clientX: 220, clientY: 112 });
+    fireEvent.mouseUp(document, { clientX: 220, clientY: 112 });
+
+    expect(firstBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(secondBodyCell.closest('th,td')?.classList.contains('selected')).toBe(true);
+    expect(within(canvasRegion).getByRole('status', { name: '表格选区' }).textContent).toBe('已选 1 行 x 2 列');
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: originalElementFromPoint,
+    });
+  });
+
+  it('keeps table controls hidden outside edit mode and supports resizing the table width', async () => {
+    await renderChannelSuiteApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: /文档/ }));
+
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const slashCommandInput = within(canvasRegion).getByRole('textbox', { name: '输入 / 添加块' });
+    await userEvent.type(slashCommandInput, '/');
+    const blockMenu = within(canvasRegion).getByRole('menu', { name: '文档块类型菜单' });
+    await userEvent.click(within(blockMenu).getByRole('menuitem', { name: '表格' }));
+
+    const tableBlock = await within(canvasRegion).findByRole('table', { name: '表格：表格' });
+    const tableEditor = tableBlock.closest('.slack-canvas-table-editor') as HTMLElement;
+    const tableViewport = tableBlock.closest('.slack-canvas-table-viewport') as HTMLElement;
+    const firstCell = within(tableBlock).getByRole('textbox', {
+      name: '表格单元格：第 1 行第 1 列',
+    });
+
+    expect(tableViewport).toBeTruthy();
+    expect(within(canvasRegion).queryByRole('toolbar', { name: '表格工具：表格' })).toBeNull();
+    expect(within(tableBlock).queryByRole('button', { name: '选择第 1 行：表格' })).toBeNull();
+    expect(within(tableBlock).queryByRole('button', { name: '选择第 1 列：表格' })).toBeNull();
+    expect(within(tableEditor).getByRole('button', { name: '最大化表格：表格' })).toBeTruthy();
+    expect(tableEditor.classList.contains('editing')).toBe(false);
+
+    await userEvent.click(firstCell);
+    expect(within(canvasRegion).getByRole('toolbar', { name: '表格工具：表格' })).toBeTruthy();
+    expect(within(tableBlock).getByRole('button', { name: '选择第 1 行：表格' })).toBeTruthy();
+    expect(within(tableBlock).getByRole('button', { name: '选择第 1 列：表格' })).toBeTruthy();
+    expect(tableEditor.classList.contains('editing')).toBe(true);
+
+    const resizeHandle = within(tableEditor).getByRole('separator', { name: '调整表格宽度：表格' });
+    fireEvent.pointerDown(resizeHandle, { clientX: 700, pointerId: 1 });
+    fireEvent.pointerMove(document, { clientX: 820, pointerId: 1 });
+    fireEvent.pointerUp(document, { clientX: 820, pointerId: 1 });
+    expect(tableEditor.style.width).toBe('');
+    expect(tableEditor.style.getPropertyValue('--slack-canvas-table-width')).toBe('760px');
+
+    await userEvent.click(slashCommandInput);
+    expect(within(canvasRegion).queryByRole('toolbar', { name: '表格工具：表格' })).toBeNull();
+    expect(within(tableBlock).queryByRole('button', { name: '选择第 1 行：表格' })).toBeNull();
+    expect(within(tableBlock).queryByRole('button', { name: '选择第 1 列：表格' })).toBeNull();
+    expect(tableEditor.classList.contains('editing')).toBe(false);
+
+    await userEvent.click(within(tableEditor).getByRole('button', { name: '最大化表格：表格' }));
+    const maximizedTableDialog = await screen.findByRole('dialog', { name: '表格最大化：表格' });
+    expect(within(maximizedTableDialog).getByRole('table', { name: '表格：表格' })).toBeTruthy();
+    expect(tableEditor.style.getPropertyValue('--slack-canvas-table-width')).toBe('760px');
+    await userEvent.click(within(maximizedTableDialog).getByRole('button', { name: '退出表格最大化：表格' }));
+    expect(screen.queryByRole('dialog', { name: '表格最大化：表格' })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: Array<{ body?: string; title?: string }>;
+      };
+      expect(
+        saved.channelCanvasBlocks?.some(
+          (block) =>
+            block.title === '表格' &&
+            block.body?.includes('cognitive-os-table-meta') &&
+            block.body.includes('"tableWidth":760'),
+        ),
+      ).toBe(true);
+    });
+  });
+
   it('creates typed document blocks from the slash menu', async () => {
     await renderChannelSuiteApp();
 
@@ -1664,7 +1870,7 @@ describe('App channel collaboration suite', () => {
     fireEvent.pointerDown(firstRowHandle, { clientY: 100 });
     fireEvent.pointerMove(document, { clientY: 140 });
     fireEvent.pointerUp(document);
-    expect(tableBlock.querySelector('tr[data-table-row-index="1"]')?.getAttribute('style')).toContain('76px');
+    expect(tableBlock.querySelector('tr[data-table-row-index="1"]')?.getAttribute('style')).toContain('72px');
   });
 
   it('keeps merged document table cells after refreshing the app', async () => {
@@ -1920,10 +2126,14 @@ describe('App channel collaboration suite', () => {
 
     const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
     const assumptionBlock = within(canvasRegion).getByRole('textbox', { name: '编辑块：验证假设' });
+    const assumptionBlockGroup = within(canvasRegion).getByRole('group', { name: '文档块：验证假设' });
     await userEvent.click(assumptionBlock);
 
     await userEvent.clear(assumptionBlock);
     await userEvent.type(assumptionBlock, '预算委员会材料');
+    const formatToolbar = within(assumptionBlockGroup).getByRole('toolbar', { name: '块格式工具：验证假设' });
+    expect(within(formatToolbar).getAllByRole('button')).toHaveLength(1);
+    await userEvent.click(within(formatToolbar).getByRole('button', { name: '文本操作：验证假设' }));
     await userEvent.click(within(canvasRegion).getByRole('button', { name: '加粗：验证假设' }));
     expect(assumptionBlock.textContent).toBe('预算委员会材料');
     expect(assumptionBlock.innerHTML).not.toContain('**');

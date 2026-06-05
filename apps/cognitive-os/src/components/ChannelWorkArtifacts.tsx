@@ -8,9 +8,11 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import {
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
@@ -34,6 +36,7 @@ import {
   Italic,
   List,
   ListFilter,
+  Maximize2,
   MessageSquareText,
   MoreVertical,
   PaintBucket,
@@ -161,6 +164,25 @@ type ChannelCanvasBlockClipboard = {
   operation: 'copy' | 'cut';
 };
 
+type ChannelCanvasBlockDragSelectionScope = 'document' | 'maximized';
+
+type ChannelCanvasBlockLineSelectionSegment = {
+  blockId: string;
+  height: number;
+  left: number;
+  top: number;
+  width: number;
+};
+
+type ChannelCanvasBlockDragSelection = {
+  currentX: number;
+  currentY: number;
+  lineSegments: ChannelCanvasBlockLineSelectionSegment[];
+  scope: ChannelCanvasBlockDragSelectionScope;
+  startX: number;
+  startY: number;
+};
+
 type ChannelCanvasComment = {
   anchorText?: string;
   blockId?: string;
@@ -179,6 +201,8 @@ type ChannelCanvasVersionSnapshot = {
   label: string;
   title: string;
 };
+
+const CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX = 8;
 
 type ChannelCanvasVersionDiffTone = 'added' | 'deleted' | 'modified' | 'unchanged';
 
@@ -917,6 +941,7 @@ type ChannelCanvasTableMetadata = {
   highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
   mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
   rowHeights?: Record<number, number>;
+  tableWidth?: number;
   verticalAlign?: ChannelCanvasTableVerticalAlign;
 };
 
@@ -984,11 +1009,17 @@ const sanitizeChannelCanvasTableHighlightedCells = (value: unknown) => {
 const sanitizeChannelCanvasTableVerticalAlign = (value: unknown): ChannelCanvasTableVerticalAlign | undefined =>
   value === 'bottom' || value === 'middle' || value === 'top' ? value : undefined;
 
+const sanitizeChannelCanvasTableWidth = (value: unknown) => {
+  const width = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(width) && width > 0 ? width : undefined;
+};
+
 const normalizeChannelCanvasTableMetadata = (metadata?: ChannelCanvasTableMetadata): ChannelCanvasTableMetadata => {
   const columnWidths = sanitizeChannelCanvasTableSizeRecord(metadata?.columnWidths);
   const highlightedCells = sanitizeChannelCanvasTableHighlightedCells(metadata?.highlightedCells);
   const mergedCells = sanitizeChannelCanvasTableMergedCells(metadata?.mergedCells);
   const rowHeights = sanitizeChannelCanvasTableSizeRecord(metadata?.rowHeights);
+  const tableWidth = sanitizeChannelCanvasTableWidth(metadata?.tableWidth);
   const verticalAlign = sanitizeChannelCanvasTableVerticalAlign(metadata?.verticalAlign);
 
   return {
@@ -997,6 +1028,7 @@ const normalizeChannelCanvasTableMetadata = (metadata?: ChannelCanvasTableMetada
     ...(Object.keys(highlightedCells).length > 0 ? { highlightedCells } : {}),
     ...(Object.keys(mergedCells).length > 0 ? { mergedCells } : {}),
     ...(Object.keys(rowHeights).length > 0 ? { rowHeights } : {}),
+    ...(tableWidth ? { tableWidth } : {}),
     ...(verticalAlign && verticalAlign !== 'top' ? { verticalAlign } : {}),
   };
 };
@@ -1008,6 +1040,7 @@ const hasChannelCanvasTableMetadata = (metadata: ChannelCanvasTableMetadata) =>
       (metadata.highlightedCells && Object.keys(metadata.highlightedCells).length > 0) ||
       (metadata.mergedCells && Object.keys(metadata.mergedCells).length > 0) ||
       (metadata.rowHeights && Object.keys(metadata.rowHeights).length > 0) ||
+      metadata.tableWidth ||
       (metadata.verticalAlign && metadata.verticalAlign !== 'top'),
   );
 
@@ -1089,9 +1122,11 @@ type ChannelCanvasTableClipboard =
   | { kind: 'table'; rows: string[][] };
 
 const defaultChannelCanvasTableColumnWidth = 150;
-const defaultChannelCanvasTableRowHeight = 36;
+const defaultChannelCanvasTableRowHeight = 32;
+const defaultChannelCanvasTableWidth = 640;
 const minimumChannelCanvasTableColumnWidth = 72;
-const minimumChannelCanvasTableRowHeight = 32;
+const minimumChannelCanvasTableRowHeight = 28;
+const minimumChannelCanvasTableWidth = 320;
 
 const channelCanvasTableHighlightColorOptions: Array<{
   color: ChannelCanvasTableHighlightColor;
@@ -1135,21 +1170,22 @@ const transposeChannelCanvasTableRows = (rows: string[][]) => {
 function ChannelCanvasRichTextBlockEditor({
   block,
   blockTitle,
+  isNativeSelectionMode = false,
   onAddComment,
-  onDeleteBlock,
   onSelect,
   onUpdateBlock,
 }: {
   block: ChannelCanvasBlock;
   blockTitle: string;
+  isNativeSelectionMode?: boolean;
   onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
-  onDeleteBlock?: (block: ChannelCanvasBlock) => void;
   onSelect?: () => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedAnnotationRangeRef = useRef<Range | undefined>(undefined);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
+  const [isFormatMenuOpen, setIsFormatMenuOpen] = useState(false);
   const [annotationAnchorText, setAnnotationAnchorText] = useState('');
   const [annotationDraft, setAnnotationDraft] = useState('');
   const [isAnnotationComposerOpen, setIsAnnotationComposerOpen] = useState(false);
@@ -1333,7 +1369,7 @@ function ChannelCanvasRichTextBlockEditor({
         aria-label={`编辑块：${blockTitle}`}
         aria-multiline="true"
         className={`slack-canvas-block-body rich${isPlainChannelCanvasTextBlock(block) ? ' compact' : ''}`}
-        contentEditable
+        contentEditable={!isNativeSelectionMode}
         data-placeholder="输入内容"
         onInput={persistEditorBody}
         ref={editorRef}
@@ -1341,72 +1377,80 @@ function ChannelCanvasRichTextBlockEditor({
         suppressContentEditableWarning
         tabIndex={0}
       />
-      <div className="slack-canvas-format-toolbar" aria-label={`块格式工具：${blockTitle}`}>
+      <div className="slack-canvas-format-toolbar" role="toolbar" aria-label={`块格式工具：${blockTitle}`}>
         <button
-          aria-label={`加粗：${blockTitle}`}
-          onClick={() => applyRichTextAction('bold')}
+          aria-expanded={isFormatMenuOpen}
+          aria-label={`文本操作：${blockTitle}`}
+          onClick={() => {
+            setIsFormatMenuOpen((current) => !current);
+            setIsColorPaletteOpen(false);
+          }}
           onMouseDown={(event) => event.preventDefault()}
-          title="加粗"
+          title="文本操作"
           type="button"
         >
-          <Bold size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`斜体：${blockTitle}`}
-          onClick={() => applyRichTextAction('italic')}
-          onMouseDown={(event) => event.preventDefault()}
-          title="斜体"
-          type="button"
-        >
-          <Italic size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`删除线：${blockTitle}`}
-          onClick={() => applyRichTextAction('strike')}
-          onMouseDown={(event) => event.preventDefault()}
-          title="删除线"
-          type="button"
-        >
-          <Strikethrough size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`项目符号：${blockTitle}`}
-          onClick={() => applyRichTextAction('bullet')}
-          onMouseDown={(event) => event.preventDefault()}
-          title="项目符号"
-          type="button"
-        >
-          <List size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-expanded={isColorPaletteOpen}
-          aria-label={`文字颜色：${blockTitle}`}
-          onClick={() => setIsColorPaletteOpen((current) => !current)}
-          onMouseDown={(event) => event.preventDefault()}
-          title="文字颜色"
-          type="button"
-        >
-          <PaintBucket size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`批注：${blockTitle}`}
-          onClick={openAnnotationComposer}
-          onMouseDown={(event) => event.preventDefault()}
-          title="批注"
-          type="button"
-        >
-          <MessageSquareText size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={`删除块：${blockTitle}`}
-          onClick={() => onDeleteBlock?.(block)}
-          onMouseDown={(event) => event.preventDefault()}
-          title="删除块"
-          type="button"
-        >
-          <X size={14} aria-hidden="true" />
+          <MoreVertical size={14} aria-hidden="true" />
         </button>
       </div>
+      {isFormatMenuOpen ? (
+        <div className="slack-canvas-format-menu" role="menu" aria-label={`文本操作菜单：${blockTitle}`}>
+          <button
+            aria-label={`加粗：${blockTitle}`}
+            onClick={() => applyRichTextAction('bold')}
+            onMouseDown={(event) => event.preventDefault()}
+            title="加粗"
+            type="button"
+          >
+            <Bold size={14} aria-hidden="true" />
+          </button>
+          <button
+            aria-label={`斜体：${blockTitle}`}
+            onClick={() => applyRichTextAction('italic')}
+            onMouseDown={(event) => event.preventDefault()}
+            title="斜体"
+            type="button"
+          >
+            <Italic size={14} aria-hidden="true" />
+          </button>
+          <button
+            aria-label={`删除线：${blockTitle}`}
+            onClick={() => applyRichTextAction('strike')}
+            onMouseDown={(event) => event.preventDefault()}
+            title="删除线"
+            type="button"
+          >
+            <Strikethrough size={14} aria-hidden="true" />
+          </button>
+          <button
+            aria-label={`项目符号：${blockTitle}`}
+            onClick={() => applyRichTextAction('bullet')}
+            onMouseDown={(event) => event.preventDefault()}
+            title="项目符号"
+            type="button"
+          >
+            <List size={14} aria-hidden="true" />
+          </button>
+          <button
+            aria-expanded={isColorPaletteOpen}
+            aria-label={`文字颜色：${blockTitle}`}
+            onClick={() => setIsColorPaletteOpen((current) => !current)}
+            onMouseDown={(event) => event.preventDefault()}
+            title="文字颜色"
+            type="button"
+          >
+            <PaintBucket size={14} aria-hidden="true" />
+          </button>
+          <button
+            aria-label={`批注：${blockTitle}`}
+            onClick={openAnnotationComposer}
+            onMouseDown={(event) => event.preventDefault()}
+            title="批注"
+            type="button"
+          >
+            <MessageSquareText size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
       {isColorPaletteOpen ? (
         <div className="slack-canvas-text-color-palette" role="menu" aria-label={`文字颜色：${blockTitle}`}>
           {channelCanvasTextColorOptions.map((option) => (
@@ -1563,14 +1607,19 @@ function ChannelCanvasTableBlockEditor({
   const [tableRowHeights, setTableRowHeights] = useState<Record<number, number>>(
     () => initialTableMetadata.rowHeights ?? {},
   );
+  const [tableWidth, setTableWidth] = useState<number | undefined>(() => initialTableMetadata.tableWidth);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
+  const [isTableMaximized, setIsTableMaximized] = useState(false);
   const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
   const [tableSelectionAnchor, setTableSelectionAnchor] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [pendingTableFocus, setPendingTableFocus] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [trendChartValues, setTrendChartValues] = useState<number[] | undefined>();
+  const tableEditorRef = useRef<HTMLDivElement | null>(null);
   const tableInputRefs = useRef<Array<Array<HTMLTextAreaElement | null>>>([]);
   const isSelectingTableRangeRef = useRef(false);
   const skipNextFocusSelectionRef = useRef(false);
+  const tableSelectionAnchorRef = useRef<ChannelCanvasTableCellPosition | undefined>(undefined);
+  const tableRangeSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
 
   const getTableColumnWidth = (columnIndex: number) =>
@@ -1583,6 +1632,7 @@ function ChannelCanvasTableBlockEditor({
       highlightedCells: overrides.highlightedCells ?? highlightedTableCells,
       mergedCells: overrides.mergedCells ?? mergedTableCells,
       rowHeights: overrides.rowHeights ?? tableRowHeights,
+      tableWidth: overrides.tableWidth ?? tableWidth,
       verticalAlign: overrides.verticalAlign ?? verticalAlign,
     });
   const persistTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata>) => {
@@ -1592,6 +1642,7 @@ function ChannelCanvasTableBlockEditor({
     setMergedTableCells(nextMetadata.mergedCells ?? {});
     setTableColumnWidths(nextMetadata.columnWidths ?? {});
     setTableRowHeights(nextMetadata.rowHeights ?? {});
+    setTableWidth(nextMetadata.tableWidth);
     setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
   };
@@ -1623,6 +1674,30 @@ function ChannelCanvasTableBlockEditor({
       row.forEach((element) => resizeTableTextarea(element));
     });
   }, [tableRows, mergedTableCells]);
+
+  useEffect(() => {
+    if (!activeTableCell || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && tableEditorRef.current?.contains(target)) {
+        return;
+      }
+
+      setActiveTableCell(undefined);
+      setSelectedTableRange(undefined);
+      setTableSelectionAnchor(undefined);
+      tableSelectionAnchorRef.current = undefined;
+      setIsColorPaletteOpen(false);
+      isSelectingTableRangeRef.current = false;
+      setIsSelectingTableRange(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [activeTableCell]);
 
   const updateTableCell = (rowIndex: number, columnIndex: number, value: string, element?: HTMLTextAreaElement) => {
     resizeTableTextarea(element ?? null);
@@ -1657,8 +1732,12 @@ function ChannelCanvasTableBlockEditor({
     setActiveTableCell(activeCell);
     setSelectedTableRange({ end, start });
   };
-  const selectTableCell = (cell: ChannelCanvasTableCellPosition, extendSelection = false) => {
-    const selectionStart = extendSelection ? (tableSelectionAnchor ?? activeTableCell ?? cell) : cell;
+  const selectTableCell = (
+    cell: ChannelCanvasTableCellPosition,
+    extendSelection = false,
+    anchorOverride?: ChannelCanvasTableCellPosition,
+  ) => {
+    const selectionStart = extendSelection ? (anchorOverride ?? tableSelectionAnchor ?? activeTableCell ?? cell) : cell;
     if (!extendSelection) {
       setTableSelectionAnchor(cell);
     }
@@ -1672,6 +1751,91 @@ function ChannelCanvasTableBlockEditor({
     isSelectingTableRangeRef.current = false;
     setIsSelectingTableRange(false);
   };
+  const clearTableRangeSelectionListeners = () => {
+    tableRangeSelectionCleanupRef.current?.();
+    tableRangeSelectionCleanupRef.current = undefined;
+  };
+  const getTableCellPositionFromElement = (element: Element | null): ChannelCanvasTableCellPosition | undefined => {
+    const cellElement = element?.closest<HTMLElement>('[data-table-row-index][data-table-column-index]');
+    if (!cellElement || !tableEditorRef.current?.contains(cellElement)) {
+      return undefined;
+    }
+
+    const rowIndex = Number(cellElement.dataset.tableRowIndex);
+    const columnIndex = Number(cellElement.dataset.tableColumnIndex);
+    if (
+      Number.isNaN(rowIndex) ||
+      Number.isNaN(columnIndex) ||
+      rowIndex < 0 ||
+      rowIndex >= tableRows.length ||
+      columnIndex < 0 ||
+      columnIndex >= tableColumnCount
+    ) {
+      return undefined;
+    }
+
+    return { columnIndex, rowIndex };
+  };
+  const selectTableCellFromPoint = (clientX: number, clientY: number) => {
+    const elementAtPoint = tableEditorRef.current?.ownerDocument.elementFromPoint?.(clientX, clientY);
+    const cellPosition = getTableCellPositionFromElement(elementAtPoint ?? null);
+    if (!cellPosition) {
+      return;
+    }
+
+    selectTableCell(cellPosition, true, tableSelectionAnchorRef.current);
+  };
+  const startTableRangeSelection = (
+    cellPosition: ChannelCanvasTableCellPosition,
+    event: ReactMouseEvent<HTMLTextAreaElement> | PointerEvent<HTMLTextAreaElement>,
+  ) => {
+    event.stopPropagation();
+    clearTableRangeSelectionListeners();
+    onSelect?.();
+    isSelectingTableRangeRef.current = true;
+    setIsSelectingTableRange(true);
+    skipNextFocusSelectionRef.current = event.shiftKey;
+    const selectionAnchor = event.shiftKey ? (tableSelectionAnchor ?? activeTableCell ?? cellPosition) : cellPosition;
+    tableSelectionAnchorRef.current = selectionAnchor;
+    selectTableCell(cellPosition, event.shiftKey, selectionAnchor);
+
+    const ownerDocument = event.currentTarget.ownerDocument;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      if (!isSelectingTableRangeRef.current) {
+        return;
+      }
+
+      selectTableCellFromPoint(moveEvent.clientX, moveEvent.clientY);
+    };
+    const handleMouseMove = (moveEvent: globalThis.MouseEvent) => {
+      if (!isSelectingTableRangeRef.current) {
+        return;
+      }
+
+      selectTableCellFromPoint(moveEvent.clientX, moveEvent.clientY);
+    };
+    const handlePointerUp = () => {
+      stopTableRangeSelection();
+      clearTableRangeSelectionListeners();
+    };
+
+    ownerDocument.addEventListener('pointermove', handlePointerMove);
+    ownerDocument.addEventListener('mousemove', handleMouseMove);
+    ownerDocument.addEventListener('pointerup', handlePointerUp, { once: true });
+    ownerDocument.addEventListener('mouseup', handlePointerUp, { once: true });
+    tableRangeSelectionCleanupRef.current = () => {
+      ownerDocument.removeEventListener('pointermove', handlePointerMove);
+      ownerDocument.removeEventListener('mousemove', handleMouseMove);
+      ownerDocument.removeEventListener('pointerup', handlePointerUp);
+      ownerDocument.removeEventListener('mouseup', handlePointerUp);
+    };
+  };
+  useEffect(
+    () => () => {
+      clearTableRangeSelectionListeners();
+    },
+    [],
+  );
   const selectTableRow = (rowIndex: number) => {
     selectTableRange(
       { columnIndex: 0, rowIndex },
@@ -1799,6 +1963,26 @@ function ChannelCanvasTableBlockEditor({
       onUpdateBlock(block.id, {
         body: formatChannelCanvasTableBody(tableRows, getPersistableTableMetadata({ rowHeights: nextRowHeights })),
       });
+    };
+
+    document.addEventListener('pointermove', handlePointerMove);
+    document.addEventListener('pointerup', handlePointerUp, { once: true });
+  };
+  const startTableWidthResize = (event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = tableWidth ?? defaultChannelCanvasTableWidth;
+    let nextWidth = startWidth;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      nextWidth = Math.max(minimumChannelCanvasTableWidth, startWidth + moveEvent.clientX - startX);
+      setTableWidth(nextWidth);
+    };
+    const handlePointerUp = () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+      const nextMetadata = getPersistableTableMetadata({ tableWidth: nextWidth });
+      setTableWidth(nextMetadata.tableWidth);
+      onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
     };
 
     document.addEventListener('pointermove', handlePointerMove);
@@ -2095,6 +2279,7 @@ function ChannelCanvasTableBlockEditor({
   const selectedRangeForRender = selectedTableRange ? normalizeChannelCanvasTableRange(selectedTableRange) : undefined;
   const filteredBodyRowCount = visibleTableRowEntries.filter(({ rowIndex }) => rowIndex > 0).length;
   const totalBodyRowCount = Math.max(0, tableRows.length - 1);
+  const isTableEditing = Boolean(activeTableCell);
   const isCellInSelectedRange = (cell: ChannelCanvasTableCellPosition) => {
     if (!selectedRangeForRender) {
       return false;
@@ -2158,6 +2343,7 @@ function ChannelCanvasTableBlockEditor({
   const tableEditorClassName = [
     'slack-canvas-table-editor',
     'responsive',
+    isTableEditing ? 'editing' : 'viewing',
     `vertical-${verticalAlign}`,
     hasLeftHeaderColumn ? 'has-row-header' : '',
     isFilterActive ? 'filter-active' : '',
@@ -2299,10 +2485,70 @@ function ChannelCanvasTableBlockEditor({
       onClick: () => onDeleteBlock?.(block.id),
     },
   ];
+  const renderReadOnlyTable = (variant: string) => (
+    <table aria-label={`表格：${blockTitle}`} className={`slack-canvas-table-readonly ${variant}`}>
+      <colgroup>
+        {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
+          <col
+            data-table-column-index={columnIndex}
+            key={`${block.id}-${variant}-table-column-width-${columnIndex}`}
+            style={{ width: `${getTableColumnWidth(columnIndex)}px` }}
+          />
+        ))}
+      </colgroup>
+      <tbody>
+        {visibleTableRowEntries.map(({ row, rowIndex }) => (
+          <tr
+            className={rowIndex === 0 ? 'header-row' : undefined}
+            data-table-row-index={rowIndex}
+            key={`${block.id}-${variant}-table-row-${rowIndex}`}
+            style={{ height: `${getTableRowHeight(rowIndex)}px` }}
+          >
+            {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
+              const cell = row[columnIndex] ?? '';
+              const cellPosition = { columnIndex, rowIndex };
+              if (isCellCoveredByMerge(cellPosition)) {
+                return null;
+              }
+              const CellTag = rowIndex === 0 || (hasLeftHeaderColumn && columnIndex === 0) ? 'th' : 'td';
+              const cellKey = getChannelCanvasTableCellKey(cellPosition);
+              const mergedCell = getMergedCellForRender(cellPosition);
+              const highlightColor = highlightedTableCells[cellKey];
+              const cellClassName = [
+                'slack-canvas-table-data-cell',
+                rowIndex === 0 ? 'column-header-cell' : '',
+                hasLeftHeaderColumn && columnIndex === 0 ? 'row-header-cell' : '',
+                highlightColor ? `highlight-${highlightColor}` : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+
+              return (
+                <CellTag
+                  className={cellClassName}
+                  colSpan={mergedCell?.columnSpan}
+                  key={`${block.id}-${variant}-table-cell-${rowIndex}-${columnIndex}`}
+                  rowSpan={mergedCell?.rowSpan}
+                >
+                  <div className="slack-canvas-table-readonly-cell">{cell || '\u00a0'}</div>
+                </CellTag>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 
   return (
-    <div className={tableEditorClassName} onFocus={onSelect} onPointerDown={onSelect}>
-      {activeTableCell ? (
+    <div
+      className={tableEditorClassName}
+      onFocus={onSelect}
+      onPointerDown={onSelect}
+      ref={tableEditorRef}
+      style={tableWidth ? ({ '--slack-canvas-table-width': `${tableWidth}px` } as CSSProperties) : undefined}
+    >
+      {isTableEditing ? (
         <div className="slack-canvas-table-toolbar responsive" role="toolbar" aria-label={`表格工具：${blockTitle}`}>
           {tableToolbarActions.map((action) => (
             <Fragment key={action.label}>
@@ -2359,7 +2605,7 @@ function ChannelCanvasTableBlockEditor({
       <span className="slack-canvas-table-status" role="status" aria-label="表格选区">
         {tableSelectionSummary}
       </span>
-      {isFilterActive ? (
+      {isFilterActive && isTableEditing ? (
         <div className="slack-canvas-table-filter-bar">
           <Search size={15} aria-hidden="true" />
           <input
@@ -2387,9 +2633,23 @@ function ChannelCanvasTableBlockEditor({
           ) : null}
         </div>
       ) : null}
-      <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
+      {!isTableEditing ? (
+        <div className="slack-canvas-table-view-actions">
+          <button
+            aria-label={`最大化表格：${blockTitle}`}
+            onClick={() => setIsTableMaximized(true)}
+            onMouseDown={(event) => event.preventDefault()}
+            title="最大化表格"
+            type="button"
+          >
+            <Maximize2 size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      <div className="slack-canvas-table-viewport">
+        <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
         <colgroup>
-          <col className="slack-canvas-table-row-number-col" />
+          {isTableEditing ? <col className="slack-canvas-table-row-number-col" /> : null}
           {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
             <col
               data-table-column-index={columnIndex}
@@ -2398,46 +2658,48 @@ function ChannelCanvasTableBlockEditor({
             />
           ))}
         </colgroup>
-        <thead>
-          <tr className="slack-canvas-table-column-selector-row">
-            <th className="slack-canvas-table-selector-cell slack-canvas-table-corner-selector" scope="col">
-              <button
-                aria-label={`选择整张表格：${blockTitle}`}
-                onClick={selectEntireTable}
-                onMouseDown={(event) => event.preventDefault()}
-                title="选择整张表格"
-                type="button"
-              >
-                <Table2 size={14} aria-hidden="true" />
-              </button>
-            </th>
-            {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
-              <th
-                className={`slack-canvas-table-selector-cell${isTableColumnSelected(columnIndex) ? ' selected' : ''}`}
-                key={`${block.id}-table-column-selector-${columnIndex}`}
-                scope="col"
-              >
+        {isTableEditing ? (
+          <thead>
+            <tr className="slack-canvas-table-column-selector-row">
+              <th className="slack-canvas-table-selector-cell slack-canvas-table-corner-selector" scope="col">
                 <button
-                  aria-label={`选择第 ${columnIndex + 1} 列：${blockTitle}`}
-                  onClick={() => selectTableColumn(columnIndex)}
+                  aria-label={`选择整张表格：${blockTitle}`}
+                  onClick={selectEntireTable}
                   onMouseDown={(event) => event.preventDefault()}
-                  title={`选择第 ${columnIndex + 1} 列`}
+                  title="选择整张表格"
                   type="button"
                 >
-                  <Columns3 size={12} aria-hidden="true" />
-                  <span>{columnIndex + 1}</span>
+                  <Table2 size={14} aria-hidden="true" />
                 </button>
-                <span
-                  aria-label={`调整第 ${columnIndex + 1} 列宽度：${blockTitle}`}
-                  className="slack-canvas-table-column-resize-handle"
-                  onPointerDown={(event) => startTableColumnResize(columnIndex, event)}
-                  role="separator"
-                  tabIndex={0}
-                />
               </th>
-            ))}
-          </tr>
-        </thead>
+              {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
+                <th
+                  className={`slack-canvas-table-selector-cell${isTableColumnSelected(columnIndex) ? ' selected' : ''}`}
+                  key={`${block.id}-table-column-selector-${columnIndex}`}
+                  scope="col"
+                >
+                  <button
+                    aria-label={`选择第 ${columnIndex + 1} 列：${blockTitle}`}
+                    onClick={() => selectTableColumn(columnIndex)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    title={`选择第 ${columnIndex + 1} 列`}
+                    type="button"
+                  >
+                    <Columns3 size={12} aria-hidden="true" />
+                    <span>{columnIndex + 1}</span>
+                  </button>
+                  <span
+                    aria-label={`调整第 ${columnIndex + 1} 列宽度：${blockTitle}`}
+                    className="slack-canvas-table-column-resize-handle"
+                    onPointerDown={(event) => startTableColumnResize(columnIndex, event)}
+                    role="separator"
+                    tabIndex={0}
+                  />
+                </th>
+              ))}
+            </tr>
+          </thead>
+        ) : null}
         <tbody>
           {visibleTableRowEntries.map(({ row, rowIndex }) => (
             <tr
@@ -2446,25 +2708,27 @@ function ChannelCanvasTableBlockEditor({
               key={`${block.id}-table-row-${rowIndex}`}
               style={{ height: `${getTableRowHeight(rowIndex)}px` }}
             >
-              <th className={`slack-canvas-table-selector-cell${isTableRowSelected(rowIndex) ? ' selected' : ''}`} scope="row">
-                <button
-                  aria-label={`选择第 ${rowIndex + 1} 行：${blockTitle}`}
-                  onClick={() => selectTableRow(rowIndex)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  title={`选择第 ${rowIndex + 1} 行`}
-                  type="button"
-                >
-                  <Rows3 size={12} aria-hidden="true" />
-                  <span>{rowIndex + 1}</span>
-                </button>
-                <span
-                  aria-label={`调整第 ${rowIndex + 1} 行高度：${blockTitle}`}
-                  className="slack-canvas-table-row-resize-handle"
-                  onPointerDown={(event) => startTableRowResize(rowIndex, event)}
-                  role="separator"
-                  tabIndex={0}
-                />
-              </th>
+              {isTableEditing ? (
+                <th className={`slack-canvas-table-selector-cell${isTableRowSelected(rowIndex) ? ' selected' : ''}`} scope="row">
+                  <button
+                    aria-label={`选择第 ${rowIndex + 1} 行：${blockTitle}`}
+                    onClick={() => selectTableRow(rowIndex)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    title={`选择第 ${rowIndex + 1} 行`}
+                    type="button"
+                  >
+                    <Rows3 size={12} aria-hidden="true" />
+                    <span>{rowIndex + 1}</span>
+                  </button>
+                  <span
+                    aria-label={`调整第 ${rowIndex + 1} 行高度：${blockTitle}`}
+                    className="slack-canvas-table-row-resize-handle"
+                    onPointerDown={(event) => startTableRowResize(rowIndex, event)}
+                    role="separator"
+                    tabIndex={0}
+                  />
+                </th>
+              ) : null}
               {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
                 const cell = row[columnIndex] ?? '';
                 const cellPosition = { columnIndex, rowIndex };
@@ -2489,6 +2753,8 @@ function ChannelCanvasTableBlockEditor({
                   <CellTag
                     className={cellClassName}
                     colSpan={mergedCell?.columnSpan}
+                    data-table-column-index={columnIndex}
+                    data-table-row-index={rowIndex}
                     key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}
                     rowSpan={mergedCell?.rowSpan}
                   >
@@ -2505,19 +2771,20 @@ function ChannelCanvasTableBlockEditor({
                         onSelect?.();
                         selectTableCell(cellPosition);
                       }}
-                      onPointerDown={(event) => {
-                        onSelect?.();
-                        isSelectingTableRangeRef.current = true;
-                        setIsSelectingTableRange(true);
-                        skipNextFocusSelectionRef.current = event.shiftKey;
-                        selectTableCell(cellPosition, event.shiftKey);
+                      onMouseDown={(event) => {
+                        if (isSelectingTableRangeRef.current) {
+                          return;
+                        }
+
+                        startTableRangeSelection(cellPosition, event);
                       }}
+                      onPointerDown={(event) => startTableRangeSelection(cellPosition, event)}
                       onPointerEnter={() => {
                         if (!isSelectingTableRangeRef.current) {
                           return;
                         }
 
-                        selectTableCell(cellPosition, true);
+                        selectTableCell(cellPosition, true, tableSelectionAnchorRef.current);
                       }}
                       onPointerUp={stopTableRangeSelection}
                       ref={(element) => {
@@ -2534,7 +2801,15 @@ function ChannelCanvasTableBlockEditor({
             </tr>
           ))}
         </tbody>
-      </table>
+        </table>
+      </div>
+      <span
+        aria-label={`调整表格宽度：${blockTitle}`}
+        className="slack-canvas-table-width-resize-handle"
+        onPointerDown={startTableWidthResize}
+        role="separator"
+        tabIndex={0}
+      />
       {trendChartValues ? (
         <svg
           aria-label={`表格趋势图：${blockTitle}`}
@@ -2551,6 +2826,33 @@ function ChannelCanvasTableBlockEditor({
           })}
         </svg>
       ) : null}
+      {isTableMaximized && typeof document !== 'undefined'
+        ? createPortal(
+        <div
+          aria-label={`表格最大化：${blockTitle}`}
+          aria-modal="true"
+          className="slack-canvas-table-maximized-layer"
+          role="dialog"
+          style={tableWidth ? ({ '--slack-canvas-table-width': `${tableWidth}px` } as CSSProperties) : undefined}
+        >
+          <header className="slack-canvas-table-maximized-header">
+            <div>
+              <span>表格预览</span>
+              <strong>{blockTitle}</strong>
+            </div>
+            <button
+              aria-label={`退出表格最大化：${blockTitle}`}
+              onClick={() => setIsTableMaximized(false)}
+              type="button"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="slack-canvas-table-maximized-viewport">{renderReadOnlyTable('maximized')}</div>
+        </div>,
+          document.body,
+        )
+        : null}
     </div>
   );
 }
@@ -3313,9 +3615,15 @@ export function ChannelCanvasSurface({
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([]);
   const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
+  const [blockDragSelection, setBlockDragSelection] = useState<ChannelCanvasBlockDragSelection | undefined>();
+  const [blockLineSelectionSegments, setBlockLineSelectionSegments] = useState<ChannelCanvasBlockLineSelectionSegment[]>([]);
+  const [isBlockNativeSelectionMode, setIsBlockNativeSelectionMode] = useState(false);
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
   const isBlockMultiSelectModifierActiveRef = useRef(false);
   const shouldIgnoreNextBlockFocusSelectionRef = useRef(false);
+  const blockDragSelectionRef = useRef<ChannelCanvasBlockDragSelection | undefined>(undefined);
+  const blockDragSelectionContainerRef = useRef<HTMLElement | null>(null);
+  const blockDragSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
   const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
   const [slashCommandValue, setSlashCommandValue] = useState('');
   const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
@@ -3476,6 +3784,8 @@ export function ChannelCanvasSurface({
   }, []);
 
   const selectSingleBlock = (blockId?: string) => {
+    setIsBlockNativeSelectionMode(false);
+    setBlockLineSelectionSegments([]);
     setSelectedBlockIds(blockId ? [blockId] : []);
   };
 
@@ -3486,6 +3796,297 @@ export function ChannelCanvasSurface({
 
     selectSingleBlock(blockId);
   };
+
+  const clearBlockDragSelectionListeners = () => {
+    blockDragSelectionCleanupRef.current?.();
+    blockDragSelectionCleanupRef.current = undefined;
+  };
+
+  const getBlockDragSelectionDistance = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ) =>
+    Math.hypot(selection.currentX - selection.startX, selection.currentY - selection.startY);
+
+  const getBlockDragSelectionViewportRect = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ) => ({
+    bottom: Math.max(selection.startY, selection.currentY),
+    left: Math.min(selection.startX, selection.currentX),
+    right: Math.max(selection.startX, selection.currentX),
+    top: Math.min(selection.startY, selection.currentY),
+  });
+
+  const getBlockLineSelectionSegmentsInsideDragSelection = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ): ChannelCanvasBlockLineSelectionSegment[] => {
+    if (getBlockDragSelectionDistance(selection) < CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX) {
+      return [];
+    }
+
+    const container = blockDragSelectionContainerRef.current;
+    if (!container) {
+      return [];
+    }
+
+    const selectionRect = getBlockDragSelectionViewportRect(selection);
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]'))
+      .map((blockElement) => {
+        const blockRect = blockElement.getBoundingClientRect();
+        const intersectionTop = Math.max(blockRect.top, selectionRect.top);
+        const intersectionBottom = Math.min(blockRect.bottom, selectionRect.bottom);
+        if (
+          intersectionBottom <= intersectionTop ||
+          blockRect.right < selectionRect.left ||
+          blockRect.left > selectionRect.right
+        ) {
+          return undefined;
+        }
+
+        const contentElement = blockElement.querySelector<HTMLElement>('.slack-canvas-block-content');
+        const contentRect = contentElement?.getBoundingClientRect();
+        const contentWidth = contentRect && contentRect.width > 0 ? contentRect.width : blockRect.width;
+        const contentLeft = contentRect && contentRect.width > 0 ? contentRect.left - blockRect.left : 0;
+
+        return {
+          blockId: blockElement.dataset.canvasBlockId ?? '',
+          height: Math.max(intersectionBottom - intersectionTop, 1),
+          left: contentLeft,
+          top: Math.max(intersectionTop - blockRect.top, 0),
+          width: contentWidth,
+        };
+      })
+      .filter((segment): segment is ChannelCanvasBlockLineSelectionSegment => Boolean(segment?.blockId));
+  };
+
+  const getFirstTextNode = (node: Node): Text | undefined => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node as Text;
+    }
+
+    for (const childNode of Array.from(node.childNodes)) {
+      const textNode = getFirstTextNode(childNode);
+      if (textNode) {
+        return textNode;
+      }
+    }
+
+    return undefined;
+  };
+
+  const getLastTextNode = (node: Node): Text | undefined => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node as Text;
+    }
+
+    const childNodes = Array.from(node.childNodes);
+    for (let index = childNodes.length - 1; index >= 0; index -= 1) {
+      const textNode = getLastTextNode(childNodes[index]);
+      if (textNode) {
+        return textNode;
+      }
+    }
+
+    return undefined;
+  };
+
+  const getSelectableBlockContentElement = (blockElement: HTMLElement) =>
+    blockElement.querySelector<HTMLElement>(
+      [
+        '.slack-canvas-block-body.rich',
+        '.slack-canvas-todo-list-editor',
+        '.slack-canvas-list-embed',
+        '.slack-canvas-table-viewport table',
+        '.slack-canvas-block-content',
+      ].join(', '),
+    );
+
+  const getFallbackSelectionBoundary = (element: HTMLElement, boundary: 'end' | 'start') => {
+    if (boundary === 'end') {
+      const textNode = getLastTextNode(element);
+      return textNode
+        ? { node: textNode, offset: textNode.data.length }
+        : { node: element, offset: element.childNodes.length };
+    }
+
+    const textNode = getFirstTextNode(element);
+    return textNode ? { node: textNode, offset: 0 } : { node: element, offset: 0 };
+  };
+
+  const getSelectionBoundaryFromPoint = (element: HTMLElement, clientX: number, clientY: number) => {
+    const ownerDocument = element.ownerDocument;
+    const documentWithCaret = ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offset: number; offsetNode: Node } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    const rangeFromPoint = documentWithCaret.caretRangeFromPoint?.(clientX, clientY);
+    if (rangeFromPoint && element.contains(rangeFromPoint.startContainer)) {
+      return { node: rangeFromPoint.startContainer, offset: rangeFromPoint.startOffset };
+    }
+
+    const positionFromPoint = documentWithCaret.caretPositionFromPoint?.(clientX, clientY);
+    if (positionFromPoint && element.contains(positionFromPoint.offsetNode)) {
+      return { node: positionFromPoint.offsetNode, offset: positionFromPoint.offset };
+    }
+
+    return undefined;
+  };
+
+  const applyNativeBlockDragTextSelection = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+    lineSegments: ChannelCanvasBlockLineSelectionSegment[],
+  ) => {
+    const container = blockDragSelectionContainerRef.current;
+    if (!container || lineSegments.length === 0 || typeof window === 'undefined') {
+      return;
+    }
+
+    const selectedBlockIdSet = new Set(lineSegments.map((segment) => segment.blockId));
+    const selectedBlockElements = Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).filter(
+      (blockElement) => selectedBlockIdSet.has(blockElement.dataset.canvasBlockId ?? ''),
+    );
+    const firstBlockContent = selectedBlockElements.at(0)
+      ? getSelectableBlockContentElement(selectedBlockElements[0])
+      : undefined;
+    const lastBlockElement = selectedBlockElements.at(-1);
+    const lastBlockContent = lastBlockElement ? getSelectableBlockContentElement(lastBlockElement) : undefined;
+    if (!firstBlockContent || !lastBlockContent) {
+      return;
+    }
+
+    const hasMultipleSelectedBlocks = selectedBlockElements.length > 1;
+    const startBoundary = hasMultipleSelectedBlocks
+      ? getFallbackSelectionBoundary(firstBlockContent, 'start')
+      : (getSelectionBoundaryFromPoint(firstBlockContent, selection.startX, selection.startY) ??
+        getFallbackSelectionBoundary(firstBlockContent, 'start'));
+    const endBoundary = hasMultipleSelectedBlocks
+      ? getFallbackSelectionBoundary(lastBlockContent, 'end')
+      : (getSelectionBoundaryFromPoint(lastBlockContent, selection.currentX, selection.currentY) ??
+        getFallbackSelectionBoundary(lastBlockContent, 'end'));
+
+    const nativeSelection = window.getSelection();
+    if (!nativeSelection) {
+      return;
+    }
+
+    try {
+      const range = container.ownerDocument.createRange();
+      range.setStart(startBoundary.node, startBoundary.offset);
+      range.setEnd(endBoundary.node, endBoundary.offset);
+      nativeSelection.removeAllRanges();
+      nativeSelection.addRange(range);
+    } catch {
+      const fallbackRange = container.ownerDocument.createRange();
+      fallbackRange.setStartBefore(firstBlockContent);
+      fallbackRange.setEndAfter(lastBlockContent);
+      nativeSelection.removeAllRanges();
+      nativeSelection.addRange(fallbackRange);
+    }
+  };
+
+  const updateBlockDragSelectionFromPoint = (clientX: number, clientY: number) => {
+    const currentSelection = blockDragSelectionRef.current;
+    if (!currentSelection) {
+      return;
+    }
+
+    const nextSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
+      ...currentSelection,
+      currentX: clientX,
+      currentY: clientY,
+    };
+    const lineSegments = getBlockLineSelectionSegmentsInsideDragSelection(nextSelectionBase);
+    const nextSelection: ChannelCanvasBlockDragSelection = {
+      ...nextSelectionBase,
+      lineSegments,
+    };
+    blockDragSelectionRef.current = nextSelection;
+    setBlockDragSelection(nextSelection);
+    setBlockLineSelectionSegments(lineSegments);
+
+    const selectedDragBlockIds = lineSegments.map((segment) => segment.blockId);
+    if (selectedDragBlockIds.length > 0) {
+      flushSync(() => setIsBlockNativeSelectionMode(selectedDragBlockIds.length > 1));
+      setSelectedBlockIds(selectedDragBlockIds);
+      applyNativeBlockDragTextSelection(nextSelectionBase, lineSegments);
+    }
+  };
+
+  const shouldIgnoreBlockDragSelectionTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        [
+          'button',
+          'input',
+          'select',
+          '.slack-canvas-table-editor',
+          '.slack-canvas-block-operation-toolbar',
+        ].join(', '),
+      ),
+    );
+
+  const handleBlockListDragSelectPointerDown = (
+    event: PointerEvent<HTMLElement>,
+    scope: ChannelCanvasBlockDragSelectionScope,
+  ) => {
+    if (event.button !== 0 || shouldIgnoreBlockDragSelectionTarget(event.target)) {
+      return;
+    }
+
+    clearBlockDragSelectionListeners();
+    flushSync(() => setIsBlockNativeSelectionMode(false));
+    blockDragSelectionContainerRef.current = event.currentTarget;
+    const initialSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
+      currentX: event.clientX,
+      currentY: event.clientY,
+      scope,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+    const initialSelection: ChannelCanvasBlockDragSelection = {
+      ...initialSelectionBase,
+      lineSegments: [],
+    };
+    blockDragSelectionRef.current = initialSelection;
+    setBlockDragSelection(undefined);
+    setBlockLineSelectionSegments([]);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+
+    let isDragSelectionActive = false;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      const distance = Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY);
+      if (!isDragSelectionActive && distance < 4) {
+        return;
+      }
+
+      isDragSelectionActive = true;
+      moveEvent.preventDefault();
+      updateBlockDragSelectionFromPoint(moveEvent.clientX, moveEvent.clientY);
+    };
+    const handlePointerUp = (upEvent: globalThis.PointerEvent) => {
+      if (isDragSelectionActive) {
+        updateBlockDragSelectionFromPoint(upEvent.clientX, upEvent.clientY);
+      }
+      blockDragSelectionRef.current = undefined;
+      blockDragSelectionContainerRef.current = null;
+      setBlockDragSelection(undefined);
+      clearBlockDragSelectionListeners();
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp, { once: true });
+    blockDragSelectionCleanupRef.current = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  };
+
+  useEffect(
+    () => () => {
+      blockDragSelectionCleanupRef.current?.();
+    },
+    [],
+  );
 
   const handleSelectBlock = (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => {
     const target = event.target;
@@ -3499,6 +4100,7 @@ export function ChannelCanvasSurface({
       window.setTimeout(() => {
         shouldIgnoreNextBlockFocusSelectionRef.current = false;
       }, 0);
+      setBlockLineSelectionSegments([]);
       setSelectedBlockIds((current) => {
         if (current.includes(block.id)) {
           const nextSelection = current.filter((blockId) => blockId !== block.id);
@@ -4079,6 +4681,7 @@ export function ChannelCanvasSurface({
     });
 
     if (pastedBlockIds.length > 0) {
+      setBlockLineSelectionSegments([]);
       setSelectedBlockIds(pastedBlockIds);
     }
   };
@@ -4170,7 +4773,32 @@ export function ChannelCanvasSurface({
     const deletedBlockIds = new Set(blockIds);
     blockIds.forEach((blockId) => onDeleteBlock(blockId));
     setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
+    setBlockLineSelectionSegments((current) => current.filter((segment) => !deletedBlockIds.has(segment.blockId)));
     setDeleteBlockCandidate(undefined);
+  };
+
+  const getBlockLineSelectionSegment = (blockId: string) =>
+    blockLineSelectionSegments.find((segment) => segment.blockId === blockId);
+
+  const renderBlockLineSelectionSegment = (blockId: string) => {
+    const segment = getBlockLineSelectionSegment(blockId);
+    if (!segment) {
+      return null;
+    }
+
+    return (
+      <div
+        aria-hidden="true"
+        className="slack-canvas-block-line-selection"
+        data-canvas-block-line-selection-id={blockId}
+        style={{
+          height: segment.height,
+          left: segment.left,
+          top: segment.top,
+          width: segment.width,
+        }}
+      />
+    );
   };
 
   const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
@@ -4380,20 +5008,29 @@ export function ChannelCanvasSurface({
                 ))}
               </div>
 
-              <div className="slack-canvas-block-list">
+              <div
+                className={`slack-canvas-block-list${blockDragSelection?.scope === 'document' ? ' drag-selecting' : ''}`}
+                onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'document')}
+              >
                 {activeCanvasBlocks.map((block) => {
                   const blockTitle = block.title.trim() || '无标题块';
+                  const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                  const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                   return (
                     <section
                       aria-label={`文档块：${blockTitle}`}
-                      className={`slack-canvas-block-shell${selectedBlockIds.includes(block.id) ? ' selected' : ''}`}
+                      className={`slack-canvas-block-shell${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
+                        hasLineSelection ? ' line-selected' : ''
+                      }${hasTableLineSelection ? ' table-line-selected' : ''}`}
+                      data-canvas-block-id={block.id}
                       key={block.id}
                       onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
                       onPointerDown={(event) => handleSelectBlock(event, block)}
                       role="group"
                       tabIndex={0}
                     >
+                      {renderBlockLineSelectionSegment(block.id)}
                       <div className="slack-canvas-block-controls">
                         <button
                           aria-label={`添加块：${blockTitle}`}
@@ -4408,14 +5045,14 @@ export function ChannelCanvasSurface({
                           <Plus size={14} aria-hidden="true" />
                         </button>
                         <button aria-label={`拖拽块：${blockTitle}`} type="button">
-                          ⋮⋮
+                          <GripVertical size={14} aria-hidden="true" />
                         </button>
                       </div>
                       {renderBlockOperationToolbar(block, blockTitle)}
                       <div className="slack-canvas-block-content">
                         {shouldShowChannelCanvasBlockTitleField(block) ? (
                           <label className="slack-canvas-block-title-field">
-                            <span>块标题</span>
+                            <span aria-hidden="true" />
                             <input
                               aria-label={`块标题：${blockTitle}`}
                               onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
@@ -4455,8 +5092,8 @@ export function ChannelCanvasSurface({
                           <ChannelCanvasRichTextBlockEditor
                             block={block}
                             blockTitle={blockTitle}
+                            isNativeSelectionMode={isBlockNativeSelectionMode}
                             onAddComment={handleAddCanvasComment}
-                            onDeleteBlock={(candidate) => setDeleteBlockCandidate([candidate])}
                             onSelect={() => selectBlockFromEditorFocus(block.id)}
                             onUpdateBlock={onUpdateBlock}
                           />
@@ -4896,25 +5533,34 @@ export function ChannelCanvasSurface({
                 <span>{activeCanvasBlocks.length} 个内容块</span>
               </div>
             </header>
-            <div className="slack-canvas-block-list">
+            <div
+              className={`slack-canvas-block-list${blockDragSelection?.scope === 'maximized' ? ' drag-selecting' : ''}`}
+              onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'maximized')}
+            >
               {activeCanvasBlocks.map((block) => {
                 const blockTitle = block.title.trim() || '无标题块';
+                const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                 return (
                   <section
                     aria-label={`文档块：${blockTitle}`}
-                    className={`slack-canvas-maximized-block${selectedBlockIds.includes(block.id) ? ' selected' : ''}`}
+                    className={`slack-canvas-maximized-block${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
+                      hasLineSelection ? ' line-selected' : ''
+                    }${hasTableLineSelection ? ' table-line-selected' : ''}`}
+                    data-canvas-block-id={block.id}
                     key={block.id}
                     onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
                     onPointerDown={(event) => handleSelectBlock(event, block)}
                     role="group"
                     tabIndex={0}
                   >
+                    {renderBlockLineSelectionSegment(block.id)}
                     {renderBlockOperationToolbar(block, blockTitle)}
                     <div className="slack-canvas-block-content">
                       {shouldShowChannelCanvasBlockTitleField(block) ? (
                         <label className="slack-canvas-block-title-field">
-                          <span>块标题</span>
+                          <span aria-hidden="true" />
                           <input
                             aria-label={`块标题：${blockTitle}`}
                             onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
@@ -4946,8 +5592,8 @@ export function ChannelCanvasSurface({
                         <ChannelCanvasRichTextBlockEditor
                           block={block}
                           blockTitle={blockTitle}
+                          isNativeSelectionMode={isBlockNativeSelectionMode}
                           onAddComment={handleAddCanvasComment}
-                          onDeleteBlock={(candidate) => setDeleteBlockCandidate([candidate])}
                           onSelect={() => selectBlockFromEditorFocus(block.id)}
                           onUpdateBlock={onUpdateBlock}
                         />
