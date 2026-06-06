@@ -48,8 +48,8 @@ import { KnowledgeSyncView, LearningLoopView } from './components/KnowledgeLearn
 import {
   SignalHubInboxView,
   type SignalHubInboxFilterKey,
-  type SignalHubInboxItem,
 } from './components/SignalHubInboxView';
+import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import { SettingsView } from './components/SettingsView';
 import {
@@ -1324,163 +1324,21 @@ function App() {
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
   const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
   const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
-  const activeInboxActorId = channelActor?.id ?? '';
-  const mentionedInboxMessage = channelMessageRows.find(
-    (message) =>
-      message.channelId === selectedChannel.id &&
-      message.mentionedUserIds?.includes(activeInboxActorId),
-  );
-  const firstInboxChannelMessage =
-    mentionedInboxMessage ??
-    channelMessageRows.find((message) => message.channelId === selectedChannel.id && !message.replyToMessageId);
-  const activeInboxCanvas = channelCanvases.find((canvas) => canvas.channelId === selectedChannel.id);
-  const activeInboxList = channelLists.find((list) => list.channelId === selectedChannel.id);
-  const activeInboxListItem = activeInboxList
-    ? channelListItems.find((item) => item.listId === activeInboxList.id)
-    : channelListItems[0];
-  const laterInboxMessage = channelMessageRows.find(
-    (message) =>
-      message.channelId === selectedChannel.id &&
-      message.laterByUserIds?.includes(activeInboxActorId),
-  );
-  const unreadInboxThread = channelThreads.find(
-    (thread) =>
-      thread.channelId === selectedChannel.id &&
-      thread.status !== 'archived' &&
-      thread.unreadByUserIds.includes(activeInboxActorId),
-  );
-  const unreadInboxThreadRootMessage = unreadInboxThread
-    ? channelMessageRows.find((message) => message.id === unreadInboxThread.rootMessageId)
-    : undefined;
-  const unreadInboxThreadLatestReply = unreadInboxThread
-    ? channelMessageRows
-        .filter((message) => message.replyToMessageId === unreadInboxThread.rootMessageId)
-        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
-    : undefined;
-  const pendingInboxOpportunityRow = selectedOpportunityRow ?? opportunityRadarRows[0];
-  const pendingInboxOutboxItem =
-    workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
-    workflowOutboxItems[0];
-  const signalHubInboxTimestamp = channelSummary.updatedAt;
-  const signalHubInboxItems: SignalHubInboxItem[] = [
-    {
-      actionLabel: '打开消息',
-      channelLabel: selectedChannel.name,
-      createdAt: firstInboxChannelMessage?.createdAt ?? signalHubInboxTimestamp,
-      id: `inbox-mention-${firstInboxChannelMessage?.id ?? selectedChannel.id}`,
-      kind: 'mention',
-      priority: 'P1',
-      requiresAction: true,
-      sourceLabel: mentionedInboxMessage ? '提及我' : '频道讨论',
-      summary:
-        firstInboxChannelMessage?.content ??
-        '频道中有新的提及和讨论需要你确认，处理后可继续沉淀为文档或机会线索。',
-      title: mentionedInboxMessage ? '频道消息提及你' : '频道消息需要你回应',
-    },
-    ...(laterInboxMessage
-      ? [
-          {
-            actionLabel: '打开消息',
-            channelLabel: selectedChannel.name,
-            createdAt: laterInboxMessage.createdAt,
-            id: `inbox-later-${laterInboxMessage.id}`,
-            kind: 'mention' as const,
-            priority: 'P1' as const,
-            requiresAction: true,
-            sourceLabel: '稍后处理',
-            summary: laterInboxMessage.content,
-            title: '稍后处理消息',
-          },
-        ]
-      : []),
-    ...(unreadInboxThread
-      ? [
-          {
-            actionLabel: '打开线程',
-            channelLabel: selectedChannel.name,
-            createdAt: unreadInboxThread.updatedAt,
-            id: `inbox-thread-${unreadInboxThread.id}`,
-            kind: 'thread_reply' as const,
-            priority: 'P1' as const,
-            requiresAction: true,
-            sourceLabel: '线程回复',
-            summary:
-              unreadInboxThreadLatestReply?.content ??
-              unreadInboxThreadRootMessage?.content ??
-              unreadInboxThread.title ??
-              '你关注的线程有新回复，建议打开后继续处理。',
-            title: '线程有新回复',
-          },
-        ]
-      : []),
-    {
-      actionLabel: '打开文档',
-      channelLabel: selectedChannel.name,
-      createdAt: activeInboxCanvas?.updatedAt ?? signalHubInboxTimestamp,
-      id: `inbox-document-${activeInboxCanvas?.id ?? selectedChannel.id}`,
-      kind: 'document_comment',
-      priority: 'P2',
-      requiresAction: false,
-      sourceLabel: activeInboxCanvas ? `文档：${formatChannelDocumentTitle(activeInboxCanvas.title)}` : '频道文档',
-      summary: '文档中有新的批注或协作讨论，建议确认是否需要写入正文或转成待办。',
-      title: '文档批注等待确认',
-    },
-    {
-      actionLabel: '打开 List',
-      channelLabel: selectedChannel.name,
-      createdAt: activeInboxListItem?.updatedAt ?? activeInboxListItem?.createdAt ?? signalHubInboxTimestamp,
-      id: `inbox-list-${activeInboxListItem?.id ?? activeInboxList?.id ?? selectedChannel.id}`,
-      kind: 'list_assignment',
-      priority: 'P1',
-      requiresAction: true,
-      sourceLabel: activeInboxList ? `List：${activeInboxList.title}` : '频道 List',
-      summary: activeInboxListItem
-        ? `${activeInboxListItem.title} 需要负责人补充字段、截止日期或处理状态。`
-        : '当前频道有 List 条目需要补充字段或确认状态。',
-      title: 'List 条目需要处理',
-    },
-    {
-      actionLabel: '审核写入',
-      channelLabel: selectedChannel.name,
-      createdAt: aiEventPanelState.latestEvent?.createdAt ?? signalHubInboxTimestamp,
-      id: `inbox-agent-${aiEventPanelState.latestEvent?.id ?? selectedChannel.id}`,
-      kind: 'agent_request',
-      priority: 'P0',
-      requiresAction: true,
-      sourceLabel: '文档讨论区',
-      summary: 'Agent 已基于当前上下文生成建议内容，需要人工确认后再写入文档或转成动作。',
-      title: '写入文档前需要确认',
-    },
-    {
-      actionLabel: '进入机会',
-      channelLabel: pendingInboxOpportunityRow?.channelNames[0] ?? selectedChannel.name,
-      createdAt: signalHubInboxTimestamp,
-      id: `inbox-opportunity-${pendingInboxOpportunityRow?.id ?? activeWorkflowOpportunity?.id ?? selectedChannel.id}`,
-      kind: 'opportunity',
-      priority: 'P1',
-      requiresAction: true,
-      sourceLabel: '机会雷达',
-      summary:
-        pendingInboxOpportunityRow?.summary ??
-        activeWorkflowOpportunity?.summary ??
-        '有待判断机会需要确认 owner、证据强度和下一步处理动作。',
-      title: '机会待处理',
-    },
-    {
-      actionLabel: '查看审批',
-      channelLabel: selectedChannel.name,
-      createdAt: pendingInboxOutboxItem?.createdAt ?? signalHubInboxTimestamp,
-      id: `inbox-system-${pendingInboxOutboxItem?.id ?? selectedChannel.id}`,
-      kind: 'system',
-      priority: 'P0',
-      requiresAction: true,
-      sourceLabel: '系统审批',
-      summary: pendingInboxOutboxItem
-        ? `工作流意图 ${pendingInboxOutboxItem.status}，需要管理员确认、修复或等待回执。`
-        : '跨频道证据复用、外部协作或连接器动作需要权限确认。',
-      title: '系统审批等待处理',
-    },
-  ];
+  const signalHubInboxItems = buildSignalHubInboxItems({
+    activeActorId: channelActor?.id ?? '',
+    activeWorkflowOpportunity,
+    aiEvent: aiEventPanelState.latestEvent,
+    canvases: channelCanvases,
+    channel: selectedChannel,
+    lists: channelLists,
+    listItems: channelListItems,
+    messages: channelMessageRows,
+    opportunityRows: opportunityRadarRows,
+    selectedOpportunityRow,
+    summaryUpdatedAt: channelSummary.updatedAt,
+    threads: channelThreads,
+    workflowOutboxItems,
+  });
 
   const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
     const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
