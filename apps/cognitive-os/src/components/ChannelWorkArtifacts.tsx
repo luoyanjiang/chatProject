@@ -122,6 +122,15 @@ import { ChannelCanvasMediaBlockEditor } from './ChannelCanvasMediaBlockEditor';
 import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
+  channelCanvasSlashCommandOptions,
+  getChannelCanvasListRefId,
+  isChannelCanvasListBlock,
+  isChannelCanvasMediaBlock,
+  serializeChannelCanvasListRef,
+  shouldShowChannelCanvasBlockTitleField,
+  type ChannelCanvasSlashCommandOption,
+} from './channelCanvasBlockModel';
+import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
   channelListFieldTypeOptions,
@@ -182,17 +191,6 @@ const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
   opportunity_discovery: '机会发现',
   post_launch_review: '复盘学习',
   project_handoff: '立项交接',
-};
-
-type ChannelCanvasSlashCommandOption = {
-  kind: ChannelCanvasBlock['kind'];
-  label: string;
-  hint: string;
-  defaultBody?: string;
-  defaultTitle?: string;
-  iconLabel?: string;
-  opensAgentPicker?: boolean;
-  roleAgentKey?: ChannelCanvasRoleAgentKey;
 };
 
 type ChannelCanvasSlashCommandContext = {
@@ -320,43 +318,6 @@ const renderChannelCanvasVersionDiffParts = (parts: ChannelCanvasVersionDiffPart
     ),
   );
 };
-
-const channelCanvasSlashCommandOptions: ChannelCanvasSlashCommandOption[] = [
-  { kind: 'note', label: '文本', hint: '普通段落内容' },
-  { kind: 'note', label: '标题 1', hint: '一级标题', defaultTitle: '标题 1' },
-  { kind: 'note', label: '待办事项', hint: '勾选式行动项', defaultBody: '- [ ] ', defaultTitle: '待办事项' },
-  {
-    kind: 'note',
-    label: '表格',
-    hint: '轻量二维内容',
-    defaultBody: '| 列 1 | 列 2 |\n| --- | --- |\n|  |  |',
-    defaultTitle: '表格',
-  },
-  { iconLabel: '图', kind: 'image', label: '图片', hint: '上传或粘贴图片', defaultTitle: '图片' },
-  { iconLabel: '附', kind: 'attachment', label: '附件', hint: '上传文件附件', defaultTitle: '附件' },
-  { kind: 'list_ref', label: 'List', hint: '插入频道 Lists 数据表', defaultTitle: 'List' },
-  { iconLabel: 'AI', kind: 'note', label: '邀请 Agent', hint: '选择角色单独对话', opensAgentPicker: true },
-];
-
-const channelCanvasListRefPrefix = 'list:';
-
-const serializeChannelCanvasListRef = (listId: string) => `${channelCanvasListRefPrefix}${listId}`;
-
-const getChannelCanvasListRefId = (body: string) => {
-  const normalizedBody = body.trim();
-  return normalizedBody.startsWith(channelCanvasListRefPrefix)
-    ? normalizedBody.slice(channelCanvasListRefPrefix.length)
-    : normalizedBody;
-};
-
-const isChannelCanvasListBlock = (block: ChannelCanvasBlock) => block.kind === 'list_ref';
-
-const isChannelCanvasMediaBlock = (block: ChannelCanvasBlock) => block.kind === 'image' || block.kind === 'attachment';
-
-const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
-  !isChannelCanvasListBlock(block) &&
-  !isChannelCanvasMediaBlock(block) &&
-  (block.kind !== 'note' || block.title.trim().length > 0);
 
 function ChannelCanvasTableBlockEditor({
   block,
