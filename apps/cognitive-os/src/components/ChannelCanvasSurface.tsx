@@ -81,7 +81,7 @@ import {
   ChannelCanvasAgentChatPanel,
   type ChannelCanvasAgentChatState,
 } from './ChannelCanvasAgentChatPanel';
-import { ChannelCanvasSlashCommandMenu } from './ChannelCanvasSlashCommandMenu';
+import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import {
   ChannelCanvasBlockLineSelectionOverlay,
   type ChannelCanvasBlockLineSelectionSegment,
@@ -1775,75 +1775,54 @@ export function ChannelCanvasSurface({
                       />
                     </section>
                     {inlineSlashAnchorBlockId === block.id ? (
-                      <div className="slack-canvas-slash-command slack-canvas-inline-slash-command">
-                        <div
-                          className={
-                            inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                      <ChannelCanvasQuickInsert
+                        ariaLabel={`当前行输入 / 添加块：${blockTitle}`}
+                        className="slack-canvas-inline-slash-command"
+                        inputRef={inlineSlashCommandInputRef}
+                        isAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
+                        isMenuOpen={isInlineSlashCommandMenuOpen}
+                        onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+                        onChangeValue={handleInlineSlashCommandChange}
+                        onFocus={() => {
+                          if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                            setIsInlineSlashCommandMenuOpen(true);
                           }
-                        >
-                          <GripVertical size={15} aria-hidden="true" />
-                          <input
-                            aria-label={`当前行输入 / 添加块：${blockTitle}`}
-                            onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
-                            onFocus={() => {
-                              if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                                setIsInlineSlashCommandMenuOpen(true);
-                              }
-                            }}
-                            onKeyDown={handleInlineSlashCommandKeyDown}
-                            onPaste={handleDocumentPaste}
-                            placeholder="键入 / 以插入..."
-                            ref={inlineSlashCommandInputRef}
-                            value={inlineSlashCommandValue}
-                          />
-                        </div>
-                        {isInlineSlashCommandMenuOpen ? (
-                          <ChannelCanvasSlashCommandMenu
-                            isAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
-                            onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
-                            onInviteAgent={(roleKey) => {
-                              handleInviteAgentToDocumentDiscussion(roleKey);
-                              closeInlineSlashCommand();
-                            }}
-                            onSelectOption={(option) => handleCreateBlockByOption(option, block)}
-                            options={visibleInlineSlashCommandOptions}
-                          />
-                        ) : null}
-                      </div>
+                        }}
+                        onInviteAgent={(roleKey) => {
+                          handleInviteAgentToDocumentDiscussion(roleKey);
+                          closeInlineSlashCommand();
+                        }}
+                        onKeyDown={handleInlineSlashCommandKeyDown}
+                        onPaste={handleDocumentPaste}
+                        onSelectOption={(option) => handleCreateBlockByOption(option, block)}
+                        options={visibleInlineSlashCommandOptions}
+                        value={inlineSlashCommandValue}
+                      />
                     ) : null}
                     </Fragment>
                   );
                 })}
               </div>
 
-              <div className="slack-canvas-slash-command">
-                <div className={slashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'}>
-                  <GripVertical size={15} aria-hidden="true" />
-                  <input
-                    aria-label="输入 / 添加块"
-                    onChange={(event) => handleSlashCommandChange(event.target.value)}
-                    onFocus={() => {
-                      if (slashCommandValue.trimStart().startsWith('/')) {
-                        setIsSlashCommandMenuOpen(true);
-                      }
-                    }}
-                    onKeyDown={handleSlashCommandKeyDown}
-                    onPaste={handleDocumentPaste}
-                    placeholder="键入 / 以插入..."
-                    ref={slashCommandInputRef}
-                    value={slashCommandValue}
-                  />
-                </div>
-                {isSlashCommandMenuOpen ? (
-                  <ChannelCanvasSlashCommandMenu
-                    isAgentRoleMenuOpen={isSlashAgentRoleMenuOpen}
-                    onBackToBlockTypes={() => setIsSlashAgentRoleMenuOpen(false)}
-                    onInviteAgent={handleInviteAgentToDocumentDiscussion}
-                    onSelectOption={handleCreateBlockByOption}
-                    options={visibleSlashCommandOptions}
-                  />
-                ) : null}
-              </div>
+              <ChannelCanvasQuickInsert
+                ariaLabel="输入 / 添加块"
+                inputRef={slashCommandInputRef}
+                isAgentRoleMenuOpen={isSlashAgentRoleMenuOpen}
+                isMenuOpen={isSlashCommandMenuOpen}
+                onBackToBlockTypes={() => setIsSlashAgentRoleMenuOpen(false)}
+                onChangeValue={handleSlashCommandChange}
+                onFocus={() => {
+                  if (slashCommandValue.trimStart().startsWith('/')) {
+                    setIsSlashCommandMenuOpen(true);
+                  }
+                }}
+                onInviteAgent={handleInviteAgentToDocumentDiscussion}
+                onKeyDown={handleSlashCommandKeyDown}
+                onPaste={handleDocumentPaste}
+                onSelectOption={handleCreateBlockByOption}
+                options={visibleSlashCommandOptions}
+                value={slashCommandValue}
+              />
 
               {agentChat && activeAgentProfile ? (
                 <ChannelCanvasAgentChatPanel
@@ -1983,41 +1962,29 @@ export function ChannelCanvasSurface({
                     />
                   </section>
                   {inlineSlashAnchorBlockId === block.id ? (
-                    <div className="slack-canvas-slash-command slack-canvas-inline-slash-command maximized">
-                      <div
-                        className={
-                          inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                    <ChannelCanvasQuickInsert
+                      ariaLabel={`当前行输入 / 添加块：${blockTitle}`}
+                      className="slack-canvas-inline-slash-command maximized"
+                      inputRef={inlineSlashCommandInputRef}
+                      isAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
+                      isMenuOpen={isInlineSlashCommandMenuOpen}
+                      onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+                      onChangeValue={handleInlineSlashCommandChange}
+                      onFocus={() => {
+                        if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                          setIsInlineSlashCommandMenuOpen(true);
                         }
-                      >
-                        <GripVertical size={15} aria-hidden="true" />
-                        <input
-                          aria-label={`当前行输入 / 添加块：${blockTitle}`}
-                          onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
-                          onFocus={() => {
-                            if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                              setIsInlineSlashCommandMenuOpen(true);
-                            }
-                          }}
-                          onKeyDown={handleInlineSlashCommandKeyDown}
-                          onPaste={handleDocumentPaste}
-                          placeholder="键入 / 以插入..."
-                          ref={inlineSlashCommandInputRef}
-                          value={inlineSlashCommandValue}
-                        />
-                      </div>
-                      {isInlineSlashCommandMenuOpen ? (
-                        <ChannelCanvasSlashCommandMenu
-                          isAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
-                          onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
-                          onInviteAgent={(roleKey) => {
-                            handleInviteAgentToDocumentDiscussion(roleKey);
-                            closeInlineSlashCommand();
-                          }}
-                          onSelectOption={(option) => handleCreateBlockByOption(option, block)}
-                          options={visibleInlineSlashCommandOptions}
-                        />
-                      ) : null}
-                    </div>
+                      }}
+                      onInviteAgent={(roleKey) => {
+                        handleInviteAgentToDocumentDiscussion(roleKey);
+                        closeInlineSlashCommand();
+                      }}
+                      onKeyDown={handleInlineSlashCommandKeyDown}
+                      onPaste={handleDocumentPaste}
+                      onSelectOption={(option) => handleCreateBlockByOption(option, block)}
+                      options={visibleInlineSlashCommandOptions}
+                      value={inlineSlashCommandValue}
+                    />
                   ) : null}
                   </Fragment>
                 );
