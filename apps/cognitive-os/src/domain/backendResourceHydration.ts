@@ -19,6 +19,7 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
   ChannelList,
   ChannelListItem,
   ChannelMember,
@@ -58,6 +59,7 @@ export interface BackendResourceHydrationInput {
   channelCanvasBlocks?: ChannelCanvasBlock[];
   channelLists?: ChannelList[];
   channelListItems?: ChannelListItem[];
+  channelHuddleNotes?: ChannelHuddleNote[];
   channelMembers?: ChannelMember[];
   channelMessages?: ChannelMessage[];
   cognitiveDiffs?: CognitiveDiff[];
@@ -100,6 +102,7 @@ const resourceStartupTables = [
   'channel_canvas_blocks',
   'channel_lists',
   'channel_list_items',
+  'channel_huddle_notes',
   'channel_members',
   'channel_messages',
   'cognitive_diffs',
@@ -185,6 +188,7 @@ export async function loadBackendResourceHydrationInput(
     channelCanvasBlocks,
     channelLists,
     channelListItems,
+    channelHuddleNotes,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -216,6 +220,7 @@ export async function loadBackendResourceHydrationInput(
     ChannelCanvasBlock[],
     ChannelList[],
     ChannelListItem[],
+    ChannelHuddleNote[],
     ChannelMember[],
     ChannelMessage[],
     CognitiveDiff[],
@@ -250,6 +255,7 @@ export async function loadBackendResourceHydrationInput(
     channelCanvasBlocks,
     channelLists,
     channelListItems,
+    channelHuddleNotes,
     channelMembers,
     channelMessages,
     cognitiveDiffs,
@@ -295,6 +301,7 @@ export function hydrateSnapshotWithBackendResources(
     channelCanvasBlocks: resources.channelCanvasBlocks ?? snapshot.channelCanvasBlocks,
     channelLists: resources.channelLists ?? snapshot.channelLists,
     channelListItems: resources.channelListItems ?? snapshot.channelListItems,
+    channelHuddleNotes: resources.channelHuddleNotes ?? snapshot.channelHuddleNotes,
     channelMembers: resources.channelMembers ?? snapshot.channelMembers,
     channelMessages: resources.channelMessages ?? snapshot.channelMessages,
     cognitiveDiffs: resources.cognitiveDiffs ?? snapshot.cognitiveDiffs,

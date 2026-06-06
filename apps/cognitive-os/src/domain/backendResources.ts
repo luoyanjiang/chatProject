@@ -12,6 +12,7 @@ import type {
   Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
+  ChannelHuddleNote,
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
@@ -106,6 +107,7 @@ export interface BackendResourceProjection {
   channelCanvasBlocks: ChannelCanvasBlock[];
   channelLists: ChannelList[];
   channelListItems: ChannelListItem[];
+  channelHuddleNotes: ChannelHuddleNote[];
   channel_sections: BackendResourceTable<ChannelSection>;
   channel_threads: BackendResourceTable<ChannelThread>;
   channel_discussions: BackendResourceTable<ChannelDiscussion>;
@@ -114,6 +116,7 @@ export interface BackendResourceProjection {
   channel_canvas_blocks: BackendResourceTable<ChannelCanvasBlock>;
   channel_lists: BackendResourceTable<ChannelList>;
   channel_list_items: BackendResourceTable<ChannelListItem>;
+  channel_huddle_notes: BackendResourceTable<ChannelHuddleNote>;
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   cognitiveDiffs: CognitiveDiff[];
@@ -188,6 +191,7 @@ export function projectBackendResources(
     channelCanvasBlocks: snapshot.channelCanvasBlocks,
     channelLists: snapshot.channelLists,
     channelListItems: snapshot.channelListItems,
+    channelHuddleNotes: snapshot.channelHuddleNotes,
     channel_sections: toBackendResourceTable('channel_sections', snapshot.channelSections),
     channel_threads: toBackendResourceTable('channel_threads', snapshot.channelThreads),
     channel_discussions: toBackendResourceTable('channel_discussions', snapshot.channelDiscussions),
@@ -196,6 +200,7 @@ export function projectBackendResources(
     channel_canvas_blocks: toBackendResourceTable('channel_canvas_blocks', snapshot.channelCanvasBlocks),
     channel_lists: toBackendResourceTable('channel_lists', snapshot.channelLists),
     channel_list_items: toBackendResourceTable('channel_list_items', snapshot.channelListItems),
+    channel_huddle_notes: toBackendResourceTable('channel_huddle_notes', snapshot.channelHuddleNotes),
     channelMembers: snapshot.channelMembers,
     channelMessages: snapshot.channelMessages,
     cognitiveDiffs: snapshot.cognitiveDiffs,
@@ -385,6 +390,19 @@ export function buildBackendResourceCatalog(
       },
       writeModel: 'command_controlled',
       persistenceNote: 'List Item 保存结构化工作项字段、来源引用和链接对象，作为后续工作流命令的输入。',
+    },
+    {
+      key: 'channel_huddle_notes',
+      aggregateRoot: 'ChannelHuddleNote',
+      collectionName: 'channel_huddle_notes',
+      parentKey: 'channels',
+      count: resources.channelHuddleNotes.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/channel_huddle_notes',
+        detail: '/api/workspaces/:workspaceId/resources/channel_huddle_notes/:noteId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: 'Huddle 会议沉淀保存议程、决策、待办、风险、机会线索和生成产物引用；音视频传输不由 SignalHub 拥有。',
     },
     {
       key: 'cognitive_diffs',
@@ -830,6 +848,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'channel_canvas_blocks',
         'channel_lists',
         'channel_list_items',
+        'channel_huddle_notes',
         'cognitive_diffs',
       ],
       endpoints: [
@@ -849,6 +868,8 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'PATCH /api/workspaces/:workspaceId/resources/channel_lists/:listId',
         'GET /api/workspaces/:workspaceId/resources/channel_list_items',
         'POST /api/workspaces/:workspaceId/resources/channel_list_items',
+        'GET /api/workspaces/:workspaceId/resources/channel_huddle_notes',
+        'POST /api/workspaces/:workspaceId/resources/channel_huddle_notes',
         'GET /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
         'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
       ],

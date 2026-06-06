@@ -1,0 +1,438 @@
+import type { CognitiveOsSnapshot } from './mockApi';
+
+export type SignalHubSearchResultKind =
+  | 'approval'
+  | 'agent_output'
+  | 'channel'
+  | 'document'
+  | 'file'
+  | 'list'
+  | 'message'
+  | 'opportunity'
+  | 'thread';
+
+export interface SignalHubSearchRecord {
+  id: string;
+  kind: SignalHubSearchResultKind;
+  title: string;
+  summary: string;
+  sourceRef: string;
+  channelId?: string;
+  channelName?: string;
+  updatedAt?: string;
+  searchableText: string;
+  score?: number;
+}
+
+export interface SignalHubSearchAnswer {
+  summary: string;
+  citations: Array<Pick<SignalHubSearchRecord, 'sourceRef' | 'title' | 'kind'>>;
+}
+
+export interface SignalHubSearchOptions {
+  visibleChannelIds: string[];
+}
+
+const normalizeSearchText = (value: string) => value.trim().toLocaleLowerCase();
+
+const splitSearchTerms = (query: string) =>
+  normalizeSearchText(query)
+    .split(/\s+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const compactText = (...values: Array<string | undefined>) =>
+  values
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value))
+    .join(' · ');
+
+const summarize = (value: string, maxLength = 120) => {
+  const normalized = value.replace(/\s+/g, ' ').trim();
+
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength)}...`;
+};
+
+const valuesToText = (values: Record<string, unknown>) =>
+  Object.values(values)
+    .map((value) => {
+      if (value === null || value === undefined) {
+        return '';
+      }
+
+      return String(value);
+    })
+    .filter(Boolean)
+    .join(' ');
+
+const describeSourceRef = (sourceRef: string) => {
+  if (sourceRef === 'template:idea_validation') {
+    return 'Idea 验证 可行性验证';
+  }
+
+  if (sourceRef === 'template:opportunity_discovery') {
+    return '机会发现 机会识别';
+  }
+
+  return sourceRef;
+};
+
+const parseCanvasFileMetadata = (value: string) => {
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+
+    return {
+      alt: typeof parsed.alt === 'string' ? parsed.alt : undefined,
+      name: typeof parsed.name === 'string' ? parsed.name : undefined,
+      size: typeof parsed.size === 'number' ? `${parsed.size} bytes` : undefined,
+      type: typeof parsed.type === 'string' ? parsed.type : undefined,
+    };
+  } catch {
+    return {};
+  }
+};
+
+const channelListKindLabel: Record<string, string> = {
+  custom: '自定义表',
+  decision_tracker: '决策记录',
+  experiment_tracker: '验证实验 任务跟踪',
+  risk_tracker: '风险追踪',
+  signal_tracker: '机会信号追踪',
+};
+
+const formatSignalSourceRef = (sourceRef: { id: string; label?: string; parentId?: string; type: string }) =>
+  compactText(sourceRef.label, sourceRef.parentId ? `${sourceRef.type}:${sourceRef.parentId}:${sourceRef.id}` : `${sourceRef.type}:${sourceRef.id}`);
+
+const isChannelVisible = (channelId: string | undefined, visibleChannelIds: Set<string>) =>
+  !channelId || visibleChannelIds.has(channelId);
+
+const hasAnyVisibleChannel = (channelIds: string[], visibleChannelIds: Set<string>) =>
+  channelIds.some((channelId) => visibleChannelIds.has(channelId));
+
+const withSearchableText = (
+  record: Omit<SignalHubSearchRecord, 'searchableText'> & {
+    searchableText?: string;
+  },
+): SignalHubSearchRecord => ({
+  ...record,
+  searchableText: normalizeSearchText(
+    compactText(record.searchableText, record.title, record.summary, record.channelName, record.sourceRef),
+  ),
+});
+
+export function buildSignalHubSearchIndex(
+  snapshot: CognitiveOsSnapshot,
+  options: SignalHubSearchOptions,
+): SignalHubSearchRecord[] {
+  const visibleChannelIds = new Set(options.visibleChannelIds);
+  const channelNameById = new Map(snapshot.channels.map((channel) => [channel.id, channel.name]));
+  const canvasById = new Map(snapshot.channelCanvases.map((canvas) => [canvas.id, canvas]));
+  const listById = new Map(snapshot.channelLists.map((list) => [list.id, list]));
+  const messageById = new Map(snapshot.channelMessages.map((message) => [message.id, message]));
+  const records: SignalHubSearchRecord[] = [];
+
+  for (const channel of snapshot.channels) {
+    if (!isChannelVisible(channel.id, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: channel.id,
+        channelName: channel.name,
+        id: channel.id,
+        kind: 'channel',
+        sourceRef: `channel:${channel.id}`,
+        summary: channel.summary,
+        title: channel.name,
+        updatedAt: channel.status,
+      }),
+    );
+  }
+
+  for (const message of snapshot.channelMessages) {
+    if (!isChannelVisible(message.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: message.channelId,
+        channelName: channelNameById.get(message.channelId),
+        id: message.id,
+        kind: 'message',
+        sourceRef: `message:${message.id}`,
+        summary: message.content,
+        title: compactText(message.authorName, summarize(message.content, 48)),
+        updatedAt: message.createdAt,
+      }),
+    );
+  }
+
+  for (const thread of snapshot.channelThreads) {
+    if (!isChannelVisible(thread.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    const rootMessage = messageById.get(thread.rootMessageId);
+    records.push(
+      withSearchableText({
+        channelId: thread.channelId,
+        channelName: channelNameById.get(thread.channelId),
+        id: thread.id,
+        kind: 'thread',
+        sourceRef: `thread:${thread.id}`,
+        summary: rootMessage?.content ?? thread.title ?? '频道线程',
+        title: thread.title ?? compactText('线程', rootMessage ? summarize(rootMessage.content, 40) : thread.id),
+        updatedAt: thread.updatedAt,
+      }),
+    );
+  }
+
+  for (const canvas of snapshot.channelCanvases) {
+    if (!isChannelVisible(canvas.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: canvas.channelId,
+        channelName: channelNameById.get(canvas.channelId),
+        id: canvas.id,
+        kind: 'document',
+        sourceRef: `document:${canvas.id}`,
+        summary: compactText(canvas.purpose, canvas.status, ...canvas.sourceRefs),
+        title: canvas.title,
+        updatedAt: canvas.updatedAt,
+      }),
+    );
+  }
+
+  for (const block of snapshot.channelCanvasBlocks) {
+    if (!isChannelVisible(block.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    const canvas = canvasById.get(block.canvasId);
+    if (block.kind === 'image' || block.kind === 'attachment') {
+      const metadata = parseCanvasFileMetadata(block.body);
+      const fileName = metadata.name ?? block.title;
+      records.push(
+        withSearchableText({
+          channelId: block.channelId,
+          channelName: channelNameById.get(block.channelId),
+          id: block.id,
+          kind: 'file',
+          sourceRef: `file:${block.id}`,
+          summary: compactText(
+            block.kind === 'image' ? '图片' : '附件',
+            fileName,
+            metadata.alt,
+            metadata.type,
+            metadata.size,
+            ...block.sourceRefs,
+          ),
+          title: compactText(canvas?.title, fileName),
+          updatedAt: block.updatedAt,
+        }),
+      );
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: block.channelId,
+        channelName: channelNameById.get(block.channelId),
+        id: block.id,
+        kind: 'document',
+        sourceRef: `document:${block.canvasId}/block:${block.id}`,
+        summary: block.body,
+        title: compactText(canvas?.title, block.title),
+        updatedAt: block.updatedAt,
+      }),
+    );
+  }
+
+  for (const list of snapshot.channelLists) {
+    if (!isChannelVisible(list.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: list.channelId,
+        channelName: channelNameById.get(list.channelId),
+        id: list.id,
+        kind: 'list',
+        sourceRef: `list:${list.id}`,
+        summary: compactText(
+          channelListKindLabel[list.kind],
+          list.kind,
+          ...list.fields.map((field) => field.label),
+          ...list.sourceRefs.map(describeSourceRef),
+        ),
+        title: list.title,
+        updatedAt: list.updatedAt,
+      }),
+    );
+  }
+
+  for (const item of snapshot.channelListItems) {
+    if (!isChannelVisible(item.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    const list = listById.get(item.listId);
+    records.push(
+      withSearchableText({
+        channelId: item.channelId,
+        channelName: channelNameById.get(item.channelId),
+        id: item.id,
+        kind: 'list',
+        sourceRef: `list-item:${item.id}`,
+        summary: compactText(valuesToText(item.fieldValues), item.status, ...item.sourceRefs),
+        title: compactText(list?.title, item.title),
+        updatedAt: item.updatedAt,
+      }),
+    );
+  }
+
+  for (const opportunity of snapshot.opportunities) {
+    if (!hasAnyVisibleChannel(opportunity.channelIds, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: opportunity.channelIds[0],
+        channelName: channelNameById.get(opportunity.channelIds[0]),
+        id: opportunity.id,
+        kind: 'opportunity',
+        sourceRef: `opportunity:${opportunity.id}`,
+        summary: compactText(
+          opportunity.summary,
+          `热度 ${opportunity.heatScore}`,
+          ...opportunity.evidenceRefs,
+          ...opportunity.sourceRefs.map(formatSignalSourceRef),
+        ),
+        title: opportunity.title,
+        updatedAt: opportunity.updatedAt,
+      }),
+    );
+  }
+
+  for (const run of snapshot.agentRuntimeRuns) {
+    if (!isChannelVisible(run.channelId, visibleChannelIds)) {
+      continue;
+    }
+
+    records.push(
+      withSearchableText({
+        channelId: run.channelId,
+        channelName: channelNameById.get(run.channelId ?? ''),
+        id: run.id,
+        kind: 'agent_output',
+        sourceRef: `agent-run:${run.id}`,
+        summary: compactText(run.outputSummary, run.status, ...run.outputRefs),
+        title: compactText(run.actor, run.taskKind),
+        updatedAt: run.completedAt ?? run.startedAt,
+      }),
+    );
+  }
+
+  for (const event of snapshot.auditEvents) {
+    records.push(
+      withSearchableText({
+        id: event.id,
+        kind: 'approval',
+        sourceRef: `audit:${event.id}`,
+        summary: compactText(event.summary, event.action, event.targetType, event.targetId),
+        title: event.summary,
+        updatedAt: event.createdAt,
+      }),
+    );
+  }
+
+  return records;
+}
+
+export function searchSignalHub(index: SignalHubSearchRecord[], query: string): SignalHubSearchRecord[] {
+  const terms = splitSearchTerms(query);
+
+  if (terms.length === 0) {
+    return index
+      .slice()
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+      .slice(0, 20);
+  }
+
+  return index
+    .map((record) => {
+      const title = normalizeSearchText(record.title);
+      const summary = normalizeSearchText(record.summary);
+      const score = terms.reduce((current, term) => {
+        if (!record.searchableText.includes(term)) {
+          return current;
+        }
+
+        const titleBoost = title.includes(term) ? 4 : 0;
+        const summaryBoost = summary.includes(term) ? 2 : 0;
+
+        return current + 1 + titleBoost + summaryBoost;
+      }, 0);
+
+      return {
+        ...record,
+        score,
+      };
+    })
+    .filter((record) => record.score > 0)
+    .sort((a, b) => {
+      if ((b.score ?? 0) !== (a.score ?? 0)) {
+        return (b.score ?? 0) - (a.score ?? 0);
+      }
+
+      return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+    })
+    .slice(0, 30);
+}
+
+export function buildSignalHubSearchAnswer({
+  query,
+  results,
+}: {
+  query: string;
+  results: SignalHubSearchRecord[];
+}): SignalHubSearchAnswer {
+  const citations = results.slice(0, 5).map(({ kind, sourceRef, title }) => ({
+    kind,
+    sourceRef,
+    title,
+  }));
+
+  if (citations.length > 0) {
+    const lead = results[0];
+    const supporting = results
+      .slice(1, 3)
+      .map((result) => result.title)
+      .join('、');
+
+    return {
+      citations,
+      summary: compactText(
+        `基于可见记录，${query} 相关内容主要指向：${lead.title}`,
+        summarize(lead.summary, 96),
+        supporting ? `可继续查看 ${supporting}` : undefined,
+      ),
+    };
+  }
+
+  return {
+    citations: [],
+    summary: `没有找到与 ${query} 相关的可见记录。`,
+  };
+}

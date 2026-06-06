@@ -4700,7 +4700,7 @@ const enterpriseResourceWriteTarget = (
     };
   }
 
-  if (tableName === 'channel_canvas_blocks' || tableName === 'channel_list_items') {
+  if (tableName === 'channel_canvas_blocks' || tableName === 'channel_list_items' || tableName === 'channel_huddle_notes') {
     return {
       action: 'channel.write',
       resource: {
@@ -5056,6 +5056,7 @@ const enterpriseResourceReadTarget = (
     tableName === 'channel_canvas_blocks' ||
     tableName === 'channel_lists' ||
     tableName === 'channel_list_items' ||
+    tableName === 'channel_huddle_notes' ||
     tableName === 'channel_members' ||
     tableName === 'channel_messages' ||
     tableName === 'channel_knowledge_packets' ||
@@ -5439,7 +5440,8 @@ const enterpriseResourceReadTargetsForRow = async (
       tableName === 'channel_canvases' ||
       tableName === 'channel_canvas_blocks' ||
       tableName === 'channel_lists' ||
-      tableName === 'channel_list_items') &&
+      tableName === 'channel_list_items' ||
+      tableName === 'channel_huddle_notes') &&
     typeof row.channelId === 'string'
   ) {
     return [{
@@ -5647,6 +5649,7 @@ const enterpriseResourceListSupportsRowFiltering = (tableName: ResourceTableName
   tableName === 'channel_canvas_blocks' ||
   tableName === 'channel_lists' ||
   tableName === 'channel_list_items' ||
+  tableName === 'channel_huddle_notes' ||
   tableName === 'channel_members' ||
   tableName === 'channel_messages' ||
   tableName === 'channel_knowledge_packets' ||

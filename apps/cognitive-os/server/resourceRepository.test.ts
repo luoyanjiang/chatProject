@@ -15,7 +15,7 @@ import {
   buildResourceDatabaseFromSnapshot,
   resourceTableNames,
 } from './resourceRepository';
-import type { AgentRuntimeRun } from '../src/domain/types';
+import type { AgentRuntimeRun, ChannelHuddleNote } from '../src/domain/types';
 import type { EnterpriseRoleBinding } from '../src/domain/enterpriseAccess';
 
 describe('resource repository', () => {
@@ -40,6 +40,7 @@ describe('resource repository', () => {
         'channel_canvas_blocks',
         'channel_lists',
         'channel_list_items',
+        'channel_huddle_notes',
       ]),
     );
     expect(Object.keys(database.tables)).toEqual(expect.arrayContaining([...resourceTableNames]));
@@ -167,18 +168,38 @@ describe('resource repository', () => {
       status: 'open' as const,
       order: 1,
     };
+    const huddleNote: ChannelHuddleNote = {
+      id: 'huddle-note-channel-sales-roi-sync',
+      agenda: ['确认 ROI 材料口径'],
+      attendeeNames: ['销售负责人', '产品经理'],
+      channelId: 'channel-sales',
+      createdAt: '2026-05-21T12:06:00.000Z',
+      createdBy: 'user-admin',
+      decisions: ['先补一页预算委员会叙事'],
+      generatedListItemIds: [],
+      generatedOpportunityIds: [],
+      opportunityLeads: ['预算审批叙事复用机会'],
+      risks: ['缺少可复述材料'],
+      sourceRefs: ['channel:channel-sales'],
+      status: 'ready',
+      title: '客户 ROI 对齐会',
+      todos: ['补充 champion 复述材料'],
+      updatedAt: '2026-05-21T12:06:00.000Z',
+    };
     const upsertedRoleBinding = await repository.upsert('ws-resources', 'role_bindings', roleBinding);
     const upsertedChannelSection = await repository.upsert('ws-resources', 'channel_sections', channelSection);
     const upsertedCanvas = await repository.upsert('ws-resources', 'channel_canvases', canvas);
     const upsertedCanvasBlock = await repository.upsert('ws-resources', 'channel_canvas_blocks', canvasBlock);
     const upsertedChannelList = await repository.upsert('ws-resources', 'channel_lists', channelList);
     const upsertedChannelListItem = await repository.upsert('ws-resources', 'channel_list_items', channelListItem);
+    const upsertedHuddleNote = await repository.upsert('ws-resources', 'channel_huddle_notes', huddleNote);
     const roleBindings = await repository.list('ws-resources', 'role_bindings');
     const channelSections = await repository.list('ws-resources', 'channel_sections');
     const canvases = await repository.list('ws-resources', 'channel_canvases');
     const canvasBlocks = await repository.list('ws-resources', 'channel_canvas_blocks');
     const channelLists = await repository.list('ws-resources', 'channel_lists');
     const channelListItems = await repository.list('ws-resources', 'channel_list_items');
+    const huddleNotes = await repository.list('ws-resources', 'channel_huddle_notes');
     const snapshotAfterRoleBinding = await store.getSnapshot('ws-resources');
 
     expect(updated).toMatchObject({
@@ -195,18 +216,21 @@ describe('resource repository', () => {
     expect(upsertedCanvasBlock).toEqual(canvasBlock);
     expect(upsertedChannelList).toEqual(channelList);
     expect(upsertedChannelListItem).toEqual(channelListItem);
+    expect(upsertedHuddleNote).toEqual(huddleNote);
     expect(roleBindings).toEqual([roleBinding]);
     expect(channelSections).toEqual([channelSection]);
     expect(canvases).toEqual([canvas]);
     expect(canvasBlocks).toEqual([canvasBlock]);
     expect(channelLists).toEqual([channelList]);
     expect(channelListItems).toEqual([channelListItem]);
+    expect(huddleNotes).toEqual([huddleNote]);
     expect(snapshotAfterRoleBinding.roleBindings).toEqual([roleBinding]);
     expect(snapshotAfterRoleBinding.channelSections).toEqual([channelSection]);
     expect(snapshotAfterRoleBinding.channelCanvases).toEqual([canvas]);
     expect(snapshotAfterRoleBinding.channelCanvasBlocks).toEqual([canvasBlock]);
     expect(snapshotAfterRoleBinding.channelLists).toEqual([channelList]);
     expect(snapshotAfterRoleBinding.channelListItems).toEqual([channelListItem]);
+    expect(snapshotAfterRoleBinding.channelHuddleNotes).toEqual([huddleNote]);
   });
 
   it('upserts connector runtime resources while keeping generated read models read-only', async () => {

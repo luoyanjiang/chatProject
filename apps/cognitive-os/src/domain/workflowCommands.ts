@@ -95,6 +95,44 @@ const upsertManyById = <T extends { id: string }>(rows: T[], nextRows: T[]) =>
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.length > 0))];
 
+export type WorkflowTemplateId = 'daily_insight' | 'delivery_callback_review' | 'opportunity_intake';
+
+export interface WorkflowTemplateDefinition {
+  description: string;
+  id: WorkflowTemplateId;
+  label: string;
+  priority: ActionItem['priority'];
+  riskLevel: ActionItem['riskLevel'];
+  sourceRefs: string[];
+}
+
+export const workflowTemplateRegistry: WorkflowTemplateDefinition[] = [
+  {
+    description: '汇总频道讨论、信号变化和历史差异，生成需要管理员确认的每日洞察发布动作。',
+    id: 'daily_insight',
+    label: '每日洞察发布',
+    priority: 'P1',
+    riskLevel: 'L1',
+    sourceRefs: ['workflow:daily-insight', 'stage:daily-summary'],
+  },
+  {
+    description: '把已浮现的信号、讨论和文档线索转成机会接收清单，等待频道负责人判断是否进入机会流程。',
+    id: 'opportunity_intake',
+    label: '机会接收',
+    priority: 'P1',
+    riskLevel: 'L1',
+    sourceRefs: ['workflow:opportunity-intake', 'stage:idea-pool'],
+  },
+  {
+    description: '收集 DeliveryHub 或项目管理系统回调，组织交付结果、风险偏差和复盘动作确认。',
+    id: 'delivery_callback_review',
+    label: '交付回调复盘',
+    priority: 'P0',
+    riskLevel: 'L2',
+    sourceRefs: ['workflow:delivery-callback-review', 'stage:post-launch-review'],
+  },
+];
+
 const updateIdeaStatus = (
   ideaRows: IdeaRecord[],
   idea: IdeaRecord,
@@ -190,6 +228,59 @@ export function applyCognitiveDiffActionPromotion({
     outboxItems: !exists && requiresApproval
       ? [createActionApprovalOutboxItem(action, actor, 'approve', new Date(0).toISOString(), { channelId: diff.channelId })]
       : [],
+	  };
+	}
+
+export function applyWorkflowTemplateIntentQueue({
+  actions,
+  actor,
+  channelId,
+  now = new Date(0).toISOString(),
+  templateId,
+}: {
+  actions: ActionItem[];
+  actor: string;
+  channelId: string;
+  now?: string;
+  templateId: WorkflowTemplateId;
+}): WorkflowCommandResult<{
+  actions: ActionItem[];
+}> {
+  const template = workflowTemplateRegistry.find((item) => item.id === templateId) ?? workflowTemplateRegistry[0];
+  const actionId = `action-workflow-template-${channelId}-${template.id}`;
+  const sourceRefs = uniqueStrings([`channel:${channelId}`, `workflow-template:${template.id}`, ...template.sourceRefs]);
+  const requiresApproval = highRiskApprovalLevels.has(template.riskLevel);
+  const action: ActionItem = {
+    id: actionId,
+    origin: {
+      channelId,
+      label: template.label,
+      sourceRefs,
+      type: 'WorkflowTemplate',
+    },
+    priority: template.priority,
+    riskLevel: template.riskLevel,
+    status: requiresApproval ? 'NeedsHuman' : 'Suggested',
+    title: `工作流模板：${template.label}`,
+  };
+  const exists = actions.some((item) => item.id === action.id);
+
+  return {
+    patch: {
+      actions: exists ? actions : [action, ...actions],
+    },
+    auditEvent: {
+      id: `audit-workflow-template-intent-queued-${action.id}-${compactAuditIdPart(now)}`,
+      action: 'workflow_template.intent_queued',
+      actor,
+      createdAt: now,
+      targetId: action.id,
+      targetType: 'ActionItem',
+      summary: `${actor}从频道模板库发起工作流意图：${template.label}`,
+    },
+    effects: [{ type: 'open_view', view: 'actions' }],
+    idempotentReplay: exists,
+    outboxItems: !exists && requiresApproval ? [createActionApprovalOutboxItem(action, actor, 'approve', now, { channelId })] : [],
   };
 }
 

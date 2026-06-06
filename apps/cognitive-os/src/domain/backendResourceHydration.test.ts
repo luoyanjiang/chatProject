@@ -308,6 +308,26 @@ describe('backend resource hydration', () => {
         },
       ],
     };
+    snapshot.channelHuddleNotes = [
+      {
+        id: 'huddle-note-channel-sales-roi-sync',
+        agenda: ['确认 ROI 材料口径'],
+        attendeeNames: ['销售负责人', '产品经理'],
+        channelId: 'channel-sales',
+        createdAt: '2026-05-24T08:30:00.000Z',
+        createdBy: 'member-sales-owner',
+        decisions: ['先补一页预算委员会叙事'],
+        generatedListItemIds: [],
+        generatedOpportunityIds: [],
+        opportunityLeads: ['预算审批叙事复用机会'],
+        risks: ['缺少可复述材料'],
+        sourceRefs: ['channel:channel-sales'],
+        status: 'ready' as const,
+        title: '客户 ROI 对齐会',
+        todos: ['补充 champion 复述材料'],
+        updatedAt: '2026-05-24T08:30:00.000Z',
+      },
+    ];
     const requestedTables: CognitiveOsBackendResourceTableName[] = [];
     const api: Pick<CognitiveOsBackendResourceApi, 'listResources' | 'listInnovationOperations' | 'listWorkerOperations'> = {
       listResources: async <TableName extends CognitiveOsBackendResourceTableName>(tableName: TableName) => {
@@ -322,6 +342,7 @@ describe('backend resource hydration', () => {
           channel_canvas_blocks: snapshot.channelCanvasBlocks,
           channel_lists: snapshot.channelLists,
           channel_list_items: snapshot.channelListItems,
+          channel_huddle_notes: snapshot.channelHuddleNotes,
           channel_members: snapshot.channelMembers,
           channel_messages: snapshot.channelMessages,
           channels: snapshot.channels,
@@ -408,6 +429,7 @@ describe('backend resource hydration', () => {
     expect(resources.channelCanvasBlocks).toEqual(snapshot.channelCanvasBlocks);
     expect(resources.channelLists).toEqual(snapshot.channelLists);
     expect(resources.channelListItems).toEqual(snapshot.channelListItems);
+    expect(resources.channelHuddleNotes).toEqual(snapshot.channelHuddleNotes);
     expect(resources.channelMembers).toEqual(snapshot.channelMembers);
     expect(resources.cognitiveDiffs).toEqual(snapshot.cognitiveDiffs);
     expect(resources.actions).toEqual(snapshot.actions);
@@ -438,6 +460,7 @@ describe('backend resource hydration', () => {
       'channel_canvas_blocks',
       'channel_lists',
       'channel_list_items',
+      'channel_huddle_notes',
       'channel_members',
       'channel_messages',
       'cognitive_diffs',

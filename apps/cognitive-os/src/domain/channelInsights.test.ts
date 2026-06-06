@@ -62,6 +62,7 @@ const workspace: ChannelWorkspace = {
   canvasBlocks: [],
   lists: [],
   listItems: [],
+  huddleNotes: [],
   smartLinks: [],
   relatedTopics: [
     {

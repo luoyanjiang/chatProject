@@ -200,6 +200,26 @@ describe('backend resource boundary', () => {
 
   it('projects snapshot and derived objects into backend collections', () => {
     const { snapshot, packet, channelObjectIndexes, learningEntries, workOrders } = buildDerivedResources();
+    snapshot.channelHuddleNotes = [
+      {
+        id: 'huddle-note-channel-sales-roi-sync',
+        agenda: ['确认 ROI 材料口径'],
+        attendeeNames: ['销售负责人', '产品经理'],
+        channelId: 'channel-sales',
+        createdAt: '2026-05-24T08:30:00.000Z',
+        createdBy: 'member-sales-owner',
+        decisions: ['先补一页预算委员会叙事'],
+        generatedListItemIds: [],
+        generatedOpportunityIds: [],
+        opportunityLeads: ['预算审批叙事复用机会'],
+        risks: ['缺少可复述材料'],
+        sourceRefs: ['channel:channel-sales'],
+        status: 'ready',
+        title: '客户 ROI 对齐会',
+        todos: ['补充 champion 复述材料'],
+        updatedAt: '2026-05-24T08:30:00.000Z',
+      },
+    ];
 
     const resources = projectBackendResources(snapshot, {
       channelKnowledgePackets: [packet],
@@ -240,6 +260,11 @@ describe('backend resource boundary', () => {
       kind: 'experiment_tracker',
     });
     expect(resources.channel_list_items.order).toEqual([]);
+    expect(resources.channel_huddle_notes.rows['huddle-note-channel-sales-roi-sync']).toMatchObject({
+      channelId: 'channel-sales',
+      title: '客户 ROI 对齐会',
+      todos: ['补充 champion 复述材料'],
+    });
     expect(resources.ideas).toHaveLength(snapshot.ideas.length);
     expect(resources.projectInitiationPackages.map((item) => item.packageId)).toContain('pip-idea-roi');
     expect(resources.projectHandoffPayloads.map((item) => item.id)).toContain('handoff-pipeline-pip-idea-roi');
@@ -290,6 +315,26 @@ describe('backend resource boundary', () => {
 
   it('describes REST resource endpoints and counts for backend replacement', () => {
     const { snapshot, packet, channelObjectIndexes, learningEntries, workOrders } = buildDerivedResources();
+    snapshot.channelHuddleNotes = [
+      {
+        id: 'huddle-note-channel-sales-roi-sync',
+        agenda: ['确认 ROI 材料口径'],
+        attendeeNames: ['销售负责人', '产品经理'],
+        channelId: 'channel-sales',
+        createdAt: '2026-05-24T08:30:00.000Z',
+        createdBy: 'member-sales-owner',
+        decisions: ['先补一页预算委员会叙事'],
+        generatedListItemIds: [],
+        generatedOpportunityIds: [],
+        opportunityLeads: ['预算审批叙事复用机会'],
+        risks: ['缺少可复述材料'],
+        sourceRefs: ['channel:channel-sales'],
+        status: 'ready',
+        title: '客户 ROI 对齐会',
+        todos: ['补充 champion 复述材料'],
+        updatedAt: '2026-05-24T08:30:00.000Z',
+      },
+    ];
 
     const catalog = buildBackendResourceCatalog(snapshot, {
       channelKnowledgePackets: [packet],
@@ -343,6 +388,13 @@ describe('backend resource boundary', () => {
       parentKey: 'channel_lists',
       collectionName: 'channel_list_items',
       count: snapshot.channelListItems.length,
+    });
+    expect(byKey.get('channel_huddle_notes')).toMatchObject({
+      aggregateRoot: 'ChannelHuddleNote',
+      parentKey: 'channels',
+      collectionName: 'channel_huddle_notes',
+      count: snapshot.channelHuddleNotes.length,
+      writeModel: 'command_controlled',
     });
     expect(byKey.get('cognitive_diffs')).toMatchObject({
       aggregateRoot: 'CognitiveDiff',
@@ -512,6 +564,7 @@ describe('backend resource boundary', () => {
             'channel_canvas_blocks',
             'channel_lists',
             'channel_list_items',
+            'channel_huddle_notes',
             'cognitive_diffs',
           ],
           endpoints: expect.arrayContaining([
@@ -528,6 +581,8 @@ describe('backend resource boundary', () => {
             'PATCH /api/workspaces/:workspaceId/resources/channel_lists/:listId',
             'GET /api/workspaces/:workspaceId/resources/channel_list_items',
             'POST /api/workspaces/:workspaceId/resources/channel_list_items',
+            'GET /api/workspaces/:workspaceId/resources/channel_huddle_notes',
+            'POST /api/workspaces/:workspaceId/resources/channel_huddle_notes',
             'POST /api/workspaces/:workspaceId/channels/:channelId/daily-diffs',
           ]),
         }),

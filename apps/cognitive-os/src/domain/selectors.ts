@@ -15,6 +15,7 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
   ChannelGovernancePolicy,
   ChannelGovernanceRoleAssignment,
   ChannelIdeaCandidate,
@@ -133,6 +134,7 @@ export function buildChannelWorkspace(
   channelCanvasBlocks: ChannelCanvasBlock[] = [],
   channelLists: ChannelList[] = [],
   channelListItems: ChannelListItem[] = [],
+  channelHuddleNotes: ChannelHuddleNote[] = [],
 ): ChannelWorkspace {
   const channelMembers = members.filter((member) => member.channelId === channel.id);
   const channelMessages = messages
@@ -155,6 +157,9 @@ export function buildChannelWorkspace(
   const listItems = channelListItems
     .filter((item) => item.channelId === channel.id && listIds.has(item.listId))
     .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt));
+  const huddleNotes = channelHuddleNotes
+    .filter((note) => note.channelId === channel.id && note.status !== 'archived')
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const relatedTopics = topicRows.filter((topic) => topic.channelIds.includes(channel.id));
   const relatedDiffs = diffs.filter((diff) => diff.channelId === channel.id);
   const smartLinks: ChannelSmartLink[] = [
@@ -212,6 +217,7 @@ export function buildChannelWorkspace(
     canvasBlocks,
     lists,
     listItems,
+    huddleNotes,
     smartLinks,
     relatedTopics,
     relatedDiffs,
@@ -276,6 +282,7 @@ export function buildChannelSummarySnapshot(
 export function composeChannelMessage({
   aiActor,
   channel,
+  channelMembers = [],
   content,
   currentMessageCount,
   humanActor,
@@ -299,6 +306,12 @@ export function composeChannelMessage({
         replyToContentPreview: replyToMessage.content.trim(),
       }
     : {};
+  const mentionedUserIds = resolveChannelMentionedUserIds({
+    aiActor,
+    channelId: channel.id,
+    channelMembers,
+    content: normalizedContent,
+  });
   const humanMessage: ChannelMessage = {
     id: `message-${channel.id}-${messageNumber}`,
     channelId: channel.id,
@@ -310,6 +323,7 @@ export function composeChannelMessage({
     createdAt: now,
     kind: normalizedSharedPost ? 'shared_post' : 'message',
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
+    ...(mentionedUserIds.length > 0 ? { mentionedUserIds } : {}),
     ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);
@@ -342,6 +356,29 @@ export function composeChannelMessage({
       `${aiActor.name}已介入频道讨论并更新每日洞察建议：${channel.name}`,
     ),
   };
+}
+
+function resolveChannelMentionedUserIds({
+  aiActor,
+  channelId,
+  channelMembers,
+  content,
+}: {
+  aiActor?: ChannelMember;
+  channelId: string;
+  channelMembers: ChannelMember[];
+  content: string;
+}) {
+  const mentionedIds = channelMembers
+    .filter((member) => member.channelId === channelId)
+    .filter((member) => content.includes(`@${member.name}`))
+    .map((member) => member.id);
+
+  if (aiActor && /@ai/i.test(content)) {
+    mentionedIds.push(aiActor.id);
+  }
+
+  return [...new Set(mentionedIds)];
 }
 
 const compactDate = (isoString: string) => isoString.slice(0, 10);

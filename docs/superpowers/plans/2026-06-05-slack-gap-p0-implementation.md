@@ -109,26 +109,32 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add user-facing tests for replying in a thread, seeing thread unread in 收件箱, saving a message, and marking a message for later.
-- [ ] Extend message state with `mentions`, `savedBy`, `laterBy`, `threadUnreadBy`, and `reactionSummary`.
-- [ ] Render message quick actions: 回复线程、表情、保存、稍后、加入 List、转为机会、引用到文档。
-- [ ] Add a right-side thread drawer with root message, replies, source refs, and linked artifacts.
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx -t "thread|mention|later|saved"`.
+- [x] Add user-facing tests for saving a message, marking a message for later, and routing `@` member mentions into 收件箱.
+- [x] Add user-facing tests for replying in a thread and seeing thread unread in 收件箱.
+- [x] Extend message state with `mentionedUserIds`, `savedByUserIds`, and `laterByUserIds`.
+- [x] Use `ChannelThread.unreadByUserIds` for thread unread state and 收件箱 aggregation.
+- [x] Extend message state with `reactionSummary`.
+- [x] Render message quick actions for 保存 and 稍后 while preserving existing 回复线程、加入 List、转为机会 and 引用到文档 actions.
+- [x] Render message quick actions for 表情 with a first `赞` reaction toggle.
+- [x] Add a right-side thread drawer with root message, replies, source refs, unread clearing, and reply composer.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx`, `npm test`, `npm run build`, and `npm run lint` after the mentions/saved/later slice.
 
 ## Task 3: Global Search And Cited AI Answers
 
 **Files:**
 - Create: `apps/cognitive-os/src/domain/signalHubSearch.ts`
 - Create: `apps/cognitive-os/src/domain/signalHubSearch.test.ts`
-- Create: `apps/cognitive-os/src/components/SignalHubSearch.tsx`
+- Create: `apps/cognitive-os/src/components/SignalHubSearchView.tsx`
 - Modify: `apps/cognitive-os/src/App.tsx`
 - Modify: `apps/cognitive-os/src/App.css`
 
-- [ ] Add pure selector tests for indexing messages, document blocks, list items, opportunities, files, and agent outputs.
-- [ ] Add UI tests for global search results and AI answer citations.
-- [ ] Implement permission-aware local prototype search against current snapshot records.
-- [ ] Render grouped results and allow “插入文档 / 创建 List item / 创建机会”.
-- [ ] Run `npm test -- src/domain/signalHubSearch.test.ts src/App.channelSuite.test.tsx -t "search|AI answer"`.
+- [x] Add pure selector tests for indexing visible messages, document blocks, Lists, opportunities, and cited answers.
+- [x] Add UI tests for global search results and AI answer citations.
+- [x] Implement permission-aware local prototype search against current snapshot records.
+- [x] Add stable primary navigation entry for 搜索 and render grouped results.
+- [x] Add file and attachment records to the search index once attachment metadata is formalized.
+- [x] Add result actions for “插入文档 / 创建 List item / 创建机会”.
+- [x] Run targeted search/navigation/channel tests, `npm test`, `npm run build`, and `npm run lint`.
 
 ## Task 4: Message-To-Docs-And-Lists Deep Linking
 
@@ -137,10 +143,10 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/domain/channelWorkArtifacts.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add tests for selecting target document/List when converting a message or thread.
-- [ ] Preserve `sourceRefs` and show compact source chips.
-- [ ] Add target picker when multiple channel documents or Lists exist.
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx -t "message.*document|message.*List"`.
+- [x] Add tests for selecting target document/List when converting a message or thread.
+- [x] Preserve `sourceRefs` and show compact source chips.
+- [x] Add target picker when multiple channel documents or Lists exist.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx` after the message-to-document target picker slice.
 
 ## Task 5: Agent Group Collaboration Actions
 
@@ -149,10 +155,10 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/components/AgentManagementView.tsx`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add tests for Agent group messages becoming actionable proposals.
-- [ ] Add action cards for 写入文档、创建 List item、提出机会、请求 OntoCore 查询 and DeliveryHub handoff intent.
-- [ ] Require user confirmation for every cross-system intent.
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx -t "Agent.*action|Agent.*proposal"`.
+- [x] Add tests for Agent group messages becoming actionable proposals.
+- [x] Add action cards for 写入文档、创建 List item、提出机会、请求 OntoCore 查询 and DeliveryHub handoff intent.
+- [x] Require user confirmation for every cross-system intent.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx` after the Agent action proposal slice.
 
 ## Task 6: Workflow Template Entry
 
@@ -162,10 +168,10 @@ Expected: PASS.
 - Test: `apps/cognitive-os/src/domain/workflowCommands.test.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add workflow template tests for daily insight, opportunity intake, and delivery callback review.
-- [ ] Render template gallery from the channel Workflows tab or secondary nav.
-- [ ] Queue workflow intents with audit and idempotency keys.
-- [ ] Run `npm test -- src/domain/workflowCommands.test.ts src/App.channelSuite.test.tsx -t "workflow template"`.
+- [x] Add workflow template tests for daily insight, opportunity intake, and delivery callback review.
+- [x] Render template gallery from the channel Workflows tab or secondary nav.
+- [x] Queue workflow intents with audit and idempotency keys.
+- [x] Run `npm test -- src/domain/workflowCommands.test.ts -t "workflow template intents"` and `npm test -- src/App.channelSuite.test.tsx -t "workflow templates"`.
 
 ## Task 7: Huddle Notes Contract Surface
 
@@ -174,10 +180,10 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add tests for generating a meeting notes document with attendees, agenda, decisions, todos, risks, and opportunity leads.
-- [ ] Add prototype Huddle notes creation UI without implementing audio/video transport.
-- [ ] Allow notes to generate List items or opportunity drafts.
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx -t "Huddle|meeting notes"`.
+- [x] Add tests for generating a meeting notes document with attendees, agenda, decisions, todos, risks, and opportunity leads.
+- [x] Add prototype Huddle notes creation UI without implementing audio/video transport.
+- [x] Allow notes to generate List items or opportunity drafts.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx -t "Huddle|meeting notes"`.
 
 ## Task 8: External Collaboration And Governance Enhancements
 
@@ -186,14 +192,14 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/components/SettingsView.tsx`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] Add tests for creating an external collaboration channel with limited visibility.
-- [ ] Add sharing permission summary for documents and Lists.
-- [ ] Add audit rows for external member changes and cross-channel evidence approvals.
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx -t "external collaboration|cross-channel approval"`.
+- [x] Add tests for creating an external collaboration channel with limited visibility.
+- [x] Add sharing permission summary for documents and Lists.
+- [x] Add audit rows for external member changes and cross-channel evidence approvals.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx -t "external collaboration|cross-channel approval"`.
 
 ## Final Verification
 
-- [ ] Run `npm test -- src/App.channelSuite.test.tsx`.
-- [ ] Run `npm test`.
-- [ ] Run `npm run build`.
-- [ ] Run `npm run lint`.
+- [x] Run `npm test -- src/App.channelSuite.test.tsx`.
+- [x] Run `npm test`.
+- [x] Run `npm run build`.
+- [x] Run `npm run lint`.

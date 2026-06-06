@@ -44,6 +44,7 @@ export type ActionOriginType =
   | 'ValidationExperiment'
   | 'ResearchPlaybookTask'
   | 'LearningReview'
+  | 'WorkflowTemplate'
   | 'Manual';
 
 export interface ActionOrigin {
@@ -241,6 +242,25 @@ export interface ChannelListItem {
   order: number;
 }
 
+export interface ChannelHuddleNote {
+  id: string;
+  channelId: string;
+  title: string;
+  status: 'draft' | 'ready' | 'archived';
+  attendeeNames: string[];
+  agenda: string[];
+  decisions: string[];
+  todos: string[];
+  risks: string[];
+  opportunityLeads: string[];
+  sourceRefs: string[];
+  generatedListItemIds: string[];
+  generatedOpportunityIds: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
@@ -257,6 +277,12 @@ export interface ChannelSharedPost {
   title: string;
   url?: string;
   sourceLabel?: string;
+}
+
+export interface ChannelMessageReactionSummary {
+  key: string;
+  label: string;
+  userIds: string[];
 }
 
 export interface ChannelMember {
@@ -289,6 +315,10 @@ export interface ChannelMessage {
   replyToMessageId?: string;
   replyToAuthorName?: string;
   replyToContentPreview?: string;
+  savedByUserIds?: string[];
+  laterByUserIds?: string[];
+  mentionedUserIds?: string[];
+  reactionSummary?: ChannelMessageReactionSummary[];
   sharedPost?: ChannelSharedPost;
 }
 
@@ -312,6 +342,7 @@ export interface ChannelWorkspace {
   canvasBlocks: ChannelCanvasBlock[];
   lists: ChannelList[];
   listItems: ChannelListItem[];
+  huddleNotes: ChannelHuddleNote[];
   smartLinks: ChannelSmartLink[];
   relatedTopics: Topic[];
   relatedDiffs: CognitiveDiff[];
@@ -734,6 +765,7 @@ export interface KnowledgeInteractionRecordV2 {
 
 export interface ComposeChannelMessageInput {
   channel: Channel;
+  channelMembers?: ChannelMember[];
   content: string;
   currentMessageCount: number;
   humanActor: ChannelMember;
@@ -1217,6 +1249,7 @@ export interface AuditEvent {
     | 'channel.archived'
     | 'channel.auto_archived'
     | 'channel.created'
+    | 'channel.external_collaboration_created'
     | 'channel.restored'
     | 'channel.ai_role_added'
     | 'channel.ai_role_updated'
@@ -1226,6 +1259,12 @@ export interface AuditEvent {
     | 'channel.member_invitation_revoked'
     | 'channel.member_role_updated'
     | 'channel.member_removed'
+    | 'huddle.notes_created'
+    | 'huddle.list_item_generated'
+    | 'huddle.opportunity_draft_created'
+    | 'search.result_inserted_to_document'
+    | 'search.result_list_item_created'
+    | 'search.result_opportunity_created'
     | 'channel_canvas.block_created'
     | 'channel_list.item_created'
     | 'channel.message_sent'
@@ -1267,8 +1306,9 @@ export interface AuditEvent {
     | 'learning.synced'
     | 'learning.impact_applied'
     | 'learning.action_promoted'
-    | 'review_knowledge_intake.sync_requested'
-    | 'workflow_outbox.item_replayed'
+	    | 'review_knowledge_intake.sync_requested'
+	    | 'workflow_template.intent_queued'
+	    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
     | 'project_management.status_callback_received'
@@ -1290,6 +1330,7 @@ export interface AuditEvent {
     | 'ChannelMessage'
     | 'ChannelCanvasBlock'
     | 'ChannelListItem'
+    | 'ChannelHuddleNote'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'

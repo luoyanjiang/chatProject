@@ -11,6 +11,7 @@ import {
 
 export type SignalHubInboxItemKind =
   | 'mention'
+  | 'thread_reply'
   | 'document_comment'
   | 'list_assignment'
   | 'agent_request'
@@ -45,6 +46,7 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
+  thread_reply: '线程回复',
   opportunity: '机会待处理',
   system: '系统审批',
 };
@@ -54,6 +56,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
+  thread_reply: MessageCircle,
   opportunity: Sparkles,
   system: ShieldCheck,
 };
@@ -98,7 +101,7 @@ function filterInboxItems(
     }
 
     if (activeFilter === 'comments') {
-      return item.kind === 'document_comment';
+      return item.kind === 'document_comment' || item.kind === 'thread_reply';
     }
 
     if (activeFilter === 'agent') {
@@ -146,7 +149,9 @@ export function SignalHubInboxView({
   const openItems = items.filter((item) => !handledIdSet.has(item.id));
   const handledCount = handledItemIds.length;
   const mentionCount = openItems.filter((item) => item.kind === 'mention').length;
-  const commentCount = openItems.filter((item) => item.kind === 'document_comment').length;
+  const commentCount = openItems.filter(
+    (item) => item.kind === 'document_comment' || item.kind === 'thread_reply',
+  ).length;
   const listCount = openItems.filter((item) => item.kind === 'list_assignment').length;
   const agentCount = openItems.filter((item) => item.kind === 'agent_request').length;
   const opportunityCount = openItems.filter((item) => item.kind === 'opportunity').length;

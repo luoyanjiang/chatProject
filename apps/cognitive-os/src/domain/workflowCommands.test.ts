@@ -36,7 +36,9 @@ import {
   applyReviewKnowledgeIntakeSync,
   applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
+  applyWorkflowTemplateIntentQueue,
   applyWorkOrderLearningSync,
+  workflowTemplateRegistry,
 } from './workflowCommands';
 import { buildResearchPlaybookExecutionPlan } from './researchPlaybooks';
 import type { ActionItem, AgentRuntimeResearchArtifact, CognitiveDiff, IdeaRecord } from './types';
@@ -206,6 +208,57 @@ describe('workflow commands', () => {
       }),
     ]);
     expect(promotedAgain.outboxItems).toEqual([]);
+  });
+
+  it('queues channel workflow template intents with audit and idempotency', () => {
+    expect(workflowTemplateRegistry.map((template) => template.id)).toEqual([
+      'daily_insight',
+      'opportunity_intake',
+      'delivery_callback_review',
+    ]);
+
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const queued = applyWorkflowTemplateIntentQueue({
+      actions: snapshot.actions,
+      actor: '销售负责人',
+      channelId: 'channel-sales',
+      now: '2026-05-24T08:30:00.000Z',
+      templateId: 'delivery_callback_review',
+    });
+    const queuedAgain = applyWorkflowTemplateIntentQueue({
+      actions: queued.patch.actions,
+      actor: '销售负责人',
+      channelId: 'channel-sales',
+      now: '2026-05-24T08:31:00.000Z',
+      templateId: 'delivery_callback_review',
+    });
+
+    expect(queued.patch.actions[0]).toMatchObject({
+      id: 'action-workflow-template-channel-sales-delivery_callback_review',
+      origin: expect.objectContaining({
+        channelId: 'channel-sales',
+        sourceRefs: expect.arrayContaining(['channel:channel-sales', 'workflow-template:delivery_callback_review']),
+        type: 'WorkflowTemplate',
+      }),
+      riskLevel: 'L2',
+      status: 'NeedsHuman',
+      title: '工作流模板：交付回调复盘',
+    });
+    expect(queued.auditEvent).toMatchObject({
+      action: 'workflow_template.intent_queued',
+      actor: '销售负责人',
+      targetId: 'action-workflow-template-channel-sales-delivery_callback_review',
+      targetType: 'ActionItem',
+    });
+    expect(queued.effects).toEqual([{ type: 'open_view', view: 'actions' }]);
+    expect(queued.outboxItems[0]).toMatchObject({
+      idempotencyKey: 'human_approval:action-workflow-template-channel-sales-delivery_callback_review:approve',
+      kind: 'human_approval',
+      sourceId: 'action-workflow-template-channel-sales-delivery_callback_review',
+      status: 'queued',
+    });
+    expect(queuedAgain.idempotentReplay).toBe(true);
+    expect(queuedAgain.outboxItems).toEqual([]);
   });
 
   it('queues a validation experiment action through a workflow command idempotently', () => {

@@ -36,6 +36,7 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
   ChannelKnowledgePacket,
   ChannelList,
   ChannelListItem,
@@ -636,6 +637,7 @@ export type CognitiveOsBackendResourceTableName =
   | 'channel_canvas_blocks'
   | 'channel_lists'
   | 'channel_list_items'
+  | 'channel_huddle_notes'
   | 'channel_members'
   | 'channel_messages'
   | 'cognitive_diffs'
@@ -692,28 +694,30 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                   ? ChannelList
                   : TableName extends 'channel_list_items'
                     ? ChannelListItem
-                    : TableName extends 'channel_members'
-                      ? ChannelMember
-                      : TableName extends 'channel_messages'
-                        ? ChannelMessage
-                        : TableName extends 'cognitive_diffs'
-                          ? CognitiveDiff
-                          : TableName extends 'signals'
-                            ? Signal
-                            : TableName extends 'opportunities'
-                              ? Opportunity
-                              : TableName extends 'ideas'
-                                ? IdeaRecord
-                                : TableName extends 'idea_research_dossiers'
-                                  ? IdeaResearchDossier
-                                  : TableName extends 'project_initiation_packages'
-                                    ? ProjectInitiationPackage
-                                    : TableName extends 'project_handoff_payloads'
-                                      ? ProjectHandoffPayload
-                                      : TableName extends 'post_launch_review_sessions'
-                                        ? PostLaunchReviewSession
-                                        : TableName extends 'actions'
-                                          ? ActionItem
+                    : TableName extends 'channel_huddle_notes'
+                      ? ChannelHuddleNote
+                      : TableName extends 'channel_members'
+                        ? ChannelMember
+                        : TableName extends 'channel_messages'
+                          ? ChannelMessage
+                          : TableName extends 'cognitive_diffs'
+                            ? CognitiveDiff
+                            : TableName extends 'signals'
+                              ? Signal
+                              : TableName extends 'opportunities'
+                                ? Opportunity
+                                : TableName extends 'ideas'
+                                  ? IdeaRecord
+                                  : TableName extends 'idea_research_dossiers'
+                                    ? IdeaResearchDossier
+                                    : TableName extends 'project_initiation_packages'
+                                      ? ProjectInitiationPackage
+                                      : TableName extends 'project_handoff_payloads'
+                                        ? ProjectHandoffPayload
+                                        : TableName extends 'post_launch_review_sessions'
+                                          ? PostLaunchReviewSession
+                                          : TableName extends 'actions'
+                                            ? ActionItem
                           : TableName extends 'knowledge_interaction_records'
                             ? KnowledgeInteractionRecord
                             : TableName extends 'knowledge_candidates'

@@ -50,6 +50,17 @@ export interface CreateChannelCanvasBlockFromDiscussionInput {
   now: string;
 }
 
+export interface CreateChannelCanvasBlockFromMessageInput {
+  actorId: string;
+  actorName: string;
+  canvas: ChannelCanvas;
+  existingBlocks: ChannelCanvasBlock[];
+  linkedIdeaIds?: string[];
+  linkedSignalIds?: string[];
+  message: ChannelMessage;
+  now: string;
+}
+
 export interface ChannelCanvasBlockCreationResult {
   auditEvent?: AuditEvent;
   block: ChannelCanvasBlock;
@@ -439,6 +450,69 @@ export function createChannelCanvasBlockFromDiscussion({
         sourceRefs,
       },
       summary: `${actorName} 将频道讨论沉淀到文档：${canvas.title}`,
+      targetId: block.id,
+      targetType: 'ChannelCanvasBlock',
+    },
+    block,
+    created: true,
+  };
+}
+
+export function createChannelCanvasBlockFromMessage({
+  actorId,
+  actorName,
+  canvas,
+  existingBlocks,
+  linkedIdeaIds = [],
+  linkedSignalIds = [],
+  message,
+  now,
+}: CreateChannelCanvasBlockFromMessageInput): ChannelCanvasBlockCreationResult {
+  const messageRef = `message:${message.id}`;
+  const id = `canvas-block-${canvas.id}-message-${message.id}`;
+  const existingBlock = existingBlocks.find(
+    (block) => block.id === id || (block.canvasId === canvas.id && block.sourceRefs.includes(messageRef)),
+  );
+
+  if (existingBlock) {
+    return {
+      block: existingBlock,
+      created: false,
+    };
+  }
+
+  const sourceRefs = uniqueStrings([...canvas.sourceRefs, `channel:${message.channelId}`, `canvas:${canvas.id}`, messageRef]);
+  const order =
+    Math.max(0, ...existingBlocks.filter((block) => block.canvasId === canvas.id).map((block) => block.order)) + 1;
+  const block: ChannelCanvasBlock = {
+    id,
+    body: message.content,
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind: 'note',
+    linkedIdeaIds: uniqueStrings(linkedIdeaIds),
+    linkedSignalIds: uniqueStrings(linkedSignalIds),
+    order,
+    sourceRefs,
+    title: `消息：${truncateTitle(message.content, 48)}`,
+    updatedAt: now,
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-channel-canvas-block-message-created-${block.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: 'channel_canvas.block_created',
+      actor: actorName,
+      createdAt: now,
+      metadata: {
+        canvasId: canvas.id,
+        channelId: canvas.channelId,
+        messageId: message.id,
+        sourceRefs,
+      },
+      summary: `${actorName} 将频道消息写入文档：${canvas.title}`,
       targetId: block.id,
       targetType: 'ChannelCanvasBlock',
     },

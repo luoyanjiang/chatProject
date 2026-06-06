@@ -41,6 +41,7 @@ import type {
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
   ChannelList,
   ChannelListItem,
   ChannelIdeaCandidate,
@@ -83,6 +84,7 @@ export type CognitiveOsWorkspaceView =
   | 'channels'
   | 'channelManagement'
   | 'inbox'
+  | 'search'
   | 'diff'
   | 'radar'
   | 'actions'
@@ -119,6 +121,7 @@ export interface CognitiveOsSnapshot {
   channelCanvasBlocks: ChannelCanvasBlock[];
   channelLists: ChannelList[];
   channelListItems: ChannelListItem[];
+  channelHuddleNotes: ChannelHuddleNote[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -272,6 +275,7 @@ const workspaceViews: CognitiveOsWorkspaceView[] = [
   'channels',
   'channelManagement',
   'inbox',
+  'search',
   'diff',
   'radar',
   'actions',
@@ -472,6 +476,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelCanvasBlocks: initialWorkArtifacts.canvasBlocks,
     channelLists: initialWorkArtifacts.lists,
     channelListItems: initialWorkArtifacts.listItems,
+    channelHuddleNotes: [],
     channelMembers,
     channelMessages,
     topics,
@@ -534,6 +539,7 @@ export function normalizeCognitiveOsSnapshot(
     channelCanvasBlocks: arrayOr<ChannelCanvasBlock>(input.channelCanvasBlocks, []),
     channelLists: arrayOr<ChannelList>(input.channelLists, []).map(normalizeChannelList),
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
+    channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),

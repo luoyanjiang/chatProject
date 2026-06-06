@@ -21,6 +21,7 @@ import type {
   Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
+  ChannelHuddleNote,
   ChannelDiscussion,
   ChannelKnowledgePacket,
   ChannelList,
@@ -70,6 +71,7 @@ export const resourceTableNames = [
   'channel_canvas_blocks',
   'channel_lists',
   'channel_list_items',
+  'channel_huddle_notes',
   'channel_members',
   'channel_messages',
   'cognitive_diffs',
@@ -120,6 +122,7 @@ export type ResourceRowByTable = {
   channel_canvas_blocks: ChannelCanvasBlock;
   channel_lists: ChannelList;
   channel_list_items: ChannelListItem;
+  channel_huddle_notes: ChannelHuddleNote;
   channel_members: ChannelMember;
   channel_messages: ChannelMessage;
   cognitive_diffs: CognitiveDiff;
@@ -375,6 +378,7 @@ export function buildResourceDatabaseFromSnapshot({
       channel_canvas_blocks: toTable('channel_canvas_blocks', resources.channelCanvasBlocks),
       channel_lists: toTable('channel_lists', resources.channelLists),
       channel_list_items: toTable('channel_list_items', resources.channelListItems),
+      channel_huddle_notes: toTable('channel_huddle_notes', resources.channelHuddleNotes),
       channel_members: toTable('channel_members', resources.channelMembers),
       channel_messages: toTable('channel_messages', resources.channelMessages),
       cognitive_diffs: toTable('cognitive_diffs', resources.cognitiveDiffs),
@@ -525,6 +529,10 @@ const nativeCollectionAccessors = {
   channel_list_items: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelListItems,
     set: (snapshot: CognitiveOsSnapshot, rows: ChannelListItem[]) => ({ ...snapshot, channelListItems: rows }),
+  },
+  channel_huddle_notes: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.channelHuddleNotes,
+    set: (snapshot: CognitiveOsSnapshot, rows: ChannelHuddleNote[]) => ({ ...snapshot, channelHuddleNotes: rows }),
   },
   channel_messages: {
     get: (snapshot: CognitiveOsSnapshot) => snapshot.channelMessages,

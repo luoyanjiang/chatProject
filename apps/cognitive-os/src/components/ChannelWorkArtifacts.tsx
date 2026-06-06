@@ -149,6 +149,7 @@ type ChannelCanvasAgentChatState = {
 };
 
 type ChannelCanvasDocumentDiscussionMessage = {
+  actionProposals?: ChannelCanvasDocumentDiscussionActionProposal[];
   authorLabel: string;
   authorType: 'agent' | 'user';
   bodyToAppend?: string;
@@ -156,6 +157,30 @@ type ChannelCanvasDocumentDiscussionMessage = {
   isAppendedToDocument?: boolean;
   titleToAppend?: string;
   text: string;
+};
+
+type ChannelCanvasDocumentDiscussionActionKind =
+  | 'create_list_item'
+  | 'handoff_deliveryhub'
+  | 'propose_opportunity'
+  | 'query_ontocore';
+
+type ChannelCanvasDocumentDiscussionActionStatus = 'confirmed' | 'done' | 'pending';
+
+type ChannelCanvasDocumentDiscussionActionProposal = {
+  confirmationRequired?: boolean;
+  description: string;
+  id: string;
+  kind: ChannelCanvasDocumentDiscussionActionKind;
+  label: string;
+  resultLabel?: string;
+  status?: ChannelCanvasDocumentDiscussionActionStatus;
+  targetSystem: 'DeliveryHub' | 'OntoCore' | 'SignalHub';
+};
+
+type ChannelCanvasDocumentDiscussionActionCandidate = {
+  actionId: string;
+  messageId: string;
 };
 
 type ChannelCanvasDocumentDiscussionParticipants = {
@@ -554,24 +579,99 @@ const parseChannelCanvasDocumentDiscussionMessageRef = (ref: string): ChannelCan
       return undefined;
     }
 
-    return {
-      authorLabel: parsed.authorLabel,
-      authorType: parsed.authorType === 'user' ? 'user' : 'agent',
-      bodyToAppend: parsed.bodyToAppend,
-      id: parsed.id,
-      isAppendedToDocument: Boolean(parsed.isAppendedToDocument),
+	    return {
+	      actionProposals: Array.isArray(parsed.actionProposals)
+	        ? parsed.actionProposals
+	            .map((action) => parseChannelCanvasDocumentDiscussionActionProposal(action))
+	            .filter((action): action is ChannelCanvasDocumentDiscussionActionProposal => Boolean(action))
+	        : undefined,
+	      authorLabel: parsed.authorLabel,
+	      authorType: parsed.authorType === 'user' ? 'user' : 'agent',
+	      bodyToAppend: parsed.bodyToAppend,
+	      id: parsed.id,
+	      isAppendedToDocument: Boolean(parsed.isAppendedToDocument),
       text: parsed.text,
       titleToAppend: parsed.titleToAppend,
     };
   } catch {
     return undefined;
+	  }
+	};
+
+const parseChannelCanvasDocumentDiscussionActionProposal = (
+  value: unknown,
+): ChannelCanvasDocumentDiscussionActionProposal | undefined => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
   }
+
+  const parsed = value as Partial<ChannelCanvasDocumentDiscussionActionProposal>;
+  if (!parsed.id || !parsed.kind || !parsed.label || !parsed.description || !parsed.targetSystem) {
+    return undefined;
+  }
+
+  if (
+    !['create_list_item', 'handoff_deliveryhub', 'propose_opportunity', 'query_ontocore'].includes(parsed.kind) ||
+    !['DeliveryHub', 'OntoCore', 'SignalHub'].includes(parsed.targetSystem)
+  ) {
+    return undefined;
+  }
+
+  return {
+    confirmationRequired: Boolean(parsed.confirmationRequired),
+    description: parsed.description,
+    id: parsed.id,
+    kind: parsed.kind,
+    label: parsed.label,
+    resultLabel: parsed.resultLabel,
+    status: parsed.status === 'confirmed' || parsed.status === 'done' ? parsed.status : 'pending',
+    targetSystem: parsed.targetSystem,
+  };
 };
 
 const getChannelCanvasDocumentDiscussionMessages = (sourceRefs: string[]) =>
   sourceRefs
     .map(parseChannelCanvasDocumentDiscussionMessageRef)
     .filter((message): message is ChannelCanvasDocumentDiscussionMessage => Boolean(message));
+
+const createChannelCanvasDocumentDiscussionActionProposals = (
+  authorLabel: string,
+): ChannelCanvasDocumentDiscussionActionProposal[] => [
+  {
+    description: `把 ${authorLabel} 的建议转成当前频道 List 里的后续动作。`,
+    id: 'action-create-list-item',
+    kind: 'create_list_item',
+    label: '创建 List item',
+    status: 'pending',
+    targetSystem: 'SignalHub',
+  },
+  {
+    description: `把 ${authorLabel} 的判断记录为机会提案，等待人工进入机会流程。`,
+    id: 'action-propose-opportunity',
+    kind: 'propose_opportunity',
+    label: '提出机会',
+    status: 'pending',
+    targetSystem: 'SignalHub',
+  },
+  {
+    confirmationRequired: true,
+    description: `请求 OntoCore 基于当前文档上下文补充本体、决策和治理线索。`,
+    id: 'action-query-ontocore',
+    kind: 'query_ontocore',
+    label: '请求 OntoCore 查询',
+    status: 'pending',
+    targetSystem: 'OntoCore',
+  },
+  {
+    confirmationRequired: true,
+    description: `生成 DeliveryHub 交接意图，等待执行系统确认接收。`,
+    id: 'action-handoff-deliveryhub',
+    kind: 'handoff_deliveryhub',
+    label: '交接 DeliveryHub',
+    status: 'pending',
+    targetSystem: 'DeliveryHub',
+  },
+];
 
 const createEmptyChannelCanvasDocumentDiscussionParticipants = (): ChannelCanvasDocumentDiscussionParticipants => ({
   managedAgentIds: [],
@@ -4043,6 +4143,7 @@ function parseChannelListFieldOptions(value: string) {
 
 export function ChannelCanvasSurface({
   documentAgentApi,
+  focusCanvasId,
   managedAgents,
   workspace,
   onCreateCanvas,
@@ -4052,12 +4153,14 @@ export function ChannelCanvasSurface({
   onCopyCanvas,
   onDeleteCanvas,
   onDeleteBlock,
+  onFocusCanvasSettled,
   onUpdateBlock,
   onUpdateCanvas,
   onUpdateList,
   onUpdateListItem,
 }: {
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  focusCanvasId?: string;
   managedAgents: ManagedAgentDefinition[];
   workspace: ChannelWorkspace;
   onCreateCanvas: () => string | undefined;
@@ -4067,6 +4170,7 @@ export function ChannelCanvasSurface({
   onCopyCanvas: (canvasId: string) => string | undefined;
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteBlock: (blockId: string) => void;
+  onFocusCanvasSettled?: (canvasId: string) => void;
   onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -4102,6 +4206,9 @@ export function ChannelCanvasSurface({
   const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
   const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
   const [isDocumentDiscussionAgentPickerOpen, setIsDocumentDiscussionAgentPickerOpen] = useState(false);
+  const [documentDiscussionActionCandidate, setDocumentDiscussionActionCandidate] = useState<
+    ChannelCanvasDocumentDiscussionActionCandidate | undefined
+  >();
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
   const [pendingDirectMediaInsertion, setPendingDirectMediaInsertion] = useState<
     | {
@@ -4118,6 +4225,18 @@ export function ChannelCanvasSurface({
     blocks.push(block);
     blocksByCanvasId.set(block.canvasId, blocks);
   }
+  useEffect(() => {
+    if (!focusCanvasId || !workspace.canvases.some((canvas) => canvas.id === focusCanvasId)) {
+      return;
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      setActiveCanvasId(focusCanvasId);
+      onFocusCanvasSettled?.(focusCanvasId);
+    }, 0);
+
+    return () => window.clearTimeout(focusTimer);
+  }, [focusCanvasId, onFocusCanvasSettled, workspace.canvases]);
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
   const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
@@ -4205,6 +4324,12 @@ export function ChannelCanvasSurface({
   );
   const hasAvailableDocumentDiscussionAgents =
     documentDiscussionAvailableAgentKeys.length > 0 || documentDiscussionAvailableManagedAgents.length > 0;
+  const activeDocumentDiscussionActionCandidateMessage = documentDiscussionMessages.find(
+    (message) => message.id === documentDiscussionActionCandidate?.messageId,
+  );
+  const activeDocumentDiscussionActionCandidate = activeDocumentDiscussionActionCandidateMessage?.actionProposals?.find(
+    (action) => action.id === documentDiscussionActionCandidate?.actionId,
+  );
 
   useEffect(() => {
     if (!inlineSlashAnchorBlockId) {
@@ -4861,6 +4986,7 @@ export function ChannelCanvasSurface({
       });
 
       return {
+        actionProposals: createChannelCanvasDocumentDiscussionActionProposals(profile.label),
         authorLabel: profile.label,
         authorType: 'agent',
         bodyToAppend,
@@ -4870,6 +4996,7 @@ export function ChannelCanvasSurface({
       };
     });
     const managedAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionManagedAgents.map((agent, index) => ({
+      actionProposals: createChannelCanvasDocumentDiscussionActionProposals(agent.name),
       authorLabel: agent.name,
       authorType: 'agent',
       bodyToAppend: createChannelCanvasManagedAgentActionBody(agent, text, {
@@ -4903,10 +5030,10 @@ export function ChannelCanvasSurface({
     setDocumentDiscussionDraft('');
   };
 
-  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
-    if (!activeCanvas) {
-      return;
-    }
+	  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
+	    if (!activeCanvas) {
+	      return;
+	    }
 
     const message = documentDiscussionMessages.find((item) => item.id === messageId);
     if (!message?.bodyToAppend || message.isAppendedToDocument) {
@@ -4924,9 +5051,86 @@ export function ChannelCanvasSurface({
     });
     selectSingleBlock(createdBlockId);
     const nextMessages = documentDiscussionMessages.map((item) =>
-      item.id === messageId ? { ...item, isAppendedToDocument: true } : item,
+      item.id === messageId
+        ? {
+            ...item,
+            actionProposals: item.actionProposals?.map((action) =>
+              action.id === 'action-write-document'
+                ? { ...action, resultLabel: '已写入文档', status: 'done' as const }
+                : action,
+            ),
+            isAppendedToDocument: true,
+          }
+        : item,
     );
     persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  const updateDocumentDiscussionAction = (
+    messageId: string,
+    actionId: string,
+    patch: Partial<Pick<ChannelCanvasDocumentDiscussionActionProposal, 'resultLabel' | 'status'>>,
+  ) => {
+    const nextMessages = documentDiscussionMessages.map((message) =>
+      message.id === messageId
+        ? {
+            ...message,
+            actionProposals: message.actionProposals?.map((action) =>
+              action.id === actionId ? { ...action, ...patch } : action,
+            ),
+          }
+        : message,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  const executeDocumentDiscussionAction = (
+    message: ChannelCanvasDocumentDiscussionMessage,
+    action: ChannelCanvasDocumentDiscussionActionProposal,
+  ) => {
+    if (action.kind === 'create_list_item') {
+      const targetList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
+      const createdItemId = targetList ? onCreateListItem(targetList.id) : undefined;
+      if (createdItemId) {
+        onUpdateListItem(createdItemId, {
+          title: `${message.authorLabel} 后续动作`,
+        });
+        updateDocumentDiscussionAction(message.id, action.id, {
+          resultLabel: '已创建 List item',
+          status: 'done',
+        });
+      }
+      return;
+    }
+
+    updateDocumentDiscussionAction(message.id, action.id, {
+      resultLabel: `已确认：${action.label}`,
+      status: 'confirmed',
+    });
+  };
+
+  const handleDocumentDiscussionAction = (messageId: string, actionId: string) => {
+    const message = documentDiscussionMessages.find((item) => item.id === messageId);
+    const action = message?.actionProposals?.find((item) => item.id === actionId);
+    if (!message || !action || action.status === 'confirmed' || action.status === 'done') {
+      return;
+    }
+
+    if (action.confirmationRequired) {
+      setDocumentDiscussionActionCandidate({ actionId, messageId });
+      return;
+    }
+
+    executeDocumentDiscussionAction(message, action);
+  };
+
+  const handleConfirmDocumentDiscussionAction = () => {
+    const message = documentDiscussionMessages.find((item) => item.id === documentDiscussionActionCandidate?.messageId);
+    const action = message?.actionProposals?.find((item) => item.id === documentDiscussionActionCandidate?.actionId);
+    if (message && action) {
+      executeDocumentDiscussionAction(message, action);
+    }
+    setDocumentDiscussionActionCandidate(undefined);
   };
 
   const handleGenerateAgentDocumentContent = async () => {
@@ -5849,6 +6053,17 @@ export function ChannelCanvasSurface({
                             onUpdateBlock={onUpdateBlock}
                           />
                         )}
+                        {(() => {
+                          const visibleBlockSourceRefs = getVisibleChannelCanvasSourceRefs(block.sourceRefs);
+
+                          return visibleBlockSourceRefs.length > 0 ? (
+                            <div className="artifact-ref-row" role="region" aria-label={`文档块来源：${blockTitle}`}>
+                              {visibleBlockSourceRefs.slice(0, 6).map((ref) => (
+                                <span key={ref}>{ref}</span>
+                              ))}
+                            </div>
+                          ) : null;
+                        })()}
                         {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
                           <div className="artifact-ref-row">
                             {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
@@ -6189,11 +6404,11 @@ export function ChannelCanvasSurface({
                     <strong>通用 AI</strong>
                     <span>我会结合当前文档上下文协助梳理问题、分派角色和沉淀后续动作。</span>
                   </p>
-                  {documentDiscussionMessages.map((message) => (
-                    <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
-                      <strong>{message.authorLabel}</strong>
-                      <span>{message.text}</span>
-                      {message.bodyToAppend ? (
+	                  {documentDiscussionMessages.map((message) => (
+	                    <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
+	                      <strong>{message.authorLabel}</strong>
+	                      <span>{message.text}</span>
+	                      {message.bodyToAppend ? (
                         message.isAppendedToDocument ? (
                           <small className="slack-canvas-discussion-action-status">已写入文档</small>
                         ) : (
@@ -6203,12 +6418,32 @@ export function ChannelCanvasSurface({
                             type="button"
                           >
                             写入文档：{message.authorLabel}
-                          </button>
-                        )
-                      ) : null}
-                    </p>
-                  ))}
-                </div>
+	                          </button>
+	                        )
+	                      ) : null}
+                        {message.actionProposals?.length ? (
+                          <span className="slack-canvas-discussion-action-cards" role="group" aria-label={`动作提案：${message.authorLabel}`}>
+                            {message.actionProposals.map((action) =>
+                              action.status === 'confirmed' || action.status === 'done' ? (
+                                <small className="slack-canvas-discussion-action-status" key={action.id}>
+                                  {action.resultLabel ?? `已确认：${action.label}`}
+                                </small>
+                              ) : (
+                                <button
+                                  className="secondary-action compact-action slack-canvas-discussion-proposal-action"
+                                  key={action.id}
+                                  onClick={() => handleDocumentDiscussionAction(message.id, action.id)}
+                                  type="button"
+                                >
+                                  确认动作：{action.label}
+                                </button>
+                              ),
+                            )}
+                          </span>
+                        ) : null}
+	                    </p>
+	                  ))}
+	                </div>
 
                 <div className="slack-canvas-document-discussion-composer">
                   <textarea
@@ -6233,12 +6468,40 @@ export function ChannelCanvasSurface({
                     发送讨论消息
                     <Send size={14} aria-hidden="true" />
                   </button>
+	                </div>
+	              </aside>
+	            ) : null}
+              {activeDocumentDiscussionActionCandidate ? (
+                <div className="slack-list-confirmation-layer">
+                  <div
+                    aria-label={`确认跨系统动作：${activeDocumentDiscussionActionCandidate.label}`}
+                    aria-modal="true"
+                    className="slack-list-confirmation-dialog channel-canvas-action-confirmation"
+                    role="dialog"
+                  >
+                    <h4>确认跨系统动作：{activeDocumentDiscussionActionCandidate.label}</h4>
+                    <p>
+                      该动作只在 SignalHub 中记录请求意图，不会直接修改 {activeDocumentDiscussionActionCandidate.targetSystem} 的核心数据。
+                    </p>
+                    <p>{activeDocumentDiscussionActionCandidate.description}</p>
+                    <div className="slack-list-confirmation-actions">
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => setDocumentDiscussionActionCandidate(undefined)}
+                        type="button"
+                      >
+                        取消
+                      </button>
+                      <button className="danger-action compact-action" onClick={handleConfirmDocumentDiscussionAction} type="button">
+                        确认执行
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </aside>
-            ) : null}
-          </div>
-        </div>
-      )}
+              ) : null}
+	          </div>
+	        </div>
+	      )}
       {isDocumentMaximized && activeCanvas && (
         <div className="slack-canvas-maximized-layer" role="region" aria-label="文档最大化">
           <div className="slack-canvas-maximized-topbar">

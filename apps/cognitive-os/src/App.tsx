@@ -48,6 +48,9 @@ import {
   type SignalHubInboxFilterKey,
   type SignalHubInboxItem,
 } from './components/SignalHubInboxView';
+import { SignalHubHuddleNotesView } from './components/SignalHubHuddleNotesView';
+import { SignalHubSearchView } from './components/SignalHubSearchView';
+import { SignalHubWorkflowTemplates } from './components/SignalHubWorkflowTemplates';
 import {
   ChannelCanvasSurface,
   ChannelListsSurface,
@@ -307,6 +310,7 @@ import {
   promoteLearningReviewAction,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
+import { buildSignalHubSearchIndex, type SignalHubSearchRecord } from './domain/signalHubSearch';
 import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './domain/channelAttention';
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
@@ -319,13 +323,18 @@ import {
   buildChannelCommandIdeaCandidate,
   buildChannelCommandResearchTask,
 } from './domain/channelWorkflowCommandExecutions';
-import { createChannelCanvasBlockFromDiscussion, createChannelListItemFromMessage } from './domain/channelWorkArtifacts';
+import {
+  createChannelCanvasBlockFromDiscussion,
+  createChannelCanvasBlockFromMessage,
+  createChannelListItemFromMessage,
+} from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
   applyApprovedActionIdeaPromotion,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyCognitiveDiffActionPromotion,
+  applyWorkflowTemplateIntentQueue,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
@@ -339,7 +348,10 @@ import {
   applyResearchPlaybookTaskActionQueue,
   applyValidationExperimentActionQueue,
   applyWorkOrderLearningSync,
+  workflowTemplateRegistry,
   type WorkflowEffect,
+  type WorkflowTemplateDefinition,
+  type WorkflowTemplateId,
 } from './domain/workflowCommands';
 import type { KnowledgePlatformCallback } from './domain/knowledgePlatformContract';
 import {
@@ -369,6 +381,7 @@ import type {
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelGovernancePolicy,
+  ChannelHuddleNote,
   ChannelIdeaCandidate,
   ChannelList,
   ChannelListItem,
@@ -574,6 +587,7 @@ const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText>
   channels: MessageSquareText,
   inbox: Inbox,
   opportunities: Gauge,
+  search: Search,
   settings: Cog,
 };
 
@@ -600,6 +614,7 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   knowledge: '知识素材',
   radar: '机会雷达',
   review: '复盘学习',
+  search: '搜索',
   workOrders: '生产工单',
   settings: '设置',
 };
@@ -780,7 +795,11 @@ function App() {
   const [channelListItems, setChannelListItems] = useState<CognitiveOsSnapshot['channelListItems']>(
     initialSnapshot.channelListItems,
   );
+  const [channelHuddleNotes, setChannelHuddleNotes] = useState<CognitiveOsSnapshot['channelHuddleNotes']>(
+    initialSnapshot.channelHuddleNotes,
+  );
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
+  const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
   const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
@@ -936,6 +955,7 @@ function App() {
       setChannelCanvasBlocks(snapshot.channelCanvasBlocks);
       setChannelLists(snapshot.channelLists);
       setChannelListItems(snapshot.channelListItems);
+      setChannelHuddleNotes(snapshot.channelHuddleNotes);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -1116,6 +1136,7 @@ function App() {
       channelCanvasBlocks,
       channelLists,
       channelListItems,
+      channelHuddleNotes,
       channelMembers: channelMemberRows,
       channelMessages: channelMessageRows,
       topics: topicRows,
@@ -1184,6 +1205,7 @@ function App() {
     channelCanvasBlocks,
     channelLists,
     channelListItems,
+    channelHuddleNotes,
     channelRows,
     cognitiveDiffRows,
     connectorConfigs,
@@ -1480,6 +1502,7 @@ function App() {
     channelCanvasBlocks,
     channelLists,
     channelListItems,
+    channelHuddleNotes,
   );
   const channelActor =
     channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
@@ -1661,12 +1684,39 @@ function App() {
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
   const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
   const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
-  const firstInboxChannelMessage = channelMessageRows.find((message) => message.channelId === selectedChannel.id);
+  const activeInboxActorId = channelActor?.id ?? '';
+  const mentionedInboxMessage = channelMessageRows.find(
+    (message) =>
+      message.channelId === selectedChannel.id &&
+      message.mentionedUserIds?.includes(activeInboxActorId),
+  );
+  const firstInboxChannelMessage =
+    mentionedInboxMessage ??
+    channelMessageRows.find((message) => message.channelId === selectedChannel.id && !message.replyToMessageId);
   const activeInboxCanvas = channelCanvases.find((canvas) => canvas.channelId === selectedChannel.id);
   const activeInboxList = channelLists.find((list) => list.channelId === selectedChannel.id);
   const activeInboxListItem = activeInboxList
     ? channelListItems.find((item) => item.listId === activeInboxList.id)
     : channelListItems[0];
+  const laterInboxMessage = channelMessageRows.find(
+    (message) =>
+      message.channelId === selectedChannel.id &&
+      message.laterByUserIds?.includes(activeInboxActorId),
+  );
+  const unreadInboxThread = channelThreads.find(
+    (thread) =>
+      thread.channelId === selectedChannel.id &&
+      thread.status !== 'archived' &&
+      thread.unreadByUserIds.includes(activeInboxActorId),
+  );
+  const unreadInboxThreadRootMessage = unreadInboxThread
+    ? channelMessageRows.find((message) => message.id === unreadInboxThread.rootMessageId)
+    : undefined;
+  const unreadInboxThreadLatestReply = unreadInboxThread
+    ? channelMessageRows
+        .filter((message) => message.replyToMessageId === unreadInboxThread.rootMessageId)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0]
+    : undefined;
   const pendingInboxOpportunityRow = selectedOpportunityRow ?? opportunityRadarRows[0];
   const pendingInboxOutboxItem =
     workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
@@ -1681,12 +1731,48 @@ function App() {
       kind: 'mention',
       priority: 'P1',
       requiresAction: true,
-      sourceLabel: '频道讨论',
+      sourceLabel: mentionedInboxMessage ? '提及我' : '频道讨论',
       summary:
         firstInboxChannelMessage?.content ??
         '频道中有新的提及和讨论需要你确认，处理后可继续沉淀为文档或机会线索。',
-      title: '频道消息需要你回应',
+      title: mentionedInboxMessage ? '频道消息提及你' : '频道消息需要你回应',
     },
+    ...(laterInboxMessage
+      ? [
+          {
+            actionLabel: '打开消息',
+            channelLabel: selectedChannel.name,
+            createdAt: laterInboxMessage.createdAt,
+            id: `inbox-later-${laterInboxMessage.id}`,
+            kind: 'mention' as const,
+            priority: 'P1' as const,
+            requiresAction: true,
+            sourceLabel: '稍后处理',
+            summary: laterInboxMessage.content,
+            title: '稍后处理消息',
+          },
+        ]
+      : []),
+    ...(unreadInboxThread
+      ? [
+          {
+            actionLabel: '打开线程',
+            channelLabel: selectedChannel.name,
+            createdAt: unreadInboxThread.updatedAt,
+            id: `inbox-thread-${unreadInboxThread.id}`,
+            kind: 'thread_reply' as const,
+            priority: 'P1' as const,
+            requiresAction: true,
+            sourceLabel: '线程回复',
+            summary:
+              unreadInboxThreadLatestReply?.content ??
+              unreadInboxThreadRootMessage?.content ??
+              unreadInboxThread.title ??
+              '你关注的线程有新回复，建议打开后继续处理。',
+            title: '线程有新回复',
+          },
+        ]
+      : []),
     {
       actionLabel: '打开文档',
       channelLabel: selectedChannel.name,
@@ -1833,7 +1919,7 @@ function App() {
       preserveOrganizationScope?: boolean;
     } = {},
   ) => {
-    if (view === 'agents' || view === 'inbox' || view === 'jobs' || view === 'settings') {
+    if (view === 'agents' || view === 'inbox' || view === 'jobs' || view === 'search' || view === 'settings') {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       setActiveView(view);
@@ -1958,6 +2044,11 @@ function App() {
 
     if (workspace === 'inbox') {
       openWorkspaceView('inbox');
+      return;
+    }
+
+    if (workspace === 'search') {
+      openWorkspaceView('search');
       return;
     }
 
@@ -2315,17 +2406,46 @@ function App() {
       return shouldTriggerAiIntervention ? 'summary' : undefined;
     }
 
+    const now = new Date().toISOString();
     const result = composeChannelMessage({
       channel: selectedChannel,
+      channelMembers: channelMemberRows,
       content: trimmedContent,
       currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
       humanActor,
       aiActor,
-      now: new Date().toISOString(),
+      now,
       replyToMessage,
       sharedPost,
     });
     setChannelMessageRows((current) => [...current, ...result.messages]);
+    if (replyToMessage) {
+      const humanReplyCount = result.messages.filter(
+        (message) => message.authorKind === 'human' && message.replyToMessageId === replyToMessage.id,
+      ).length;
+      if (humanReplyCount > 0) {
+        setChannelThreads((current) =>
+          current.map((thread) => {
+            if (thread.rootMessageId !== replyToMessage.id) {
+              return thread;
+            }
+
+            const unreadTargets = [...thread.followerIds, replyToMessage.authorId].filter(
+              (memberId) => memberId !== humanActor.id,
+            );
+
+            return {
+              ...thread,
+              participantIds: Array.from(new Set([...thread.participantIds, humanActor.id])),
+              followerIds: Array.from(new Set([...thread.followerIds, humanActor.id])),
+              replyCount: thread.replyCount + humanReplyCount,
+              unreadByUserIds: Array.from(new Set([...thread.unreadByUserIds, ...unreadTargets])),
+              updatedAt: now,
+            };
+          }),
+        );
+      }
+    }
     if (result.auditEvent) {
       addAuditEvent(result.auditEvent);
     }
@@ -2389,6 +2509,7 @@ function App() {
     const now = new Date().toISOString();
     const result = composeChannelMessage({
       channel: selectedChannel,
+      channelMembers: channelMemberRows,
       content: trimmedContent,
       currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
       humanActor,
@@ -2625,6 +2746,30 @@ function App() {
     );
   };
 
+  const handleMarkChannelThreadRead = (threadId: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    setChannelThreads((current) => {
+      let didChange = false;
+      const nextThreads = current.map((thread) => {
+        if (thread.id !== threadId || !thread.unreadByUserIds.includes(channelActor.id)) {
+          return thread;
+        }
+
+        didChange = true;
+
+        return {
+          ...thread,
+          unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== channelActor.id),
+        };
+      });
+
+      return didChange ? nextThreads : current;
+    });
+  };
+
   const handleCreateChannelDiscussion = (message: ChannelMessage) => {
     if (!channelActor) {
       return;
@@ -2814,6 +2959,84 @@ function App() {
     setActiveChannelTab('canvas');
   };
 
+  const handleCreateCanvasBlockFromMessage = (message: ChannelMessage, canvasId?: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const canvas =
+      channelWorkspace.canvases.find((candidate) => candidate.id === canvasId && candidate.status === 'active') ??
+      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
+      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
+      channelWorkspace.canvases[0];
+    if (!canvas) {
+      setActiveChannelTab('canvas');
+      return;
+    }
+
+    const linkedSignalIds = signalRows
+      .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
+      .map((signal) => signal.id);
+    const linkedIdeaIds = Array.from(
+      new Set(canvas.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+    );
+    const now = new Date().toISOString();
+    const result = createChannelCanvasBlockFromMessage({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
+      linkedIdeaIds,
+      linkedSignalIds,
+      message,
+      now,
+    });
+    const nextCanvasSourceRefs = Array.from(new Set([...canvas.sourceRefs, `message:${message.id}`]));
+
+    if (result.created) {
+      setChannelCanvasBlocks((current) =>
+        current.some((block) => block.id === result.block.id) ? current : [...current, result.block],
+      );
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', result.block, result.block.id),
+        {
+          operation: 'channel_canvas_block.create_from_message',
+          resourceId: result.block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+      if (result.auditEvent) {
+        addAuditEvent(result.auditEvent, { openPanel: false });
+      }
+    }
+
+    setChannelCanvases((current) =>
+      current.map((item) =>
+        item.id === canvas.id
+          ? {
+              ...item,
+              sourceRefs: nextCanvasSourceRefs,
+              updatedAt: now,
+            }
+          : item,
+      ),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvas.id, {
+        sourceRefs: nextCanvasSourceRefs,
+        updatedAt: now,
+      }),
+      {
+        operation: 'channel_canvas.source_refs.add_message',
+        resourceId: canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+
+    setPendingChannelCanvasFocusCanvasId(canvas.id);
+    setActiveChannelTab('canvas');
+  };
+
   const handleCreateChannelListItem = (listId: string, options?: { preserveActiveTab?: boolean }) => {
     const list = channelWorkspace.lists.find((candidate) => candidate.id === listId);
     const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
@@ -2898,6 +3121,228 @@ function App() {
         resourceId: itemId,
         resourceTable: 'channel_list_items',
       },
+    );
+  };
+
+  const handleCreateHuddleNote = () => {
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const noteId = `huddle-note-${selectedChannel.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}-${createUiTemporalIdPart()}`;
+    const note: ChannelHuddleNote = {
+      id: noteId,
+      agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
+      attendeeNames: [actor.name, '客户成功', '通用 AI'],
+      channelId: selectedChannel.id,
+      createdAt: now,
+      createdBy: actor.id,
+      decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
+      generatedListItemIds: [],
+      generatedOpportunityIds: [],
+      opportunityLeads: ['预算委员会行业案例机会'],
+      risks: ['预算委员会可能需要行业同类案例。'],
+      sourceRefs: [
+        `channel:${selectedChannel.id}`,
+        ...channelWorkspace.messages.slice(-3).map((message) => `message:${message.id}`),
+      ],
+      status: 'ready',
+      title: '客户 ROI 对齐会',
+      todos: ['补充 ROI 决策人反对证据'],
+      updatedAt: now,
+    };
+
+    setChannelHuddleNotes((current) => [note, ...current]);
+    addAuditEvent(
+      {
+        id: `audit-huddle-notes-created-${note.id}`,
+        action: 'huddle.notes_created',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          sourceRefs: note.sourceRefs,
+        },
+        summary: `${actor.name}生成 Huddle 会议记录：${note.title}`,
+        targetId: note.id,
+        targetType: 'ChannelHuddleNote',
+      },
+      { openPanel: false },
+    );
+
+    return note.id;
+  };
+
+  const handleGenerateHuddleListItems = (noteId: string) => {
+    const note = channelHuddleNotes.find((item) => item.id === noteId);
+    const list = channelWorkspace.lists.find((candidate) => candidate.status === 'active');
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!note || !list || !actor) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const existingSourceRef = `huddle-note:${note.id}`;
+    const nextItems = note.todos
+      .filter(
+        (todo) =>
+          !channelListItems.some(
+            (item) => item.title === todo && item.sourceRefs.includes(existingSourceRef),
+          ),
+      )
+      .map((todo, index) => {
+        const fieldValues = Object.fromEntries(
+          list.fields.map((field) => {
+            if (field.id === 'owner') {
+              return [field.id, actor.id];
+            }
+            if (field.id === 'status') {
+              return [field.id, field.options?.[0] ?? 'planned'];
+            }
+            return [field.id, field.required ? todo : null];
+          }),
+        ) as ChannelListItem['fieldValues'];
+
+        return {
+          id: `list-item-${list.id}-${note.id}-${index + 1}`,
+          channelId: list.channelId,
+          createdAt: now,
+          createdBy: actor.id,
+          fieldValues,
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          listId: list.id,
+          order:
+            Math.max(
+              0,
+              ...channelListItems
+                .filter((candidate) => candidate.listId === list.id)
+                .map((candidate) => candidate.order),
+            ) +
+            index +
+            1,
+          sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, existingSourceRef],
+          status: 'open',
+          title: todo,
+          updatedAt: now,
+        } satisfies ChannelListItem;
+      });
+
+    if (nextItems.length === 0) {
+      return;
+    }
+
+    setChannelListItems((current) => [...current, ...nextItems]);
+    setChannelHuddleNotes((current) =>
+      current.map((item) =>
+        item.id === note.id
+          ? {
+              ...item,
+              generatedListItemIds: Array.from(new Set([...item.generatedListItemIds, ...nextItems.map((next) => next.id)])),
+              updatedAt: now,
+            }
+          : item,
+      ),
+    );
+    addAuditEvent(
+      {
+        id: `audit-huddle-list-items-generated-${note.id}`,
+        action: 'huddle.list_item_generated',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          generatedListItemIds: nextItems.map((item) => item.id),
+        },
+        summary: `Huddle 会议记录已生成 ${nextItems.length} 个 List 项：${note.title}`,
+        targetId: note.id,
+        targetType: 'ChannelHuddleNote',
+      },
+      { openPanel: false },
+    );
+  };
+
+  const handleGenerateHuddleOpportunityDraft = (noteId: string) => {
+    const note = channelHuddleNotes.find((item) => item.id === noteId);
+    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!note || !actor) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const nextOpportunities = note.opportunityLeads
+      .filter(
+        (lead) =>
+          !opportunityRows.some(
+            (opportunity) =>
+              opportunity.title === lead && opportunity.evidenceRefs.includes(`huddle-note:${note.id}`),
+          ),
+      )
+      .map((lead, index) => ({
+        id: `opp-${note.id}-${index + 1}`,
+        businessImpact: 68,
+        channelIds: [note.channelId],
+        createdAt: now,
+        evidenceRefs: [`huddle-note:${note.id}`],
+        evidenceStrength: 0.62,
+        heatScore: 64,
+        hypothesisIds: [],
+        knowledgeInteractionIds: [],
+        knowledgeSupport: 0.4,
+        ontologyRefs: [],
+        relatedIdeaIds: [],
+        riskLevel: 'L1' as const,
+        signalIds: [],
+        sourceRefs: [
+          {
+            id: note.id,
+            label: note.title,
+            occurredAt: note.createdAt,
+            parentId: note.channelId,
+            type: 'manual' as const,
+          },
+        ],
+        status: 'emerging' as const,
+        summary: `来自 Huddle 会议记录《${note.title}》的机会线索，需要补充客户样本、ROI 证据和可验证假设。`,
+        title: lead,
+        updatedAt: now,
+      }));
+
+    if (nextOpportunities.length === 0) {
+      return;
+    }
+
+    setOpportunityRows((current) => [...nextOpportunities, ...current]);
+    setChannelHuddleNotes((current) =>
+      current.map((item) =>
+        item.id === note.id
+          ? {
+              ...item,
+              generatedOpportunityIds: Array.from(
+                new Set([...item.generatedOpportunityIds, ...nextOpportunities.map((opportunity) => opportunity.id)]),
+              ),
+              updatedAt: now,
+            }
+          : item,
+      ),
+    );
+    addAuditEvent(
+      {
+        id: `audit-huddle-opportunity-drafts-generated-${note.id}`,
+        action: 'huddle.opportunity_draft_created',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          generatedOpportunityIds: nextOpportunities.map((opportunity) => opportunity.id),
+        },
+        summary: `Huddle 会议记录已生成 ${nextOpportunities.length} 个机会草稿：${note.title}`,
+        targetId: note.id,
+        targetType: 'ChannelHuddleNote',
+      },
+      { openPanel: false },
     );
   };
 
@@ -3268,6 +3713,227 @@ function App() {
     );
   };
 
+  const resolveSearchResultTargetChannelId = (result: SignalHubSearchRecord) =>
+    result.channelId && channelRows.some((channel) => channel.id === result.channelId)
+      ? result.channelId
+      : selectedChannel.id;
+
+  const resolveSearchResultActor = (channelId: string) =>
+    channelMemberRows.find((member) => member.channelId === channelId && member.isAdmin) ??
+    channelMemberRows.find((member) => member.channelId === channelId && member.kind === 'human') ??
+    channelActor;
+
+  const handleInsertSearchResultToDocument = (result: SignalHubSearchRecord) => {
+    const targetChannelId = resolveSearchResultTargetChannelId(result);
+    const canvas =
+      channelCanvases.find((candidate) => candidate.channelId === targetChannelId && candidate.status === 'active') ??
+      channelCanvases.find((candidate) => candidate.channelId === selectedChannel.id && candidate.status === 'active');
+    const actor = resolveSearchResultActor(targetChannelId);
+
+    if (!canvas || !actor || !targetChannelId) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const compactNow = normalizeSignalSourceId(now);
+    const sourceRefs = Array.from(
+      new Set([...canvas.sourceRefs, `channel:${canvas.channelId}`, result.sourceRef, 'search:result-action']),
+    );
+    const block: ChannelCanvasBlock = {
+      id: `canvas-block-${canvas.id}-search-${compactNow}-${normalizeSignalSourceId(result.sourceRef)}`,
+      body: result.summary,
+      canvasId: canvas.id,
+      channelId: canvas.channelId,
+      createdAt: now,
+      createdBy: actor.id,
+      kind: result.kind === 'file' ? 'attachment' : 'note',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      order:
+        Math.max(
+          0,
+          ...channelCanvasBlocks
+            .filter((candidate) => candidate.canvasId === canvas.id)
+            .map((candidate) => candidate.order),
+        ) + 1,
+      sourceRefs,
+      title: `搜索引用：${result.title}`,
+      updatedAt: now,
+    };
+
+    setChannelCanvasBlocks((current) => [...current, block]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+      {
+        operation: 'channel_canvas_block.create_from_search_result',
+        resourceId: block.id,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+    addAuditEvent(
+      {
+        id: `audit-search-document-insert-${block.id}`,
+        action: 'search.result_inserted_to_document',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          sourceRef: result.sourceRef,
+        },
+        summary: `${actor.name}将搜索结果插入文档：${result.title}`,
+        targetId: block.id,
+        targetType: 'ChannelCanvasBlock',
+      },
+      { openPanel: false },
+    );
+
+    return true;
+  };
+
+  const handleCreateListItemFromSearchResult = (result: SignalHubSearchRecord) => {
+    const targetChannelId = resolveSearchResultTargetChannelId(result);
+    const list =
+      channelLists.find((candidate) => candidate.channelId === targetChannelId && candidate.status === 'active') ??
+      channelLists.find((candidate) => candidate.channelId === selectedChannel.id && candidate.status === 'active');
+    const actor = resolveSearchResultActor(targetChannelId);
+
+    if (!list || !actor || !targetChannelId) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
+    const sourceRefs = Array.from(
+      new Set([...list.sourceRefs, `channel:${list.channelId}`, `list:${list.id}`, result.sourceRef, 'search:result-action']),
+    );
+    const fieldValues = Object.fromEntries(
+      list.fields.map((field) => {
+        if (field.id === primaryField?.id) {
+          return [field.id, result.title];
+        }
+        if (field.id === 'owner' || field.type === 'user') {
+          return [field.id, actor.id];
+        }
+        if (field.type === 'status' || field.type === 'select') {
+          return [field.id, field.options?.[0] ?? null];
+        }
+        if (field.id === 'metric') {
+          return [field.id, result.summary];
+        }
+
+        return [field.id, null];
+      }),
+    ) as ChannelListItem['fieldValues'];
+    const item: ChannelListItem = {
+      id: `list-item-${list.id}-search-${normalizeSignalSourceId(result.sourceRef)}-${normalizeSignalSourceId(now)}`,
+      channelId: list.channelId,
+      createdAt: now,
+      createdBy: actor.id,
+      fieldValues,
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      listId: list.id,
+      order: Math.max(0, ...channelListItems.filter((candidate) => candidate.listId === list.id).map((candidate) => candidate.order)) + 1,
+      sourceRefs,
+      status: 'open',
+      title: result.title,
+      updatedAt: now,
+    };
+
+    setChannelListItems((current) => [...current, item]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelListItem>('channel_list_items', item, item.id),
+      {
+        operation: 'channel_list_item.create_from_search_result',
+        resourceId: item.id,
+        resourceTable: 'channel_list_items',
+      },
+    );
+    addAuditEvent(
+      {
+        id: `audit-search-list-item-created-${item.id}`,
+        action: 'search.result_list_item_created',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          sourceRef: result.sourceRef,
+        },
+        summary: `${actor.name}将搜索结果创建为 List item：${result.title}`,
+        targetId: item.id,
+        targetType: 'ChannelListItem',
+      },
+      { openPanel: false },
+    );
+
+    return true;
+  };
+
+  const handleCreateOpportunityFromSearchResult = (result: SignalHubSearchRecord) => {
+    const targetChannelId = resolveSearchResultTargetChannelId(result);
+    const actor = resolveSearchResultActor(targetChannelId);
+
+    if (!targetChannelId || !actor) {
+      return false;
+    }
+
+    const existingOpportunity = opportunityRows.find((opportunity) =>
+      opportunity.evidenceRefs.includes(result.sourceRef),
+    );
+
+    if (existingOpportunity) {
+      return true;
+    }
+
+    const now = new Date().toISOString();
+    const opportunity: Opportunity = {
+      id: `opp-search-${normalizeSignalSourceId(result.sourceRef)}-${normalizeSignalSourceId(now)}`,
+      businessImpact: 60,
+      channelIds: [targetChannelId],
+      createdAt: now,
+      evidenceRefs: [result.sourceRef],
+      evidenceStrength: 0.48,
+      heatScore: 58,
+      hypothesisIds: [],
+      knowledgeInteractionIds: [],
+      knowledgeSupport: 0.35,
+      ontologyRefs: [],
+      relatedIdeaIds: [],
+      riskLevel: 'L1',
+      signalIds: [],
+      sourceRefs: [
+        {
+          id: result.sourceRef,
+          label: result.title,
+          occurredAt: result.updatedAt ?? now,
+          parentId: targetChannelId,
+          type: 'manual',
+        },
+      ],
+      status: 'emerging',
+      summary: `${result.summary}。该机会由 SignalHub 搜索结果转入，需要补充证据强度、目标用户、成功指标和决策路径。`,
+      title: result.title,
+      updatedAt: now,
+    };
+
+    setOpportunityRows((current) => [opportunity, ...current]);
+    addAuditEvent(
+      {
+        id: `audit-search-opportunity-created-${opportunity.id}`,
+        action: 'search.result_opportunity_created',
+        actor: actor.name,
+        createdAt: now,
+        metadata: {
+          sourceRef: result.sourceRef,
+        },
+        summary: `${actor.name}将搜索结果创建为机会：${result.title}`,
+        targetId: opportunity.id,
+        targetType: 'Opportunity',
+      },
+      { openPanel: false },
+    );
+
+    return true;
+  };
+
   const handlePinChannelMessage = (message: ChannelMessage) => {
     if (!channelActor) {
       return;
@@ -3300,6 +3966,80 @@ function App() {
       sourceRef,
     });
     setChannelPinnedItems((current) => upsertChannelPinnedItem(current, pinnedItem));
+  };
+
+  const handleToggleChannelMessageUserFlag = (
+    message: ChannelMessage,
+    field: 'laterByUserIds' | 'savedByUserIds',
+  ) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const actorId = channelActor.id;
+
+    setChannelMessageRows((current) =>
+      current.map((candidate) => {
+        if (candidate.id !== message.id) {
+          return candidate;
+        }
+
+        const currentUserIds = candidate[field] ?? [];
+        const nextUserIds = currentUserIds.includes(actorId)
+          ? currentUserIds.filter((userId) => userId !== actorId)
+          : [...currentUserIds, actorId];
+
+        return {
+          ...candidate,
+          [field]: nextUserIds,
+        };
+      }),
+    );
+  };
+
+  const handleToggleChannelMessageReaction = (message: ChannelMessage, reactionKey: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const actorId = channelActor.id;
+    const reactionLabelByKey: Record<string, string> = {
+      like: '赞',
+    };
+    const reactionLabel = reactionLabelByKey[reactionKey] ?? reactionKey;
+
+    setChannelMessageRows((current) =>
+      current.map((candidate) => {
+        if (candidate.id !== message.id) {
+          return candidate;
+        }
+
+        const reactionSummary = candidate.reactionSummary ?? [];
+        const existingReaction = reactionSummary.find((reaction) => reaction.key === reactionKey);
+        const nextReaction = existingReaction
+          ? {
+              ...existingReaction,
+              label: existingReaction.label || reactionLabel,
+              userIds: existingReaction.userIds.includes(actorId)
+                ? existingReaction.userIds.filter((userId) => userId !== actorId)
+                : [...existingReaction.userIds, actorId],
+            }
+          : {
+              key: reactionKey,
+              label: reactionLabel,
+              userIds: [actorId],
+            };
+        const nextReactionSummary = [
+          ...reactionSummary.filter((reaction) => reaction.key !== reactionKey),
+          nextReaction,
+        ].filter((reaction) => reaction.userIds.length > 0);
+
+        return {
+          ...candidate,
+          reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
+        };
+      }),
+    );
   };
 
   const handleIdeaDiscussionMessageSend = (content: string) => {
@@ -3357,6 +4097,7 @@ function App() {
 
     const result = composeChannelMessage({
       channel: sourceChannel,
+      channelMembers: channelMemberRows,
       content: tracedContent,
       currentMessageCount: channelMessageRows.filter((message) => message.channelId === sourceChannel.id).length,
       humanActor,
@@ -3707,10 +4448,12 @@ function App() {
   };
 
   const handleCreateManagedChannel = ({
+    externalOrgRef,
     group,
     name,
     summary,
   }: {
+    externalOrgRef?: string;
     group: ChannelCreationGroup;
     name: string;
     summary?: string;
@@ -3728,6 +4471,7 @@ function App() {
       actorId: actor.id,
       actorName: actor.name,
       existingChannels: channelRows,
+      externalOrgRef,
       group,
       name,
       now: new Date().toISOString(),
@@ -3996,6 +4740,45 @@ function App() {
         {
           operation: '推进 Daily Diff 建议到行动队列',
           resourceId: promotedAction.id,
+          resourceTable: 'actions/audit_events',
+        },
+      );
+    }
+  };
+
+  const handleQueueWorkflowTemplateIntent = (templateId: WorkflowTemplateId) => {
+    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+    if (!actor) {
+      return;
+    }
+
+    const result = applyWorkflowTemplateIntentQueue({
+      actions,
+      actor: actor.name,
+      channelId: selectedChannel.id,
+      now: new Date().toISOString(),
+      templateId,
+    });
+    const queuedAction = result.patch.actions.find(
+      (action) => action.id === `action-workflow-template-${selectedChannel.id}-${templateId}`,
+    );
+
+    setActions(result.patch.actions);
+    enqueueOutboxItems(result.outboxItems);
+    addAuditEvent(result.auditEvent, { openPanel: false });
+
+    if (queuedAction && !result.idempotentReplay) {
+      persistBackendResourceMutation(
+        (api) =>
+          persistActionPromotionResources(api, {
+            action: queuedAction,
+            auditEvent: result.auditEvent,
+            outboxItems: result.outboxItems,
+          }),
+        {
+          operation: '排队频道工作流模板意图',
+          resourceId: queuedAction.id,
           resourceTable: 'actions/audit_events',
         },
       );
@@ -5770,6 +6553,7 @@ function App() {
     channelCanvasBlocks,
     channelLists,
     channelListItems,
+    channelHuddleNotes,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,
@@ -5809,6 +6593,21 @@ function App() {
     workflowOutboxWorkerRuns,
     connectorWorkerRuns,
     auditEvents,
+  });
+
+  const signalHubSearchVisibleChannelIds = Array.from(
+    new Set(
+      channelRows
+        .filter((channel) => {
+          const preference = userChannelPreferences[channel.id];
+
+          return channel.id === selectedChannel.id || preference?.isJoined || preference?.isFollowed;
+        })
+        .map((channel) => channel.id),
+    ),
+  );
+  const signalHubSearchIndex = buildSignalHubSearchIndex(buildCurrentSnapshot(), {
+    visibleChannelIds: signalHubSearchVisibleChannelIds,
   });
 
   const resolveGovernanceApprovalActor = (item: WorkflowOutboxItem) => {
@@ -6055,6 +6854,14 @@ function App() {
             }}
           />
         )}
+        {activeView === 'search' && (
+          <SignalHubSearchView
+            index={signalHubSearchIndex}
+            onCreateListItemFromResult={handleCreateListItemFromSearchResult}
+            onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
+            onInsertResultToDocument={handleInsertSearchResultToDocument}
+          />
+        )}
         {activeView === 'channelManagement' && (
           <ChannelManagementView
             archiveCandidates={channelArchiveCandidates}
@@ -6083,6 +6890,7 @@ function App() {
             externalScannerJobs={channelExternalScannerJobs}
             externalSources={channelExternalSources}
             governancePolicy={channelGovernancePolicy}
+            huddleNotes={channelWorkspace.huddleNotes}
             ideaCandidateFeedbackCounts={
               channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
             }
@@ -6091,16 +6899,19 @@ function App() {
             managedAgents={managedAgents}
             signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
             key={channelWorkspace.channel.id}
+            currentActorId={channelActor?.id ?? ''}
             setActiveSmartLink={handleChannelSmartLinkChange}
             summary={channelSummary}
             workspace={channelWorkspace}
             onAddAiRole={handleAddChannelAiRole}
             onCreateCanvas={handleCreateChannelCanvas}
             onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
+            onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
             onCreateDailyDiff={handleCreateChannelDailyDiff}
             onCreateDiscussion={handleCreateChannelDiscussion}
             onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
             onCreateExternalSource={handleCreateChannelExternalSource}
+            onCreateHuddleNote={handleCreateHuddleNote}
             onCreateCanvasBlock={handleCreateChannelCanvasBlock}
             onCreateList={handleCreateChannelList}
             onCreateListItem={handleCreateChannelListItem}
@@ -6115,20 +6926,32 @@ function App() {
             onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
             onPinMessage={handlePinChannelMessage}
             onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+            onReadThread={handleMarkChannelThreadRead}
+            onGenerateHuddleListItems={handleGenerateHuddleListItems}
+            onGenerateHuddleOpportunityDraft={handleGenerateHuddleOpportunityDraft}
             onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
             onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
+            onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
             onRemoveMember={handleRemoveChannelMember}
             onSelectTab={handleChannelTabSelect}
             onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
             onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
             onSendMessage={handleChannelMessageSend}
             onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
+            onToggleMessageReaction={handleToggleChannelMessageReaction}
+            onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
+            onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
             onUpdateCanvas={handleUpdateChannelCanvas}
             onUpdateCanvasBlock={handleUpdateChannelCanvasBlock}
             onUpdateList={handleUpdateChannelList}
             onUpdateListItem={handleUpdateChannelListItem}
             onUpdateMemberRole={handleUpdateChannelMemberRole}
+            pendingCanvasFocusCanvasId={pendingChannelCanvasFocusCanvasId}
             pendingListFocusItemId={pendingChannelListFocusItemId}
+            workflowTemplates={workflowTemplateRegistry}
+            onCanvasFocusSettled={(canvasId) => {
+              setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
+            }}
             onListFocusSettled={(itemId) => {
               setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));
             }}
@@ -6409,6 +7232,8 @@ function App() {
             agentModelRoutes={agentModelRoutes}
             connectorConfigs={connectorConfigs}
             connectorDefinitions={connectorDefinitions}
+            channelCanvases={channelCanvases}
+            channelLists={channelLists}
             channels={channelRows}
             jiraValidationResult={jiraValidationResult}
             planeValidationResult={planeValidationResult}
@@ -6564,6 +7389,7 @@ function ChannelsView({
   externalScannerJobs,
   externalSources,
   governancePolicy,
+  huddleNotes,
   ideaCandidate,
   ideaCandidateFeedbackCounts,
   knowledgeCandidates,
@@ -6572,17 +7398,20 @@ function ChannelsView({
   attentionItems,
   managedAgents,
   signalLinkedChannelMessageIds,
+  currentActorId,
   setActiveSmartLink,
   summary,
   workspace,
   onAddAiRole,
   onCreateCanvasBlockFromDiscussion,
+  onCreateCanvasBlockFromMessage,
   onCreateCanvas,
   onCreateCanvasBlock,
   onCreateDailyDiff,
   onCreateDiscussion,
   onCreateExperimentListItem,
   onCreateExternalSource,
+  onCreateHuddleNote,
   onCreateList,
   onCreateListItem,
   onCopyCanvas,
@@ -6596,21 +7425,31 @@ function ChannelsView({
   onMarkMessageAsSignal,
   onPinMessage,
   onQueueExternalScanJob,
+  onReadThread,
+  onGenerateHuddleListItems,
+  onGenerateHuddleOpportunityDraft,
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
+  onQueueWorkflowTemplate,
   onRemoveMember,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
   onRecordIdeaCandidateFeedback,
   onSendMessage,
+  onToggleMessageReaction,
   onUpdateCanvas,
   onUpdateCanvasBlock,
   onUpdateList,
   onUpdateListItem,
+  onToggleMessageLater,
+  onToggleMessageSaved,
   onUpdateMemberRole,
+  pendingCanvasFocusCanvasId,
   pendingListFocusItemId,
+  onCanvasFocusSettled,
   onListFocusSettled,
+  workflowTemplates,
   showTabbar = true,
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
@@ -6621,6 +7460,7 @@ function ChannelsView({
   externalScannerJobs: ExternalScannerJob[];
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
+  huddleNotes: ChannelHuddleNote[];
   ideaCandidate: ChannelIdeaCandidate;
   ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
@@ -6629,17 +7469,20 @@ function ChannelsView({
   attentionItems: ChannelAttentionRailItem[];
   managedAgents: ManagedAgentDefinition[];
   signalLinkedChannelMessageIds: Set<string>;
+  currentActorId: string;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
   summary: ChannelSummarySnapshot;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
+  onCreateCanvasBlockFromMessage: (message: ChannelMessage, canvasId?: string) => void;
   onCreateCanvas: () => string | undefined;
   onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
   onCreateExternalSource: () => void;
+  onCreateHuddleNote: () => string | undefined;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
   onCreateListItem: (listId: string, options?: { preserveActiveTab?: boolean }) => string | undefined;
   onCopyCanvas: (canvasId: string) => string | undefined;
@@ -6660,8 +7503,12 @@ function ChannelsView({
   onMarkMessageAsSignal: (message: ChannelMessage) => void;
   onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
+  onReadThread: (threadId: string) => void;
+  onGenerateHuddleListItems: (noteId: string) => void;
+  onGenerateHuddleOpportunityDraft: (noteId: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
+  onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
@@ -6672,6 +7519,9 @@ function ChannelsView({
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
   ) => ChannelSmartLinkKey | undefined;
+  onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
+  onToggleMessageLater: (message: ChannelMessage) => void;
+  onToggleMessageSaved: (message: ChannelMessage) => void;
   onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
   onUpdateCanvasBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
@@ -6681,7 +7531,10 @@ function ChannelsView({
     role: string,
     aiMode?: Channel['aiMode'],
   ) => string | undefined | Promise<string | undefined>;
+  pendingCanvasFocusCanvasId?: string;
   pendingListFocusItemId?: string;
+  workflowTemplates: WorkflowTemplateDefinition[];
+  onCanvasFocusSettled?: (canvasId: string) => void;
   onListFocusSettled?: (itemId: string) => void;
   showTabbar?: boolean;
 }) {
@@ -6711,13 +7564,20 @@ function ChannelsView({
   const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
+  const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
+  const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
+  const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
   const [discussionGroupAiRoleKeys, setDiscussionGroupAiRoleKeys] = useState<ChannelCanvasRoleAgentKey[]>([]);
   const [isDiscussionGroupAiPickerOpen, setIsDiscussionGroupAiPickerOpen] = useState(false);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
+  const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
+  const channelMembersById = new Map(
+    [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants].map((member) => [member.id, member]),
+  );
   const channelDiscussionGroups = [
     { id: 'budget-narrative', label: '预算审批叙事', count: workspace.discussions.length + 1 },
     { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
@@ -6735,7 +7595,29 @@ function ChannelsView({
       listIdsByMessageId.set(messageId, listIds);
     }
   }
+  const canvasIdsByMessageId = new Map<string, Set<string>>();
+  for (const block of workspace.canvasBlocks) {
+    const messageRefs = block.sourceRefs.filter((ref) => ref.startsWith('message:'));
+    for (const ref of messageRefs) {
+      const messageId = ref.slice('message:'.length);
+      const canvasIds = canvasIdsByMessageId.get(messageId) ?? new Set<string>();
+      canvasIds.add(block.canvasId);
+      canvasIdsByMessageId.set(messageId, canvasIds);
+    }
+  }
   const listInsertionMessage = workspace.messages.find((message) => message.id === listInsertionMessageId);
+  const documentInsertionMessage = workspace.messages.find((message) => message.id === documentInsertionMessageId);
+  const activeThreadRootMessage = activeThreadRootMessageId
+    ? workspace.messages.find((message) => message.id === activeThreadRootMessageId)
+    : undefined;
+  const activeThread = activeThreadRootMessage
+    ? workspace.threads.find((thread) => thread.rootMessageId === activeThreadRootMessage.id)
+    : undefined;
+  const activeThreadReplies = activeThreadRootMessage
+    ? workspace.messages
+        .filter((message) => message.replyToMessageId === activeThreadRootMessage.id)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    : [];
   const canvasBlockDiscussionIds = new Set(
     workspace.canvasBlocks
       .flatMap((block) => block.sourceRefs)
@@ -6759,12 +7641,19 @@ function ChannelsView({
   const canSend = commandPreview ? commandPreview.isReady : draftMessage.trim().length > 0 || Boolean(sharedPost);
   const canInvite = inviteName.trim().length > 0;
   const canAddAiRole = aiRole.trim().length > 0;
+  const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeys((current) => (current.includes(roleKey) ? current : [...current, roleKey]));
     setIsDiscussionGroupAiPickerOpen(false);
   };
+
+  useEffect(() => {
+    if (activeThread?.id) {
+      onReadThread(activeThread.id);
+    }
+  }, [activeThread?.id, onReadThread]);
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -6792,6 +7681,22 @@ function ChannelsView({
     if (smartLink) {
       setActiveSmartLink(smartLink);
     }
+  };
+
+  const handleOpenThread = (message: ChannelMessage) => {
+    setActiveThreadRootMessageId(message.id);
+    onCreateThread(message);
+  };
+
+  const handleThreadReplySubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!activeThreadRootMessage || !canSendThreadReply) {
+      return;
+    }
+
+    onSendMessage(threadReplyDraft.trim(), activeThreadRootMessage.id);
+    setThreadReplyDraft('');
   };
 
   const handleInviteSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -7118,6 +8023,7 @@ function ChannelsView({
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
             documentAgentApi={cognitiveOsCommandApi}
+            focusCanvasId={pendingCanvasFocusCanvasId}
             managedAgents={managedAgents}
             workspace={workspace}
             onCreateCanvas={onCreateCanvas}
@@ -7127,6 +8033,7 @@ function ChannelsView({
             onCopyCanvas={onCopyCanvas}
             onDeleteCanvas={onDeleteCanvas}
             onDeleteBlock={onDeleteCanvasBlock}
+            onFocusCanvasSettled={onCanvasFocusSettled}
             onUpdateBlock={onUpdateCanvasBlock}
             onUpdateCanvas={onUpdateCanvas}
             onUpdateList={onUpdateList}
@@ -7145,6 +8052,18 @@ function ChannelsView({
           />
         ) : (
           <>
+            <SignalHubWorkflowTemplates
+              actions={actions}
+              templates={workflowTemplates}
+              onQueueTemplate={onQueueWorkflowTemplate}
+            />
+            <SignalHubHuddleNotesView
+              activeListCount={activeLists.length}
+              notes={huddleNotes}
+              onCreateNote={onCreateHuddleNote}
+              onGenerateListItems={onGenerateHuddleListItems}
+              onGenerateOpportunityDraft={onGenerateHuddleOpportunityDraft}
+            />
             <div className="message-stream im-stream">
               {workspace.messages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
@@ -7155,22 +8074,80 @@ function ChannelsView({
                 return (
                   <ChannelMessageBubble
                     isExperimentItemCreated={isMessageInAllLists}
+                    isMarkedForLater={message.laterByUserIds?.includes(currentActorId) ?? false}
+                    isSaved={message.savedByUserIds?.includes(currentActorId) ?? false}
                     isSignalMarked={isSignalLinked}
                     message={message}
+                    mentionedMembers={(message.mentionedUserIds ?? [])
+                      .map((memberId) => channelMembersById.get(memberId))
+                      .filter((member): member is ChannelMember => Boolean(member))}
                     key={message.id}
                     onCreateDiscussion={() => onCreateDiscussion(message)}
+                    onCreateCanvasBlock={
+                      activeCanvases.length > 0 ? () => setDocumentInsertionMessageId(message.id) : undefined
+                    }
                     onCreateExperimentListItem={
                       activeLists.length > 0 ? () => setListInsertionMessageId(message.id) : undefined
                     }
-                    onCreateThread={() => onCreateThread(message)}
+                    onCreateThread={() => handleOpenThread(message)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
                     onPin={() => onPinMessage(message)}
                     onReply={() => setReplyToMessageId(message.id)}
+                    onToggleLater={() => onToggleMessageLater(message)}
+                    onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
+                    onToggleSaved={() => onToggleMessageSaved(message)}
                   />
                 );
               })}
             </div>
+
+            {documentInsertionMessage && (
+              <div className="slack-list-confirmation-layer">
+                <div
+                  aria-label={`选择文档：${documentInsertionMessage.content}`}
+                  aria-modal="true"
+                  className="slack-list-confirmation-dialog channel-list-picker-dialog"
+                  role="dialog"
+                >
+                  <h4>写入哪个文档？</h4>
+                  <p>选择一个当前频道内的文档，新内容块会带上这条消息的来源引用。</p>
+                  <div className="channel-list-picker-options">
+                    {activeCanvases.map((canvas) => {
+                      const existingCanvasIds = canvasIdsByMessageId.get(documentInsertionMessage.id) ?? new Set<string>();
+                      const alreadyAdded = existingCanvasIds.has(canvas.id);
+                      const canvasBlockCount = workspace.canvasBlocks.filter((block) => block.canvasId === canvas.id).length;
+                      const canvasTitle = formatChannelDocumentTitle(canvas.title);
+
+                      return (
+                        <button
+                          aria-label={alreadyAdded ? `已写入 ${canvasTitle}` : `写入 ${canvasTitle}`}
+                          disabled={alreadyAdded}
+                          key={canvas.id}
+                          onClick={() => {
+                            onCreateCanvasBlockFromMessage(documentInsertionMessage, canvas.id);
+                            setDocumentInsertionMessageId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <span>{alreadyAdded ? `已写入 ${canvasTitle}` : `写入 ${canvasTitle}`}</span>
+                          <small>{canvasBlockCount} 块</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="slack-list-confirmation-actions">
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => setDocumentInsertionMessageId(undefined)}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {listInsertionMessage && (
               <div className="slack-list-confirmation-layer">
@@ -7217,6 +8194,68 @@ function ChannelsView({
                   </div>
                 </div>
               </div>
+            )}
+
+            {activeThreadRootMessage && (
+              <aside className="channel-thread-drawer" aria-label={`线程：${activeThreadRootMessage.content}`}>
+                <div className="channel-thread-header">
+                  <div>
+                    <span>Thread</span>
+                    <h3>线程</h3>
+                  </div>
+                  <button
+                    aria-label="关闭线程"
+                    className="icon-button"
+                    onClick={() => setActiveThreadRootMessageId(undefined)}
+                    type="button"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <article className="channel-thread-root">
+                  <div className="thread-message-meta">
+                    <strong>{activeThreadRootMessage.authorName}</strong>
+                    <span>{activeThreadRootMessage.authorRole}</span>
+                  </div>
+                  <p>{activeThreadRootMessage.content}</p>
+                  <div className="channel-thread-source-refs" aria-label="线程来源">
+                    <span>{`message:${activeThreadRootMessage.id}`}</span>
+                    {activeThread && <span>{`thread:${activeThread.id}`}</span>}
+                  </div>
+                </article>
+                <div className="channel-thread-meta" aria-label="线程状态">
+                  <span>{`${activeThread?.replyCount ?? activeThreadReplies.length} 条回复`}</span>
+                  <span>{`${activeThread?.followerIds.length ?? 1} 人关注`}</span>
+                </div>
+                <div className="channel-thread-replies" aria-label="线程回复列表">
+                  {activeThreadReplies.length > 0 ? (
+                    activeThreadReplies.map((reply) => (
+                      <article className="channel-thread-reply" key={reply.id}>
+                        <div className="thread-message-meta">
+                          <strong>{reply.authorName}</strong>
+                          <span>{reply.authorRole}</span>
+                        </div>
+                        <p>{reply.content}</p>
+                      </article>
+                    ))
+                  ) : (
+                    <p className="empty-note">还没有回复，先补充一个上下文。</p>
+                  )}
+                </div>
+                <form className="channel-thread-composer" onSubmit={handleThreadReplySubmit}>
+                  <textarea
+                    aria-label="线程回复输入"
+                    onChange={(event) => setThreadReplyDraft(event.target.value)}
+                    placeholder="在线程里回复..."
+                    rows={2}
+                    value={threadReplyDraft}
+                  />
+                  <button className="primary-action" disabled={!canSendThreadReply} type="submit">
+                    发送线程回复
+                    <Send size={15} aria-hidden="true" />
+                  </button>
+                </form>
+              </aside>
             )}
 
             <section className="channel-discussion-panel" aria-label="频道讨论">
@@ -9800,6 +10839,8 @@ function SettingsView({
   agentModelDryRunResults,
   agentModelProviders,
   agentModelRoutes,
+  channelCanvases,
+  channelLists,
   channels,
   connectorConfigs,
   connectorDefinitions,
@@ -9829,6 +10870,8 @@ function SettingsView({
   agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
+  channelCanvases: ChannelCanvas[];
+  channelLists: ChannelList[];
   channels: Channel[];
   connectorConfigs: Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>;
   connectorDefinitions: ProjectManagementConnectorDefinition[];
@@ -9852,6 +10895,9 @@ function SettingsView({
   const enabledConnectors = connectorDefinitions.filter(
     (definition) => connectorConfigs[definition.targetSystem]?.enabled,
   );
+  const externalCollaborationChannels = channels.filter((channel) => channel.visibility === 'external');
+  const documentChannelScopeCount = new Set(channelCanvases.map((canvas) => canvas.channelId)).size;
+  const listChannelScopeCount = new Set(channelLists.map((list) => list.channelId)).size;
   const joinedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined);
   const followedChannels = channels.filter((channel) => userChannelPreferences[channel.id]?.isFollowed);
   const agentModelProviderSummary = useMemo(
@@ -10026,6 +11072,24 @@ function SettingsView({
           </button>
         </div>
       </div>
+
+      <section className="panel" aria-label="共享权限摘要">
+        <PanelHeader icon={ShieldCheck} title="共享权限摘要" detail="文档、Lists 与跨频道证据边界" />
+        <div className="connector-config-meta">
+          <span>{`外部协作频道 ${externalCollaborationChannels.length} 个`}</span>
+          <span>{`文档共享 ${documentChannelScopeCount} 个频道内可见`}</span>
+          <span>{`Lists 共享 ${listChannelScopeCount} 个频道内可见`}</span>
+          <span>跨频道证据审批 需要来源频道和目标频道管理员确认</span>
+        </div>
+        <StructuredList
+          items={[
+            ['外部频道默认', 'external visibility / metadata-only AI memory'],
+            ['文档权限', '继承频道成员可见范围'],
+            ['Lists 权限', '继承频道成员可见范围'],
+            ['跨频道证据', 'AI 可发现，推荐前双管理员确认'],
+          ]}
+        />
+      </section>
 
       <div className="panel">
         <PanelHeader icon={GitBranch} title="连接器配置" detail={`${enabledConnectors.length}/${connectorDefinitions.length} 已启用`} />
@@ -10690,7 +11754,12 @@ function ChannelManagementView({
   userChannelPreferences: Record<string, UserChannelPreference>;
   onArchiveChannel: (channelId: string) => void;
   onArchiveInactiveChannels: () => void;
-  onCreateChannel: (input: { group: ChannelCreationGroup; name: string; summary?: string }) => void;
+  onCreateChannel: (input: {
+    externalOrgRef?: string;
+    group: ChannelCreationGroup;
+    name: string;
+    summary?: string;
+  }) => void;
   onJoinChannel: (channelId: string) => void;
   onOpenChannel: (channelId: string) => void;
   onRestoreChannel: (channelId: string) => void;
@@ -10699,6 +11768,7 @@ function ChannelManagementView({
   const [directoryFilter, setDirectoryFilter] = useState<ChannelDirectoryFilter>('active');
   const [draftGroup, setDraftGroup] = useState<ChannelCreationGroup>('domain');
   const [draftName, setDraftName] = useState('');
+  const [draftExternalOrgRef, setDraftExternalOrgRef] = useState('');
   const [draftSummary, setDraftSummary] = useState('');
   const groups = buildChannelNavigationGroups(channels);
   const groupLabelByKey = new Map(channelNavigationGroupDefinitions.map((group) => [group.key, group.label]));
@@ -10735,16 +11805,18 @@ function ChannelManagementView({
     }
 
     onCreateChannel({
+      externalOrgRef: draftGroup === 'external' ? draftExternalOrgRef.trim() || undefined : undefined,
       group: draftGroup,
       name: trimmedDraftName,
       summary: draftSummary.trim() || undefined,
     });
+    setDraftExternalOrgRef('');
     setDraftName('');
     setDraftSummary('');
   };
 
   return (
-    <section className="content-grid two-column channel-management-view">
+    <section className="content-grid two-column channel-management-view" aria-label="频道管理工作台">
       <div className="panel">
         <PanelHeader icon={Cog} title="频道管理" detail="系统管理员维护入口" />
         <StructuredList
@@ -10801,6 +11873,13 @@ function ChannelManagementView({
             >
               部门频道
             </button>
+            <button
+              className={draftGroup === 'external' ? 'adapter-option active' : 'adapter-option'}
+              onClick={() => setDraftGroup('external')}
+              type="button"
+            >
+              外部协作频道
+            </button>
           </div>
           <div className="channel-create-grid">
             <label className="channel-create-field">
@@ -10808,10 +11887,27 @@ function ChannelManagementView({
               <input
                 aria-label="频道名称"
                 onChange={(event) => setDraftName(event.target.value)}
-                placeholder={draftGroup === 'domain' ? '例如：B2C业务' : '例如：增长策略'}
+                placeholder={
+                  draftGroup === 'domain'
+                    ? '例如：B2C业务'
+                    : draftGroup === 'department'
+                      ? '例如：增长策略'
+                      : '例如：外部客户共创'
+                }
                 value={draftName}
               />
             </label>
+            {draftGroup === 'external' && (
+              <label className="channel-create-field">
+                <span>外部组织标识</span>
+                <input
+                  aria-label="外部组织标识"
+                  onChange={(event) => setDraftExternalOrgRef(event.target.value)}
+                  placeholder="例如：customer:acme"
+                  value={draftExternalOrgRef}
+                />
+              </label>
+            )}
             <label className="channel-create-field">
               <span>频道摘要</span>
               <textarea
@@ -12661,40 +13757,93 @@ function AiRail({
   );
 }
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
+  if (mentionedMembers.length === 0) {
+    return content;
+  }
+
+  const mentionLabels = [...new Set(mentionedMembers.map((member) => `@${member.name}`))]
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length);
+
+  if (mentionLabels.length === 0) {
+    return content;
+  }
+
+  const mentionNamesByLabel = new Map(mentionedMembers.map((member) => [`@${member.name}`, member.name]));
+  const mentionPattern = new RegExp(`(${mentionLabels.map(escapeRegExp).join('|')})`, 'g');
+
+  return content.split(mentionPattern).map((part, index) => {
+    const mentionName = mentionNamesByLabel.get(part);
+    if (!mentionName) {
+      return part;
+    }
+
+    return (
+      <span className="message-mention" aria-label={`提及成员：${mentionName}`} key={`${part}-${index}`}>
+        {part}
+      </span>
+    );
+  });
+}
+
 function ChannelMessageBubble({
   isExperimentItemCreated = false,
+  isMarkedForLater = false,
+  isSaved = false,
   isSignalMarked = false,
   message,
+  mentionedMembers = [],
   onCreateDiscussion,
+  onCreateCanvasBlock,
   onCreateExperimentListItem,
   onCreateThread,
   onMarkSignal,
   onOpenSummary,
   onPin,
   onReply,
+  onToggleLater,
+  onToggleReaction,
+  onToggleSaved,
 }: {
   isExperimentItemCreated?: boolean;
+  isMarkedForLater?: boolean;
+  isSaved?: boolean;
   isSignalMarked?: boolean;
   message: ChannelMessage;
+  mentionedMembers?: ChannelMember[];
   onCreateDiscussion?: () => void;
+  onCreateCanvasBlock?: () => void;
   onCreateExperimentListItem?: () => void;
   onCreateThread?: () => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
   onPin?: () => void;
   onReply?: () => void;
+  onToggleLater?: () => void;
+  onToggleReaction?: (reactionKey: string) => void;
+  onToggleSaved?: () => void;
 }) {
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const likeReactionCount = message.reactionSummary?.find((reaction) => reaction.key === 'like')?.userIds.length ?? 0;
   const hasActions =
     canOpenSummary ||
     Boolean(onCreateDiscussion) ||
+    Boolean(onCreateCanvasBlock) ||
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
     Boolean(onMarkSignal) ||
     Boolean(onPin) ||
-    Boolean(onReply);
+    Boolean(onReply) ||
+    Boolean(onToggleLater) ||
+    Boolean(onToggleReaction) ||
+    Boolean(onToggleSaved);
 
   return (
     <article
@@ -12728,7 +13877,7 @@ function ChannelMessageBubble({
             )}
           </div>
         )}
-        <p>{message.content}</p>
+        <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
         {hasActions && (
           <div className="message-actions">
             {canOpenSummary && (
@@ -12751,6 +13900,11 @@ function ChannelMessageBubble({
                 创建讨论
               </button>
             )}
+            {onCreateCanvasBlock && (
+              <button className="message-suite-action" onClick={onCreateCanvasBlock} type="button">
+                写入文档
+              </button>
+            )}
             {onCreateExperimentListItem && (
               <button
                 className={isExperimentItemCreated ? 'ghost-action extracted' : 'message-suite-action'}
@@ -12764,6 +13918,34 @@ function ChannelMessageBubble({
             {onPin && (
               <button className="message-suite-action" onClick={onPin} type="button">
                 置顶
+              </button>
+            )}
+            {onToggleReaction && (
+              <button
+                aria-label={`消息点赞，当前 ${likeReactionCount}`}
+                className="message-reaction-action"
+                onClick={() => onToggleReaction('like')}
+                type="button"
+              >
+                {`赞 ${likeReactionCount}`}
+              </button>
+            )}
+            {onToggleSaved && (
+              <button
+                className={isSaved ? 'ghost-action extracted' : 'message-suite-action'}
+                onClick={onToggleSaved}
+                type="button"
+              >
+                {isSaved ? '已收藏' : '收藏'}
+              </button>
+            )}
+            {onToggleLater && (
+              <button
+                className={isMarkedForLater ? 'ghost-action extracted' : 'message-suite-action'}
+                onClick={onToggleLater}
+                type="button"
+              >
+                {isMarkedForLater ? '已稍后处理' : '稍后处理'}
               </button>
             )}
             {onMarkSignal && (
