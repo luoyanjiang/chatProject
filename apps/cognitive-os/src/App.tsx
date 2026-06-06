@@ -10,14 +10,25 @@ import {
   BrainCircuit,
   ChevronDown,
   Cog,
-  Gauge,
-  Inbox,
-  MessageSquareText,
-  Network,
-  Search,
-  Users,
 } from 'lucide-react';
 import './App.css';
+import {
+  channelNavigationIconByKey,
+  p0LifecycleViews,
+  primaryNavItems,
+  settingsNavItem,
+  topPrimaryNavItems,
+  workspaceFallbackLabelByView,
+  type ViewKey,
+} from './app/appNavigationModel';
+import {
+  cognitiveOsApi,
+  cognitiveOsApiMode,
+  cognitiveOsCommandApi,
+  cognitiveOsDemoToolsEnabled,
+  cognitiveOsResourceApi,
+  initialSnapshot,
+} from './app/appRuntime';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiRail } from './components/AiRail';
 import { Header } from './components/AppHeader';
@@ -73,14 +84,9 @@ import {
   type RoleBindingStatus,
 } from './components/settingsModel';
 import {
-  createInitialCognitiveOsSnapshot,
   type CognitiveOsSnapshot,
 } from './domain/mockApi';
 import {
-  createCognitiveOsBackendCommandApi,
-  createCognitiveOsClientApi,
-  createCognitiveOsBackendResourceApi,
-  resolveCognitiveOsApiMode,
   type CognitiveOsApiContract,
   type CognitiveOsBackendHealth,
   type CognitiveOsBackendPostLaunchReviewBundle,
@@ -183,7 +189,6 @@ import {
   isChannelModuleView,
   isChannelLifecycleStageTab,
   isChannelWorkspaceView,
-  primaryWorkspaceItems,
   resolvePrimaryWorkspaceFromView,
   resolveChannelLifecycleStageFromTab,
   resolveChannelTabFromSmartLink,
@@ -195,7 +200,6 @@ import {
   type OrganizationScope,
   type PrimaryWorkspaceKey,
   type UserChannelPreference,
-  type WorkspaceViewKey,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import {
@@ -375,8 +379,6 @@ import type {
   WorkOrderLearningEntry,
 } from './domain/types';
 
-type ViewKey = WorkspaceViewKey;
-
 interface BackendResourceMutationRunOptions {
   operation: string;
   resourceId?: string;
@@ -405,69 +407,6 @@ const isBackendResourceMutationBatchReceipt = (value: unknown): value is Backend
     Array.isArray(record.steps)
   );
 };
-
-const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
-  agents: Bot,
-  channels: MessageSquareText,
-  inbox: Inbox,
-  opportunities: Gauge,
-  search: Search,
-  settings: Cog,
-};
-
-const primaryNavItems = primaryWorkspaceItems.map((item) => ({
-  ...item,
-  icon: primaryNavIconByKey[item.key],
-}));
-const settingsNavItem = primaryNavItems.find((item) => item.key === 'settings');
-const topPrimaryNavItems = primaryNavItems.filter((item) => item.key !== 'settings');
-
-const channelNavigationIconByKey: Record<ChannelNavigationGroupKey, typeof MessageSquareText> = {
-  department: Users,
-  domain: Network,
-  management: Cog,
-};
-
-const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
-  actions: '行动建议',
-  channelManagement: '频道管理',
-  channels: '频道',
-  diff: 'Daily Diff',
-  agents: 'Agent',
-  inbox: '收件箱',
-  knowledge: '知识素材',
-  radar: '机会雷达',
-  review: '复盘学习',
-  search: '搜索',
-  workOrders: '生产工单',
-  settings: '设置',
-};
-
-const p0LifecycleViews: ViewKey[] = ['ideas', 'package', 'pipeline', 'workOrders', 'review'];
-
-const initialSnapshot = createInitialCognitiveOsSnapshot();
-const cognitiveOsApiOptions = {
-  backendBaseUrl: import.meta.env.VITE_COGNITIVE_OS_API_BASE_URL,
-  workspaceId: import.meta.env.VITE_COGNITIVE_OS_WORKSPACE_ID,
-};
-const cognitiveOsApiMode = resolveCognitiveOsApiMode(cognitiveOsApiOptions);
-const cognitiveOsDemoToolsEnabled =
-  import.meta.env.DEV || import.meta.env.VITE_COGNITIVE_OS_ENABLE_DEMO_TOOLS === 'true';
-const cognitiveOsApi = createCognitiveOsClientApi(cognitiveOsApiOptions);
-const cognitiveOsCommandApi =
-  cognitiveOsApiMode.mode === 'backend'
-    ? createCognitiveOsBackendCommandApi({
-        baseUrl: cognitiveOsApiMode.backendBaseUrl,
-        workspaceId: cognitiveOsApiMode.workspaceId,
-      })
-    : undefined;
-const cognitiveOsResourceApi =
-  cognitiveOsApiMode.mode === 'backend'
-    ? createCognitiveOsBackendResourceApi({
-        baseUrl: cognitiveOsApiMode.backendBaseUrl,
-        workspaceId: cognitiveOsApiMode.workspaceId,
-      })
-    : undefined;
 
 function App() {
   const [activeView, setActiveView] = useState<ViewKey>(initialSnapshot.uiState.activeView);
@@ -1036,7 +975,7 @@ function App() {
         ? '后台运营'
         : activePrimaryWorkspace === 'channels'
           ? activeChannelModuleLabel
-          : primaryWorkspaceItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
+          : primaryNavItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
             workspaceFallbackLabelByView[activeView] ??
             '主工作流';
   const readiness = calculateReadinessScore(activeWorkflowIdea);
