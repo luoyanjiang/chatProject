@@ -45,6 +45,22 @@ export const isChannelCanvasListBlock = (block: ChannelCanvasBlock) => block.kin
 export const isChannelCanvasMediaBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'image' || block.kind === 'attachment';
 
+export const getChannelCanvasBlockInsertionOrdersBelow = (
+  blocks: ChannelCanvasBlock[],
+  targetBlock: ChannelCanvasBlock,
+  insertedBlockCount: number,
+) => {
+  const targetIndex = blocks.findIndex((block) => block.id === targetBlock.id);
+  const nextBlock = targetIndex >= 0 ? blocks[targetIndex + 1] : undefined;
+
+  if (nextBlock && nextBlock.order > targetBlock.order) {
+    const orderStep = (nextBlock.order - targetBlock.order) / (insertedBlockCount + 1);
+    return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + orderStep * (index + 1));
+  }
+
+  return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + index + 1);
+};
+
 export const shouldShowChannelCanvasBlockTitleField = (block: ChannelCanvasBlock) =>
   !isChannelCanvasListBlock(block) &&
   !isChannelCanvasMediaBlock(block) &&

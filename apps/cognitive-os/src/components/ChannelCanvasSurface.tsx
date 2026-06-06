@@ -1,14 +1,9 @@
 import {
   useEffect,
   useMemo,
-  useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent,
-  type PointerEvent,
 } from 'react';
-import { flushSync } from 'react-dom';
 import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
@@ -16,7 +11,6 @@ import type {
 import type {
   ChannelCanvas,
   ChannelCanvasBlock,
-  ChannelCanvasBlockKind,
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
@@ -55,11 +49,6 @@ import {
   type ChannelCanvasDocumentDiscussionParticipants,
 } from './channelCanvasDiscussionModel';
 import {
-  createChannelCanvasMediaPayloadFromFile,
-  getChannelCanvasPastedImageFiles,
-  serializeChannelCanvasMediaPayload,
-} from './channelCanvasMediaModel';
-import {
   downloadChannelCanvasDocument,
   type ChannelCanvasExportFormat,
 } from './channelCanvasExportModel';
@@ -74,11 +63,7 @@ import {
   ChannelCanvasEmptyState,
   ChannelCanvasMaximizedDocumentLayer,
 } from './ChannelCanvasDocumentChrome';
-import {
-  ChannelCanvasDirectMediaFileInputs,
-  directChannelCanvasAttachmentInputId,
-  directChannelCanvasImageInputId,
-} from './ChannelCanvasDirectMediaFileInputs';
+import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
@@ -89,14 +74,9 @@ import {
   type ChannelCanvasAgentChatState,
 } from './ChannelCanvasAgentChatPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
-import {
-  type ChannelCanvasBlockLineSelectionSegment,
-} from './ChannelCanvasBlockLineSelectionOverlay';
-import {
-  channelCanvasSlashCommandOptions,
-  serializeChannelCanvasListRef,
-  type ChannelCanvasSlashCommandOption,
-} from './channelCanvasBlockModel';
+import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
+import { getChannelCanvasBlockInsertionOrdersBelow } from './channelCanvasBlockModel';
+import { useChannelCanvasBlockCreation } from './useChannelCanvasBlockCreation';
 import {
   createChannelCanvasManagedAgentActionBody,
   createChannelCanvasRoleAgentActionBody,
@@ -119,19 +99,6 @@ type ChannelCanvasBlockClipboard = {
   blocks: ChannelCanvasBlock[];
   operation: 'copy' | 'cut';
 };
-
-type ChannelCanvasBlockDragSelectionScope = 'document' | 'maximized';
-
-type ChannelCanvasBlockDragSelection = {
-  currentX: number;
-  currentY: number;
-  lineSegments: ChannelCanvasBlockLineSelectionSegment[];
-  scope: ChannelCanvasBlockDragSelectionScope;
-  startX: number;
-  startY: number;
-};
-
-const CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX = 8;
 
 export function ChannelCanvasSurface({
   documentAgentApi,
@@ -169,25 +136,22 @@ export function ChannelCanvasSurface({
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
-  const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([]);
   const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
-  const [blockDragSelection, setBlockDragSelection] = useState<ChannelCanvasBlockDragSelection | undefined>();
-  const [blockLineSelectionSegments, setBlockLineSelectionSegments] = useState<ChannelCanvasBlockLineSelectionSegment[]>([]);
-  const [isBlockNativeSelectionMode, setIsBlockNativeSelectionMode] = useState(false);
   const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
-  const isBlockMultiSelectModifierActiveRef = useRef(false);
-  const shouldIgnoreNextBlockFocusSelectionRef = useRef(false);
-  const blockDragSelectionRef = useRef<ChannelCanvasBlockDragSelection | undefined>(undefined);
-  const blockDragSelectionContainerRef = useRef<HTMLElement | null>(null);
-  const blockDragSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
+  const {
+    blockDragSelection,
+    blockLineSelectionSegments,
+    handleBlockListDragSelectPointerDown,
+    handleSelectBlock,
+    isBlockNativeSelectionMode,
+    selectedBlockId,
+    selectedBlockIds,
+    selectBlockFromEditorFocus,
+    selectSingleBlock,
+    setBlockLineSelectionSegments,
+    setSelectedBlockIds,
+  } = useChannelCanvasBlockSelection();
   const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
-  const [slashCommandValue, setSlashCommandValue] = useState('');
-  const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
-  const [isSlashAgentRoleMenuOpen, setIsSlashAgentRoleMenuOpen] = useState(false);
-  const [inlineSlashAnchorBlockId, setInlineSlashAnchorBlockId] = useState<string | undefined>();
-  const [inlineSlashCommandValue, setInlineSlashCommandValue] = useState('');
-  const [isInlineSlashCommandMenuOpen, setIsInlineSlashCommandMenuOpen] = useState(false);
-  const [isInlineSlashAgentRoleMenuOpen, setIsInlineSlashAgentRoleMenuOpen] = useState(false);
   const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
   const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
   const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
@@ -202,15 +166,6 @@ export function ChannelCanvasSurface({
     ChannelCanvasDocumentDiscussionActionCandidate | undefined
   >();
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
-  const [pendingDirectMediaInsertion, setPendingDirectMediaInsertion] = useState<
-    | {
-        anchorBlockId?: string;
-        kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>;
-      }
-    | undefined
-  >(undefined);
-  const slashCommandInputRef = useRef<HTMLInputElement | null>(null);
-  const inlineSlashCommandInputRef = useRef<HTMLInputElement | null>(null);
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -272,26 +227,41 @@ export function ChannelCanvasSurface({
         title: activeCanvas.title,
       }
     : undefined;
-  const selectedBlockId = selectedBlockIds.at(-1);
-  const getVisibleSlashCommandOptions = (value: string) => {
-    const slashCommandQuery = value.trimStart().replace(/^\//, '').trim().toLowerCase();
-    const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
-      if (!slashCommandQuery) {
-        return true;
-      }
-
-      return (
-        option.kind.includes(slashCommandQuery) ||
-        option.label.toLowerCase().includes(slashCommandQuery) ||
-        option.hint.toLowerCase().includes(slashCommandQuery)
-      );
-    });
-
-    return filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
-  };
-  const visibleSlashCommandOptions = getVisibleSlashCommandOptions(slashCommandValue);
-  const visibleInlineSlashCommandOptions = getVisibleSlashCommandOptions(inlineSlashCommandValue);
-  const inlineSlashAnchorBlock = activeCanvasBlocks.find((block) => block.id === inlineSlashAnchorBlockId);
+  const {
+    closeInlineSlashCommand,
+    handleCreateBlockByOption,
+    handleDirectMediaFileChange,
+    handleDocumentPaste,
+    handleInlineSlashCommandBackToBlockTypes,
+    handleInlineSlashCommandChange,
+    handleInlineSlashCommandFocus,
+    handleInlineSlashCommandKeyDown,
+    handleInviteAgentFromSlashCommand,
+    handleSlashCommandBackToBlockTypes,
+    handleSlashCommandChange,
+    handleSlashCommandFocus,
+    handleSlashCommandKeyDown,
+    inlineSlashAnchorBlockId,
+    inlineSlashCommandInputRef,
+    inlineSlashCommandValue,
+    isInlineSlashAgentRoleMenuOpen,
+    isInlineSlashCommandMenuOpen,
+    isSlashAgentRoleMenuOpen,
+    isSlashCommandMenuOpen,
+    openInlineSlashCommandAfterBlock,
+    slashCommandInputRef,
+    slashCommandValue,
+    visibleInlineSlashCommandOptions,
+    visibleSlashCommandOptions,
+  } = useChannelCanvasBlockCreation({
+    activeCanvas,
+    activeCanvasBlocks,
+    lists: workspace.lists,
+    onCreateBlock,
+    onInviteAgentToDocumentDiscussion: handleInviteAgentToDocumentDiscussion,
+    onUpdateBlock,
+    selectSingleBlock,
+  });
   const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
   const documentDiscussionHumanCandidates = workspace.participants.filter((member) => member.kind === 'human');
   const documentDiscussionMembers = documentDiscussionMemberIds
@@ -323,28 +293,7 @@ export function ChannelCanvasSurface({
     }
 
     inlineSlashCommandInputRef.current?.focus();
-  }, [inlineSlashAnchorBlockId]);
-
-  const clearBottomSlashCommand = () => {
-    setSlashCommandValue('');
-    setIsSlashCommandMenuOpen(false);
-    setIsSlashAgentRoleMenuOpen(false);
-  };
-
-  const closeInlineSlashCommand = () => {
-    setInlineSlashAnchorBlockId(undefined);
-    setInlineSlashCommandValue('');
-    setIsInlineSlashCommandMenuOpen(false);
-    setIsInlineSlashAgentRoleMenuOpen(false);
-  };
-
-  const openInlineSlashCommandAfterBlock = (block: ChannelCanvasBlock) => {
-    setInlineSlashAnchorBlockId(block.id);
-    setInlineSlashCommandValue('');
-    setIsInlineSlashCommandMenuOpen(false);
-    setIsInlineSlashAgentRoleMenuOpen(false);
-    clearBottomSlashCommand();
-  };
+  }, [inlineSlashAnchorBlockId, inlineSlashCommandInputRef]);
 
   const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
     { label: '你', type: 'user' },
@@ -375,364 +324,6 @@ export function ChannelCanvasSurface({
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isDocumentMenuOpen]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined') {
-      return undefined;
-    }
-
-    const isMultiSelectKey = (event: globalThis.KeyboardEvent) =>
-      event.key === 'Meta' || event.key === 'Control' || event.key === 'Shift';
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (isMultiSelectKey(event)) {
-        isBlockMultiSelectModifierActiveRef.current = true;
-      }
-    };
-    const handleKeyUp = (event: globalThis.KeyboardEvent) => {
-      if (isMultiSelectKey(event)) {
-        isBlockMultiSelectModifierActiveRef.current = false;
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('keyup', handleKeyUp);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('keyup', handleKeyUp);
-    };
-  }, []);
-
-  const selectSingleBlock = (blockId?: string) => {
-    setIsBlockNativeSelectionMode(false);
-    setBlockLineSelectionSegments([]);
-    setSelectedBlockIds(blockId ? [blockId] : []);
-  };
-
-  const selectBlockFromEditorFocus = (blockId: string) => {
-    if (shouldIgnoreNextBlockFocusSelectionRef.current) {
-      return;
-    }
-
-    selectSingleBlock(blockId);
-  };
-
-  const clearBlockDragSelectionListeners = () => {
-    blockDragSelectionCleanupRef.current?.();
-    blockDragSelectionCleanupRef.current = undefined;
-  };
-
-  const getBlockDragSelectionDistance = (
-    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
-  ) =>
-    Math.hypot(selection.currentX - selection.startX, selection.currentY - selection.startY);
-
-  const getBlockDragSelectionViewportRect = (
-    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
-  ) => ({
-    bottom: Math.max(selection.startY, selection.currentY),
-    left: Math.min(selection.startX, selection.currentX),
-    right: Math.max(selection.startX, selection.currentX),
-    top: Math.min(selection.startY, selection.currentY),
-  });
-
-  const getBlockLineSelectionSegmentsInsideDragSelection = (
-    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
-  ): ChannelCanvasBlockLineSelectionSegment[] => {
-    if (getBlockDragSelectionDistance(selection) < CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX) {
-      return [];
-    }
-
-    const container = blockDragSelectionContainerRef.current;
-    if (!container) {
-      return [];
-    }
-
-    const selectionRect = getBlockDragSelectionViewportRect(selection);
-    return Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]'))
-      .map((blockElement) => {
-        const blockRect = blockElement.getBoundingClientRect();
-        const intersectionTop = Math.max(blockRect.top, selectionRect.top);
-        const intersectionBottom = Math.min(blockRect.bottom, selectionRect.bottom);
-        if (
-          intersectionBottom <= intersectionTop ||
-          blockRect.right < selectionRect.left ||
-          blockRect.left > selectionRect.right
-        ) {
-          return undefined;
-        }
-
-        const contentElement = blockElement.querySelector<HTMLElement>('.slack-canvas-block-content');
-        const contentRect = contentElement?.getBoundingClientRect();
-        const contentWidth = contentRect && contentRect.width > 0 ? contentRect.width : blockRect.width;
-        const contentLeft = contentRect && contentRect.width > 0 ? contentRect.left - blockRect.left : 0;
-
-        return {
-          blockId: blockElement.dataset.canvasBlockId ?? '',
-          height: Math.max(intersectionBottom - intersectionTop, 1),
-          left: contentLeft,
-          top: Math.max(intersectionTop - blockRect.top, 0),
-          width: contentWidth,
-        };
-      })
-      .filter((segment): segment is ChannelCanvasBlockLineSelectionSegment => Boolean(segment?.blockId));
-  };
-
-  const getFirstTextNode = (node: Node): Text | undefined => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node as Text;
-    }
-
-    for (const childNode of Array.from(node.childNodes)) {
-      const textNode = getFirstTextNode(childNode);
-      if (textNode) {
-        return textNode;
-      }
-    }
-
-    return undefined;
-  };
-
-  const getLastTextNode = (node: Node): Text | undefined => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node as Text;
-    }
-
-    const childNodes = Array.from(node.childNodes);
-    for (let index = childNodes.length - 1; index >= 0; index -= 1) {
-      const textNode = getLastTextNode(childNodes[index]);
-      if (textNode) {
-        return textNode;
-      }
-    }
-
-    return undefined;
-  };
-
-  const getSelectableBlockContentElement = (blockElement: HTMLElement) =>
-    blockElement.querySelector<HTMLElement>(
-      [
-        '.slack-canvas-block-body.rich',
-        '.slack-canvas-todo-list-editor',
-        '.slack-canvas-list-embed',
-        '.slack-canvas-table-viewport table',
-        '.slack-canvas-block-content',
-      ].join(', '),
-    );
-
-  const getFallbackSelectionBoundary = (element: HTMLElement, boundary: 'end' | 'start') => {
-    if (boundary === 'end') {
-      const textNode = getLastTextNode(element);
-      return textNode
-        ? { node: textNode, offset: textNode.data.length }
-        : { node: element, offset: element.childNodes.length };
-    }
-
-    const textNode = getFirstTextNode(element);
-    return textNode ? { node: textNode, offset: 0 } : { node: element, offset: 0 };
-  };
-
-  const getSelectionBoundaryFromPoint = (element: HTMLElement, clientX: number, clientY: number) => {
-    const ownerDocument = element.ownerDocument;
-    const documentWithCaret = ownerDocument as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offset: number; offsetNode: Node } | null;
-      caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    };
-    const rangeFromPoint = documentWithCaret.caretRangeFromPoint?.(clientX, clientY);
-    if (rangeFromPoint && element.contains(rangeFromPoint.startContainer)) {
-      return { node: rangeFromPoint.startContainer, offset: rangeFromPoint.startOffset };
-    }
-
-    const positionFromPoint = documentWithCaret.caretPositionFromPoint?.(clientX, clientY);
-    if (positionFromPoint && element.contains(positionFromPoint.offsetNode)) {
-      return { node: positionFromPoint.offsetNode, offset: positionFromPoint.offset };
-    }
-
-    return undefined;
-  };
-
-  const applyNativeBlockDragTextSelection = (
-    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
-    lineSegments: ChannelCanvasBlockLineSelectionSegment[],
-  ) => {
-    const container = blockDragSelectionContainerRef.current;
-    if (!container || lineSegments.length === 0 || typeof window === 'undefined') {
-      return;
-    }
-
-    const selectedBlockIdSet = new Set(lineSegments.map((segment) => segment.blockId));
-    const selectedBlockElements = Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).filter(
-      (blockElement) => selectedBlockIdSet.has(blockElement.dataset.canvasBlockId ?? ''),
-    );
-    const firstBlockContent = selectedBlockElements.at(0)
-      ? getSelectableBlockContentElement(selectedBlockElements[0])
-      : undefined;
-    const lastBlockElement = selectedBlockElements.at(-1);
-    const lastBlockContent = lastBlockElement ? getSelectableBlockContentElement(lastBlockElement) : undefined;
-    if (!firstBlockContent || !lastBlockContent) {
-      return;
-    }
-
-    const hasMultipleSelectedBlocks = selectedBlockElements.length > 1;
-    const startBoundary = hasMultipleSelectedBlocks
-      ? getFallbackSelectionBoundary(firstBlockContent, 'start')
-      : (getSelectionBoundaryFromPoint(firstBlockContent, selection.startX, selection.startY) ??
-        getFallbackSelectionBoundary(firstBlockContent, 'start'));
-    const endBoundary = hasMultipleSelectedBlocks
-      ? getFallbackSelectionBoundary(lastBlockContent, 'end')
-      : (getSelectionBoundaryFromPoint(lastBlockContent, selection.currentX, selection.currentY) ??
-        getFallbackSelectionBoundary(lastBlockContent, 'end'));
-
-    const nativeSelection = window.getSelection();
-    if (!nativeSelection) {
-      return;
-    }
-
-    try {
-      const range = container.ownerDocument.createRange();
-      range.setStart(startBoundary.node, startBoundary.offset);
-      range.setEnd(endBoundary.node, endBoundary.offset);
-      nativeSelection.removeAllRanges();
-      nativeSelection.addRange(range);
-    } catch {
-      const fallbackRange = container.ownerDocument.createRange();
-      fallbackRange.setStartBefore(firstBlockContent);
-      fallbackRange.setEndAfter(lastBlockContent);
-      nativeSelection.removeAllRanges();
-      nativeSelection.addRange(fallbackRange);
-    }
-  };
-
-  const updateBlockDragSelectionFromPoint = (clientX: number, clientY: number) => {
-    const currentSelection = blockDragSelectionRef.current;
-    if (!currentSelection) {
-      return;
-    }
-
-    const nextSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
-      ...currentSelection,
-      currentX: clientX,
-      currentY: clientY,
-    };
-    const lineSegments = getBlockLineSelectionSegmentsInsideDragSelection(nextSelectionBase);
-    const nextSelection: ChannelCanvasBlockDragSelection = {
-      ...nextSelectionBase,
-      lineSegments,
-    };
-    blockDragSelectionRef.current = nextSelection;
-    setBlockDragSelection(nextSelection);
-    setBlockLineSelectionSegments(lineSegments);
-
-    const selectedDragBlockIds = lineSegments.map((segment) => segment.blockId);
-    if (selectedDragBlockIds.length > 0) {
-      flushSync(() => setIsBlockNativeSelectionMode(selectedDragBlockIds.length > 1));
-      setSelectedBlockIds(selectedDragBlockIds);
-      applyNativeBlockDragTextSelection(nextSelectionBase, lineSegments);
-    }
-  };
-
-  const shouldIgnoreBlockDragSelectionTarget = (target: EventTarget | null) =>
-    target instanceof Element &&
-    Boolean(
-      target.closest(
-        [
-          'button',
-          'input',
-          'select',
-          '.slack-canvas-table-editor',
-          '.slack-canvas-block-operation-toolbar',
-        ].join(', '),
-      ),
-    );
-
-  const handleBlockListDragSelectPointerDown = (
-    event: PointerEvent<HTMLElement>,
-    scope: ChannelCanvasBlockDragSelectionScope,
-  ) => {
-    if (event.button !== 0 || shouldIgnoreBlockDragSelectionTarget(event.target)) {
-      return;
-    }
-
-    clearBlockDragSelectionListeners();
-    flushSync(() => setIsBlockNativeSelectionMode(false));
-    blockDragSelectionContainerRef.current = event.currentTarget;
-    const initialSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
-      currentX: event.clientX,
-      currentY: event.clientY,
-      scope,
-      startX: event.clientX,
-      startY: event.clientY,
-    };
-    const initialSelection: ChannelCanvasBlockDragSelection = {
-      ...initialSelectionBase,
-      lineSegments: [],
-    };
-    blockDragSelectionRef.current = initialSelection;
-    setBlockDragSelection(undefined);
-    setBlockLineSelectionSegments([]);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-
-    let isDragSelectionActive = false;
-    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
-      const distance = Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY);
-      if (!isDragSelectionActive && distance < 4) {
-        return;
-      }
-
-      isDragSelectionActive = true;
-      moveEvent.preventDefault();
-      updateBlockDragSelectionFromPoint(moveEvent.clientX, moveEvent.clientY);
-    };
-    const handlePointerUp = (upEvent: globalThis.PointerEvent) => {
-      if (isDragSelectionActive) {
-        updateBlockDragSelectionFromPoint(upEvent.clientX, upEvent.clientY);
-      }
-      blockDragSelectionRef.current = undefined;
-      blockDragSelectionContainerRef.current = null;
-      setBlockDragSelection(undefined);
-      clearBlockDragSelectionListeners();
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp, { once: true });
-    blockDragSelectionCleanupRef.current = () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-    };
-  };
-
-  useEffect(
-    () => () => {
-      blockDragSelectionCleanupRef.current?.();
-    },
-    [],
-  );
-
-  const handleSelectBlock = (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => {
-    const target = event.target;
-    if (target instanceof Element && target.closest('.slack-canvas-block-operation-toolbar, .slack-canvas-block-controls')) {
-      return;
-    }
-
-    if (event.metaKey || event.ctrlKey || event.shiftKey || isBlockMultiSelectModifierActiveRef.current) {
-      event.preventDefault();
-      shouldIgnoreNextBlockFocusSelectionRef.current = true;
-      window.setTimeout(() => {
-        shouldIgnoreNextBlockFocusSelectionRef.current = false;
-      }, 0);
-      setBlockLineSelectionSegments([]);
-      setSelectedBlockIds((current) => {
-        if (current.includes(block.id)) {
-          const nextSelection = current.filter((blockId) => blockId !== block.id);
-          return nextSelection.length > 0 ? nextSelection : [block.id];
-        }
-
-        return [...current, block.id];
-      });
-      return;
-    }
-
-    selectSingleBlock(block.id);
-  };
 
   const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
     const selectedBlockIdSet = new Set(selectedBlockIds);
@@ -908,7 +499,7 @@ export function ChannelCanvasSurface({
     }
   };
 
-  const handleInviteAgentToDocumentDiscussion = (roleKey: ChannelCanvasRoleAgentKey) => {
+  function handleInviteAgentToDocumentDiscussion(roleKey: ChannelCanvasRoleAgentKey) {
     setAgentChat((current) => {
       const shouldKeepConversation = current?.roleKey === roleKey;
       return {
@@ -923,10 +514,7 @@ export function ChannelCanvasSurface({
         status: shouldKeepConversation && current?.status === 'generating' ? 'generating' : 'idle',
       };
     });
-    setSlashCommandValue('');
-    setIsSlashCommandMenuOpen(false);
-    setIsSlashAgentRoleMenuOpen(false);
-  };
+  }
 
   const handleAddDocumentDiscussionMember = (memberId: string) => {
     const nextMemberIds = documentDiscussionMemberIds.includes(memberId)
@@ -1016,10 +604,10 @@ export function ChannelCanvasSurface({
     setDocumentDiscussionDraft('');
   };
 
-	  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
-	    if (!activeCanvas) {
-	      return;
-	    }
+  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
+    if (!activeCanvas) {
+      return;
+    }
 
     const message = documentDiscussionMessages.find((item) => item.id === messageId);
     if (!message?.bodyToAppend || message.isAppendedToDocument) {
@@ -1224,250 +812,8 @@ export function ChannelCanvasSurface({
     );
   };
 
-  const handleCreateMediaBlockFromFile = async (
-    file: File,
-    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
-    anchorBlock?: ChannelCanvasBlock,
-  ) => {
-    if (!activeCanvas) {
-      return;
-    }
-
-    const createdBlockId = onCreateBlock(activeCanvas.id, kind);
-    if (!createdBlockId) {
-      return;
-    }
-
-    const mediaPayload = await createChannelCanvasMediaPayloadFromFile(file);
-    const patch: ChannelCanvasBlockPatch = {
-      body: serializeChannelCanvasMediaPayload(mediaPayload),
-      title: file.name || (kind === 'image' ? '图片' : '附件'),
-    };
-    if (anchorBlock) {
-      patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
-    }
-    onUpdateBlock(createdBlockId, patch);
-    selectSingleBlock(createdBlockId);
-  };
-
-  const handleDocumentPaste = (event: ReactClipboardEvent<HTMLElement>) => {
-    const imageFiles = getChannelCanvasPastedImageFiles(event.clipboardData);
-    if (imageFiles.length === 0) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    setSlashCommandValue('');
-    setIsSlashCommandMenuOpen(false);
-    setIsSlashAgentRoleMenuOpen(false);
-    void Promise.all(imageFiles.map((file) => handleCreateMediaBlockFromFile(file, 'image')));
-  };
-
-  const openDirectMediaFilePicker = (
-    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
-    anchorBlock?: ChannelCanvasBlock,
-  ) => {
-    const inputId = kind === 'image' ? directChannelCanvasImageInputId : directChannelCanvasAttachmentInputId;
-    const input =
-      typeof document === 'undefined' ? null : (document.getElementById(inputId) as HTMLInputElement | null);
-    if (!input) {
-      return;
-    }
-
-    setPendingDirectMediaInsertion({
-      anchorBlockId: anchorBlock?.id,
-      kind,
-    });
-    input.value = '';
-    const fileInput = input as HTMLInputElement & { showPicker?: () => void };
-    if (typeof fileInput.showPicker === 'function') {
-      fileInput.showPicker();
-    } else {
-      fileInput.click();
-    }
-    clearBottomSlashCommand();
-    if (anchorBlock) {
-      closeInlineSlashCommand();
-    }
-  };
-
-  const handleDirectMediaFileChange =
-    (kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>) =>
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.currentTarget.files?.[0];
-      const pendingInsertion = pendingDirectMediaInsertion;
-      setPendingDirectMediaInsertion(undefined);
-      const anchorBlock = pendingInsertion?.anchorBlockId
-        ? activeCanvasBlocks.find((block) => block.id === pendingInsertion.anchorBlockId)
-        : undefined;
-      if (!file) {
-        return;
-      }
-
-      void handleCreateMediaBlockFromFile(file, pendingInsertion?.kind ?? kind, anchorBlock);
-    };
-
-  const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption, anchorBlock?: ChannelCanvasBlock) => {
-    if (!activeCanvas) {
-      return;
-    }
-
-    if (option.opensAgentPicker) {
-      if (anchorBlock) {
-        setIsInlineSlashAgentRoleMenuOpen(true);
-      } else {
-        setIsSlashAgentRoleMenuOpen(true);
-      }
-      return;
-    }
-
-    if (option.roleAgentKey) {
-      handleInviteAgentToDocumentDiscussion(option.roleAgentKey);
-      if (anchorBlock) {
-        closeInlineSlashCommand();
-      }
-      return;
-    }
-
-    if (option.kind === 'image' || option.kind === 'attachment') {
-      openDirectMediaFilePicker(option.kind, anchorBlock);
-      return;
-    }
-
-    const createdBlockId = onCreateBlock(activeCanvas.id, option.kind);
-    if (createdBlockId) {
-      const patch: ChannelCanvasBlockPatch = {};
-      if (anchorBlock) {
-        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
-      }
-      if (option.defaultTitle) {
-        patch.title = option.defaultTitle;
-      }
-      if (option.kind === 'list_ref') {
-        const defaultList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
-        patch.body = defaultList ? serializeChannelCanvasListRef(defaultList.id) : '';
-      }
-      if (option.defaultBody !== undefined) {
-        patch.body = option.defaultBody;
-      }
-      if (Object.keys(patch).length > 0) {
-        onUpdateBlock(createdBlockId, patch);
-      }
-      selectSingleBlock(createdBlockId);
-    }
-    clearBottomSlashCommand();
-    if (anchorBlock) {
-      closeInlineSlashCommand();
-    }
-  };
-
-  const handleCreateBlockFromInlineText = (value = slashCommandValue, anchorBlock?: ChannelCanvasBlock) => {
-    if (!activeCanvas) {
-      return;
-    }
-
-    const directText = value.trim();
-    if (!directText) {
-      return;
-    }
-
-    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
-    if (createdBlockId) {
-      const patch: ChannelCanvasBlockPatch = {
-        body: directText,
-        title: '',
-      };
-      if (anchorBlock) {
-        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
-      }
-      onUpdateBlock(createdBlockId, patch);
-      selectSingleBlock(createdBlockId);
-    }
-    clearBottomSlashCommand();
-    if (anchorBlock) {
-      closeInlineSlashCommand();
-    }
-  };
-
-  const handleSlashCommandChange = (value: string) => {
-    setSlashCommandValue(value);
-    setIsSlashCommandMenuOpen(value.trimStart().startsWith('/'));
-    setIsSlashAgentRoleMenuOpen(false);
-  };
-
-  const handleSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
-      setSlashCommandValue('');
-      setIsSlashCommandMenuOpen(false);
-      setIsSlashAgentRoleMenuOpen(false);
-      return;
-    }
-
-    if (event.key === 'Enter' && isSlashCommandMenuOpen && isSlashAgentRoleMenuOpen) {
-      event.preventDefault();
-      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
-      return;
-    }
-
-    if (event.key === 'Enter' && isSlashCommandMenuOpen) {
-      event.preventDefault();
-      handleCreateBlockByOption(visibleSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0]);
-      return;
-    }
-
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      handleCreateBlockFromInlineText();
-    }
-  };
-
-  const handleInlineSlashCommandChange = (value: string) => {
-    setInlineSlashCommandValue(value);
-    setIsInlineSlashCommandMenuOpen(value.trimStart().startsWith('/'));
-    setIsInlineSlashAgentRoleMenuOpen(false);
-  };
-
-  const handleInlineSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
-      closeInlineSlashCommand();
-      return;
-    }
-
-    if (!inlineSlashAnchorBlock) {
-      return;
-    }
-
-    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen && isInlineSlashAgentRoleMenuOpen) {
-      event.preventDefault();
-      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
-      closeInlineSlashCommand();
-      return;
-    }
-
-    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen) {
-      event.preventDefault();
-      handleCreateBlockByOption(visibleInlineSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0], inlineSlashAnchorBlock);
-      return;
-    }
-
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      handleCreateBlockFromInlineText(inlineSlashCommandValue, inlineSlashAnchorBlock);
-    }
-  };
-
-  const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) => {
-    const targetIndex = activeCanvasBlocks.findIndex((block) => block.id === targetBlock.id);
-    const nextBlock = targetIndex >= 0 ? activeCanvasBlocks[targetIndex + 1] : undefined;
-
-    if (nextBlock && nextBlock.order > targetBlock.order) {
-      const orderStep = (nextBlock.order - targetBlock.order) / (insertedBlockCount + 1);
-      return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + orderStep * (index + 1));
-    }
-
-    return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + index + 1);
-  };
+  const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) =>
+    getChannelCanvasBlockInsertionOrdersBelow(activeCanvasBlocks, targetBlock, insertedBlockCount);
 
   const handleCopyBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
     setBlockClipboard({ blocks: operationBlocks, operation: 'copy' });
@@ -1683,7 +1029,7 @@ export function ChannelCanvasSurface({
                 variant="document"
                 onAddBlock={onCreateBlock}
                 onAddComment={handleAddCanvasComment}
-                onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+                onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
                 onBlockListPointerDown={handleBlockListDragSelectPointerDown}
                 onChangeInlineSlashValue={handleInlineSlashCommandChange}
                 onCloseInlineSlash={closeInlineSlashCommand}
@@ -1691,14 +1037,10 @@ export function ChannelCanvasSurface({
                 onCreateListItem={onCreateListItem}
                 onDeleteBlock={onDeleteBlock}
                 onExitToInsertLine={openInlineSlashCommandAfterBlock}
-                onFocusInlineSlash={() => {
-                  if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                    setIsInlineSlashCommandMenuOpen(true);
-                  }
-                }}
+                onFocusInlineSlash={handleInlineSlashCommandFocus}
                 onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
                 onInlineSlashPaste={handleDocumentPaste}
-                onInviteAgent={handleInviteAgentToDocumentDiscussion}
+                onInviteAgent={handleInviteAgentFromSlashCommand}
                 onRenderOperationToolbar={renderBlockOperationToolbar}
                 onSelectBlock={handleSelectBlock}
                 onSelectFromEditorFocus={selectBlockFromEditorFocus}
@@ -1715,14 +1057,10 @@ export function ChannelCanvasSurface({
                 inputRef={slashCommandInputRef}
                 isAgentRoleMenuOpen={isSlashAgentRoleMenuOpen}
                 isMenuOpen={isSlashCommandMenuOpen}
-                onBackToBlockTypes={() => setIsSlashAgentRoleMenuOpen(false)}
+                onBackToBlockTypes={handleSlashCommandBackToBlockTypes}
                 onChangeValue={handleSlashCommandChange}
-                onFocus={() => {
-                  if (slashCommandValue.trimStart().startsWith('/')) {
-                    setIsSlashCommandMenuOpen(true);
-                  }
-                }}
-                onInviteAgent={handleInviteAgentToDocumentDiscussion}
+                onFocus={handleSlashCommandFocus}
+                onInviteAgent={handleInviteAgentFromSlashCommand}
                 onKeyDown={handleSlashCommandKeyDown}
                 onPaste={handleDocumentPaste}
                 onSelectOption={handleCreateBlockByOption}
@@ -1827,7 +1165,7 @@ export function ChannelCanvasSurface({
               variant="maximized"
               onAddBlock={onCreateBlock}
               onAddComment={handleAddCanvasComment}
-              onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+              onBackToBlockTypes={handleInlineSlashCommandBackToBlockTypes}
               onBlockListPointerDown={handleBlockListDragSelectPointerDown}
               onChangeInlineSlashValue={handleInlineSlashCommandChange}
               onCloseInlineSlash={closeInlineSlashCommand}
@@ -1835,14 +1173,10 @@ export function ChannelCanvasSurface({
               onCreateListItem={onCreateListItem}
               onDeleteBlock={onDeleteBlock}
               onExitToInsertLine={openInlineSlashCommandAfterBlock}
-              onFocusInlineSlash={() => {
-                if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                  setIsInlineSlashCommandMenuOpen(true);
-                }
-              }}
+              onFocusInlineSlash={handleInlineSlashCommandFocus}
               onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
               onInlineSlashPaste={handleDocumentPaste}
-              onInviteAgent={handleInviteAgentToDocumentDiscussion}
+              onInviteAgent={handleInviteAgentFromSlashCommand}
               onRenderOperationToolbar={renderBlockOperationToolbar}
               onSelectBlock={handleSelectBlock}
               onSelectFromEditorFocus={selectBlockFromEditorFocus}
