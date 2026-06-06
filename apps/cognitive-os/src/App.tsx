@@ -3,21 +3,12 @@ import {
   useEffect,
   useMemo,
   useState,
-  type ReactNode,
 } from 'react';
-import {
-  Bot,
-  BrainCircuit,
-  ChevronDown,
-  Cog,
-} from 'lucide-react';
+import { Bot } from 'lucide-react';
 import './App.css';
 import {
-  channelNavigationIconByKey,
   p0LifecycleViews,
   primaryNavItems,
-  settingsNavItem,
-  topPrimaryNavItems,
   workspaceFallbackLabelByView,
   type ViewKey,
 } from './app/appNavigationModel';
@@ -32,6 +23,7 @@ import {
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiRail } from './components/AiRail';
 import { Header } from './components/AppHeader';
+import { AppSidebar } from './components/AppSidebar';
 import { ChannelManagementView } from './components/ChannelManagementView';
 import { ChannelsView, type ChannelAiRoleRequest, type ChannelInvitationDecision, type ChannelInviteRequest } from './components/ChannelsView';
 import { ChannelWorkspaceTabs } from './components/ChannelWorkspaceTabs';
@@ -121,11 +113,9 @@ import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import {
   buildChannelNavigationTree,
-  channelNavigationGroups as channelNavigationGroupDefinitions,
   defaultChannelTreeExpansion,
   resolveChannelNavigationGroup,
   toggleChannelTreeGroup,
-  type ChannelNavigationNode,
   type CollapsibleChannelNavigationGroupKey,
   type ChannelNavigationGroupKey,
   type ChannelTreeExpansionState,
@@ -5902,147 +5892,19 @@ function App() {
     }
   };
 
-  const renderChannelNavigationNode = (node: ChannelNavigationNode, depth = 0): ReactNode => (
-    <div className="channel-tree-node" key={node.id}>
-      <button
-        className={[
-          selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
-          depth > 0 ? 'child' : undefined,
-          `depth-${Math.min(depth, 2)}`,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onClick={() => node.channelId && handleChannelSelect(node.channelId)}
-        type="button"
-      >
-        <span>{node.label}</span>
-      </button>
-      {node.children && node.children.length > 0 && (
-        <div className="channel-tree-children nested">
-          {node.children.map((childNode) => renderChannelNavigationNode(childNode, depth + 1))}
-        </div>
-      )}
-    </div>
-  );
-
   return (
     <div className="app-shell">
-      <aside className="product-rail" aria-label="NexaOS 应用切换">
-        <div className="product-rail-brand">
-          <strong>NX</strong>
-          <span>NexaOS</span>
-        </div>
-        <button className="product-rail-item active" type="button" aria-label="SignalHub">
-          SH
-        </button>
-        <button className="product-rail-item" type="button" aria-label="OntoCore">
-          OC
-        </button>
-        <button className="product-rail-item" type="button" aria-label="DeliveryHub">
-          DH
-        </button>
-        <button className="product-rail-item" type="button" aria-label="管理后台">
-          ADM
-        </button>
-      </aside>
-      <aside className="sidebar" aria-label="主导航">
-        <div className="brand">
-          <div className="brand-mark">
-            <BrainCircuit size={22} aria-hidden="true" />
-          </div>
-          <div>
-            <strong>SignalHub</strong>
-            <span>NexaOS · 信号到机会</span>
-          </div>
-        </div>
-
-        <section className="sidebar-section primary-nav-section">
-          <div className="section-label">主导航</div>
-          <nav className="nav-list">
-            {topPrimaryNavItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  className={activePrimaryWorkspace === item.key ? 'nav-item active' : 'nav-item'}
-                  key={item.key}
-                  onClick={() => handlePrimaryWorkspaceSelect(item.key)}
-                  title={item.description}
-                  type="button"
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </section>
-
-        {activePrimaryWorkspace === 'channels' && (
-          <section className="sidebar-section channel-tree-section">
-            <div className="section-label">频道</div>
-            <nav className="channel-tree" aria-label="频道树状导航">
-              {(['domain', 'department'] as const).map((groupKey) => {
-                const group = channelNavigationGroupDefinitions.find((item) => item.key === groupKey);
-                const nodes = channelNavigationTree[groupKey];
-
-                if (!group) {
-                  return null;
-                }
-
-                const Icon = channelNavigationIconByKey[group.key];
-                const isExpanded = channelTreeExpansion[groupKey];
-
-                return (
-                  <div className="channel-tree-group" key={group.key}>
-                    <button
-                      aria-expanded={isExpanded}
-                      className={channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'}
-                      onClick={() => handleToggleChannelTreeBranch(groupKey)}
-                      title={group.description}
-                      type="button"
-                    >
-                      <ChevronDown className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'} size={14} aria-hidden="true" />
-                      <Icon size={15} aria-hidden="true" />
-                      <span>{group.label}</span>
-                    </button>
-                    {isExpanded && (
-                      <div className="channel-tree-children">
-                        {nodes.map((node) => renderChannelNavigationNode(node))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              <button
-                className={channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'}
-                onClick={() => openWorkspaceView('channelManagement')}
-                type="button"
-              >
-                <Cog size={15} aria-hidden="true" />
-                <span>频道管理</span>
-              </button>
-            </nav>
-          </section>
-        )}
-        {settingsNavItem &&
-          (() => {
-            const SettingsIcon = settingsNavItem.icon;
-
-            return (
-              <section className="sidebar-section sidebar-bottom">
-                <button
-                  className={activePrimaryWorkspace === 'settings' ? 'nav-item active' : 'nav-item'}
-                  onClick={() => handlePrimaryWorkspaceSelect('settings')}
-                  title={settingsNavItem.description}
-                  type="button"
-                >
-                  <SettingsIcon size={18} aria-hidden="true" />
-                  <span>{settingsNavItem.label}</span>
-                </button>
-              </section>
-            );
-          })()}
-      </aside>
+      <AppSidebar
+        activePrimaryWorkspace={activePrimaryWorkspace}
+        channelNavigationGroup={channelNavigationGroup}
+        channelNavigationTree={channelNavigationTree}
+        channelTreeExpansion={channelTreeExpansion}
+        selectedChannelId={selectedChannelId}
+        onChannelSelect={handleChannelSelect}
+        onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
+        onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
+        onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
+      />
 
       <main className="workspace">
         <Header
