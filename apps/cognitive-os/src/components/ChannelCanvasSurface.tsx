@@ -67,11 +67,6 @@ import {
   downloadChannelCanvasDocument,
   type ChannelCanvasExportFormat,
 } from './channelCanvasExportModel';
-import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
-import { ChannelCanvasMediaBlockEditor } from './ChannelCanvasMediaBlockEditor';
-import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
-import { ChannelCanvasTableBlockEditor } from './ChannelCanvasTableBlockEditor';
-import { ChannelCanvasListBlockEditor } from './ChannelCanvasListBlockEditor';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
@@ -81,13 +76,10 @@ import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
-import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
+import { ChannelCanvasBlockContent } from './ChannelCanvasBlockContent';
 import {
   channelCanvasSlashCommandOptions,
-  isChannelCanvasListBlock,
-  isChannelCanvasMediaBlock,
   serializeChannelCanvasListRef,
-  shouldShowChannelCanvasBlockTitleField,
   type ChannelCanvasSlashCommandOption,
 } from './channelCanvasBlockModel';
 import {
@@ -1878,83 +1870,26 @@ export function ChannelCanvasSurface({
                         </button>
                       </div>
                       {renderBlockOperationToolbar(block, blockTitle)}
-                      <div className="slack-canvas-block-content">
-                        {shouldShowChannelCanvasBlockTitleField(block) ? (
-                          <label className="slack-canvas-block-title-field">
-                            <span aria-hidden="true" />
-                            <input
-                              aria-label={`块标题：${blockTitle}`}
-                              onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
-                              onFocus={() => selectBlockFromEditorFocus(block.id)}
-                              value={block.title}
-                            />
-                          </label>
-                        ) : null}
-                        {isChannelCanvasMediaBlock(block) ? (
-                          <ChannelCanvasMediaBlockEditor
-                            block={block}
-                            blockTitle={blockTitle}
-                            isEditing={block.id === selectedBlockId}
-                            onSelect={() => selectBlockFromEditorFocus(block.id)}
-                            onUpdateBlock={onUpdateBlock}
-                          />
-                        ) : isChannelCanvasTodoBlock(block) ? (
-                          <ChannelCanvasTodoBlockEditor
-                            autoFocusFirstItem={block.id === selectedBlockId}
-                            block={block}
-                            blockTitle={blockTitle}
-                            onSelect={() => selectBlockFromEditorFocus(block.id)}
-                            onUpdateBlock={onUpdateBlock}
-                          />
-                        ) : isChannelCanvasTableBlock(block) ? (
-                          <ChannelCanvasTableBlockEditor
-                            block={block}
-                            blockTitle={blockTitle}
-                            onDeleteBlock={onDeleteBlock}
-                            onSelect={() => selectBlockFromEditorFocus(block.id)}
-                            onUpdateBlock={onUpdateBlock}
-                          />
-                        ) : isChannelCanvasListBlock(block) ? (
-                          <ChannelCanvasListBlockEditor
-                            block={block}
-                            listItems={workspace.listItems}
-                            lists={workspace.lists}
-                            onCreateList={() => onCreateList({ preserveActiveTab: true })}
-                            onCreateItem={onCreateListItem}
-                            onUpdateBlock={onUpdateBlock}
-                            onUpdateList={onUpdateList}
-                            onUpdateItem={onUpdateListItem}
-                          />
-                        ) : (
-                          <ChannelCanvasRichTextBlockEditor
-                            block={block}
-                            blockTitle={blockTitle}
-                            isNativeSelectionMode={isBlockNativeSelectionMode}
-                            onAddComment={handleAddCanvasComment}
-                            onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
-                            onSelect={() => selectBlockFromEditorFocus(block.id)}
-                            onUpdateBlock={onUpdateBlock}
-                          />
-                        )}
-                        {(() => {
-                          const visibleBlockSourceRefs = getVisibleChannelCanvasSourceRefs(block.sourceRefs);
-
-                          return visibleBlockSourceRefs.length > 0 ? (
-                            <div className="artifact-ref-row" role="region" aria-label={`文档块来源：${blockTitle}`}>
-                              {visibleBlockSourceRefs.slice(0, 6).map((ref) => (
-                                <span key={ref}>{ref}</span>
-                              ))}
-                            </div>
-                          ) : null;
-                        })()}
-                        {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
-                          <div className="artifact-ref-row">
-                            {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
-                              <span key={ref}>{ref}</span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                      <ChannelCanvasBlockContent
+                        autoFocusTodoFirstItem={block.id === selectedBlockId}
+                        block={block}
+                        blockTitle={blockTitle}
+                        isEditing={block.id === selectedBlockId}
+                        isNativeSelectionMode={isBlockNativeSelectionMode}
+                        listItems={workspace.listItems}
+                        lists={workspace.lists}
+                        selectOnTitleFocus
+                        showRefs
+                        onAddComment={handleAddCanvasComment}
+                        onCreateList={() => onCreateList({ preserveActiveTab: true })}
+                        onCreateListItem={onCreateListItem}
+                        onDeleteBlock={onDeleteBlock}
+                        onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
+                        onSelect={() => selectBlockFromEditorFocus(block.id)}
+                        onUpdateBlock={onUpdateBlock}
+                        onUpdateList={onUpdateList}
+                        onUpdateListItem={onUpdateListItem}
+                      />
                     </section>
                     {inlineSlashAnchorBlockId === block.id ? (
                       <div className="slack-canvas-slash-command slack-canvas-inline-slash-command">
@@ -2201,57 +2136,23 @@ export function ChannelCanvasSurface({
                   >
                     {renderBlockLineSelectionSegment(block.id)}
                     {renderBlockOperationToolbar(block, blockTitle)}
-                    <div className="slack-canvas-block-content">
-                      {shouldShowChannelCanvasBlockTitleField(block) ? (
-                        <label className="slack-canvas-block-title-field">
-                          <span aria-hidden="true" />
-                          <input
-                            aria-label={`块标题：${blockTitle}`}
-                            onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
-                            value={block.title}
-                          />
-                        </label>
-                      ) : null}
-                      {isChannelCanvasMediaBlock(block) ? (
-                        <ChannelCanvasMediaBlockEditor
-                          block={block}
-                          blockTitle={blockTitle}
-                          isEditing={block.id === selectedBlockId}
-                          onSelect={() => selectBlockFromEditorFocus(block.id)}
-                          onUpdateBlock={onUpdateBlock}
-                        />
-                      ) : isChannelCanvasTodoBlock(block) ? (
-                        <ChannelCanvasTodoBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
-                      ) : isChannelCanvasTableBlock(block) ? (
-                        <ChannelCanvasTableBlockEditor
-                          block={block}
-                          blockTitle={blockTitle}
-                          onDeleteBlock={onDeleteBlock}
-                          onUpdateBlock={onUpdateBlock}
-                        />
-                      ) : isChannelCanvasListBlock(block) ? (
-                        <ChannelCanvasListBlockEditor
-                          block={block}
-                          listItems={workspace.listItems}
-                          lists={workspace.lists}
-                          onCreateList={() => onCreateList({ preserveActiveTab: true })}
-                          onCreateItem={onCreateListItem}
-                          onUpdateBlock={onUpdateBlock}
-                          onUpdateList={onUpdateList}
-                          onUpdateItem={onUpdateListItem}
-                        />
-                      ) : (
-                        <ChannelCanvasRichTextBlockEditor
-                          block={block}
-                          blockTitle={blockTitle}
-                          isNativeSelectionMode={isBlockNativeSelectionMode}
-                          onAddComment={handleAddCanvasComment}
-                          onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
-                          onSelect={() => selectBlockFromEditorFocus(block.id)}
-                          onUpdateBlock={onUpdateBlock}
-                        />
-                      )}
-                    </div>
+                    <ChannelCanvasBlockContent
+                      block={block}
+                      blockTitle={blockTitle}
+                      isEditing={block.id === selectedBlockId}
+                      isNativeSelectionMode={isBlockNativeSelectionMode}
+                      listItems={workspace.listItems}
+                      lists={workspace.lists}
+                      onAddComment={handleAddCanvasComment}
+                      onCreateList={() => onCreateList({ preserveActiveTab: true })}
+                      onCreateListItem={onCreateListItem}
+                      onDeleteBlock={onDeleteBlock}
+                      onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
+                      onSelect={() => selectBlockFromEditorFocus(block.id)}
+                      onUpdateBlock={onUpdateBlock}
+                      onUpdateList={onUpdateList}
+                      onUpdateListItem={onUpdateListItem}
+                    />
                   </section>
                   {inlineSlashAnchorBlockId === block.id ? (
                     <div className="slack-canvas-slash-command slack-canvas-inline-slash-command maximized">
