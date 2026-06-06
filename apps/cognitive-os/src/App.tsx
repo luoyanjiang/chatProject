@@ -4,7 +4,6 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { Bot } from 'lucide-react';
 import './App.css';
 import {
   p0LifecycleViews,
@@ -21,7 +20,7 @@ import {
   initialSnapshot,
 } from './app/appRuntime';
 import { AgentManagementView } from './components/AgentManagementView';
-import { AiRail } from './components/AiRail';
+import { AiEventLayer } from './components/AiEventLayer';
 import { Header } from './components/AppHeader';
 import { AppSidebar } from './components/AppSidebar';
 import { ChannelManagementView } from './components/ChannelManagementView';
@@ -6350,40 +6349,26 @@ function App() {
         )}
       </main>
 
-      {shouldShowAiEventToast && (
-        <button
-          aria-label="打开 AI 事件通知"
-          className="ai-event-toast"
-          onClick={() => {
-            setIsAiEventPanelOpen(true);
-            setIsAiEventPanelDismissed(false);
-          }}
-          type="button"
-        >
-          <Bot size={17} aria-hidden="true" />
-          <span>{aiEventPanelContext.sourceLabel}</span>
-          <strong>{aiEventPanelContext.primaryActionLabel}</strong>
-          <small>{aiEventPanelState.triggerCount} 个事件</small>
-        </button>
-      )}
-
-      {shouldShowAiEventDrawer && (
-        <aside className="ai-event-drawer" aria-label="AI 事件面板">
-          <AiRail
-            selectedChannel={selectedChannel}
-            selectedIdea={activeWorkflowIdea}
-            readiness={readiness}
-            qualityGate={qualityGate}
-            auditEvents={auditEvents}
-            eventContext={aiEventPanelContext}
-            onClose={() => {
-              setIsAiEventPanelOpen(false);
-              setIsAiEventPanelDismissed(true);
-            }}
-            onOpenContext={openAiEventContext}
-          />
-        </aside>
-      )}
+      <AiEventLayer
+        auditEvents={auditEvents}
+        eventContext={aiEventPanelContext}
+        isDrawerVisible={shouldShowAiEventDrawer}
+        isToastVisible={shouldShowAiEventToast}
+        qualityGate={qualityGate}
+        readiness={readiness}
+        selectedChannel={selectedChannel}
+        selectedIdea={activeWorkflowIdea}
+        triggerCount={aiEventPanelState.triggerCount}
+        onClose={() => {
+          setIsAiEventPanelOpen(false);
+          setIsAiEventPanelDismissed(true);
+        }}
+        onOpen={() => {
+          setIsAiEventPanelOpen(true);
+          setIsAiEventPanelDismissed(false);
+        }}
+        onOpenContext={openAiEventContext}
+      />
     </div>
   );
 }
