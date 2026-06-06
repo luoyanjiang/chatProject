@@ -10,16 +10,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  Clipboard,
-  Copy,
-  GripVertical,
-  Plus,
-  Send,
-  Scissors,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { GripVertical, Plus, Send, X } from 'lucide-react';
 import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
@@ -87,6 +78,7 @@ import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
+import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -1679,51 +1671,16 @@ export function ChannelCanvasSurface({
     }
 
     const operationBlocks = getSelectedOperationBlocks(block);
-    const operationBlockCount = operationBlocks.length;
-    const operationTargetLabel = operationBlockCount > 1 ? `${operationBlockCount} 个块` : `${blockTitle} 块`;
-    const pasteBlockCount = blockClipboard?.blocks.length ?? 0;
-    const clipboardTitle =
-      pasteBlockCount > 1
-        ? `${pasteBlockCount} 个块`
-        : blockClipboard?.blocks[0]?.title.trim() || '无标题块';
-
     return (
-      <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
-        <button
-          aria-label={operationBlockCount > 1 ? `剪切选中的 ${operationBlockCount} 个块` : `剪切块：${blockTitle}`}
-          onClick={() => handleCutBlocks(operationBlocks)}
-          title="剪切块"
-          type="button"
-        >
-          <Scissors size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={operationBlockCount > 1 ? `复制选中的 ${operationBlockCount} 个块` : `复制块：${blockTitle}`}
-          onClick={() => handleCopyBlocks(operationBlocks)}
-          title="复制块"
-          type="button"
-        >
-          <Copy size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={pasteBlockCount > 1 ? `粘贴 ${pasteBlockCount} 个块到下方：${blockTitle}` : `粘贴块到下方：${blockTitle}`}
-          disabled={!blockClipboard}
-          onClick={() => handlePasteBlockBelow(block)}
-          title={blockClipboard ? `粘贴：${clipboardTitle}` : '剪贴板为空'}
-          type="button"
-        >
-          <Clipboard size={14} aria-hidden="true" />
-        </button>
-        <button
-          aria-label={operationBlockCount > 1 ? `删除选中的 ${operationBlockCount} 个块` : `删除块：${blockTitle}`}
-          className="danger"
-          onClick={() => setDeleteBlockCandidate(operationBlocks)}
-          title="删除块"
-          type="button"
-        >
-          <Trash2 size={14} aria-hidden="true" />
-        </button>
-      </div>
+      <ChannelCanvasBlockOperationToolbar
+        blockTitle={blockTitle}
+        clipboardBlocks={blockClipboard?.blocks}
+        operationBlocks={operationBlocks}
+        onCopy={() => handleCopyBlocks(operationBlocks)}
+        onCut={() => handleCutBlocks(operationBlocks)}
+        onDelete={() => setDeleteBlockCandidate(operationBlocks)}
+        onPaste={() => handlePasteBlockBelow(block)}
+      />
     );
   };
 
