@@ -80,6 +80,7 @@ import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
+import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -2137,34 +2138,11 @@ export function ChannelCanvasSurface({
                 }}
               />
             ) : null}
-              {activeDocumentDiscussionActionCandidate ? (
-                <div className="slack-list-confirmation-layer">
-                  <div
-                    aria-label={`确认跨系统动作：${activeDocumentDiscussionActionCandidate.label}`}
-                    aria-modal="true"
-                    className="slack-list-confirmation-dialog channel-canvas-action-confirmation"
-                    role="dialog"
-                  >
-                    <h4>确认跨系统动作：{activeDocumentDiscussionActionCandidate.label}</h4>
-                    <p>
-                      该动作只在 SignalHub 中记录请求意图，不会直接修改 {activeDocumentDiscussionActionCandidate.targetSystem} 的核心数据。
-                    </p>
-                    <p>{activeDocumentDiscussionActionCandidate.description}</p>
-                    <div className="slack-list-confirmation-actions">
-                      <button
-                        className="ghost-action compact-action"
-                        onClick={() => setDocumentDiscussionActionCandidate(undefined)}
-                        type="button"
-                      >
-                        取消
-                      </button>
-                      <button className="danger-action compact-action" onClick={handleConfirmDocumentDiscussionAction} type="button">
-                        确认执行
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
+              <ChannelCanvasDocumentActionConfirmation
+                actionCandidate={activeDocumentDiscussionActionCandidate}
+                onCancel={() => setDocumentDiscussionActionCandidate(undefined)}
+                onConfirm={handleConfirmDocumentDiscussionAction}
+              />
 	          </div>
 	        </div>
 	      )}
