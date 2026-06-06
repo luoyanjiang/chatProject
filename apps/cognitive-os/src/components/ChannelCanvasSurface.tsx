@@ -1,0 +1,2954 @@
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent as ReactClipboardEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
+import { flushSync } from 'react-dom';
+import {
+  Bot,
+  Clipboard,
+  Copy,
+  FileText,
+  GripVertical,
+  History,
+  MoreVertical,
+  PanelTop,
+  Plus,
+  RotateCcw,
+  Send,
+  Scissors,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import type {
+  CognitiveOsBackendCommandApi,
+  CognitiveOsBackendDocumentAgentDraftRequest,
+} from '../domain/backendApi';
+import type {
+  ChannelCanvas,
+  ChannelCanvasBlock,
+  ChannelCanvasBlockKind,
+  ChannelWorkspace,
+  ManagedAgentDefinition,
+} from '../domain/types';
+import { Badge } from './commonUi';
+import {
+  channelCanvasRoleAgentKeys,
+  channelCanvasRoleAgentProfiles,
+  createUiTemporalIdPart,
+  formatChannelDocumentTitle,
+  normalizeChannelDocumentTitle,
+  type ChannelCanvasRoleAgentKey,
+} from './channelWorkArtifactModel';
+import {
+  formatChannelCanvasRichTextBody,
+  sanitizeChannelCanvasRichTextHtml,
+  stripChannelCanvasHtmlToText,
+} from './channelCanvasRichTextModel';
+import {
+  formatChannelCanvasVersionTime,
+  getChannelCanvasVersionCompareBlocks,
+  getChannelCanvasVersions,
+  getHigherChannelCanvasVersionId,
+  serializeChannelCanvasVersionRef,
+  type ChannelCanvasVersionDiffPart,
+  type ChannelCanvasVersionSnapshot,
+} from './channelCanvasVersionModel';
+import {
+  channelCanvasDocumentDiscussionParticipantsRefPrefix,
+  channelCanvasDocumentDiscussionRefPrefix,
+  createChannelCanvasDocumentDiscussionActionProposals,
+  createEmptyChannelCanvasDocumentDiscussionParticipants,
+  getChannelCanvasComments,
+  getChannelCanvasDocumentDiscussionMessages,
+  getChannelCanvasDocumentDiscussionParticipants,
+  getVisibleChannelCanvasSourceRefs,
+  serializeChannelCanvasCommentRef,
+  serializeChannelCanvasDocumentDiscussionMessageRef,
+  serializeChannelCanvasDocumentDiscussionParticipantsRef,
+  type ChannelCanvasComment,
+  type ChannelCanvasDocumentDiscussionActionProposal,
+  type ChannelCanvasDocumentDiscussionMessage,
+  type ChannelCanvasDocumentDiscussionParticipants,
+} from './channelCanvasDiscussionModel';
+import {
+  createChannelCanvasMediaPayloadFromFile,
+  getChannelCanvasPastedImageFiles,
+  serializeChannelCanvasMediaPayload,
+} from './channelCanvasMediaModel';
+import {
+  downloadChannelCanvasDocument,
+  type ChannelCanvasExportFormat,
+} from './channelCanvasExportModel';
+import { ChannelCanvasTodoBlockEditor } from './ChannelCanvasTodoBlockEditor';
+import { ChannelCanvasMediaBlockEditor } from './ChannelCanvasMediaBlockEditor';
+import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEditor';
+import { ChannelCanvasTableBlockEditor } from './ChannelCanvasTableBlockEditor';
+import { ChannelCanvasListBlockEditor } from './ChannelCanvasListBlockEditor';
+import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
+import {
+  channelCanvasSlashCommandOptions,
+  isChannelCanvasListBlock,
+  isChannelCanvasMediaBlock,
+  serializeChannelCanvasListRef,
+  shouldShowChannelCanvasBlockTitleField,
+  type ChannelCanvasSlashCommandOption,
+} from './channelCanvasBlockModel';
+import {
+  createChannelCanvasManagedAgentActionBody,
+  createChannelCanvasRoleAgentActionBody,
+} from './channelCanvasAgentActionModel';
+import {
+  isChannelCanvasTableBlock,
+} from './channelCanvasTableModel';
+
+import type {
+  ChannelCanvasBlockPatch,
+  ChannelCanvasPatch,
+  ChannelListCreateOptions,
+  ChannelListItemPatch,
+  ChannelListPatch,
+} from './channelWorkArtifactTypes';
+
+const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
+  custom: '自定义文档',
+  idea_validation: 'Idea 验证',
+  opportunity_discovery: '机会发现',
+  post_launch_review: '复盘学习',
+  project_handoff: '立项交接',
+};
+
+type ChannelCanvasAgentChatMessage = {
+  id: string;
+  roleKey?: ChannelCanvasRoleAgentKey;
+  role: 'agent' | 'user';
+  speakerLabel?: string;
+  text: string;
+};
+
+type ChannelCanvasAgentChatState = {
+  isAgentPickerOpen?: boolean;
+  isUserPickerOpen?: boolean;
+  message?: string;
+  messages: ChannelCanvasAgentChatMessage[];
+  participantMemberIds: string[];
+  participantRoleKeys: ChannelCanvasRoleAgentKey[];
+  prompt: string;
+  roleKey: ChannelCanvasRoleAgentKey;
+  status: 'error' | 'fallback' | 'generated' | 'generating' | 'idle';
+};
+
+type ChannelCanvasDocumentDiscussionActionCandidate = {
+  actionId: string;
+  messageId: string;
+};
+
+type ChannelCanvasBlockClipboard = {
+  blocks: ChannelCanvasBlock[];
+  operation: 'copy' | 'cut';
+};
+
+type ChannelCanvasBlockDragSelectionScope = 'document' | 'maximized';
+
+type ChannelCanvasBlockLineSelectionSegment = {
+  blockId: string;
+  height: number;
+  left: number;
+  top: number;
+  width: number;
+};
+
+type ChannelCanvasBlockDragSelection = {
+  currentX: number;
+  currentY: number;
+  lineSegments: ChannelCanvasBlockLineSelectionSegment[];
+  scope: ChannelCanvasBlockDragSelectionScope;
+  startX: number;
+  startY: number;
+};
+
+const CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX = 8;
+
+const directChannelCanvasImageInputId = 'channel-canvas-direct-image-input';
+const directChannelCanvasAttachmentInputId = 'channel-canvas-direct-attachment-input';
+
+const renderChannelCanvasVersionDiffParts = (parts: ChannelCanvasVersionDiffPart[]) => {
+  if (parts.length === 0) {
+    return '空内容';
+  }
+
+  return parts.map((part, index) =>
+    part.tone === 'unchanged' ? (
+      <Fragment key={`${part.tone}-${index}`}>{part.text}</Fragment>
+    ) : (
+      <span className={`slack-canvas-version-diff slack-canvas-version-diff-${part.tone}`} key={`${part.tone}-${index}`}>
+        {part.text}
+      </span>
+    ),
+  );
+};
+
+export function ChannelCanvasSurface({
+  documentAgentApi,
+  focusCanvasId,
+  managedAgents,
+  workspace,
+  onCreateCanvas,
+  onCreateBlock,
+  onCreateList,
+  onCreateListItem,
+  onCopyCanvas,
+  onDeleteCanvas,
+  onDeleteBlock,
+  onFocusCanvasSettled,
+  onUpdateBlock,
+  onUpdateCanvas,
+  onUpdateList,
+  onUpdateListItem,
+}: {
+  documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
+  focusCanvasId?: string;
+  managedAgents: ManagedAgentDefinition[];
+  workspace: ChannelWorkspace;
+  onCreateCanvas: () => string | undefined;
+  onCreateBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
+  onCreateListItem: (listId: string) => string | undefined;
+  onCopyCanvas: (canvasId: string) => string | undefined;
+  onDeleteCanvas: (canvasId: string) => void;
+  onDeleteBlock: (blockId: string) => void;
+  onFocusCanvasSettled?: (canvasId: string) => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  onUpdateCanvas: (canvasId: string, patch: ChannelCanvasPatch) => void;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
+  onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
+}) {
+  const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
+  const [selectedBlockIds, setSelectedBlockIds] = useState<string[]>([]);
+  const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
+  const [blockDragSelection, setBlockDragSelection] = useState<ChannelCanvasBlockDragSelection | undefined>();
+  const [blockLineSelectionSegments, setBlockLineSelectionSegments] = useState<ChannelCanvasBlockLineSelectionSegment[]>([]);
+  const [isBlockNativeSelectionMode, setIsBlockNativeSelectionMode] = useState(false);
+  const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
+  const isBlockMultiSelectModifierActiveRef = useRef(false);
+  const shouldIgnoreNextBlockFocusSelectionRef = useRef(false);
+  const blockDragSelectionRef = useRef<ChannelCanvasBlockDragSelection | undefined>(undefined);
+  const blockDragSelectionContainerRef = useRef<HTMLElement | null>(null);
+  const blockDragSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
+  const [deleteCanvasCandidate, setDeleteCanvasCandidate] = useState<ChannelCanvas | undefined>();
+  const [slashCommandValue, setSlashCommandValue] = useState('');
+  const [isSlashCommandMenuOpen, setIsSlashCommandMenuOpen] = useState(false);
+  const [isSlashAgentRoleMenuOpen, setIsSlashAgentRoleMenuOpen] = useState(false);
+  const [inlineSlashAnchorBlockId, setInlineSlashAnchorBlockId] = useState<string | undefined>();
+  const [inlineSlashCommandValue, setInlineSlashCommandValue] = useState('');
+  const [isInlineSlashCommandMenuOpen, setIsInlineSlashCommandMenuOpen] = useState(false);
+  const [isInlineSlashAgentRoleMenuOpen, setIsInlineSlashAgentRoleMenuOpen] = useState(false);
+  const [isDocumentMenuOpen, setIsDocumentMenuOpen] = useState(false);
+  const [isDocumentMaximized, setIsDocumentMaximized] = useState(false);
+  const [isVersionHistoryOpen, setIsVersionHistoryOpen] = useState(false);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | undefined>();
+  const [compareVersionId, setCompareVersionId] = useState<string | undefined>();
+  const [checkedVersionIds, setCheckedVersionIds] = useState<string[]>([]);
+  const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
+  const [documentDiscussionDraft, setDocumentDiscussionDraft] = useState('');
+  const [isDocumentDiscussionMemberPickerOpen, setIsDocumentDiscussionMemberPickerOpen] = useState(false);
+  const [isDocumentDiscussionAgentPickerOpen, setIsDocumentDiscussionAgentPickerOpen] = useState(false);
+  const [documentDiscussionActionCandidate, setDocumentDiscussionActionCandidate] = useState<
+    ChannelCanvasDocumentDiscussionActionCandidate | undefined
+  >();
+  const [documentCommentDraft, setDocumentCommentDraft] = useState('');
+  const [pendingDirectMediaInsertion, setPendingDirectMediaInsertion] = useState<
+    | {
+        anchorBlockId?: string;
+        kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>;
+      }
+    | undefined
+  >(undefined);
+  const slashCommandInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineSlashCommandInputRef = useRef<HTMLInputElement | null>(null);
+  const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
+  for (const block of workspace.canvasBlocks) {
+    const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
+    blocks.push(block);
+    blocksByCanvasId.set(block.canvasId, blocks);
+  }
+  useEffect(() => {
+    if (!focusCanvasId || !workspace.canvases.some((canvas) => canvas.id === focusCanvasId)) {
+      return;
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      setActiveCanvasId(focusCanvasId);
+      onFocusCanvasSettled?.(focusCanvasId);
+    }, 0);
+
+    return () => window.clearTimeout(focusTimer);
+  }, [focusCanvasId, onFocusCanvasSettled, workspace.canvases]);
+  const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
+  const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
+  const activeCanvasSourceRefs = activeCanvas?.sourceRefs;
+  const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
+  const activeCanvasVersions = activeCanvas ? getChannelCanvasVersions(activeCanvas.sourceRefs) : [];
+  const selectedCanvasVersion =
+    activeCanvasVersions.find((version) => version.id === selectedVersionId) ?? activeCanvasVersions.at(-1);
+  const compareCanvasVersion =
+    activeCanvasVersions.find((version) => version.id === compareVersionId) ??
+    (compareVersionId ? selectedCanvasVersion : undefined);
+  const checkedCanvasVersions = checkedVersionIds
+    .map((versionId) => activeCanvasVersions.find((version) => version.id === versionId))
+    .filter((version): version is ChannelCanvasVersionSnapshot => Boolean(version))
+    .slice(0, 2);
+  const persistedDocumentDiscussionMessages = useMemo(
+    () => (activeCanvasSourceRefs ? getChannelCanvasDocumentDiscussionMessages(activeCanvasSourceRefs) : []),
+    [activeCanvasSourceRefs],
+  );
+  const persistedDocumentDiscussionParticipants = useMemo(
+    () =>
+      activeCanvasSourceRefs
+        ? getChannelCanvasDocumentDiscussionParticipants(activeCanvasSourceRefs)
+        : createEmptyChannelCanvasDocumentDiscussionParticipants(),
+    [activeCanvasSourceRefs],
+  );
+  const documentDiscussionManagedAgentIds = persistedDocumentDiscussionParticipants.managedAgentIds;
+  const documentDiscussionMemberIds = persistedDocumentDiscussionParticipants.memberIds;
+  const documentDiscussionMessages = persistedDocumentDiscussionMessages;
+  const documentDiscussionRoleKeys = persistedDocumentDiscussionParticipants.roleKeys;
+  const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
+  const activeCanvasBlocks = activeCanvas
+    ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
+    : [];
+  const activeCanvasCurrentVersion: ChannelCanvasVersionSnapshot | undefined = activeCanvas
+    ? {
+        blocks: activeCanvasBlocks.map((block) => ({
+          body: block.body,
+          kind: block.kind,
+          order: block.order,
+          title: block.title,
+        })),
+        createdAt: activeCanvas.updatedAt,
+        id: `${activeCanvas.id}-current-version`,
+        label: '当前版本',
+        title: activeCanvas.title,
+      }
+    : undefined;
+  const selectedBlockId = selectedBlockIds.at(-1);
+  const getVisibleSlashCommandOptions = (value: string) => {
+    const slashCommandQuery = value.trimStart().replace(/^\//, '').trim().toLowerCase();
+    const filteredSlashCommandOptions = channelCanvasSlashCommandOptions.filter((option) => {
+      if (!slashCommandQuery) {
+        return true;
+      }
+
+      return (
+        option.kind.includes(slashCommandQuery) ||
+        option.label.toLowerCase().includes(slashCommandQuery) ||
+        option.hint.toLowerCase().includes(slashCommandQuery)
+      );
+    });
+
+    return filteredSlashCommandOptions.length > 0 ? filteredSlashCommandOptions : channelCanvasSlashCommandOptions;
+  };
+  const visibleSlashCommandOptions = getVisibleSlashCommandOptions(slashCommandValue);
+  const visibleInlineSlashCommandOptions = getVisibleSlashCommandOptions(inlineSlashCommandValue);
+  const inlineSlashAnchorBlock = activeCanvasBlocks.find((block) => block.id === inlineSlashAnchorBlockId);
+  const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
+  const documentDiscussionHumanCandidates = workspace.participants.filter((member) => member.kind === 'human');
+  const documentDiscussionMembers = documentDiscussionMemberIds
+    .map((memberId) => documentDiscussionHumanCandidates.find((member) => member.id === memberId))
+    .filter((member): member is (typeof documentDiscussionHumanCandidates)[number] => Boolean(member));
+  const documentDiscussionAvailableMembers = documentDiscussionHumanCandidates.filter(
+    (member) => !documentDiscussionMemberIds.includes(member.id),
+  );
+  const documentDiscussionAvailableAgentKeys = channelCanvasRoleAgentKeys.filter(
+    (roleKey) => !documentDiscussionRoleKeys.includes(roleKey),
+  );
+  const activeManagedAgents = managedAgents.filter((agent) => agent.status === 'active');
+  const documentDiscussionManagedAgents = documentDiscussionManagedAgentIds
+    .map((agentId) => activeManagedAgents.find((agent) => agent.id === agentId))
+    .filter((agent): agent is ManagedAgentDefinition => Boolean(agent));
+  const documentDiscussionAvailableManagedAgents = activeManagedAgents.filter(
+    (agent) => !documentDiscussionManagedAgentIds.includes(agent.id),
+  );
+  const hasAvailableDocumentDiscussionAgents =
+    documentDiscussionAvailableAgentKeys.length > 0 || documentDiscussionAvailableManagedAgents.length > 0;
+  const activeDocumentDiscussionActionCandidateMessage = documentDiscussionMessages.find(
+    (message) => message.id === documentDiscussionActionCandidate?.messageId,
+  );
+  const activeDocumentDiscussionActionCandidate = activeDocumentDiscussionActionCandidateMessage?.actionProposals?.find(
+    (action) => action.id === documentDiscussionActionCandidate?.actionId,
+  );
+
+  useEffect(() => {
+    if (!inlineSlashAnchorBlockId) {
+      return;
+    }
+
+    inlineSlashCommandInputRef.current?.focus();
+  }, [inlineSlashAnchorBlockId]);
+
+  const clearBottomSlashCommand = () => {
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+  };
+
+  const closeInlineSlashCommand = () => {
+    setInlineSlashAnchorBlockId(undefined);
+    setInlineSlashCommandValue('');
+    setIsInlineSlashCommandMenuOpen(false);
+    setIsInlineSlashAgentRoleMenuOpen(false);
+  };
+
+  const openInlineSlashCommandAfterBlock = (block: ChannelCanvasBlock) => {
+    setInlineSlashAnchorBlockId(block.id);
+    setInlineSlashCommandValue('');
+    setIsInlineSlashCommandMenuOpen(false);
+    setIsInlineSlashAgentRoleMenuOpen(false);
+    clearBottomSlashCommand();
+  };
+
+  const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
+    { label: '你', type: 'user' },
+    ...(activeAgentProfile
+      ? [
+          {
+            focus: activeAgentProfile.focus,
+            label: activeAgentProfile.label,
+            type: 'agent' as const,
+          },
+        ]
+      : []),
+  ];
+
+  useEffect(() => {
+    if (!isDocumentMenuOpen || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.slack-canvas-document-menu-shell')) {
+        return;
+      }
+      setIsDocumentMenuOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [isDocumentMenuOpen]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const isMultiSelectKey = (event: globalThis.KeyboardEvent) =>
+      event.key === 'Meta' || event.key === 'Control' || event.key === 'Shift';
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (isMultiSelectKey(event)) {
+        isBlockMultiSelectModifierActiveRef.current = true;
+      }
+    };
+    const handleKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (isMultiSelectKey(event)) {
+        isBlockMultiSelectModifierActiveRef.current = false;
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keyup', handleKeyUp);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keyup', handleKeyUp);
+    };
+  }, []);
+
+  const selectSingleBlock = (blockId?: string) => {
+    setIsBlockNativeSelectionMode(false);
+    setBlockLineSelectionSegments([]);
+    setSelectedBlockIds(blockId ? [blockId] : []);
+  };
+
+  const selectBlockFromEditorFocus = (blockId: string) => {
+    if (shouldIgnoreNextBlockFocusSelectionRef.current) {
+      return;
+    }
+
+    selectSingleBlock(blockId);
+  };
+
+  const clearBlockDragSelectionListeners = () => {
+    blockDragSelectionCleanupRef.current?.();
+    blockDragSelectionCleanupRef.current = undefined;
+  };
+
+  const getBlockDragSelectionDistance = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ) =>
+    Math.hypot(selection.currentX - selection.startX, selection.currentY - selection.startY);
+
+  const getBlockDragSelectionViewportRect = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ) => ({
+    bottom: Math.max(selection.startY, selection.currentY),
+    left: Math.min(selection.startX, selection.currentX),
+    right: Math.max(selection.startX, selection.currentX),
+    top: Math.min(selection.startY, selection.currentY),
+  });
+
+  const getBlockLineSelectionSegmentsInsideDragSelection = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+  ): ChannelCanvasBlockLineSelectionSegment[] => {
+    if (getBlockDragSelectionDistance(selection) < CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX) {
+      return [];
+    }
+
+    const container = blockDragSelectionContainerRef.current;
+    if (!container) {
+      return [];
+    }
+
+    const selectionRect = getBlockDragSelectionViewportRect(selection);
+    return Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]'))
+      .map((blockElement) => {
+        const blockRect = blockElement.getBoundingClientRect();
+        const intersectionTop = Math.max(blockRect.top, selectionRect.top);
+        const intersectionBottom = Math.min(blockRect.bottom, selectionRect.bottom);
+        if (
+          intersectionBottom <= intersectionTop ||
+          blockRect.right < selectionRect.left ||
+          blockRect.left > selectionRect.right
+        ) {
+          return undefined;
+        }
+
+        const contentElement = blockElement.querySelector<HTMLElement>('.slack-canvas-block-content');
+        const contentRect = contentElement?.getBoundingClientRect();
+        const contentWidth = contentRect && contentRect.width > 0 ? contentRect.width : blockRect.width;
+        const contentLeft = contentRect && contentRect.width > 0 ? contentRect.left - blockRect.left : 0;
+
+        return {
+          blockId: blockElement.dataset.canvasBlockId ?? '',
+          height: Math.max(intersectionBottom - intersectionTop, 1),
+          left: contentLeft,
+          top: Math.max(intersectionTop - blockRect.top, 0),
+          width: contentWidth,
+        };
+      })
+      .filter((segment): segment is ChannelCanvasBlockLineSelectionSegment => Boolean(segment?.blockId));
+  };
+
+  const getFirstTextNode = (node: Node): Text | undefined => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node as Text;
+    }
+
+    for (const childNode of Array.from(node.childNodes)) {
+      const textNode = getFirstTextNode(childNode);
+      if (textNode) {
+        return textNode;
+      }
+    }
+
+    return undefined;
+  };
+
+  const getLastTextNode = (node: Node): Text | undefined => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node as Text;
+    }
+
+    const childNodes = Array.from(node.childNodes);
+    for (let index = childNodes.length - 1; index >= 0; index -= 1) {
+      const textNode = getLastTextNode(childNodes[index]);
+      if (textNode) {
+        return textNode;
+      }
+    }
+
+    return undefined;
+  };
+
+  const getSelectableBlockContentElement = (blockElement: HTMLElement) =>
+    blockElement.querySelector<HTMLElement>(
+      [
+        '.slack-canvas-block-body.rich',
+        '.slack-canvas-todo-list-editor',
+        '.slack-canvas-list-embed',
+        '.slack-canvas-table-viewport table',
+        '.slack-canvas-block-content',
+      ].join(', '),
+    );
+
+  const getFallbackSelectionBoundary = (element: HTMLElement, boundary: 'end' | 'start') => {
+    if (boundary === 'end') {
+      const textNode = getLastTextNode(element);
+      return textNode
+        ? { node: textNode, offset: textNode.data.length }
+        : { node: element, offset: element.childNodes.length };
+    }
+
+    const textNode = getFirstTextNode(element);
+    return textNode ? { node: textNode, offset: 0 } : { node: element, offset: 0 };
+  };
+
+  const getSelectionBoundaryFromPoint = (element: HTMLElement, clientX: number, clientY: number) => {
+    const ownerDocument = element.ownerDocument;
+    const documentWithCaret = ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offset: number; offsetNode: Node } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    const rangeFromPoint = documentWithCaret.caretRangeFromPoint?.(clientX, clientY);
+    if (rangeFromPoint && element.contains(rangeFromPoint.startContainer)) {
+      return { node: rangeFromPoint.startContainer, offset: rangeFromPoint.startOffset };
+    }
+
+    const positionFromPoint = documentWithCaret.caretPositionFromPoint?.(clientX, clientY);
+    if (positionFromPoint && element.contains(positionFromPoint.offsetNode)) {
+      return { node: positionFromPoint.offsetNode, offset: positionFromPoint.offset };
+    }
+
+    return undefined;
+  };
+
+  const applyNativeBlockDragTextSelection = (
+    selection: Pick<ChannelCanvasBlockDragSelection, 'currentX' | 'currentY' | 'startX' | 'startY'>,
+    lineSegments: ChannelCanvasBlockLineSelectionSegment[],
+  ) => {
+    const container = blockDragSelectionContainerRef.current;
+    if (!container || lineSegments.length === 0 || typeof window === 'undefined') {
+      return;
+    }
+
+    const selectedBlockIdSet = new Set(lineSegments.map((segment) => segment.blockId));
+    const selectedBlockElements = Array.from(container.querySelectorAll<HTMLElement>('[data-canvas-block-id]')).filter(
+      (blockElement) => selectedBlockIdSet.has(blockElement.dataset.canvasBlockId ?? ''),
+    );
+    const firstBlockContent = selectedBlockElements.at(0)
+      ? getSelectableBlockContentElement(selectedBlockElements[0])
+      : undefined;
+    const lastBlockElement = selectedBlockElements.at(-1);
+    const lastBlockContent = lastBlockElement ? getSelectableBlockContentElement(lastBlockElement) : undefined;
+    if (!firstBlockContent || !lastBlockContent) {
+      return;
+    }
+
+    const hasMultipleSelectedBlocks = selectedBlockElements.length > 1;
+    const startBoundary = hasMultipleSelectedBlocks
+      ? getFallbackSelectionBoundary(firstBlockContent, 'start')
+      : (getSelectionBoundaryFromPoint(firstBlockContent, selection.startX, selection.startY) ??
+        getFallbackSelectionBoundary(firstBlockContent, 'start'));
+    const endBoundary = hasMultipleSelectedBlocks
+      ? getFallbackSelectionBoundary(lastBlockContent, 'end')
+      : (getSelectionBoundaryFromPoint(lastBlockContent, selection.currentX, selection.currentY) ??
+        getFallbackSelectionBoundary(lastBlockContent, 'end'));
+
+    const nativeSelection = window.getSelection();
+    if (!nativeSelection) {
+      return;
+    }
+
+    try {
+      const range = container.ownerDocument.createRange();
+      range.setStart(startBoundary.node, startBoundary.offset);
+      range.setEnd(endBoundary.node, endBoundary.offset);
+      nativeSelection.removeAllRanges();
+      nativeSelection.addRange(range);
+    } catch {
+      const fallbackRange = container.ownerDocument.createRange();
+      fallbackRange.setStartBefore(firstBlockContent);
+      fallbackRange.setEndAfter(lastBlockContent);
+      nativeSelection.removeAllRanges();
+      nativeSelection.addRange(fallbackRange);
+    }
+  };
+
+  const updateBlockDragSelectionFromPoint = (clientX: number, clientY: number) => {
+    const currentSelection = blockDragSelectionRef.current;
+    if (!currentSelection) {
+      return;
+    }
+
+    const nextSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
+      ...currentSelection,
+      currentX: clientX,
+      currentY: clientY,
+    };
+    const lineSegments = getBlockLineSelectionSegmentsInsideDragSelection(nextSelectionBase);
+    const nextSelection: ChannelCanvasBlockDragSelection = {
+      ...nextSelectionBase,
+      lineSegments,
+    };
+    blockDragSelectionRef.current = nextSelection;
+    setBlockDragSelection(nextSelection);
+    setBlockLineSelectionSegments(lineSegments);
+
+    const selectedDragBlockIds = lineSegments.map((segment) => segment.blockId);
+    if (selectedDragBlockIds.length > 0) {
+      flushSync(() => setIsBlockNativeSelectionMode(selectedDragBlockIds.length > 1));
+      setSelectedBlockIds(selectedDragBlockIds);
+      applyNativeBlockDragTextSelection(nextSelectionBase, lineSegments);
+    }
+  };
+
+  const shouldIgnoreBlockDragSelectionTarget = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        [
+          'button',
+          'input',
+          'select',
+          '.slack-canvas-table-editor',
+          '.slack-canvas-block-operation-toolbar',
+        ].join(', '),
+      ),
+    );
+
+  const handleBlockListDragSelectPointerDown = (
+    event: PointerEvent<HTMLElement>,
+    scope: ChannelCanvasBlockDragSelectionScope,
+  ) => {
+    if (event.button !== 0 || shouldIgnoreBlockDragSelectionTarget(event.target)) {
+      return;
+    }
+
+    clearBlockDragSelectionListeners();
+    flushSync(() => setIsBlockNativeSelectionMode(false));
+    blockDragSelectionContainerRef.current = event.currentTarget;
+    const initialSelectionBase: Omit<ChannelCanvasBlockDragSelection, 'lineSegments'> = {
+      currentX: event.clientX,
+      currentY: event.clientY,
+      scope,
+      startX: event.clientX,
+      startY: event.clientY,
+    };
+    const initialSelection: ChannelCanvasBlockDragSelection = {
+      ...initialSelectionBase,
+      lineSegments: [],
+    };
+    blockDragSelectionRef.current = initialSelection;
+    setBlockDragSelection(undefined);
+    setBlockLineSelectionSegments([]);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+
+    let isDragSelectionActive = false;
+    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
+      const distance = Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY);
+      if (!isDragSelectionActive && distance < 4) {
+        return;
+      }
+
+      isDragSelectionActive = true;
+      moveEvent.preventDefault();
+      updateBlockDragSelectionFromPoint(moveEvent.clientX, moveEvent.clientY);
+    };
+    const handlePointerUp = (upEvent: globalThis.PointerEvent) => {
+      if (isDragSelectionActive) {
+        updateBlockDragSelectionFromPoint(upEvent.clientX, upEvent.clientY);
+      }
+      blockDragSelectionRef.current = undefined;
+      blockDragSelectionContainerRef.current = null;
+      setBlockDragSelection(undefined);
+      clearBlockDragSelectionListeners();
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp, { once: true });
+    blockDragSelectionCleanupRef.current = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  };
+
+  useEffect(
+    () => () => {
+      blockDragSelectionCleanupRef.current?.();
+    },
+    [],
+  );
+
+  const handleSelectBlock = (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => {
+    const target = event.target;
+    if (target instanceof Element && target.closest('.slack-canvas-block-operation-toolbar, .slack-canvas-block-controls')) {
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.shiftKey || isBlockMultiSelectModifierActiveRef.current) {
+      event.preventDefault();
+      shouldIgnoreNextBlockFocusSelectionRef.current = true;
+      window.setTimeout(() => {
+        shouldIgnoreNextBlockFocusSelectionRef.current = false;
+      }, 0);
+      setBlockLineSelectionSegments([]);
+      setSelectedBlockIds((current) => {
+        if (current.includes(block.id)) {
+          const nextSelection = current.filter((blockId) => blockId !== block.id);
+          return nextSelection.length > 0 ? nextSelection : [block.id];
+        }
+
+        return [...current, block.id];
+      });
+      return;
+    }
+
+    selectSingleBlock(block.id);
+  };
+
+  const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
+    const selectedBlockIdSet = new Set(selectedBlockIds);
+    const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
+
+    return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
+  };
+
+  const persistDocumentDiscussionState = ({
+    managedAgentIds = documentDiscussionManagedAgentIds,
+    memberIds = documentDiscussionMemberIds,
+    messages = documentDiscussionMessages,
+    roleKeys = documentDiscussionRoleKeys,
+  }: {
+    managedAgentIds?: string[];
+    memberIds?: string[];
+    messages?: ChannelCanvasDocumentDiscussionMessage[];
+    roleKeys?: ChannelCanvasRoleAgentKey[];
+  }) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const participants: ChannelCanvasDocumentDiscussionParticipants = {
+      managedAgentIds,
+      memberIds,
+      roleKeys,
+    };
+
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [
+        ...activeCanvas.sourceRefs.filter(
+          (ref) =>
+            !ref.startsWith(channelCanvasDocumentDiscussionRefPrefix) &&
+            !ref.startsWith(channelCanvasDocumentDiscussionParticipantsRefPrefix),
+        ),
+        serializeChannelCanvasDocumentDiscussionParticipantsRef(participants),
+        ...messages.map(serializeChannelCanvasDocumentDiscussionMessageRef),
+      ],
+    });
+  };
+
+  const handleCreateDocument = () => {
+    const canvasId = onCreateCanvas();
+    if (canvasId) {
+      setActiveCanvasId(canvasId);
+      selectSingleBlock(undefined);
+    }
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleExportDocument = (format: ChannelCanvasExportFormat) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    downloadChannelCanvasDocument(activeCanvas, activeCanvasBlocks, format);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleSaveCurrentVersion = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const versionNumber = activeCanvasVersions.length + 1;
+    const now = new Date().toISOString();
+    const version: ChannelCanvasVersionSnapshot = {
+      blocks: activeCanvasBlocks.map((block) => ({
+        body: block.body,
+        kind: block.kind,
+        order: block.order,
+        title: block.title,
+      })),
+      createdAt: now,
+      id: `canvas-version-${activeCanvas.id}-${createUiTemporalIdPart()}`,
+      label: `版本 ${versionNumber}`,
+      title: activeCanvas.title,
+    };
+
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasVersionRef(version)],
+    });
+    setSelectedVersionId(version.id);
+    setCompareVersionId(undefined);
+    setCheckedVersionIds([]);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleOpenVersionHistory = () => {
+    setSelectedVersionId((current) => current ?? activeCanvasVersions.at(-1)?.id);
+    setCompareVersionId(undefined);
+    setCheckedVersionIds([]);
+    setIsVersionHistoryOpen(true);
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleToggleVersionComparison = (versionId: string) => {
+    setSelectedVersionId(versionId);
+    setCompareVersionId(undefined);
+    setCheckedVersionIds((current) => {
+      if (current.includes(versionId)) {
+        return current.filter((checkedVersionId) => checkedVersionId !== versionId);
+      }
+      if (current.length >= 2) {
+        return current;
+      }
+      return [...current, versionId];
+    });
+  };
+
+  const handleRestoreVersion = (version: ChannelCanvasVersionSnapshot) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    onUpdateCanvas(activeCanvas.id, { title: version.title });
+    let restoredFirstBlockId: string | undefined;
+    version.blocks.forEach((versionBlock, index) => {
+      const existingBlock = activeCanvasBlocks[index];
+      if (existingBlock) {
+        restoredFirstBlockId = restoredFirstBlockId ?? existingBlock.id;
+        onUpdateBlock(existingBlock.id, {
+          body: versionBlock.body,
+          kind: versionBlock.kind,
+          order: versionBlock.order,
+          title: versionBlock.title,
+        });
+        return;
+      }
+
+      const createdBlockId = onCreateBlock(activeCanvas.id, versionBlock.kind);
+      if (createdBlockId) {
+        restoredFirstBlockId = restoredFirstBlockId ?? createdBlockId;
+        onUpdateBlock(createdBlockId, {
+          body: versionBlock.body,
+          kind: versionBlock.kind,
+          order: versionBlock.order,
+          title: versionBlock.title,
+        });
+      }
+    });
+    activeCanvasBlocks.slice(version.blocks.length).forEach((block) => onDeleteBlock(block.id));
+    selectSingleBlock(restoredFirstBlockId);
+    setSelectedVersionId(version.id);
+    setCompareVersionId(undefined);
+    setIsVersionHistoryOpen(false);
+  };
+
+  const handleCopyDocument = () => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const copiedCanvasId = onCopyCanvas(activeCanvas.id);
+    if (copiedCanvasId) {
+      setActiveCanvasId(copiedCanvasId);
+      selectSingleBlock(undefined);
+    }
+    setIsDocumentMenuOpen(false);
+  };
+
+  const handleConfirmDeleteDocument = (canvasId: string) => {
+    const currentIndex = workspace.canvases.findIndex((canvas) => canvas.id === canvasId);
+    const fallbackCanvas = workspace.canvases[currentIndex + 1] ?? workspace.canvases[currentIndex - 1];
+    onDeleteCanvas(canvasId);
+    setActiveCanvasId(fallbackCanvas?.id);
+    selectSingleBlock(undefined);
+    setDeleteCanvasCandidate(undefined);
+    setIsDocumentMenuOpen(false);
+    if (isDocumentMaximized) {
+      setIsDocumentMaximized(false);
+    }
+  };
+
+  const handleInviteAgentToDocumentDiscussion = (roleKey: ChannelCanvasRoleAgentKey) => {
+    setAgentChat((current) => {
+      const shouldKeepConversation = current?.roleKey === roleKey;
+      return {
+        isAgentPickerOpen: false,
+        isUserPickerOpen: false,
+        message: shouldKeepConversation ? current?.message : undefined,
+        messages: shouldKeepConversation ? current?.messages ?? [] : [],
+        participantMemberIds: [],
+        participantRoleKeys: [roleKey],
+        prompt: shouldKeepConversation ? current?.prompt ?? '' : '',
+        roleKey,
+        status: shouldKeepConversation && current?.status === 'generating' ? 'generating' : 'idle',
+      };
+    });
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+  };
+
+  const handleAddDocumentDiscussionMember = (memberId: string) => {
+    const nextMemberIds = documentDiscussionMemberIds.includes(memberId)
+      ? documentDiscussionMemberIds
+      : [...documentDiscussionMemberIds, memberId];
+    persistDocumentDiscussionState({ memberIds: nextMemberIds });
+    setIsDocumentDiscussionMemberPickerOpen(false);
+  };
+
+  const handleAddDocumentDiscussionAgent = (roleKey: ChannelCanvasRoleAgentKey) => {
+    const nextRoleKeys = documentDiscussionRoleKeys.includes(roleKey)
+      ? documentDiscussionRoleKeys
+      : [...documentDiscussionRoleKeys, roleKey];
+    persistDocumentDiscussionState({ roleKeys: nextRoleKeys });
+    setIsDocumentDiscussionAgentPickerOpen(false);
+  };
+
+  const handleAddDocumentDiscussionManagedAgent = (agentId: string) => {
+    const nextManagedAgentIds = documentDiscussionManagedAgentIds.includes(agentId)
+      ? documentDiscussionManagedAgentIds
+      : [...documentDiscussionManagedAgentIds, agentId];
+    persistDocumentDiscussionState({ managedAgentIds: nextManagedAgentIds });
+    setIsDocumentDiscussionAgentPickerOpen(false);
+  };
+
+  const handleSubmitDocumentDiscussionMessage = () => {
+    const text = documentDiscussionDraft.trim();
+    if (!text || !activeCanvas) {
+      return;
+    }
+
+    const now = createUiTemporalIdPart();
+    const contextSummary = activeCanvasBlocks
+      .slice(0, 3)
+      .map((block) => formatChannelDocumentTitle(block.title, '无标题块'))
+      .join('、');
+    const sharedContextText = `已读取当前文档 ${activeCanvasBlocks.length} 个内容块${contextSummary ? `：${contextSummary}` : ''}。`;
+    const roleAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionRoleKeys.map((roleKey, index) => {
+      const profile = channelCanvasRoleAgentProfiles[roleKey];
+      const bodyToAppend = createChannelCanvasRoleAgentActionBody(roleKey, text, {
+        blocks: activeCanvasBlocks,
+        canvas: activeCanvas,
+      });
+
+      return {
+        actionProposals: createChannelCanvasDocumentDiscussionActionProposals(profile.label),
+        authorLabel: profile.label,
+        authorType: 'agent',
+        bodyToAppend,
+        id: `document-discussion-${activeCanvas.id}-${now}-agent-${roleKey}-${index}`,
+        text: `${sharedContextText}我会重点处理${profile.focus}。`,
+        titleToAppend: `${profile.label} 讨论产出`,
+      };
+    });
+    const managedAgentReplies: ChannelCanvasDocumentDiscussionMessage[] = documentDiscussionManagedAgents.map((agent, index) => ({
+      actionProposals: createChannelCanvasDocumentDiscussionActionProposals(agent.name),
+      authorLabel: agent.name,
+      authorType: 'agent',
+      bodyToAppend: createChannelCanvasManagedAgentActionBody(agent, text, {
+        blocks: activeCanvasBlocks,
+        canvas: activeCanvas,
+      }),
+      id: `document-discussion-${activeCanvas.id}-${now}-managed-${agent.id}-${index}`,
+      text: `${sharedContextText}我会按“${agent.responsibility}”补充可执行内容。`,
+      titleToAppend: `${agent.name} 讨论产出`,
+    }));
+
+    const nextMessages: ChannelCanvasDocumentDiscussionMessage[] = [
+      ...documentDiscussionMessages,
+      {
+        authorLabel: '你',
+        authorType: 'user',
+        id: `document-discussion-${activeCanvas.id}-${now}-user`,
+        text,
+      },
+      {
+        authorLabel: '通用 AI',
+        authorType: 'agent',
+        id: `document-discussion-${activeCanvas.id}-${now}-general-ai`,
+        text: `${sharedContextText}我会把讨论同步给已加入的成员和 Agent，并沉淀可写入文档的后续动作。`,
+      },
+      ...roleAgentReplies,
+      ...managedAgentReplies,
+    ];
+
+    persistDocumentDiscussionState({ messages: nextMessages });
+    setDocumentDiscussionDraft('');
+  };
+
+	  const handleAppendDocumentDiscussionAgentMessage = (messageId: string) => {
+	    if (!activeCanvas) {
+	      return;
+	    }
+
+    const message = documentDiscussionMessages.find((item) => item.id === messageId);
+    if (!message?.bodyToAppend || message.isAppendedToDocument) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (!createdBlockId) {
+      return;
+    }
+
+    onUpdateBlock(createdBlockId, {
+      body: message.bodyToAppend,
+      title: message.titleToAppend ?? `${message.authorLabel} 讨论产出`,
+    });
+    selectSingleBlock(createdBlockId);
+    const nextMessages = documentDiscussionMessages.map((item) =>
+      item.id === messageId
+        ? {
+            ...item,
+            actionProposals: item.actionProposals?.map((action) =>
+              action.id === 'action-write-document'
+                ? { ...action, resultLabel: '已写入文档', status: 'done' as const }
+                : action,
+            ),
+            isAppendedToDocument: true,
+          }
+        : item,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  const updateDocumentDiscussionAction = (
+    messageId: string,
+    actionId: string,
+    patch: Partial<Pick<ChannelCanvasDocumentDiscussionActionProposal, 'resultLabel' | 'status'>>,
+  ) => {
+    const nextMessages = documentDiscussionMessages.map((message) =>
+      message.id === messageId
+        ? {
+            ...message,
+            actionProposals: message.actionProposals?.map((action) =>
+              action.id === actionId ? { ...action, ...patch } : action,
+            ),
+          }
+        : message,
+    );
+    persistDocumentDiscussionState({ messages: nextMessages });
+  };
+
+  const executeDocumentDiscussionAction = (
+    message: ChannelCanvasDocumentDiscussionMessage,
+    action: ChannelCanvasDocumentDiscussionActionProposal,
+  ) => {
+    if (action.kind === 'create_list_item') {
+      const targetList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
+      const createdItemId = targetList ? onCreateListItem(targetList.id) : undefined;
+      if (createdItemId) {
+        onUpdateListItem(createdItemId, {
+          title: `${message.authorLabel} 后续动作`,
+        });
+        updateDocumentDiscussionAction(message.id, action.id, {
+          resultLabel: '已创建 List item',
+          status: 'done',
+        });
+      }
+      return;
+    }
+
+    updateDocumentDiscussionAction(message.id, action.id, {
+      resultLabel: `已确认：${action.label}`,
+      status: 'confirmed',
+    });
+  };
+
+  const handleDocumentDiscussionAction = (messageId: string, actionId: string) => {
+    const message = documentDiscussionMessages.find((item) => item.id === messageId);
+    const action = message?.actionProposals?.find((item) => item.id === actionId);
+    if (!message || !action || action.status === 'confirmed' || action.status === 'done') {
+      return;
+    }
+
+    if (action.confirmationRequired) {
+      setDocumentDiscussionActionCandidate({ actionId, messageId });
+      return;
+    }
+
+    executeDocumentDiscussionAction(message, action);
+  };
+
+  const handleConfirmDocumentDiscussionAction = () => {
+    const message = documentDiscussionMessages.find((item) => item.id === documentDiscussionActionCandidate?.messageId);
+    const action = message?.actionProposals?.find((item) => item.id === documentDiscussionActionCandidate?.actionId);
+    if (message && action) {
+      executeDocumentDiscussionAction(message, action);
+    }
+    setDocumentDiscussionActionCandidate(undefined);
+  };
+
+  const handleGenerateAgentDocumentContent = async () => {
+    if (!activeCanvas || !agentChat) {
+      return;
+    }
+
+    const profile = channelCanvasRoleAgentProfiles[agentChat.roleKey];
+    const userPrompt = agentChat.prompt.trim();
+    if (!userPrompt) {
+      return;
+    }
+    const conversationMessages: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['conversationMessages']> = [
+      ...agentChat.messages.map((message) => ({
+        content: message.text,
+        role: message.role === 'agent' ? ('assistant' as const) : ('user' as const),
+      })),
+      { content: userPrompt, role: 'user' as const },
+    ];
+    const request: CognitiveOsBackendDocumentAgentDraftRequest = {
+      collaborators: agentDiscussionCollaborators,
+      conversationMessages,
+      contextBlocks: activeCanvasBlocks.map((block) => ({
+        body: stripChannelCanvasHtmlToText(block.body).slice(0, 1200),
+        title: formatChannelDocumentTitle(block.title, '无标题块'),
+      })),
+      documentTitle: activeCanvasTitle,
+      roleFocus: profile.focus,
+      roleLabel: profile.label,
+      userPrompt,
+    };
+    let body = createChannelCanvasRoleAgentActionBody(agentChat.roleKey, userPrompt, {
+      blocks: activeCanvasBlocks,
+      canvas: activeCanvas,
+    });
+    let status: ChannelCanvasAgentChatState['status'] = 'generated';
+    let message = '原型模式：已用本地规则生成内容，并追加到当前文档。';
+
+    if (documentAgentApi) {
+      setAgentChat((current) => (current ? { ...current, message: '正在让 ChatGPT 生成内容...', status: 'generating' } : current));
+      try {
+        const response = await documentAgentApi.generateDocumentAgentDraft(request);
+        body = sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(response.content));
+        status = 'generated';
+        message = '已由 ChatGPT 真实模型生成内容，并追加到当前文档。';
+      } catch (error) {
+        const errorMessage = error instanceof Error && error.message.trim() ? error.message.trim() : undefined;
+        const failureMessage = errorMessage
+          ? `ChatGPT 调用失败（${errorMessage}），未写入本地模拟内容。`
+          : 'ChatGPT 调用失败，未写入本地模拟内容。';
+        setAgentChat((current) =>
+          current
+            ? {
+                ...current,
+                message: failureMessage,
+                status: 'error',
+              }
+            : current,
+        );
+        return;
+      }
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (!createdBlockId) {
+      return;
+    }
+
+    onUpdateBlock(createdBlockId, {
+      body,
+      title: profile.title,
+    });
+    selectSingleBlock(createdBlockId);
+    const resultSummary = stripChannelCanvasHtmlToText(body)
+      .replace(/[：:]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const resultText = `已写入文档：${resultSummary.slice(0, 120)}`;
+    const messageIdPrefix = `agent-chat-${createdBlockId}-${agentChat.messages.length}`;
+    setAgentChat((current) =>
+      current
+        ? {
+            ...current,
+            message,
+            messages: [
+              ...agentChat.messages,
+              {
+                id: `${messageIdPrefix}-user`,
+                role: 'user',
+                speakerLabel: '你',
+                text: userPrompt,
+              },
+              {
+                id: `${messageIdPrefix}-result`,
+                role: 'agent',
+                roleKey: agentChat.roleKey,
+                speakerLabel: profile.label,
+                text: resultText,
+              },
+            ],
+            prompt: '',
+            status,
+          }
+        : current,
+    );
+  };
+
+  const handleCreateMediaBlockFromFile = async (
+    file: File,
+    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
+    anchorBlock?: ChannelCanvasBlock,
+  ) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, kind);
+    if (!createdBlockId) {
+      return;
+    }
+
+    const mediaPayload = await createChannelCanvasMediaPayloadFromFile(file);
+    const patch: ChannelCanvasBlockPatch = {
+      body: serializeChannelCanvasMediaPayload(mediaPayload),
+      title: file.name || (kind === 'image' ? '图片' : '附件'),
+    };
+    if (anchorBlock) {
+      patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+    }
+    onUpdateBlock(createdBlockId, patch);
+    selectSingleBlock(createdBlockId);
+  };
+
+  const handleDocumentPaste = (event: ReactClipboardEvent<HTMLElement>) => {
+    const imageFiles = getChannelCanvasPastedImageFiles(event.clipboardData);
+    if (imageFiles.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    setSlashCommandValue('');
+    setIsSlashCommandMenuOpen(false);
+    setIsSlashAgentRoleMenuOpen(false);
+    void Promise.all(imageFiles.map((file) => handleCreateMediaBlockFromFile(file, 'image')));
+  };
+
+  const openDirectMediaFilePicker = (
+    kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>,
+    anchorBlock?: ChannelCanvasBlock,
+  ) => {
+    const inputId = kind === 'image' ? directChannelCanvasImageInputId : directChannelCanvasAttachmentInputId;
+    const input =
+      typeof document === 'undefined' ? null : (document.getElementById(inputId) as HTMLInputElement | null);
+    if (!input) {
+      return;
+    }
+
+    setPendingDirectMediaInsertion({
+      anchorBlockId: anchorBlock?.id,
+      kind,
+    });
+    input.value = '';
+    const fileInput = input as HTMLInputElement & { showPicker?: () => void };
+    if (typeof fileInput.showPicker === 'function') {
+      fileInput.showPicker();
+    } else {
+      fileInput.click();
+    }
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
+  };
+
+  const handleDirectMediaFileChange =
+    (kind: Extract<ChannelCanvasBlockKind, 'attachment' | 'image'>) =>
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0];
+      const pendingInsertion = pendingDirectMediaInsertion;
+      setPendingDirectMediaInsertion(undefined);
+      const anchorBlock = pendingInsertion?.anchorBlockId
+        ? activeCanvasBlocks.find((block) => block.id === pendingInsertion.anchorBlockId)
+        : undefined;
+      if (!file) {
+        return;
+      }
+
+      void handleCreateMediaBlockFromFile(file, pendingInsertion?.kind ?? kind, anchorBlock);
+    };
+
+  const handleCreateBlockByOption = (option: ChannelCanvasSlashCommandOption, anchorBlock?: ChannelCanvasBlock) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    if (option.opensAgentPicker) {
+      if (anchorBlock) {
+        setIsInlineSlashAgentRoleMenuOpen(true);
+      } else {
+        setIsSlashAgentRoleMenuOpen(true);
+      }
+      return;
+    }
+
+    if (option.roleAgentKey) {
+      handleInviteAgentToDocumentDiscussion(option.roleAgentKey);
+      if (anchorBlock) {
+        closeInlineSlashCommand();
+      }
+      return;
+    }
+
+    if (option.kind === 'image' || option.kind === 'attachment') {
+      openDirectMediaFilePicker(option.kind, anchorBlock);
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, option.kind);
+    if (createdBlockId) {
+      const patch: ChannelCanvasBlockPatch = {};
+      if (anchorBlock) {
+        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+      }
+      if (option.defaultTitle) {
+        patch.title = option.defaultTitle;
+      }
+      if (option.kind === 'list_ref') {
+        const defaultList = workspace.lists.find((list) => list.status === 'active') ?? workspace.lists[0];
+        patch.body = defaultList ? serializeChannelCanvasListRef(defaultList.id) : '';
+      }
+      if (option.defaultBody !== undefined) {
+        patch.body = option.defaultBody;
+      }
+      if (Object.keys(patch).length > 0) {
+        onUpdateBlock(createdBlockId, patch);
+      }
+      selectSingleBlock(createdBlockId);
+    }
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
+  };
+
+  const handleCreateBlockFromInlineText = (value = slashCommandValue, anchorBlock?: ChannelCanvasBlock) => {
+    if (!activeCanvas) {
+      return;
+    }
+
+    const directText = value.trim();
+    if (!directText) {
+      return;
+    }
+
+    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+    if (createdBlockId) {
+      const patch: ChannelCanvasBlockPatch = {
+        body: directText,
+        title: '',
+      };
+      if (anchorBlock) {
+        patch.order = getBlockInsertionOrdersBelow(anchorBlock, 1)[0];
+      }
+      onUpdateBlock(createdBlockId, patch);
+      selectSingleBlock(createdBlockId);
+    }
+    clearBottomSlashCommand();
+    if (anchorBlock) {
+      closeInlineSlashCommand();
+    }
+  };
+
+  const handleSlashCommandChange = (value: string) => {
+    setSlashCommandValue(value);
+    setIsSlashCommandMenuOpen(value.trimStart().startsWith('/'));
+    setIsSlashAgentRoleMenuOpen(false);
+  };
+
+  const handleSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      setSlashCommandValue('');
+      setIsSlashCommandMenuOpen(false);
+      setIsSlashAgentRoleMenuOpen(false);
+      return;
+    }
+
+    if (event.key === 'Enter' && isSlashCommandMenuOpen && isSlashAgentRoleMenuOpen) {
+      event.preventDefault();
+      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
+      return;
+    }
+
+    if (event.key === 'Enter' && isSlashCommandMenuOpen) {
+      event.preventDefault();
+      handleCreateBlockByOption(visibleSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0]);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleCreateBlockFromInlineText();
+    }
+  };
+
+  const handleInlineSlashCommandChange = (value: string) => {
+    setInlineSlashCommandValue(value);
+    setIsInlineSlashCommandMenuOpen(value.trimStart().startsWith('/'));
+    setIsInlineSlashAgentRoleMenuOpen(false);
+  };
+
+  const handleInlineSlashCommandKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      closeInlineSlashCommand();
+      return;
+    }
+
+    if (!inlineSlashAnchorBlock) {
+      return;
+    }
+
+    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen && isInlineSlashAgentRoleMenuOpen) {
+      event.preventDefault();
+      handleInviteAgentToDocumentDiscussion(channelCanvasRoleAgentKeys[0]);
+      closeInlineSlashCommand();
+      return;
+    }
+
+    if (event.key === 'Enter' && isInlineSlashCommandMenuOpen) {
+      event.preventDefault();
+      handleCreateBlockByOption(visibleInlineSlashCommandOptions[0] ?? channelCanvasSlashCommandOptions[0], inlineSlashAnchorBlock);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleCreateBlockFromInlineText(inlineSlashCommandValue, inlineSlashAnchorBlock);
+    }
+  };
+
+  const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) => {
+    const targetIndex = activeCanvasBlocks.findIndex((block) => block.id === targetBlock.id);
+    const nextBlock = targetIndex >= 0 ? activeCanvasBlocks[targetIndex + 1] : undefined;
+
+    if (nextBlock && nextBlock.order > targetBlock.order) {
+      const orderStep = (nextBlock.order - targetBlock.order) / (insertedBlockCount + 1);
+      return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + orderStep * (index + 1));
+    }
+
+    return Array.from({ length: insertedBlockCount }, (_, index) => targetBlock.order + index + 1);
+  };
+
+  const handleCopyBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
+    setBlockClipboard({ blocks: operationBlocks, operation: 'copy' });
+    setSelectedBlockIds(operationBlocks.map((operationBlock) => operationBlock.id));
+  };
+
+  const handleCopyBlock = (block: ChannelCanvasBlock) => {
+    handleCopyBlocks(getSelectedOperationBlocks(block));
+  };
+
+  const handleCutBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
+    const deletedBlockIds = new Set(operationBlocks.map((operationBlock) => operationBlock.id));
+    const firstDeletedIndex = Math.min(
+      ...operationBlocks.map((operationBlock) => activeCanvasBlocks.findIndex((candidate) => candidate.id === operationBlock.id)),
+    );
+    const fallbackBlock =
+      activeCanvasBlocks.find((candidate, index) => index > firstDeletedIndex && !deletedBlockIds.has(candidate.id)) ??
+      [...activeCanvasBlocks].reverse().find((candidate) => !deletedBlockIds.has(candidate.id));
+
+    setBlockClipboard({ blocks: operationBlocks, operation: 'cut' });
+    operationBlocks.forEach((operationBlock) => onDeleteBlock(operationBlock.id));
+    selectSingleBlock(fallbackBlock?.id);
+  };
+
+  const handleCutBlock = (block: ChannelCanvasBlock) => {
+    handleCutBlocks(getSelectedOperationBlocks(block));
+  };
+
+  const handlePasteBlockBelow = (targetBlock: ChannelCanvasBlock) => {
+    if (!activeCanvas || !blockClipboard) {
+      return;
+    }
+
+    const insertionOrders = getBlockInsertionOrdersBelow(targetBlock, blockClipboard.blocks.length);
+    const pastedBlockIds: string[] = [];
+
+    blockClipboard.blocks.forEach((clipboardBlock, index) => {
+      const pastedBlockId = onCreateBlock(activeCanvas.id, clipboardBlock.kind);
+      if (!pastedBlockId) {
+        return;
+      }
+
+      onUpdateBlock(pastedBlockId, {
+        body: clipboardBlock.body,
+        kind: clipboardBlock.kind,
+        order: insertionOrders[index],
+        title: clipboardBlock.title,
+      });
+      pastedBlockIds.push(pastedBlockId);
+    });
+
+    if (pastedBlockIds.length > 0) {
+      setBlockLineSelectionSegments([]);
+      setSelectedBlockIds(pastedBlockIds);
+    }
+  };
+
+  const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+
+    const shortcutKey = event.key.toLowerCase();
+    const hasClipboardModifier = event.metaKey || event.ctrlKey;
+    if (hasClipboardModifier && shortcutKey === 'c') {
+      event.preventDefault();
+      handleCopyBlock(block);
+      return;
+    }
+    if (hasClipboardModifier && shortcutKey === 'x') {
+      event.preventDefault();
+      handleCutBlock(block);
+      return;
+    }
+    if (hasClipboardModifier && shortcutKey === 'v') {
+      event.preventDefault();
+      handlePasteBlockBelow(block);
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      setDeleteBlockCandidate(getSelectedOperationBlocks(block));
+    }
+  };
+
+  const getSlashCommandOptionIconLabel = (option: ChannelCanvasSlashCommandOption) =>
+    option.iconLabel ??
+    (option.label === '文本'
+      ? 'T'
+      : option.label === '标题 1'
+        ? 'H1'
+        : option.label === '待办事项'
+          ? '☐'
+          : option.label === '图片'
+            ? '图'
+            : option.label === '附件'
+              ? '附'
+              : option.label === 'List'
+                ? 'L'
+                : '表');
+
+  const renderSlashCommandMenu = ({
+    isAgentRoleMenuOpen,
+    onBackToBlockTypes,
+    onInviteAgent,
+    onSelectOption,
+    options,
+  }: {
+    isAgentRoleMenuOpen: boolean;
+    onBackToBlockTypes: () => void;
+    onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+    onSelectOption: (option: ChannelCanvasSlashCommandOption) => void;
+    options: ChannelCanvasSlashCommandOption[];
+  }) => (
+    <div
+      className="slack-canvas-slash-menu"
+      role="menu"
+      aria-label={isAgentRoleMenuOpen ? '选择文档 Agent' : '文档块类型菜单'}
+    >
+      {isAgentRoleMenuOpen ? (
+        <>
+          <button aria-label="返回块类型" onClick={onBackToBlockTypes} role="menuitem" type="button">
+            <span className="slack-canvas-slash-menu-icon" aria-hidden="true">←</span>
+            <span>返回块类型</span>
+            <small aria-hidden="true">回到插入菜单</small>
+          </button>
+          {channelCanvasRoleAgentKeys.map((roleKey) => {
+            const profile = channelCanvasRoleAgentProfiles[roleKey];
+            return (
+              <button
+                aria-label={profile.label}
+                key={roleKey}
+                onClick={() => onInviteAgent(roleKey)}
+                role="menuitem"
+                type="button"
+              >
+                <span className="slack-canvas-slash-menu-icon" aria-hidden="true">AI</span>
+                <span>{profile.label}</span>
+                <small aria-hidden="true">{profile.focus}</small>
+              </button>
+            );
+          })}
+        </>
+      ) : (
+        options.map((option) => (
+          <button
+            aria-label={option.label}
+            key={option.label}
+            onClick={() => onSelectOption(option)}
+            role="menuitem"
+            type="button"
+          >
+            <span className="slack-canvas-slash-menu-icon" aria-hidden="true">
+              {getSlashCommandOptionIconLabel(option)}
+            </span>
+            <span>{option.label}</span>
+            <small aria-hidden="true">{option.hint}</small>
+          </button>
+        ))
+      )}
+    </div>
+  );
+
+  const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
+    if (block.id !== selectedBlockId) {
+      return null;
+    }
+
+    const operationBlocks = getSelectedOperationBlocks(block);
+    const operationBlockCount = operationBlocks.length;
+    const operationTargetLabel = operationBlockCount > 1 ? `${operationBlockCount} 个块` : `${blockTitle} 块`;
+    const pasteBlockCount = blockClipboard?.blocks.length ?? 0;
+    const clipboardTitle =
+      pasteBlockCount > 1
+        ? `${pasteBlockCount} 个块`
+        : blockClipboard?.blocks[0]?.title.trim() || '无标题块';
+
+    return (
+      <div className="slack-canvas-block-operation-toolbar" role="toolbar" aria-label={`${operationTargetLabel}操作`}>
+        <button
+          aria-label={operationBlockCount > 1 ? `剪切选中的 ${operationBlockCount} 个块` : `剪切块：${blockTitle}`}
+          onClick={() => handleCutBlocks(operationBlocks)}
+          title="剪切块"
+          type="button"
+        >
+          <Scissors size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={operationBlockCount > 1 ? `复制选中的 ${operationBlockCount} 个块` : `复制块：${blockTitle}`}
+          onClick={() => handleCopyBlocks(operationBlocks)}
+          title="复制块"
+          type="button"
+        >
+          <Copy size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={pasteBlockCount > 1 ? `粘贴 ${pasteBlockCount} 个块到下方：${blockTitle}` : `粘贴块到下方：${blockTitle}`}
+          disabled={!blockClipboard}
+          onClick={() => handlePasteBlockBelow(block)}
+          title={blockClipboard ? `粘贴：${clipboardTitle}` : '剪贴板为空'}
+          type="button"
+        >
+          <Clipboard size={14} aria-hidden="true" />
+        </button>
+        <button
+          aria-label={operationBlockCount > 1 ? `删除选中的 ${operationBlockCount} 个块` : `删除块：${blockTitle}`}
+          className="danger"
+          onClick={() => setDeleteBlockCandidate(operationBlocks)}
+          title="删除块"
+          type="button"
+        >
+          <Trash2 size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
+  const handleDeleteBlocks = (blockIds: string[]) => {
+    const deletedBlockIds = new Set(blockIds);
+    blockIds.forEach((blockId) => onDeleteBlock(blockId));
+    setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
+    setBlockLineSelectionSegments((current) => current.filter((segment) => !deletedBlockIds.has(segment.blockId)));
+    setDeleteBlockCandidate(undefined);
+  };
+
+  const getBlockLineSelectionSegment = (blockId: string) =>
+    blockLineSelectionSegments.find((segment) => segment.blockId === blockId);
+
+  const renderBlockLineSelectionSegment = (blockId: string) => {
+    const segment = getBlockLineSelectionSegment(blockId);
+    if (!segment) {
+      return null;
+    }
+
+    return (
+      <div
+        aria-hidden="true"
+        className="slack-canvas-block-line-selection"
+        data-canvas-block-line-selection-id={blockId}
+        style={{
+          height: segment.height,
+          left: segment.left,
+          top: segment.top,
+          width: segment.width,
+        }}
+      />
+    );
+  };
+
+  const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
+    if (!activeCanvas) {
+      return undefined;
+    }
+
+    const commentText = commentInput.text.trim();
+    if (!commentText) {
+      return undefined;
+    }
+
+    const comment: ChannelCanvasComment = {
+      ...commentInput,
+      anchorText: commentInput.anchorText?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+      id: `comment-${activeCanvas.id}-${createUiTemporalIdPart()}`,
+      text: commentText,
+    };
+    onUpdateCanvas(activeCanvas.id, {
+      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasCommentRef(comment)],
+    });
+
+    return comment;
+  };
+
+  const handleSubmitDocumentComment = () => {
+    const comment = handleAddCanvasComment({
+      scope: 'document',
+      text: documentCommentDraft,
+    });
+    if (comment) {
+      setDocumentCommentDraft('');
+    }
+  };
+
+  return (
+    <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
+      <input
+        accept="image/*"
+        aria-label="选择要插入的图片"
+        className="slack-canvas-media-file-input"
+        id={directChannelCanvasImageInputId}
+        onChange={handleDirectMediaFileChange('image')}
+        type="file"
+      />
+      <input
+        aria-label="选择要插入的附件"
+        className="slack-canvas-media-file-input"
+        id={directChannelCanvasAttachmentInputId}
+        onChange={handleDirectMediaFileChange('attachment')}
+        type="file"
+      />
+      {workspace.canvases.length === 0 ? (
+        <div className="slack-canvas-empty">
+          <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
+          <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
+            <Plus size={14} aria-hidden="true" />
+            新建文档
+          </button>
+        </div>
+      ) : (
+        <div className="slack-canvas-page">
+          <div className="slack-canvas-library-layout document-focused">
+            <nav className="slack-canvas-directory" aria-label="频道文档目录">
+              <div className="slack-canvas-directory-heading">
+                <FileText size={15} aria-hidden="true" />
+                <strong>本频道目录</strong>
+              </div>
+              <div className="slack-canvas-directory-group">
+                <span>讨论群文档</span>
+                <button
+                  className={activeCanvas?.id === workspace.canvases[0]?.id ? 'active' : undefined}
+                  onClick={() => setActiveCanvasId(workspace.canvases[0]?.id)}
+                  type="button"
+                >
+                  预算审批叙事
+                </button>
+              </div>
+              <div className="slack-canvas-directory-group">
+                <span>频道文档</span>
+                {workspace.canvases.map((canvas) => {
+                  const documentTitle = formatChannelDocumentTitle(canvas.title);
+
+                  return (
+                    <button
+                      className={canvas.id === activeCanvas?.id ? 'active' : undefined}
+                      key={canvas.id}
+                      onClick={() => setActiveCanvasId(canvas.id)}
+                      type="button"
+                    >
+                      {documentTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+            <div className="slack-canvas-editor-panel document-focused">
+              <div className="slack-canvas-topbar">
+                <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
+                  {workspace.canvases.map((canvas) => {
+                    const blocks = blocksByCanvasId.get(canvas.id) ?? [];
+                    const documentTitle = formatChannelDocumentTitle(canvas.title);
+
+                    return (
+                      <button
+                        aria-label={documentTitle}
+                        aria-selected={canvas.id === activeCanvas?.id}
+                        className={canvas.id === activeCanvas?.id ? 'active' : undefined}
+                        key={canvas.id}
+                        onClick={() => setActiveCanvasId(canvas.id)}
+                        role="tab"
+                        type="button"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{documentTitle}</span>
+                        <strong>{blocks.length}</strong>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="slack-canvas-toolbar">
+                  <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
+                    <Plus size={14} aria-hidden="true" />
+                    新建文档
+                  </button>
+                  <button className="ghost-action compact-action" type="button">
+                    打开目录
+                  </button>
+                  <button
+                    className="secondary-action compact-action"
+                    onClick={() => setIsDocumentMaximized(true)}
+                    type="button"
+                  >
+                    最大化文档
+                  </button>
+                  <div className="slack-canvas-document-menu-shell">
+                    <button
+                      aria-expanded={isDocumentMenuOpen}
+                      aria-label="文档更多操作"
+                      className="slack-list-icon-button"
+                      onClick={() => setIsDocumentMenuOpen((current) => !current)}
+                      type="button"
+                    >
+                      <MoreVertical size={15} aria-hidden="true" />
+                    </button>
+                    {isDocumentMenuOpen && (
+                      <div
+                        aria-label="文档更多操作菜单"
+                        className="slack-list-column-menu slack-canvas-document-menu"
+                        role="menu"
+                      >
+                        <button onClick={() => handleExportDocument('word')} role="menuitem" type="button">
+                          <FileText size={14} aria-hidden="true" />
+                          导出为 Word
+                        </button>
+                        <button onClick={() => handleExportDocument('pdf')} role="menuitem" type="button">
+                          <FileText size={14} aria-hidden="true" />
+                          导出为 PDF
+                        </button>
+                        <button onClick={() => handleExportDocument('image')} role="menuitem" type="button">
+                          <PanelTop size={14} aria-hidden="true" />
+                          导出为图片
+                        </button>
+                        <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
+                        <button onClick={handleSaveCurrentVersion} role="menuitem" type="button">
+                          <History size={14} aria-hidden="true" />
+                          保存当前版本
+                        </button>
+                        <button onClick={handleOpenVersionHistory} role="menuitem" type="button">
+                          <RotateCcw size={14} aria-hidden="true" />
+                          版本历史
+                        </button>
+                        <span className="slack-canvas-document-menu-separator" aria-hidden="true" />
+                        <button onClick={handleCopyDocument} role="menuitem" type="button">
+                          <Copy size={14} aria-hidden="true" />
+                          复制文档
+                        </button>
+                        <button
+                          className="danger"
+                          onClick={() => {
+                            if (activeCanvas) {
+                              setDeleteCanvasCandidate(activeCanvas);
+                            }
+                            setIsDocumentMenuOpen(false);
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          删除文档
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {activeCanvas && (
+                <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`} onPaste={handleDocumentPaste}>
+              <header className="slack-canvas-document-header">
+                <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
+                <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
+                <h3 aria-label={activeCanvasTitle}>
+                  <input
+                    aria-label="文档标题"
+                    className="slack-canvas-title-input"
+                    onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
+                    value={normalizeChannelDocumentTitle(activeCanvas.title)}
+                  />
+                </h3>
+                <div className="slack-canvas-meta">
+                  <Badge tone={activeCanvas.status === 'active' ? 'positive' : 'neutral'}>自动保存</Badge>
+                  <span>{activeCanvasBlocks.length} 个内容块</span>
+                  <span>更新于 {activeCanvas.updatedAt.slice(0, 10)}</span>
+                </div>
+              </header>
+
+              <div className="artifact-ref-row" aria-label={`${activeCanvasTitle} 来源`}>
+                {activeCanvasVisibleSourceRefs.slice(0, 5).map((ref) => (
+                  <span key={ref}>{ref}</span>
+                ))}
+              </div>
+
+              <div
+                className={`slack-canvas-block-list${blockDragSelection?.scope === 'document' ? ' drag-selecting' : ''}`}
+                onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'document')}
+              >
+                {activeCanvasBlocks.map((block) => {
+                  const blockTitle = block.title.trim() || '无标题块';
+                  const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                  const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
+
+                  return (
+                    <Fragment key={block.id}>
+                    <section
+                      aria-label={`文档块：${blockTitle}`}
+                      className={`slack-canvas-block-shell${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
+                        hasLineSelection ? ' line-selected' : ''
+                      }${hasTableLineSelection ? ' table-line-selected' : ''}`}
+                      data-canvas-block-id={block.id}
+                      onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
+                      onPointerDown={(event) => handleSelectBlock(event, block)}
+                      role="group"
+                      tabIndex={0}
+                    >
+                      {renderBlockLineSelectionSegment(block.id)}
+                      <div className="slack-canvas-block-controls">
+                        <button
+                          aria-label={`添加块：${blockTitle}`}
+                          onClick={() => {
+                            const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
+                            if (createdBlockId) {
+                              selectSingleBlock(createdBlockId);
+                            }
+                          }}
+                          type="button"
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                        </button>
+                        <button aria-label={`拖拽块：${blockTitle}`} type="button">
+                          <GripVertical size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {renderBlockOperationToolbar(block, blockTitle)}
+                      <div className="slack-canvas-block-content">
+                        {shouldShowChannelCanvasBlockTitleField(block) ? (
+                          <label className="slack-canvas-block-title-field">
+                            <span aria-hidden="true" />
+                            <input
+                              aria-label={`块标题：${blockTitle}`}
+                              onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                              onFocus={() => selectBlockFromEditorFocus(block.id)}
+                              value={block.title}
+                            />
+                          </label>
+                        ) : null}
+                        {isChannelCanvasMediaBlock(block) ? (
+                          <ChannelCanvasMediaBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            isEditing={block.id === selectedBlockId}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasTodoBlock(block) ? (
+                          <ChannelCanvasTodoBlockEditor
+                            autoFocusFirstItem={block.id === selectedBlockId}
+                            block={block}
+                            blockTitle={blockTitle}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasTableBlock(block) ? (
+                          <ChannelCanvasTableBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            onDeleteBlock={onDeleteBlock}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        ) : isChannelCanvasListBlock(block) ? (
+                          <ChannelCanvasListBlockEditor
+                            block={block}
+                            listItems={workspace.listItems}
+                            lists={workspace.lists}
+                            onCreateList={() => onCreateList({ preserveActiveTab: true })}
+                            onCreateItem={onCreateListItem}
+                            onUpdateBlock={onUpdateBlock}
+                            onUpdateList={onUpdateList}
+                            onUpdateItem={onUpdateListItem}
+                          />
+                        ) : (
+                          <ChannelCanvasRichTextBlockEditor
+                            block={block}
+                            blockTitle={blockTitle}
+                            isNativeSelectionMode={isBlockNativeSelectionMode}
+                            onAddComment={handleAddCanvasComment}
+                            onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
+                            onSelect={() => selectBlockFromEditorFocus(block.id)}
+                            onUpdateBlock={onUpdateBlock}
+                          />
+                        )}
+                        {(() => {
+                          const visibleBlockSourceRefs = getVisibleChannelCanvasSourceRefs(block.sourceRefs);
+
+                          return visibleBlockSourceRefs.length > 0 ? (
+                            <div className="artifact-ref-row" role="region" aria-label={`文档块来源：${blockTitle}`}>
+                              {visibleBlockSourceRefs.slice(0, 6).map((ref) => (
+                                <span key={ref}>{ref}</span>
+                              ))}
+                            </div>
+                          ) : null;
+                        })()}
+                        {(block.linkedIdeaIds.length > 0 || block.linkedSignalIds.length > 0) && (
+                          <div className="artifact-ref-row">
+                            {[...block.linkedIdeaIds, ...block.linkedSignalIds].map((ref) => (
+                              <span key={ref}>{ref}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                    {inlineSlashAnchorBlockId === block.id ? (
+                      <div className="slack-canvas-slash-command slack-canvas-inline-slash-command">
+                        <div
+                          className={
+                            inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                          }
+                        >
+                          <GripVertical size={15} aria-hidden="true" />
+                          <input
+                            aria-label={`当前行输入 / 添加块：${blockTitle}`}
+                            onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
+                            onFocus={() => {
+                              if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                                setIsInlineSlashCommandMenuOpen(true);
+                              }
+                            }}
+                            onKeyDown={handleInlineSlashCommandKeyDown}
+                            onPaste={handleDocumentPaste}
+                            placeholder="键入 / 以插入..."
+                            ref={inlineSlashCommandInputRef}
+                            value={inlineSlashCommandValue}
+                          />
+                        </div>
+                        {isInlineSlashCommandMenuOpen
+                          ? renderSlashCommandMenu({
+                              isAgentRoleMenuOpen: isInlineSlashAgentRoleMenuOpen,
+                              onBackToBlockTypes: () => setIsInlineSlashAgentRoleMenuOpen(false),
+                              onInviteAgent: (roleKey) => {
+                                handleInviteAgentToDocumentDiscussion(roleKey);
+                                closeInlineSlashCommand();
+                              },
+                              onSelectOption: (option) => handleCreateBlockByOption(option, block),
+                              options: visibleInlineSlashCommandOptions,
+                            })
+                          : null}
+                      </div>
+                    ) : null}
+                    </Fragment>
+                  );
+                })}
+              </div>
+
+              <div className="slack-canvas-slash-command">
+                <div className={slashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'}>
+                  <GripVertical size={15} aria-hidden="true" />
+                  <input
+                    aria-label="输入 / 添加块"
+                    onChange={(event) => handleSlashCommandChange(event.target.value)}
+                    onFocus={() => {
+                      if (slashCommandValue.trimStart().startsWith('/')) {
+                        setIsSlashCommandMenuOpen(true);
+                      }
+                    }}
+                    onKeyDown={handleSlashCommandKeyDown}
+                    onPaste={handleDocumentPaste}
+                    placeholder="键入 / 以插入..."
+                    ref={slashCommandInputRef}
+                    value={slashCommandValue}
+                  />
+                </div>
+                {isSlashCommandMenuOpen
+                  ? renderSlashCommandMenu({
+                      isAgentRoleMenuOpen: isSlashAgentRoleMenuOpen,
+                      onBackToBlockTypes: () => setIsSlashAgentRoleMenuOpen(false),
+                      onInviteAgent: handleInviteAgentToDocumentDiscussion,
+                      onSelectOption: handleCreateBlockByOption,
+                      options: visibleSlashCommandOptions,
+                    })
+                  : null}
+              </div>
+
+              {agentChat && activeAgentProfile ? (
+                <section
+                  aria-label={`${activeAgentProfile.label} 对话`}
+                  className="slack-canvas-agent-chat"
+                  role="region"
+                >
+                  <div className="slack-canvas-agent-chat-header">
+                    <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
+                    <div>
+                      <strong>{activeAgentProfile.label}</strong>
+                      <p>我可以先和你确认要补充什么，再把结果写入文档。</p>
+                    </div>
+                    <button
+                      aria-label={`关闭${activeAgentProfile.label} 对话`}
+                      className="slack-list-icon-button"
+                      onClick={() => setAgentChat(undefined)}
+                      type="button"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="slack-canvas-agent-chat-messages">
+                    <p>
+                      <strong>{activeAgentProfile.label}</strong>
+                      <span>{activeAgentProfile.prompt}</span>
+                    </p>
+                    {agentChat.messages.map((message) => (
+                      <p className={`slack-canvas-agent-chat-message ${message.role}`} key={message.id}>
+                        <strong>{message.speakerLabel ?? (message.role === 'agent' ? activeAgentProfile.label : '你')}</strong>
+                        <span>{message.text}</span>
+                      </p>
+                    ))}
+                    {agentChat.status !== 'idle' ? (
+                      <p className={`slack-canvas-agent-chat-result ${agentChat.status}`} role="status">
+                        {agentChat.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="slack-canvas-agent-chat-composer">
+                    <textarea
+                      aria-label={`对${activeAgentProfile.label} 说`}
+                      disabled={agentChat.status === 'generating'}
+                      onChange={(event) =>
+                        setAgentChat((current) =>
+                          current ? { ...current, message: undefined, prompt: event.target.value, status: 'idle' } : current,
+                        )
+                      }
+                      onKeyDown={(event) => {
+                        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                          event.preventDefault();
+                          void handleGenerateAgentDocumentContent();
+                        }
+                      }}
+                      placeholder="比如：帮我补充预算委员会复述材料和成功指标"
+                      rows={2}
+                      value={agentChat.prompt}
+                    />
+                    <button
+                      className="primary-action compact-action"
+                      disabled={agentChat.prompt.trim().length === 0 || agentChat.status === 'generating'}
+                      onClick={() => void handleGenerateAgentDocumentContent()}
+                      type="button"
+                    >
+                      {agentChat.status === 'generating' ? '生成中' : '生成文档内容'}
+                      <Send size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </section>
+              ) : null}
+
+              <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
+                <div className="slack-canvas-document-comments-header">
+                  <strong>评论</strong>
+                  <span>{activeCanvasComments.length} 条</span>
+                </div>
+                {activeCanvasComments.length > 0 ? (
+                  <div className="slack-canvas-document-comment-list">
+                    {activeCanvasComments.map((comment) => (
+                      <article className="slack-canvas-document-comment" key={comment.id}>
+                        <div>
+                          <strong>{comment.scope === 'annotation' ? '批注' : '评论'}</strong>
+                          <time>{comment.createdAt.slice(0, 10)}</time>
+                        </div>
+                        {comment.anchorText ? <small>引用：{comment.anchorText}</small> : null}
+                        <p>{comment.text}</p>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="slack-canvas-document-comment-empty">暂无评论。</p>
+                )}
+                <div className="slack-canvas-document-comment-composer">
+                  <input
+                    aria-label="文档评论输入"
+                    onChange={(event) => setDocumentCommentDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        handleSubmitDocumentComment();
+                      }
+                    }}
+                    placeholder="添加文档评论"
+                    type="text"
+                    value={documentCommentDraft}
+                  />
+                  <button
+                    className="secondary-action compact-action"
+                    disabled={documentCommentDraft.trim().length === 0}
+                    onClick={handleSubmitDocumentComment}
+                    type="button"
+                  >
+                    发表评论
+                  </button>
+                </div>
+              </section>
+                </article>
+              )}
+            </div>
+            {activeCanvas ? (
+              <aside
+                aria-label={`${activeCanvasTitle} 文档讨论区`}
+                className="slack-canvas-document-discussion"
+                role="region"
+              >
+                <div className="slack-canvas-document-discussion-header">
+                  <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
+                  <div>
+                    <strong>文档讨论区</strong>
+                    <p>围绕当前文档讨论、分工和协作。</p>
+                  </div>
+                </div>
+
+                <div className="slack-canvas-document-discussion-context">
+                  <span>当前文档</span>
+                  <strong>{activeCanvasTitle}</strong>
+                </div>
+
+                <div className="slack-canvas-document-discussion-participants" aria-label="文档讨论参与者">
+                  <span className="slack-canvas-agent-participant user">你</span>
+                  <span className="slack-canvas-agent-participant ai">
+                    <Bot size={13} aria-hidden="true" />
+                    通用 AI
+                  </span>
+                  {documentDiscussionMembers.map((member) => (
+                    <span className="slack-canvas-agent-participant user" key={member.id}>
+                      {member.name}
+                    </span>
+                  ))}
+                  {documentDiscussionRoleKeys.map((roleKey) => {
+                    const profile = channelCanvasRoleAgentProfiles[roleKey];
+                    return (
+                      <span className="slack-canvas-agent-participant ai" key={roleKey}>
+                        <Bot size={13} aria-hidden="true" />
+                        {profile.label}
+                      </span>
+                    );
+                  })}
+                  {documentDiscussionManagedAgents.map((agent) => (
+                    <span className="slack-canvas-agent-participant ai" key={agent.id}>
+                      <Bot size={13} aria-hidden="true" />
+                      {agent.name}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="slack-canvas-document-discussion-actions">
+                  <button
+                    aria-expanded={isDocumentDiscussionMemberPickerOpen}
+                    className="secondary-action compact-action"
+                    onClick={() => {
+                      setIsDocumentDiscussionMemberPickerOpen((current) => !current);
+                      setIsDocumentDiscussionAgentPickerOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <UserPlus size={14} aria-hidden="true" />
+                    拉入成员
+                  </button>
+                  <button
+                    aria-expanded={isDocumentDiscussionAgentPickerOpen}
+                    className="secondary-action compact-action"
+                    onClick={() => {
+                      setIsDocumentDiscussionAgentPickerOpen((current) => !current);
+                      setIsDocumentDiscussionMemberPickerOpen(false);
+                    }}
+                    type="button"
+                  >
+                    <Bot size={14} aria-hidden="true" />
+                    拉入 AI Agent
+                  </button>
+                </div>
+
+                {isDocumentDiscussionMemberPickerOpen ? (
+                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的成员">
+                    {documentDiscussionAvailableMembers.length > 0 ? (
+                      documentDiscussionAvailableMembers.slice(0, 8).map((member) => (
+                        <button
+                          aria-label={member.name}
+                          key={member.id}
+                          onClick={() => handleAddDocumentDiscussionMember(member.id)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <span>{member.name.slice(0, 1)}</span>
+                          <strong>{member.name}</strong>
+                          <small>{member.role}</small>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="empty-note">可加入的成员都已在讨论区。</p>
+                    )}
+                  </div>
+                ) : null}
+
+                {isDocumentDiscussionAgentPickerOpen ? (
+                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的 AI">
+                    {hasAvailableDocumentDiscussionAgents ? (
+                      <>
+                        {documentDiscussionAvailableAgentKeys.map((roleKey) => {
+                          const profile = channelCanvasRoleAgentProfiles[roleKey];
+                          return (
+                            <button
+                              aria-label={profile.label}
+                              key={roleKey}
+                              onClick={() => handleAddDocumentDiscussionAgent(roleKey)}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <span>AI</span>
+                              <strong>{profile.label}</strong>
+                              <small>{profile.focus}</small>
+                            </button>
+                          );
+                        })}
+                        {documentDiscussionAvailableManagedAgents.map((agent) => (
+                          <button
+                            aria-label={agent.name}
+                            key={agent.id}
+                            onClick={() => handleAddDocumentDiscussionManagedAgent(agent.id)}
+                            role="menuitem"
+                            type="button"
+                          >
+                            <span>{agent.source === 'external' ? 'EXT' : 'AI'}</span>
+                            <strong>{agent.name}</strong>
+                            <small>{agent.source === 'external' ? agent.endpoint ?? agent.scope : `${agent.templateName} · ${agent.scope}`}</small>
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <p className="empty-note">可加入的 AI 都已在讨论区。</p>
+                    )}
+                  </div>
+                ) : null}
+
+                <div className="slack-canvas-document-discussion-messages" aria-label="文档讨论消息">
+                  <p className="slack-canvas-agent-chat-message agent">
+                    <strong>通用 AI</strong>
+                    <span>我会结合当前文档上下文协助梳理问题、分派角色和沉淀后续动作。</span>
+                  </p>
+	                  {documentDiscussionMessages.map((message) => (
+	                    <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
+	                      <strong>{message.authorLabel}</strong>
+	                      <span>{message.text}</span>
+	                      {message.bodyToAppend ? (
+                        message.isAppendedToDocument ? (
+                          <small className="slack-canvas-discussion-action-status">已写入文档</small>
+                        ) : (
+                          <button
+                            className="secondary-action compact-action slack-canvas-discussion-write-action"
+                            onClick={() => handleAppendDocumentDiscussionAgentMessage(message.id)}
+                            type="button"
+                          >
+                            写入文档：{message.authorLabel}
+	                          </button>
+	                        )
+	                      ) : null}
+                        {message.actionProposals?.length ? (
+                          <span className="slack-canvas-discussion-action-cards" role="group" aria-label={`动作提案：${message.authorLabel}`}>
+                            {message.actionProposals.map((action) =>
+                              action.status === 'confirmed' || action.status === 'done' ? (
+                                <small className="slack-canvas-discussion-action-status" key={action.id}>
+                                  {action.resultLabel ?? `已确认：${action.label}`}
+                                </small>
+                              ) : (
+                                <button
+                                  className="secondary-action compact-action slack-canvas-discussion-proposal-action"
+                                  key={action.id}
+                                  onClick={() => handleDocumentDiscussionAction(message.id, action.id)}
+                                  type="button"
+                                >
+                                  确认动作：{action.label}
+                                </button>
+                              ),
+                            )}
+                          </span>
+                        ) : null}
+	                    </p>
+	                  ))}
+	                </div>
+
+                <div className="slack-canvas-document-discussion-composer">
+                  <textarea
+                    aria-label="在文档讨论区发言"
+                    onChange={(event) => setDocumentDiscussionDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                        event.preventDefault();
+                        handleSubmitDocumentDiscussionMessage();
+                      }
+                    }}
+                    placeholder="讨论问题、安排分工，或 @成员 / AI 跟进"
+                    rows={3}
+                    value={documentDiscussionDraft}
+                  />
+                  <button
+                    className="primary-action compact-action"
+                    disabled={documentDiscussionDraft.trim().length === 0}
+                    onClick={handleSubmitDocumentDiscussionMessage}
+                    type="button"
+                  >
+                    发送讨论消息
+                    <Send size={14} aria-hidden="true" />
+                  </button>
+	                </div>
+	              </aside>
+	            ) : null}
+              {activeDocumentDiscussionActionCandidate ? (
+                <div className="slack-list-confirmation-layer">
+                  <div
+                    aria-label={`确认跨系统动作：${activeDocumentDiscussionActionCandidate.label}`}
+                    aria-modal="true"
+                    className="slack-list-confirmation-dialog channel-canvas-action-confirmation"
+                    role="dialog"
+                  >
+                    <h4>确认跨系统动作：{activeDocumentDiscussionActionCandidate.label}</h4>
+                    <p>
+                      该动作只在 SignalHub 中记录请求意图，不会直接修改 {activeDocumentDiscussionActionCandidate.targetSystem} 的核心数据。
+                    </p>
+                    <p>{activeDocumentDiscussionActionCandidate.description}</p>
+                    <div className="slack-list-confirmation-actions">
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => setDocumentDiscussionActionCandidate(undefined)}
+                        type="button"
+                      >
+                        取消
+                      </button>
+                      <button className="danger-action compact-action" onClick={handleConfirmDocumentDiscussionAction} type="button">
+                        确认执行
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+	          </div>
+	        </div>
+	      )}
+      {isDocumentMaximized && activeCanvas && (
+        <div className="slack-canvas-maximized-layer" role="region" aria-label="文档最大化">
+          <div className="slack-canvas-maximized-topbar">
+            <button
+              className="ghost-action compact-action"
+              onClick={() => setIsDocumentMaximized(false)}
+              type="button"
+            >
+              退出最大化
+            </button>
+            <div>
+              <strong>{activeCanvasTitle}</strong>
+              <span>频道文档 · 自动保存</span>
+            </div>
+          </div>
+          <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`} onPaste={handleDocumentPaste}>
+            <header className="slack-canvas-document-header">
+              <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
+              <h3 aria-label={activeCanvasTitle}>
+                <input
+                  aria-label="文档标题"
+                  className="slack-canvas-title-input"
+                  onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
+                  value={normalizeChannelDocumentTitle(activeCanvas.title)}
+                />
+              </h3>
+              <div className="slack-canvas-meta">
+                <Badge tone="positive">自动保存</Badge>
+                <span>{activeCanvasBlocks.length} 个内容块</span>
+              </div>
+            </header>
+            <div
+              className={`slack-canvas-block-list${blockDragSelection?.scope === 'maximized' ? ' drag-selecting' : ''}`}
+              onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'maximized')}
+            >
+              {activeCanvasBlocks.map((block) => {
+                const blockTitle = block.title.trim() || '无标题块';
+                const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
+
+                return (
+                  <Fragment key={block.id}>
+                  <section
+                    aria-label={`文档块：${blockTitle}`}
+                    className={`slack-canvas-maximized-block${selectedBlockIds.includes(block.id) ? ' selected' : ''}${
+                      hasLineSelection ? ' line-selected' : ''
+                    }${hasTableLineSelection ? ' table-line-selected' : ''}`}
+                    data-canvas-block-id={block.id}
+                    onKeyDown={(event) => handleBlockShortcutKeyDown(event, block)}
+                    onPointerDown={(event) => handleSelectBlock(event, block)}
+                    role="group"
+                    tabIndex={0}
+                  >
+                    {renderBlockLineSelectionSegment(block.id)}
+                    {renderBlockOperationToolbar(block, blockTitle)}
+                    <div className="slack-canvas-block-content">
+                      {shouldShowChannelCanvasBlockTitleField(block) ? (
+                        <label className="slack-canvas-block-title-field">
+                          <span aria-hidden="true" />
+                          <input
+                            aria-label={`块标题：${blockTitle}`}
+                            onChange={(event) => onUpdateBlock(block.id, { title: event.target.value })}
+                            value={block.title}
+                          />
+                        </label>
+                      ) : null}
+                      {isChannelCanvasMediaBlock(block) ? (
+                        <ChannelCanvasMediaBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          isEditing={block.id === selectedBlockId}
+                          onSelect={() => selectBlockFromEditorFocus(block.id)}
+                          onUpdateBlock={onUpdateBlock}
+                        />
+                      ) : isChannelCanvasTodoBlock(block) ? (
+                        <ChannelCanvasTodoBlockEditor block={block} blockTitle={blockTitle} onUpdateBlock={onUpdateBlock} />
+                      ) : isChannelCanvasTableBlock(block) ? (
+                        <ChannelCanvasTableBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          onDeleteBlock={onDeleteBlock}
+                          onUpdateBlock={onUpdateBlock}
+                        />
+                      ) : isChannelCanvasListBlock(block) ? (
+                        <ChannelCanvasListBlockEditor
+                          block={block}
+                          listItems={workspace.listItems}
+                          lists={workspace.lists}
+                          onCreateList={() => onCreateList({ preserveActiveTab: true })}
+                          onCreateItem={onCreateListItem}
+                          onUpdateBlock={onUpdateBlock}
+                          onUpdateList={onUpdateList}
+                          onUpdateItem={onUpdateListItem}
+                        />
+                      ) : (
+                        <ChannelCanvasRichTextBlockEditor
+                          block={block}
+                          blockTitle={blockTitle}
+                          isNativeSelectionMode={isBlockNativeSelectionMode}
+                          onAddComment={handleAddCanvasComment}
+                          onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
+                          onSelect={() => selectBlockFromEditorFocus(block.id)}
+                          onUpdateBlock={onUpdateBlock}
+                        />
+                      )}
+                    </div>
+                  </section>
+                  {inlineSlashAnchorBlockId === block.id ? (
+                    <div className="slack-canvas-slash-command slack-canvas-inline-slash-command maximized">
+                      <div
+                        className={
+                          inlineSlashCommandValue ? 'slack-canvas-quick-insert active' : 'slack-canvas-quick-insert'
+                        }
+                      >
+                        <GripVertical size={15} aria-hidden="true" />
+                        <input
+                          aria-label={`当前行输入 / 添加块：${blockTitle}`}
+                          onChange={(event) => handleInlineSlashCommandChange(event.target.value)}
+                          onFocus={() => {
+                            if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                              setIsInlineSlashCommandMenuOpen(true);
+                            }
+                          }}
+                          onKeyDown={handleInlineSlashCommandKeyDown}
+                          onPaste={handleDocumentPaste}
+                          placeholder="键入 / 以插入..."
+                          ref={inlineSlashCommandInputRef}
+                          value={inlineSlashCommandValue}
+                        />
+                      </div>
+                      {isInlineSlashCommandMenuOpen
+                        ? renderSlashCommandMenu({
+                            isAgentRoleMenuOpen: isInlineSlashAgentRoleMenuOpen,
+                            onBackToBlockTypes: () => setIsInlineSlashAgentRoleMenuOpen(false),
+                            onInviteAgent: (roleKey) => {
+                              handleInviteAgentToDocumentDiscussion(roleKey);
+                              closeInlineSlashCommand();
+                            },
+                            onSelectOption: (option) => handleCreateBlockByOption(option, block),
+                            options: visibleInlineSlashCommandOptions,
+                          })
+                        : null}
+                    </div>
+                  ) : null}
+                  </Fragment>
+                );
+              })}
+            </div>
+          </article>
+        </div>
+      )}
+      {isVersionHistoryOpen && activeCanvas && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`${activeCanvasTitle} 版本历史`}
+            aria-modal="true"
+            className="slack-canvas-version-dialog"
+            role="dialog"
+          >
+            <header className="slack-canvas-version-header">
+              <div>
+                <span className="slack-canvas-version-eyebrow">版本管理</span>
+                <h4>{activeCanvasTitle} 版本历史</h4>
+                <p>保存当前文档快照后，可查看历史内容、与当前版本对比，并恢复到某个历史版本。</p>
+              </div>
+              <button
+                aria-label="关闭版本历史"
+                className="slack-list-icon-button"
+                onClick={() => setIsVersionHistoryOpen(false)}
+                type="button"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-canvas-version-actions">
+              <button className="secondary-action compact-action" onClick={handleSaveCurrentVersion} type="button">
+                <History size={14} aria-hidden="true" />
+                保存当前版本
+              </button>
+              <span>{activeCanvasVersions.length} 个历史版本</span>
+            </div>
+            {activeCanvasVersions.length === 0 ? (
+              <p className="empty-note">暂无历史版本。先保存当前版本，后续修改后即可对比和恢复。</p>
+            ) : (
+              <div className="slack-canvas-version-layout">
+                <nav className="slack-canvas-version-list" aria-label={`${activeCanvasTitle} 历史版本列表`}>
+                  {[...activeCanvasVersions].reverse().map((version) => {
+                    const isCheckedForComparison = checkedVersionIds.includes(version.id);
+                    const isComparisonDisabled = !isCheckedForComparison && checkedVersionIds.length >= 2;
+                    return (
+                      <div
+                        className={version.id === selectedCanvasVersion?.id ? 'slack-canvas-version-list-item active' : 'slack-canvas-version-list-item'}
+                        key={version.id}
+                      >
+                        <label className="slack-canvas-version-check">
+                          <input
+                            aria-label={`选择对比版本：${version.label}`}
+                            checked={isCheckedForComparison}
+                            disabled={isComparisonDisabled}
+                            onChange={() => handleToggleVersionComparison(version.id)}
+                            type="checkbox"
+                          />
+                          <span>对比</span>
+                        </label>
+                        <button
+                          aria-label={`查看版本：${version.label}`}
+                          onClick={() => {
+                            setSelectedVersionId(version.id);
+                            setCompareVersionId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <strong>{version.label}</strong>
+                          <span>{formatChannelCanvasVersionTime(version.createdAt)}</span>
+                          <small>{version.blocks.length} 个块</small>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </nav>
+                <div className="slack-canvas-version-detail">
+                  {selectedCanvasVersion ? (
+                    <>
+                      <section className="slack-canvas-version-preview" aria-label={`${selectedCanvasVersion.label} 历史版本内容`}>
+                        <div className="slack-canvas-version-detail-heading">
+                          <div>
+                            <span>历史版本</span>
+                            <h5>{selectedCanvasVersion.label}</h5>
+                          </div>
+                          <div className="slack-canvas-version-detail-actions">
+                            <button
+                              className="ghost-action compact-action"
+                              onClick={() => {
+                                setCheckedVersionIds([]);
+                                setCompareVersionId(selectedCanvasVersion.id);
+                              }}
+                              type="button"
+                            >
+                              对比版本：{selectedCanvasVersion.label}
+                            </button>
+                            <button
+                              className="secondary-action compact-action"
+                              onClick={() => handleRestoreVersion(selectedCanvasVersion)}
+                              type="button"
+                            >
+                              恢复此版本：{selectedCanvasVersion.label}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="slack-canvas-version-title">标题：{formatChannelDocumentTitle(selectedCanvasVersion.title)}</p>
+                        <div className="slack-canvas-version-blocks">
+                          {selectedCanvasVersion.blocks.map((block, index) => (
+                            <article key={`${selectedCanvasVersion.id}-${index}`}>
+                              <strong>{block.title.trim() || '无标题块'}</strong>
+                              <p>{stripChannelCanvasHtmlToText(block.body) || '空内容'}</p>
+                            </article>
+                          ))}
+                        </div>
+                      </section>
+                      {checkedCanvasVersions.length === 2 ? (
+                        <section
+                          aria-label={`${checkedCanvasVersions[0].label} 与${checkedCanvasVersions[1].label} 对比`}
+                          className="slack-canvas-version-compare"
+                        >
+                          {checkedCanvasVersions.map((version) => (
+                            <div className="slack-canvas-version-compare-column" key={`${version.id}-checked-compare`}>
+                              <h5>{version.label}</h5>
+                              <div className="slack-canvas-version-compare-blocks">
+                                {getChannelCanvasVersionCompareBlocks(
+                                  version,
+                                  version.id === checkedCanvasVersions[0].id ? checkedCanvasVersions[1] : checkedCanvasVersions[0],
+                                  getHigherChannelCanvasVersionId(checkedCanvasVersions[0], checkedCanvasVersions[1]),
+                                ).map((block) => (
+                                  <article key={block.key}>
+                                    <strong>{block.title}</strong>
+                                    <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
+                                  </article>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </section>
+                      ) : compareCanvasVersion && activeCanvasCurrentVersion ? (
+                        <section
+                          aria-label={`${compareCanvasVersion.label} 与当前版本对比`}
+                          className="slack-canvas-version-compare"
+                        >
+                          <div className="slack-canvas-version-compare-column">
+                            <h5>历史版本</h5>
+                            <div className="slack-canvas-version-compare-blocks">
+                              {getChannelCanvasVersionCompareBlocks(
+                                compareCanvasVersion,
+                                activeCanvasCurrentVersion,
+                                activeCanvasCurrentVersion.id,
+                              ).map((block) => (
+                                <article key={block.key}>
+                                  <strong>{block.title}</strong>
+                                  <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="slack-canvas-version-compare-column">
+                            <h5>当前版本</h5>
+                            <div className="slack-canvas-version-compare-blocks">
+                              {getChannelCanvasVersionCompareBlocks(
+                                activeCanvasCurrentVersion,
+                                compareCanvasVersion,
+                                activeCanvasCurrentVersion.id,
+                              ).map((block) => (
+                                <article key={block.key}>
+                                  <strong>{block.title}</strong>
+                                  <p>{renderChannelCanvasVersionDiffParts(block.bodyParts)}</p>
+                                </article>
+                              ))}
+                            </div>
+                          </div>
+                        </section>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {deleteCanvasCandidate && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={`确认删除文档：${formatChannelDocumentTitle(deleteCanvasCandidate.title)}`}
+            aria-modal="true"
+            className="slack-list-confirmation-dialog"
+            role="dialog"
+          >
+            <h4>删除“{formatChannelDocumentTitle(deleteCanvasCandidate.title)}”？</h4>
+            <p>删除后，这个文档和文档内的内容块会从当前频道移除。相关讨论、来源消息和审计记录仍会保留。</p>
+            <div className="slack-list-confirmation-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setDeleteCanvasCandidate(undefined)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="slack-list-danger-button"
+                onClick={() => handleConfirmDeleteDocument(deleteCanvasCandidate.id)}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteBlockCandidate && (
+        <div className="slack-list-confirmation-layer">
+          <div
+            aria-label={
+              deleteBlockCandidate.length > 1
+                ? `确认删除 ${deleteBlockCandidate.length} 个块`
+                : `确认删除块：${deleteBlockCandidate[0]?.title.trim() || '无标题块'}`
+            }
+            aria-modal="true"
+            className="slack-list-confirmation-dialog"
+            role="dialog"
+          >
+            <h4>
+              {deleteBlockCandidate.length > 1
+                ? `删除选中的 ${deleteBlockCandidate.length} 个块？`
+                : `删除“${deleteBlockCandidate[0]?.title.trim() || '无标题块'}”块？`}
+            </h4>
+            <p>删除后，选中的文档块会从当前文档移除。来源消息、讨论和审计记录仍会保留。</p>
+            <div className="slack-list-confirmation-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setDeleteBlockCandidate(undefined)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="slack-list-danger-button"
+                onClick={() => handleDeleteBlocks(deleteBlockCandidate.map((block) => block.id))}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
