@@ -79,7 +79,7 @@ import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
-import { ChannelCanvasDocumentBlock } from './ChannelCanvasDocumentBlock';
+import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import {
   ChannelCanvasAgentChatPanel,
   type ChannelCanvasAgentChatState,
@@ -1577,9 +1577,6 @@ export function ChannelCanvasSurface({
     setDeleteBlockCandidate(undefined);
   };
 
-  const getBlockLineSelectionSegment = (blockId: string) =>
-    blockLineSelectionSegments.find((segment) => segment.blockId === blockId);
-
   const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
     if (!activeCanvas) {
       return undefined;
@@ -1674,63 +1671,51 @@ export function ChannelCanvasSurface({
                 ))}
               </div>
 
-              <div
-                className={`slack-canvas-block-list${blockDragSelection?.scope === 'document' ? ' drag-selecting' : ''}`}
-                onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'document')}
-              >
-                {activeCanvasBlocks.map((block) => {
-                  const blockTitle = block.title.trim() || '无标题块';
-                  const lineSelectionSegment = getBlockLineSelectionSegment(block.id);
-
-                  return (
-                    <ChannelCanvasDocumentBlock
-                      block={block}
-                      blockTitle={blockTitle}
-                      canvasId={activeCanvas.id}
-                      inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
-                      inlineSlashCommandInputRef={inlineSlashCommandInputRef}
-                      inlineSlashCommandValue={inlineSlashCommandValue}
-                      isInlineSlashAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
-                      isInlineSlashCommandMenuOpen={isInlineSlashCommandMenuOpen}
-                      isNativeSelectionMode={isBlockNativeSelectionMode}
-                      key={block.id}
-                      lineSelectionSegment={lineSelectionSegment}
-                      listItems={workspace.listItems}
-                      lists={workspace.lists}
-                      operationToolbar={renderBlockOperationToolbar(block, blockTitle)}
-                      selectedBlockId={selectedBlockId}
-                      selectedBlockIds={selectedBlockIds}
-                      slashCommandOptions={visibleInlineSlashCommandOptions}
-                      variant="document"
-                      onAddBlock={onCreateBlock}
-                      onAddComment={handleAddCanvasComment}
-                      onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
-                      onChangeInlineSlashValue={handleInlineSlashCommandChange}
-                      onCloseInlineSlash={closeInlineSlashCommand}
-                      onCreateList={() => onCreateList({ preserveActiveTab: true })}
-                      onCreateListItem={onCreateListItem}
-                      onDeleteBlock={onDeleteBlock}
-                      onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
-                      onFocusInlineSlash={() => {
-                        if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                          setIsInlineSlashCommandMenuOpen(true);
-                        }
-                      }}
-                      onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
-                      onInlineSlashPaste={handleDocumentPaste}
-                      onInviteAgent={handleInviteAgentToDocumentDiscussion}
-                      onSelect={handleSelectBlock}
-                      onSelectFromEditorFocus={selectBlockFromEditorFocus}
-                      onSelectInlineSlashOption={handleCreateBlockByOption}
-                      onSelectSingleBlock={selectSingleBlock}
-                      onShortcutKeyDown={handleBlockShortcutKeyDown}
-                      onUpdateBlock={onUpdateBlock}
-                      onUpdateList={onUpdateList}
-                      onUpdateListItem={onUpdateListItem}
-                    />
-                  );
-                })}
-              </div>
+              <ChannelCanvasDocumentBlockList
+                blocks={activeCanvasBlocks}
+                canvasId={activeCanvas.id}
+                dragSelectionScope={blockDragSelection?.scope}
+                inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
+                inlineSlashCommandInputRef={inlineSlashCommandInputRef}
+                inlineSlashCommandValue={inlineSlashCommandValue}
+                isInlineSlashAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
+                isInlineSlashCommandMenuOpen={isInlineSlashCommandMenuOpen}
+                isNativeSelectionMode={isBlockNativeSelectionMode}
+                lineSelectionSegments={blockLineSelectionSegments}
+                listItems={workspace.listItems}
+                lists={workspace.lists}
+                selectedBlockId={selectedBlockId}
+                selectedBlockIds={selectedBlockIds}
+                slashCommandOptions={visibleInlineSlashCommandOptions}
+                variant="document"
+                onAddBlock={onCreateBlock}
+                onAddComment={handleAddCanvasComment}
+                onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+                onBlockListPointerDown={handleBlockListDragSelectPointerDown}
+                onChangeInlineSlashValue={handleInlineSlashCommandChange}
+                onCloseInlineSlash={closeInlineSlashCommand}
+                onCreateList={() => onCreateList({ preserveActiveTab: true })}
+                onCreateListItem={onCreateListItem}
+                onDeleteBlock={onDeleteBlock}
+                onExitToInsertLine={openInlineSlashCommandAfterBlock}
+                onFocusInlineSlash={() => {
+                  if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                    setIsInlineSlashCommandMenuOpen(true);
+                  }
+                }}
+                onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
+                onInlineSlashPaste={handleDocumentPaste}
+                onInviteAgent={handleInviteAgentToDocumentDiscussion}
+                onRenderOperationToolbar={renderBlockOperationToolbar}
+                onSelectBlock={handleSelectBlock}
+                onSelectFromEditorFocus={selectBlockFromEditorFocus}
+                onSelectInlineSlashOption={handleCreateBlockByOption}
+                onSelectSingleBlock={selectSingleBlock}
+                onShortcutKeyDown={handleBlockShortcutKeyDown}
+                onUpdateBlock={onUpdateBlock}
+                onUpdateList={onUpdateList}
+                onUpdateListItem={onUpdateListItem}
+              />
 
               <ChannelCanvasQuickInsert
                 ariaLabel="输入 / 添加块"
@@ -1840,63 +1825,51 @@ export function ChannelCanvasSurface({
               useCanvasStatusTone={false}
               onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
             />
-            <div
-              className={`slack-canvas-block-list${blockDragSelection?.scope === 'maximized' ? ' drag-selecting' : ''}`}
-              onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'maximized')}
-            >
-              {activeCanvasBlocks.map((block) => {
-                const blockTitle = block.title.trim() || '无标题块';
-                const lineSelectionSegment = getBlockLineSelectionSegment(block.id);
-
-                return (
-                  <ChannelCanvasDocumentBlock
-                    block={block}
-                    blockTitle={blockTitle}
-                    canvasId={activeCanvas.id}
-                    inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
-                    inlineSlashCommandInputRef={inlineSlashCommandInputRef}
-                    inlineSlashCommandValue={inlineSlashCommandValue}
-                    isInlineSlashAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
-                    isInlineSlashCommandMenuOpen={isInlineSlashCommandMenuOpen}
-                    isNativeSelectionMode={isBlockNativeSelectionMode}
-                    key={block.id}
-                    lineSelectionSegment={lineSelectionSegment}
-                    listItems={workspace.listItems}
-                    lists={workspace.lists}
-                    operationToolbar={renderBlockOperationToolbar(block, blockTitle)}
-                    selectedBlockId={selectedBlockId}
-                    selectedBlockIds={selectedBlockIds}
-                    slashCommandOptions={visibleInlineSlashCommandOptions}
-                    variant="maximized"
-                    onAddBlock={onCreateBlock}
-                    onAddComment={handleAddCanvasComment}
-                    onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
-                    onChangeInlineSlashValue={handleInlineSlashCommandChange}
-                    onCloseInlineSlash={closeInlineSlashCommand}
-                    onCreateList={() => onCreateList({ preserveActiveTab: true })}
-                    onCreateListItem={onCreateListItem}
-                    onDeleteBlock={onDeleteBlock}
-                    onExitToInsertLine={() => openInlineSlashCommandAfterBlock(block)}
-                    onFocusInlineSlash={() => {
-                      if (inlineSlashCommandValue.trimStart().startsWith('/')) {
-                        setIsInlineSlashCommandMenuOpen(true);
-                      }
-                    }}
-                    onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
-                    onInlineSlashPaste={handleDocumentPaste}
-                    onInviteAgent={handleInviteAgentToDocumentDiscussion}
-                    onSelect={handleSelectBlock}
-                    onSelectFromEditorFocus={selectBlockFromEditorFocus}
-                    onSelectInlineSlashOption={handleCreateBlockByOption}
-                    onSelectSingleBlock={selectSingleBlock}
-                    onShortcutKeyDown={handleBlockShortcutKeyDown}
-                    onUpdateBlock={onUpdateBlock}
-                    onUpdateList={onUpdateList}
-                    onUpdateListItem={onUpdateListItem}
-                  />
-                );
-              })}
-            </div>
+            <ChannelCanvasDocumentBlockList
+              blocks={activeCanvasBlocks}
+              canvasId={activeCanvas.id}
+              dragSelectionScope={blockDragSelection?.scope}
+              inlineSlashAnchorBlockId={inlineSlashAnchorBlockId}
+              inlineSlashCommandInputRef={inlineSlashCommandInputRef}
+              inlineSlashCommandValue={inlineSlashCommandValue}
+              isInlineSlashAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
+              isInlineSlashCommandMenuOpen={isInlineSlashCommandMenuOpen}
+              isNativeSelectionMode={isBlockNativeSelectionMode}
+              lineSelectionSegments={blockLineSelectionSegments}
+              listItems={workspace.listItems}
+              lists={workspace.lists}
+              selectedBlockId={selectedBlockId}
+              selectedBlockIds={selectedBlockIds}
+              slashCommandOptions={visibleInlineSlashCommandOptions}
+              variant="maximized"
+              onAddBlock={onCreateBlock}
+              onAddComment={handleAddCanvasComment}
+              onBackToBlockTypes={() => setIsInlineSlashAgentRoleMenuOpen(false)}
+              onBlockListPointerDown={handleBlockListDragSelectPointerDown}
+              onChangeInlineSlashValue={handleInlineSlashCommandChange}
+              onCloseInlineSlash={closeInlineSlashCommand}
+              onCreateList={() => onCreateList({ preserveActiveTab: true })}
+              onCreateListItem={onCreateListItem}
+              onDeleteBlock={onDeleteBlock}
+              onExitToInsertLine={openInlineSlashCommandAfterBlock}
+              onFocusInlineSlash={() => {
+                if (inlineSlashCommandValue.trimStart().startsWith('/')) {
+                  setIsInlineSlashCommandMenuOpen(true);
+                }
+              }}
+              onInlineSlashKeyDown={handleInlineSlashCommandKeyDown}
+              onInlineSlashPaste={handleDocumentPaste}
+              onInviteAgent={handleInviteAgentToDocumentDiscussion}
+              onRenderOperationToolbar={renderBlockOperationToolbar}
+              onSelectBlock={handleSelectBlock}
+              onSelectFromEditorFocus={selectBlockFromEditorFocus}
+              onSelectInlineSlashOption={handleCreateBlockByOption}
+              onSelectSingleBlock={selectSingleBlock}
+              onShortcutKeyDown={handleBlockShortcutKeyDown}
+              onUpdateBlock={onUpdateBlock}
+              onUpdateList={onUpdateList}
+              onUpdateListItem={onUpdateListItem}
+            />
           </article>
         </div>
       )}
