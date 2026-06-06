@@ -9,7 +9,6 @@ import {
   type PointerEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus } from 'lucide-react';
 import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
@@ -70,6 +69,8 @@ import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import { ChannelCanvasDocumentHeader } from './ChannelCanvasDocumentHeader';
+import { ChannelCanvasEmptyState } from './ChannelCanvasEmptyState';
+import { ChannelCanvasMaximizedDocumentLayer } from './ChannelCanvasMaximizedDocumentLayer';
 import {
   ChannelCanvasDirectMediaFileInputs,
   directChannelCanvasAttachmentInputId,
@@ -1615,13 +1616,7 @@ export function ChannelCanvasSurface({
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
       <ChannelCanvasDirectMediaFileInputs onChange={handleDirectMediaFileChange} />
       {workspace.canvases.length === 0 ? (
-        <div className="slack-canvas-empty">
-          <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
-          <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
-            <Plus size={14} aria-hidden="true" />
-            新建文档
-          </button>
-        </div>
+        <ChannelCanvasEmptyState onCreateDocument={handleCreateDocument} />
       ) : (
         <div className="slack-canvas-page">
           <div className="slack-canvas-library-layout document-focused">
@@ -1799,23 +1794,13 @@ export function ChannelCanvasSurface({
               />
 	          </div>
 	        </div>
-	      )}
+      )}
       {isDocumentMaximized && activeCanvas && (
-        <div className="slack-canvas-maximized-layer" role="region" aria-label="文档最大化">
-          <div className="slack-canvas-maximized-topbar">
-            <button
-              className="ghost-action compact-action"
-              onClick={() => setIsDocumentMaximized(false)}
-              type="button"
-            >
-              退出最大化
-            </button>
-            <div>
-              <strong>{activeCanvasTitle}</strong>
-              <span>频道文档 · 自动保存</span>
-            </div>
-          </div>
-          <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`} onPaste={handleDocumentPaste}>
+        <ChannelCanvasMaximizedDocumentLayer
+          title={activeCanvasTitle}
+          onClose={() => setIsDocumentMaximized(false)}
+          onPaste={handleDocumentPaste}
+        >
             <ChannelCanvasDocumentHeader
               blockCount={activeCanvasBlocks.length}
               canvas={activeCanvas}
@@ -1870,8 +1855,7 @@ export function ChannelCanvasSurface({
               onUpdateList={onUpdateList}
               onUpdateListItem={onUpdateListItem}
             />
-          </article>
-        </div>
+        </ChannelCanvasMaximizedDocumentLayer>
       )}
       {isVersionHistoryOpen && activeCanvas && (
         <ChannelCanvasVersionHistoryDialog
