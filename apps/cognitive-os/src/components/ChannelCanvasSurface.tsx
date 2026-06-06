@@ -8,15 +8,9 @@ import type {
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
+import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
 import {
-  createUiTemporalIdPart,
-  formatChannelDocumentTitle,
-} from './channelWorkArtifactModel';
-import {
-  getChannelCanvasComments,
   getVisibleChannelCanvasSourceRefs,
-  serializeChannelCanvasCommentRef,
-  type ChannelCanvasComment,
 } from './channelCanvasDiscussionModel';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
@@ -40,6 +34,7 @@ import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
 import { useChannelCanvasBlockCreation } from './useChannelCanvasBlockCreation';
+import { useChannelCanvasDocumentComments } from './useChannelCanvasDocumentComments';
 import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDiscussion';
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
 
@@ -100,7 +95,6 @@ export function ChannelCanvasSurface({
     setBlockLineSelectionSegments,
     setSelectedBlockIds,
   } = useChannelCanvasBlockSelection();
-  const [documentCommentDraft, setDocumentCommentDraft] = useState('');
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
     const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
@@ -121,11 +115,20 @@ export function ChannelCanvasSurface({
   }, [focusCanvasId, onFocusCanvasSettled, workspace.canvases]);
   const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
   const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
-  const activeCanvasComments = activeCanvas ? getChannelCanvasComments(activeCanvas.sourceRefs) : [];
   const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
+  const {
+    activeCanvasComments,
+    documentCommentDraft,
+    handleAddCanvasComment,
+    handleSubmitDocumentComment,
+    setDocumentCommentDraft,
+  } = useChannelCanvasDocumentComments({
+    activeCanvas,
+    onUpdateCanvas,
+  });
   const {
     deleteBlockCandidate,
     handleBlockShortcutKeyDown,
@@ -278,40 +281,6 @@ export function ChannelCanvasSurface({
 
     inlineSlashCommandInputRef.current?.focus();
   }, [inlineSlashAnchorBlockId, inlineSlashCommandInputRef]);
-
-  const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
-    if (!activeCanvas) {
-      return undefined;
-    }
-
-    const commentText = commentInput.text.trim();
-    if (!commentText) {
-      return undefined;
-    }
-
-    const comment: ChannelCanvasComment = {
-      ...commentInput,
-      anchorText: commentInput.anchorText?.trim() || undefined,
-      createdAt: new Date().toISOString(),
-      id: `comment-${activeCanvas.id}-${createUiTemporalIdPart()}`,
-      text: commentText,
-    };
-    onUpdateCanvas(activeCanvas.id, {
-      sourceRefs: [...activeCanvas.sourceRefs, serializeChannelCanvasCommentRef(comment)],
-    });
-
-    return comment;
-  };
-
-  const handleSubmitDocumentComment = () => {
-    const comment = handleAddCanvasComment({
-      scope: 'document',
-      text: documentCommentDraft,
-    });
-    if (comment) {
-      setDocumentCommentDraft('');
-    }
-  };
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
