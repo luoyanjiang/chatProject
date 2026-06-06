@@ -77,7 +77,6 @@ import {
   type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
 import {
-  escapeChannelCanvasRichText,
   formatChannelCanvasRichTextBody,
   sanitizeChannelCanvasRichTextHtml,
   stripChannelCanvasHtmlToText,
@@ -130,6 +129,10 @@ import {
   shouldShowChannelCanvasBlockTitleField,
   type ChannelCanvasSlashCommandOption,
 } from './channelCanvasBlockModel';
+import {
+  createChannelCanvasManagedAgentActionBody,
+  createChannelCanvasRoleAgentActionBody,
+} from './channelCanvasAgentActionModel';
 import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
@@ -193,11 +196,6 @@ const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
   project_handoff: '立项交接',
 };
 
-type ChannelCanvasSlashCommandContext = {
-  blocks: ChannelCanvasBlock[];
-  canvas: ChannelCanvas;
-};
-
 type ChannelCanvasAgentChatMessage = {
   id: string;
   roleKey?: ChannelCanvasRoleAgentKey;
@@ -251,57 +249,6 @@ const CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX = 8;
 
 const directChannelCanvasImageInputId = 'channel-canvas-direct-image-input';
 const directChannelCanvasAttachmentInputId = 'channel-canvas-direct-attachment-input';
-
-const createChannelCanvasRoleAgentActionBody = (
-  roleKey: ChannelCanvasRoleAgentKey,
-  userPrompt: string,
-  { blocks, canvas }: ChannelCanvasSlashCommandContext,
-) => {
-  const profile = channelCanvasRoleAgentProfiles[roleKey];
-  const canvasTitle = formatChannelDocumentTitle(canvas.title);
-  const contextSummary = blocks
-    .slice(0, 4)
-    .map((block) => `${formatChannelDocumentTitle(block.title, '无标题块')}：${stripChannelCanvasHtmlToText(block.body).slice(0, 48)}`)
-    .filter((line) => !line.endsWith('：'))
-    .join('；');
-
-  return sanitizeChannelCanvasRichTextHtml(
-    [
-      `<p>从${profile.label.replace(' Agent', '')}视角，我会围绕《${escapeChannelCanvasRichText(canvasTitle)}》${profile.focus}。</p>`,
-      `<p><strong>你的指令：</strong>${escapeChannelCanvasRichText(userPrompt.trim() || profile.prompt)}</p>`,
-      '<ul>',
-      `<li>待补充：${profile.focus}。</li>`,
-      `<li>建议动作：${profile.prompt}</li>`,
-      `<li>当前上下文：${escapeChannelCanvasRichText(contextSummary || '暂无可引用内容，请先补充核心段落。')}</li>`,
-      '</ul>',
-    ].join(''),
-  );
-};
-
-const createChannelCanvasManagedAgentActionBody = (
-  agent: ManagedAgentDefinition,
-  userPrompt: string,
-  { blocks, canvas }: ChannelCanvasSlashCommandContext,
-) => {
-  const canvasTitle = formatChannelDocumentTitle(canvas.title);
-  const contextSummary = blocks
-    .slice(0, 4)
-    .map((block) => `${formatChannelDocumentTitle(block.title, '无标题块')}：${stripChannelCanvasHtmlToText(block.body).slice(0, 48)}`)
-    .filter((line) => !line.endsWith('：'))
-    .join('；');
-
-  return sanitizeChannelCanvasRichTextHtml(
-    [
-      `<p>从${escapeChannelCanvasRichText(agent.name)}视角，我会围绕《${escapeChannelCanvasRichText(canvasTitle)}》${escapeChannelCanvasRichText(agent.responsibility)}。</p>`,
-      `<p><strong>你的指令：</strong>${escapeChannelCanvasRichText(userPrompt.trim())}</p>`,
-      '<ul>',
-      `<li>职责范围：${escapeChannelCanvasRichText(agent.responsibility)}</li>`,
-      `<li>可用范围：${escapeChannelCanvasRichText(agent.scope)}</li>`,
-      `<li>当前上下文：${escapeChannelCanvasRichText(contextSummary || '暂无可引用内容，请先补充核心段落。')}</li>`,
-      '</ul>',
-    ].join(''),
-  );
-};
 
 const renderChannelCanvasVersionDiffParts = (parts: ChannelCanvasVersionDiffPart[]) => {
   if (parts.length === 0) {
