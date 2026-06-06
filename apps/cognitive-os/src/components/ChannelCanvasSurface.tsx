@@ -10,7 +10,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { GripVertical, Plus, Send, X } from 'lucide-react';
+import { GripVertical, Plus } from 'lucide-react';
 import type {
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendDocumentAgentDraftRequest,
@@ -78,6 +78,10 @@ import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmat
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasBlockContent } from './ChannelCanvasBlockContent';
 import {
+  ChannelCanvasAgentChatPanel,
+  type ChannelCanvasAgentChatState,
+} from './ChannelCanvasAgentChatPanel';
+import {
   channelCanvasSlashCommandOptions,
   serializeChannelCanvasListRef,
   type ChannelCanvasSlashCommandOption,
@@ -104,26 +108,6 @@ const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
   opportunity_discovery: '机会发现',
   post_launch_review: '复盘学习',
   project_handoff: '立项交接',
-};
-
-type ChannelCanvasAgentChatMessage = {
-  id: string;
-  roleKey?: ChannelCanvasRoleAgentKey;
-  role: 'agent' | 'user';
-  speakerLabel?: string;
-  text: string;
-};
-
-type ChannelCanvasAgentChatState = {
-  isAgentPickerOpen?: boolean;
-  isUserPickerOpen?: boolean;
-  message?: string;
-  messages: ChannelCanvasAgentChatMessage[];
-  participantMemberIds: string[];
-  participantRoleKeys: ChannelCanvasRoleAgentKey[];
-  prompt: string;
-  roleKey: ChannelCanvasRoleAgentKey;
-  status: 'error' | 'fallback' | 'generated' | 'generating' | 'idle';
 };
 
 type ChannelCanvasDocumentDiscussionActionCandidate = {
@@ -1963,74 +1947,18 @@ export function ChannelCanvasSurface({
               </div>
 
               {agentChat && activeAgentProfile ? (
-                <section
-                  aria-label={`${activeAgentProfile.label} 对话`}
-                  className="slack-canvas-agent-chat"
-                  role="region"
-                >
-                  <div className="slack-canvas-agent-chat-header">
-                    <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
-                    <div>
-                      <strong>{activeAgentProfile.label}</strong>
-                      <p>我可以先和你确认要补充什么，再把结果写入文档。</p>
-                    </div>
-                    <button
-                      aria-label={`关闭${activeAgentProfile.label} 对话`}
-                      className="slack-list-icon-button"
-                      onClick={() => setAgentChat(undefined)}
-                      type="button"
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className="slack-canvas-agent-chat-messages">
-                    <p>
-                      <strong>{activeAgentProfile.label}</strong>
-                      <span>{activeAgentProfile.prompt}</span>
-                    </p>
-                    {agentChat.messages.map((message) => (
-                      <p className={`slack-canvas-agent-chat-message ${message.role}`} key={message.id}>
-                        <strong>{message.speakerLabel ?? (message.role === 'agent' ? activeAgentProfile.label : '你')}</strong>
-                        <span>{message.text}</span>
-                      </p>
-                    ))}
-                    {agentChat.status !== 'idle' ? (
-                      <p className={`slack-canvas-agent-chat-result ${agentChat.status}`} role="status">
-                        {agentChat.message}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="slack-canvas-agent-chat-composer">
-                    <textarea
-                      aria-label={`对${activeAgentProfile.label} 说`}
-                      disabled={agentChat.status === 'generating'}
-                      onChange={(event) =>
-                        setAgentChat((current) =>
-                          current ? { ...current, message: undefined, prompt: event.target.value, status: 'idle' } : current,
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                          event.preventDefault();
-                          void handleGenerateAgentDocumentContent();
-                        }
-                      }}
-                      placeholder="比如：帮我补充预算委员会复述材料和成功指标"
-                      rows={2}
-                      value={agentChat.prompt}
-                    />
-                    <button
-                      className="primary-action compact-action"
-                      disabled={agentChat.prompt.trim().length === 0 || agentChat.status === 'generating'}
-                      onClick={() => void handleGenerateAgentDocumentContent()}
-                      type="button"
-                    >
-                      {agentChat.status === 'generating' ? '生成中' : '生成文档内容'}
-                      <Send size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </section>
+                <ChannelCanvasAgentChatPanel
+                  agentChat={agentChat}
+                  agentLabel={activeAgentProfile.label}
+                  agentPrompt={activeAgentProfile.prompt}
+                  onChangePrompt={(value) =>
+                    setAgentChat((current) =>
+                      current ? { ...current, message: undefined, prompt: value, status: 'idle' } : current,
+                    )
+                  }
+                  onClose={() => setAgentChat(undefined)}
+                  onGenerate={() => void handleGenerateAgentDocumentContent()}
+                />
               ) : null}
 
               <ChannelCanvasDocumentComments
