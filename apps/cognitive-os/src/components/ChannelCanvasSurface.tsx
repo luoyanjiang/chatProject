@@ -1,17 +1,9 @@
-import {
-  useEffect,
-  useState,
-} from 'react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type {
   ChannelCanvasBlock,
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
-import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
-import {
-  getVisibleChannelCanvasSourceRefs,
-} from './channelCanvasDiscussionModel';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
@@ -35,6 +27,7 @@ import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperatio
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
 import { useChannelCanvasBlockCreation } from './useChannelCanvasBlockCreation';
 import { useChannelCanvasDocumentComments } from './useChannelCanvasDocumentComments';
+import { useChannelCanvasDocumentContext } from './useChannelCanvasDocumentContext';
 import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDiscussion';
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
 
@@ -81,7 +74,6 @@ export function ChannelCanvasSurface({
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
-  const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
   const {
     blockDragSelection,
     blockLineSelectionSegments,
@@ -95,30 +87,18 @@ export function ChannelCanvasSurface({
     setBlockLineSelectionSegments,
     setSelectedBlockIds,
   } = useChannelCanvasBlockSelection();
-  const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
-  for (const block of workspace.canvasBlocks) {
-    const blocks = blocksByCanvasId.get(block.canvasId) ?? [];
-    blocks.push(block);
-    blocksByCanvasId.set(block.canvasId, blocks);
-  }
-  useEffect(() => {
-    if (!focusCanvasId || !workspace.canvases.some((canvas) => canvas.id === focusCanvasId)) {
-      return;
-    }
-
-    const focusTimer = window.setTimeout(() => {
-      setActiveCanvasId(focusCanvasId);
-      onFocusCanvasSettled?.(focusCanvasId);
-    }, 0);
-
-    return () => window.clearTimeout(focusTimer);
-  }, [focusCanvasId, onFocusCanvasSettled, workspace.canvases]);
-  const activeCanvas = workspace.canvases.find((canvas) => canvas.id === activeCanvasId) ?? workspace.canvases[0];
-  const activeCanvasTitle = formatChannelDocumentTitle(activeCanvas?.title);
-  const activeCanvasVisibleSourceRefs = activeCanvas ? getVisibleChannelCanvasSourceRefs(activeCanvas.sourceRefs) : [];
-  const activeCanvasBlocks = activeCanvas
-    ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
-    : [];
+  const {
+    activeCanvas,
+    activeCanvasBlocks,
+    activeCanvasTitle,
+    activeCanvasVisibleSourceRefs,
+    blocksByCanvasId,
+    setActiveCanvasId,
+  } = useChannelCanvasDocumentContext({
+    focusCanvasId,
+    onFocusCanvasSettled,
+    workspace,
+  });
   const {
     activeCanvasComments,
     documentCommentDraft,
@@ -273,14 +253,6 @@ export function ChannelCanvasSurface({
     onUpdateBlock,
     selectSingleBlock,
   });
-
-  useEffect(() => {
-    if (!inlineSlashAnchorBlockId) {
-      return;
-    }
-
-    inlineSlashCommandInputRef.current?.focus();
-  }, [inlineSlashAnchorBlockId, inlineSlashCommandInputRef]);
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">

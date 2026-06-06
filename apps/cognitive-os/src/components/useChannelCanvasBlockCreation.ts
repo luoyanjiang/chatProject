@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -86,6 +87,14 @@ export function useChannelCanvasBlockCreation({
   const visibleSlashCommandOptions = getVisibleSlashCommandOptions(slashCommandValue);
   const visibleInlineSlashCommandOptions = getVisibleSlashCommandOptions(inlineSlashCommandValue);
   const inlineSlashAnchorBlock = activeCanvasBlocks.find((block) => block.id === inlineSlashAnchorBlockId);
+
+  useEffect(() => {
+    if (!inlineSlashAnchorBlockId) {
+      return;
+    }
+
+    inlineSlashCommandInputRef.current?.focus();
+  }, [inlineSlashAnchorBlockId]);
 
   const clearBottomSlashCommand = () => {
     setSlashCommandValue('');
