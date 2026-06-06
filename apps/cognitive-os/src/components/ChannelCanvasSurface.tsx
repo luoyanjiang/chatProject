@@ -69,6 +69,7 @@ import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import { ChannelCanvasDocumentHeader } from './ChannelCanvasDocumentHeader';
+import { ChannelCanvasDocumentArticle } from './ChannelCanvasDocumentArticle';
 import { ChannelCanvasEmptyState } from './ChannelCanvasEmptyState';
 import { ChannelCanvasMaximizedDocumentLayer } from './ChannelCanvasMaximizedDocumentLayer';
 import {
@@ -1652,19 +1653,14 @@ export function ChannelCanvasSurface({
               </div>
 
               {activeCanvas && (
-                <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`} onPaste={handleDocumentPaste}>
-              <ChannelCanvasDocumentHeader
-                blockCount={activeCanvasBlocks.length}
-                canvas={activeCanvas}
-                title={activeCanvasTitle}
-                onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
-              />
-
-              <div className="artifact-ref-row" aria-label={`${activeCanvasTitle} 来源`}>
-                {activeCanvasVisibleSourceRefs.slice(0, 5).map((ref) => (
-                  <span key={ref}>{ref}</span>
-                ))}
-              </div>
+                <ChannelCanvasDocumentArticle
+                  blockCount={activeCanvasBlocks.length}
+                  canvas={activeCanvas}
+                  sourceRefs={activeCanvasVisibleSourceRefs}
+                  title={activeCanvasTitle}
+                  onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+                  onPaste={handleDocumentPaste}
+                >
 
               <ChannelCanvasDocumentBlockList
                 blocks={activeCanvasBlocks}
@@ -1754,7 +1750,7 @@ export function ChannelCanvasSurface({
                 onChangeDraft={setDocumentCommentDraft}
                 onSubmit={handleSubmitDocumentComment}
               />
-                </article>
+                </ChannelCanvasDocumentArticle>
               )}
             </div>
             {activeCanvas ? (
