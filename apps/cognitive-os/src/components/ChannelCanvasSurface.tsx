@@ -71,6 +71,11 @@ import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
 import { ChannelCanvasDocumentHeader } from './ChannelCanvasDocumentHeader';
+import {
+  ChannelCanvasDirectMediaFileInputs,
+  directChannelCanvasAttachmentInputId,
+  directChannelCanvasImageInputId,
+} from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
@@ -128,9 +133,6 @@ type ChannelCanvasBlockDragSelection = {
 };
 
 const CHANNEL_CANVAS_BLOCK_DRAG_SELECT_THRESHOLD_PX = 8;
-
-const directChannelCanvasImageInputId = 'channel-canvas-direct-image-input';
-const directChannelCanvasAttachmentInputId = 'channel-canvas-direct-attachment-input';
 
 export function ChannelCanvasSurface({
   documentAgentApi,
@@ -1619,21 +1621,7 @@ export function ChannelCanvasSurface({
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
-      <input
-        accept="image/*"
-        aria-label="选择要插入的图片"
-        className="slack-canvas-media-file-input"
-        id={directChannelCanvasImageInputId}
-        onChange={handleDirectMediaFileChange('image')}
-        type="file"
-      />
-      <input
-        aria-label="选择要插入的附件"
-        className="slack-canvas-media-file-input"
-        id={directChannelCanvasAttachmentInputId}
-        onChange={handleDirectMediaFileChange('attachment')}
-        type="file"
-      />
+      <ChannelCanvasDirectMediaFileInputs onChange={handleDirectMediaFileChange} />
       {workspace.canvases.length === 0 ? (
         <div className="slack-canvas-empty">
           <p className="empty-note">当前频道还没有文档。后续可从模板、讨论或决策创建。</p>
