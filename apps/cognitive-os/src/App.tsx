@@ -21,11 +21,10 @@ import {
 } from './app/appRuntime';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
-import { Header } from './components/AppHeader';
 import { AppSidebar } from './components/AppSidebar';
+import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { ChannelManagementView } from './components/ChannelManagementView';
 import { ChannelsView, type ChannelAiRoleRequest, type ChannelInvitationDecision, type ChannelInviteRequest } from './components/ChannelsView';
-import { ChannelWorkspaceTabs } from './components/ChannelWorkspaceTabs';
 import { ConnectorJobsView } from './components/ConnectorJobsView';
 import { IdeaCenterView } from './components/IdeaCenterView';
 import {
@@ -62,7 +61,6 @@ import {
   EmptyChannelIdeaState,
 } from './components/ChannelInsightPanels';
 import { type ConnectorJobRecord } from './components/connectorOperationsModel';
-import { OpportunityLifecycleSpineBanner } from './components/OpportunityLifecycleSpineBanner';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { PackageView } from './components/PackageView';
 import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
@@ -5906,34 +5904,27 @@ function App() {
       />
 
       <main className="workspace">
-        <Header
+        <AppWorkspaceChrome
+          activeChannelLifecycleStage={activeChannelLifecycleStage}
+          activeChannelTab={activeChannelTabForView}
           activeView={activeView}
           activeWorkspaceLabel={activeWorkspaceLabel}
           aiEventCount={aiEventPanelState.triggerCount}
+          channelWorkspace={channelWorkspace}
           selectedChannel={selectedChannel}
           selectedIdea={activeWorkflowIdea}
+          shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
+          shouldShowOpportunitySpine={shouldShowOpportunityLifecycleSpine}
+          spine={opportunityLifecycleSpine}
+          onAdvanceOpportunityLifecycle={handleAdvanceOpportunityLifecycle}
           onOpenAiEvents={() => {
             setIsAiEventPanelOpen(true);
             setIsAiEventPanelDismissed(false);
           }}
+          onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
+          onSelectChannelTab={handleChannelTabSelect}
         />
-        {activePrimaryWorkspace === 'channels' && !isChannelManagementView && (
-          <ChannelWorkspaceTabs
-            activeTab={activeChannelTabForView}
-            activeLifecycleStage={activeChannelLifecycleStage}
-            smartLinks={channelWorkspace.smartLinks}
-            workspace={channelWorkspace}
-            onSelectTab={handleChannelTabSelect}
-          />
-        )}
-        {shouldShowOpportunityLifecycleSpine && (
-          <OpportunityLifecycleSpineBanner
-            spine={opportunityLifecycleSpine}
-            onAdvance={handleAdvanceOpportunityLifecycle}
-            onOpenStep={(view) => handleOpenOpportunityLifecycleView(view)}
-          />
-        )}
         {activeView === 'inbox' && (
           <SignalHubInboxView
             activeFilter={signalHubInboxFilter}
