@@ -88,6 +88,7 @@ import { ChannelCanvasTableBlockEditor } from './ChannelCanvasTableBlockEditor';
 import { ChannelCanvasListBlockEditor } from './ChannelCanvasListBlockEditor';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
+import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -1822,39 +1823,11 @@ export function ChannelCanvasSurface({
       ) : (
         <div className="slack-canvas-page">
           <div className="slack-canvas-library-layout document-focused">
-            <nav className="slack-canvas-directory" aria-label="频道文档目录">
-              <div className="slack-canvas-directory-heading">
-                <FileText size={15} aria-hidden="true" />
-                <strong>本频道目录</strong>
-              </div>
-              <div className="slack-canvas-directory-group">
-                <span>讨论群文档</span>
-                <button
-                  className={activeCanvas?.id === workspace.canvases[0]?.id ? 'active' : undefined}
-                  onClick={() => setActiveCanvasId(workspace.canvases[0]?.id)}
-                  type="button"
-                >
-                  预算审批叙事
-                </button>
-              </div>
-              <div className="slack-canvas-directory-group">
-                <span>频道文档</span>
-                {workspace.canvases.map((canvas) => {
-                  const documentTitle = formatChannelDocumentTitle(canvas.title);
-
-                  return (
-                    <button
-                      className={canvas.id === activeCanvas?.id ? 'active' : undefined}
-                      key={canvas.id}
-                      onClick={() => setActiveCanvasId(canvas.id)}
-                      type="button"
-                    >
-                      {documentTitle}
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
+            <ChannelCanvasDocumentDirectory
+              activeCanvasId={activeCanvas?.id}
+              canvases={workspace.canvases}
+              onSelectCanvas={setActiveCanvasId}
+            />
             <div className="slack-canvas-editor-panel document-focused">
               <div className="slack-canvas-topbar">
                 <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
