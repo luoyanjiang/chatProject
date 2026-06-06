@@ -4,6 +4,7 @@ import type {
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelList,
+  ChannelListField,
   ChannelListItem,
   ChannelMessage,
   ChannelTemplateKind,
@@ -67,7 +68,76 @@ export interface ChannelCanvasBlockCreationResult {
   created: boolean;
 }
 
+export interface CreateManualChannelListInput {
+  actorId: string;
+  channelId: string;
+  now: string;
+}
+
+export interface CreateManualChannelListItemInput {
+  actorId: string;
+  existingItems: ChannelListItem[];
+  list: ChannelList;
+  now: string;
+}
+
+export interface CreateManualChannelCanvasInput {
+  actorId: string;
+  channelId: string;
+  now: string;
+}
+
+export interface ManualChannelCanvasCreationResult {
+  canvas: ChannelCanvas;
+  firstBlock: ChannelCanvasBlock;
+}
+
+export interface CreateManualChannelCanvasBlockInput {
+  actorId: string;
+  canvas: ChannelCanvas;
+  existingBlocks: ChannelCanvasBlock[];
+  kind: ChannelCanvasBlock['kind'];
+  now: string;
+  randomIdPart: string;
+  temporalIdPart: number | string;
+  titleByKind: Record<ChannelCanvasBlock['kind'], string>;
+}
+
+export interface CopyChannelCanvasInput {
+  actorId: string;
+  blocks: ChannelCanvasBlock[];
+  channelId: string;
+  formatTitle: (title: string) => string;
+  now: string;
+  sourceCanvas: ChannelCanvas;
+}
+
+export interface CopyChannelCanvasResult {
+  canvas: ChannelCanvas;
+  blocks: ChannelCanvasBlock[];
+}
+
+export interface ChannelListFieldChangeSet {
+  addedFieldIds: string[];
+  removedFieldIds: string[];
+}
+
+export interface ResolveChannelListFieldChangeSetInput {
+  enabled: boolean;
+  nextFields: readonly Pick<ChannelListField, 'id'>[];
+  previousFields: readonly Pick<ChannelListField, 'id'>[];
+}
+
+export interface ApplyChannelListFieldChangeSetInput {
+  changeSet: ChannelListFieldChangeSet;
+  items: ChannelListItem[];
+  listId: string;
+  now: string;
+}
+
 const uniqueStrings = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
+
+const normalizeIdPart = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const truncateTitle = (value: string, maxLength = 32) => {
   const trimmed = value.trim();
@@ -305,6 +375,238 @@ export function materializeChannelWorkArtifactsForTemplate({
   }
 
   return empty();
+}
+
+export function createManualChannelList({
+  actorId,
+  channelId,
+  now,
+}: CreateManualChannelListInput): ChannelList {
+  return {
+    id: `list-${channelId}-custom-${normalizeIdPart(now)}`,
+    channelId,
+    createdAt: now,
+    createdBy: actorId,
+    fields: [
+      { id: 'name', label: '名称', type: 'text', required: true },
+      { id: 'owner', label: '负责人', type: 'user' },
+      { id: 'status', label: '状态', type: 'status', options: ['todo', 'doing', 'done', 'blocked'] },
+    ],
+    kind: 'custom',
+    sourceRefs: [`channel:${channelId}`, 'manual:list-created'],
+    status: 'active',
+    title: '未命名表格',
+    updatedAt: now,
+  };
+}
+
+export function createManualChannelListItem({
+  actorId,
+  existingItems,
+  list,
+  now,
+}: CreateManualChannelListItemInput): ChannelListItem {
+  const fieldValues = Object.fromEntries(
+    list.fields.map((field) => {
+      if (field.id === 'owner') {
+        return [field.id, actorId];
+      }
+
+      if (field.id === 'status') {
+        return [field.id, field.options?.[0] ?? 'planned'];
+      }
+
+      return [field.id, field.required ? '无标题项目' : null];
+    }),
+  ) as ChannelListItem['fieldValues'];
+
+  return {
+    id: `list-item-${list.id}-manual-${normalizeIdPart(now)}`,
+    channelId: list.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    fieldValues,
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId: list.id,
+    order:
+      Math.max(
+        0,
+        ...existingItems
+          .filter((candidate) => candidate.listId === list.id)
+          .map((candidate) => candidate.order),
+      ) + 1,
+    sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, 'manual:list-inline-add'],
+    status: 'open',
+    title: '无标题项目',
+    updatedAt: now,
+  };
+}
+
+export function createManualChannelCanvas({
+  actorId,
+  channelId,
+  now,
+}: CreateManualChannelCanvasInput): ManualChannelCanvasCreationResult {
+  const canvasId = `canvas-${channelId}-custom-${normalizeIdPart(now)}`;
+  const sourceRefs = [`channel:${channelId}`, 'manual:document-created'];
+  const canvas: ChannelCanvas = {
+    id: canvasId,
+    channelId,
+    createdAt: now,
+    createdBy: actorId,
+    purpose: 'custom',
+    sourceRefs,
+    status: 'active',
+    title: '未命名文档',
+    updatedAt: now,
+  };
+  const firstBlock: ChannelCanvasBlock = {
+    id: `canvas-block-${canvasId}-manual-1`,
+    body: '',
+    canvasId,
+    channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind: 'note',
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    order: 1,
+    sourceRefs: [...sourceRefs, `canvas:${canvasId}`, 'manual:document-first-block'],
+    title: '',
+    updatedAt: now,
+  };
+
+  return {
+    canvas,
+    firstBlock,
+  };
+}
+
+export function createManualChannelCanvasBlock({
+  actorId,
+  canvas,
+  existingBlocks,
+  kind,
+  now,
+  randomIdPart,
+  temporalIdPart,
+  titleByKind,
+}: CreateManualChannelCanvasBlockInput): ChannelCanvasBlock {
+  return {
+    id: `canvas-block-${canvas.id}-manual-${normalizeIdPart(now)}-${temporalIdPart}-${randomIdPart}`,
+    body: '',
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind,
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    order:
+      Math.max(
+        0,
+        ...existingBlocks
+          .filter((candidate) => candidate.canvasId === canvas.id)
+          .map((candidate) => candidate.order),
+      ) + 1,
+    sourceRefs: uniqueStrings([...canvas.sourceRefs, `canvas:${canvas.id}`, 'manual:canvas-inline-add']),
+    title: titleByKind[kind],
+    updatedAt: now,
+  };
+}
+
+export function copyChannelCanvas({
+  actorId,
+  blocks,
+  channelId,
+  formatTitle,
+  now,
+  sourceCanvas,
+}: CopyChannelCanvasInput): CopyChannelCanvasResult {
+  const nextCanvasId = `canvas-${channelId}-copy-${normalizeIdPart(now)}`;
+  const canvas: ChannelCanvas = {
+    ...sourceCanvas,
+    id: nextCanvasId,
+    createdAt: now,
+    createdBy: actorId,
+    sourceRefs: uniqueStrings([
+      ...sourceCanvas.sourceRefs,
+      `channel:${channelId}`,
+      `canvas:${sourceCanvas.id}`,
+      'manual:document-copy',
+    ]),
+    status: 'active',
+    title: `${formatTitle(sourceCanvas.title)} 副本`,
+    updatedAt: now,
+  };
+  const copiedBlocks = blocks
+    .filter((block) => block.canvasId === sourceCanvas.id)
+    .sort((first, second) => first.order - second.order)
+    .map((block, index): ChannelCanvasBlock => ({
+      ...block,
+      id: `canvas-block-${nextCanvasId}-copy-${index + 1}`,
+      canvasId: nextCanvasId,
+      createdAt: now,
+      createdBy: actorId,
+      sourceRefs: uniqueStrings([...block.sourceRefs, `canvas:${nextCanvasId}`, 'manual:document-copy']),
+      updatedAt: now,
+    }));
+
+  return {
+    canvas,
+    blocks: copiedBlocks,
+  };
+}
+
+export function resolveChannelListFieldChangeSet({
+  enabled,
+  nextFields,
+  previousFields,
+}: ResolveChannelListFieldChangeSetInput): ChannelListFieldChangeSet {
+  if (!enabled) {
+    return {
+      addedFieldIds: [],
+      removedFieldIds: [],
+    };
+  }
+
+  const previousFieldIds = new Set(previousFields.map((field) => field.id));
+  const nextFieldIds = new Set(nextFields.map((field) => field.id));
+
+  return {
+    addedFieldIds: nextFields.filter((field) => !previousFieldIds.has(field.id)).map((field) => field.id),
+    removedFieldIds: previousFields.filter((field) => !nextFieldIds.has(field.id)).map((field) => field.id),
+  };
+}
+
+export function applyChannelListFieldChangeSet({
+  changeSet,
+  items,
+  listId,
+  now,
+}: ApplyChannelListFieldChangeSetInput): ChannelListItem[] {
+  if (changeSet.addedFieldIds.length === 0 && changeSet.removedFieldIds.length === 0) {
+    return [];
+  }
+
+  return items
+    .filter((item) => item.listId === listId)
+    .map((item) => {
+      const fieldValues = { ...item.fieldValues };
+      for (const fieldId of changeSet.addedFieldIds) {
+        fieldValues[fieldId] ??= null;
+      }
+      for (const fieldId of changeSet.removedFieldIds) {
+        delete fieldValues[fieldId];
+      }
+
+      return {
+        ...item,
+        fieldValues,
+        updatedAt: now,
+      };
+    });
 }
 
 export function createChannelListItemFromMessage({

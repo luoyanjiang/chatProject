@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  copyChannelCanvas,
+  applyChannelListFieldChangeSet,
+  createManualChannelCanvas,
+  createManualChannelCanvasBlock,
+  createManualChannelList,
+  createManualChannelListItem,
   createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
   materializeChannelWorkArtifactsForTemplate,
+  resolveChannelListFieldChangeSet,
 } from './channelWorkArtifacts';
-import type { ChannelDiscussion, ChannelMessage } from './types';
+import type { ChannelCanvasBlock, ChannelDiscussion, ChannelMessage } from './types';
 
 describe('channel work artifacts', () => {
   it('materializes opportunity discovery canvas and signal list defaults', () => {
@@ -220,5 +227,249 @@ describe('channel work artifacts', () => {
       block: result.block,
       created: false,
     });
+  });
+
+  it('creates manual custom lists and inline list items with default fields', () => {
+    const now = '2026-06-06T10:00:00.000Z';
+    const list = createManualChannelList({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now,
+    });
+    const item = createManualChannelListItem({
+      actorId: 'member-sales-owner',
+      existingItems: [
+        {
+          id: 'list-item-existing',
+          channelId: 'channel-sales',
+          createdAt: now,
+          createdBy: 'member-sales-owner',
+          fieldValues: {},
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          listId: list.id,
+          order: 3,
+          sourceRefs: [],
+          status: 'open',
+          title: '已有项目',
+          updatedAt: now,
+        },
+      ],
+      list,
+      now,
+    });
+
+    expect(list).toMatchObject({
+      id: 'list-channel-sales-custom-2026-06-06T10-00-00-000Z',
+      channelId: 'channel-sales',
+      createdBy: 'member-sales-owner',
+      fields: [
+        { id: 'name', label: '名称', type: 'text', required: true },
+        { id: 'owner', label: '负责人', type: 'user' },
+        { id: 'status', label: '状态', type: 'status', options: ['todo', 'doing', 'done', 'blocked'] },
+      ],
+      kind: 'custom',
+      sourceRefs: ['channel:channel-sales', 'manual:list-created'],
+      status: 'active',
+      title: '未命名表格',
+    });
+    expect(item).toMatchObject({
+      id: 'list-item-list-channel-sales-custom-2026-06-06T10-00-00-000Z-manual-2026-06-06T10-00-00-000Z',
+      fieldValues: {
+        name: '无标题项目',
+        owner: 'member-sales-owner',
+        status: 'todo',
+      },
+      listId: list.id,
+      order: 4,
+      sourceRefs: ['channel:channel-sales', `list:${list.id}`, 'manual:list-inline-add'],
+      status: 'open',
+      title: '无标题项目',
+    });
+  });
+
+  it('creates manual documents with a first editable block and inline blocks with next order', () => {
+    const now = '2026-06-06T10:05:00.000Z';
+    const created = createManualChannelCanvas({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now,
+    });
+    const followUpBlock = createManualChannelCanvasBlock({
+      actorId: 'member-sales-owner',
+      canvas: created.canvas,
+      existingBlocks: [created.firstBlock],
+      kind: 'decision',
+      now: '2026-06-06T10:06:00.000Z',
+      randomIdPart: 'rk12ab',
+      temporalIdPart: 101,
+      titleByKind: {
+        assumption: '假设',
+        attachment: '',
+        decision: '决策',
+        evidence: '证据',
+        experiment: '实验',
+        image: '',
+        list_ref: '',
+        note: '',
+        package_ref: '',
+      },
+    });
+
+    expect(created.canvas).toMatchObject({
+      id: 'canvas-channel-sales-custom-2026-06-06T10-05-00-000Z',
+      channelId: 'channel-sales',
+      createdBy: 'member-sales-owner',
+      purpose: 'custom',
+      sourceRefs: ['channel:channel-sales', 'manual:document-created'],
+      status: 'active',
+      title: '未命名文档',
+    });
+    expect(created.firstBlock).toMatchObject({
+      id: 'canvas-block-canvas-channel-sales-custom-2026-06-06T10-05-00-000Z-manual-1',
+      body: '',
+      kind: 'note',
+      order: 1,
+      sourceRefs: [
+        'channel:channel-sales',
+        'manual:document-created',
+        'canvas:canvas-channel-sales-custom-2026-06-06T10-05-00-000Z',
+        'manual:document-first-block',
+      ],
+      title: '',
+    });
+    expect(followUpBlock).toMatchObject({
+      id: 'canvas-block-canvas-channel-sales-custom-2026-06-06T10-05-00-000Z-manual-2026-06-06T10-06-00-000Z-101-rk12ab',
+      kind: 'decision',
+      order: 2,
+      sourceRefs: [
+        'channel:channel-sales',
+        'manual:document-created',
+        'canvas:canvas-channel-sales-custom-2026-06-06T10-05-00-000Z',
+        'manual:canvas-inline-add',
+      ],
+      title: '决策',
+    });
+  });
+
+  it('copies a channel document with formatted title and block lineage refs', () => {
+    const created = createManualChannelCanvas({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-06-06T10:05:00.000Z',
+    });
+    const copied = copyChannelCanvas({
+      actorId: 'member-sales-owner',
+      blocks: [
+        created.firstBlock,
+        {
+          ...created.firstBlock,
+          id: 'canvas-block-second',
+          order: 2,
+          title: '补充说明',
+        },
+      ] as ChannelCanvasBlock[],
+      channelId: 'channel-sales',
+      formatTitle: (title) => title.trim() || '未命名文档',
+      now: '2026-06-06T10:10:00.000Z',
+      sourceCanvas: created.canvas,
+    });
+
+    expect(copied.canvas).toMatchObject({
+      id: 'canvas-channel-sales-copy-2026-06-06T10-10-00-000Z',
+      createdAt: '2026-06-06T10:10:00.000Z',
+      createdBy: 'member-sales-owner',
+      sourceRefs: [
+        'channel:channel-sales',
+        'manual:document-created',
+        `canvas:${created.canvas.id}`,
+        'manual:document-copy',
+      ],
+      status: 'active',
+      title: '未命名文档 副本',
+    });
+    expect(copied.blocks.map((block) => block.id)).toEqual([
+      'canvas-block-canvas-channel-sales-copy-2026-06-06T10-10-00-000Z-copy-1',
+      'canvas-block-canvas-channel-sales-copy-2026-06-06T10-10-00-000Z-copy-2',
+    ]);
+    expect(copied.blocks[0]?.sourceRefs).toContain(`canvas:${copied.canvas.id}`);
+    expect(copied.blocks[0]?.sourceRefs).toContain('manual:document-copy');
+  });
+
+  it('reconciles list item field values when list fields are added or removed', () => {
+    const previousFields = [
+      { id: 'name', label: '名称', required: true, type: 'text' },
+      { id: 'owner', label: '负责人', type: 'user' },
+      { id: 'status', label: '状态', type: 'status' },
+    ] as const;
+    const nextFields = [
+      { id: 'name', label: '名称', required: true, type: 'text' },
+      { id: 'status', label: '状态', type: 'status' },
+      { id: 'due', label: '截止日期', type: 'date' },
+    ] as const;
+    const changeSet = resolveChannelListFieldChangeSet({
+      enabled: true,
+      nextFields,
+      previousFields,
+    });
+    const updatedItems = applyChannelListFieldChangeSet({
+      changeSet,
+      items: [
+        {
+          id: 'list-item-1',
+          channelId: 'channel-sales',
+          createdAt: '2026-06-06T10:00:00.000Z',
+          createdBy: 'member-sales-owner',
+          fieldValues: {
+            name: '项目 A',
+            owner: 'member-sales-owner',
+            status: 'todo',
+          },
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          listId: 'list-sales',
+          order: 1,
+          sourceRefs: [],
+          status: 'open',
+          title: '项目 A',
+          updatedAt: '2026-06-06T10:00:00.000Z',
+        },
+        {
+          id: 'list-item-other',
+          channelId: 'channel-sales',
+          createdAt: '2026-06-06T10:00:00.000Z',
+          createdBy: 'member-sales-owner',
+          fieldValues: {
+            owner: 'member-sales-owner',
+          },
+          linkedIdeaIds: [],
+          linkedSignalIds: [],
+          listId: 'list-other',
+          order: 1,
+          sourceRefs: [],
+          status: 'open',
+          title: '其他列表项目',
+          updatedAt: '2026-06-06T10:00:00.000Z',
+        },
+      ],
+      listId: 'list-sales',
+      now: '2026-06-06T10:30:00.000Z',
+    });
+
+    expect(changeSet).toEqual({
+      addedFieldIds: ['due'],
+      removedFieldIds: ['owner'],
+    });
+    expect(updatedItems).toEqual([
+      expect.objectContaining({
+        id: 'list-item-1',
+        fieldValues: {
+          due: null,
+          name: '项目 A',
+          status: 'todo',
+        },
+        updatedAt: '2026-06-06T10:30:00.000Z',
+      }),
+    ]);
   });
 });

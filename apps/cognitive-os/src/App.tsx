@@ -12,7 +12,6 @@ import {
   ArrowRight,
   Bot,
   BrainCircuit,
-  CheckCircle2,
   ChevronDown,
   CircleAlert,
   Clock,
@@ -41,8 +40,15 @@ import {
 } from 'lucide-react';
 import './App.css';
 import { AgentManagementView } from './components/AgentManagementView';
+import { AiRail } from './components/AiRail';
 import { Header } from './components/AppHeader';
+import { ChannelMessageBubble } from './components/ChannelMessageBubble';
 import { ChannelWorkspaceTabs } from './components/ChannelWorkspaceTabs';
+import { HandoffOperationTimeline } from './components/HandoffOperationTimeline';
+import { IdeaDiscussionComposer } from './components/IdeaDiscussionComposer';
+import { IdeaEvidenceSignalSummary } from './components/IdeaEvidenceSignalSummary';
+import { IdeaOwnerAssignmentControl } from './components/IdeaOwnerAssignmentControl';
+import { MemberGovernanceProfileCard } from './components/MemberGovernanceProfileCard';
 import {
   SignalHubInboxView,
   type SignalHubInboxFilterKey,
@@ -79,8 +85,13 @@ import {
   ValidationSection,
 } from './components/ChannelInsightPanels';
 import { Badge, PanelHeader, StructuredList } from './components/commonUi';
+import { MetricBars } from './components/MetricBars';
 import { OpportunityLifecycleSpineBanner } from './components/OpportunityLifecycleSpineBanner';
 import { OpportunityRadarView, OrganizationScopeBar } from './components/OpportunityRadarView';
+import { PackageView } from './components/PackageView';
+import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
+import { handoffTargetOptions } from './components/projectExecutionModel';
+import { ReviewActionRow } from './components/ReviewActionRow';
 import {
   createInitialCognitiveOsSnapshot,
   type CognitiveOsSnapshot,
@@ -175,7 +186,6 @@ import {
   removeChannelMemberFromChannel,
   summarizeChannelMemberRoster,
   updateChannelAiRole,
-  type ChannelMemberGovernanceProfile,
   type ChannelMemberPanelFilter,
   updateChannelMemberRole,
 } from './domain/channelParticipants';
@@ -264,9 +274,7 @@ import {
 import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import {
   buildProjectHandoffOperationTimeline,
-  formatProjectHandoffOperationStepStatus,
   type ProjectHandoffOperationTimeline,
-  type ProjectHandoffOperationStepStatus,
 } from './domain/handoffOperations';
 import {
   buildAgentRoleTemplates,
@@ -311,6 +319,16 @@ import {
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
 import { buildSignalHubSearchIndex, type SignalHubSearchRecord } from './domain/signalHubSearch';
+import {
+  buildChannelCanvasBlockFromSearchResult,
+  buildChannelListItemFromSearchResult,
+  buildOpportunityFromSearchResult,
+} from './domain/signalHubSearchActions';
+import {
+  buildChannelHuddleNote,
+  buildChannelListItemsFromHuddleNote,
+  buildOpportunitiesFromHuddleNote,
+} from './domain/channelHuddleNotes';
 import { buildChannelAttentionRail, type ChannelAttentionRailItem } from './domain/channelAttention';
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
@@ -324,9 +342,16 @@ import {
   buildChannelCommandResearchTask,
 } from './domain/channelWorkflowCommandExecutions';
 import {
+  copyChannelCanvas,
+  applyChannelListFieldChangeSet,
   createChannelCanvasBlockFromDiscussion,
   createChannelCanvasBlockFromMessage,
+  createManualChannelCanvas,
+  createManualChannelCanvasBlock,
+  createManualChannelList,
+  createManualChannelListItem,
   createChannelListItemFromMessage,
+  resolveChannelListFieldChangeSet,
 } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
@@ -373,7 +398,6 @@ import type {
   AgentRuntimeRun,
   AgentRoleTemplate,
   AgentTraceProjection,
-  AiEventPanelContext,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -403,10 +427,8 @@ import type {
   KnowledgeInteractionRecord,
   KnowledgeCandidate,
   LearningLoopReview,
-  LearningReviewAction,
   ManagedAgentDefinition,
   Opportunity,
-  ProjectManagementAdapterPayload,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorDefinition,
   ProjectManagementConnectorJob,
@@ -419,14 +441,10 @@ import type {
   ProjectHandoffPayload,
   PostLaunchAnalysisModel,
   PostLaunchReviewSession,
-  ProductionActivationPlan,
-  ProductionPipeline,
   ProductionSystemStatusRecord,
   ProductionWorkOrder,
   ProductionWorkOrderStatus,
-  ProductionWorkOrderSummary,
   ProjectInitiationPackage,
-  ProjectQualityGate,
   ReviewKnowledgeIntakePackage,
   RiskLevel,
   Signal,
@@ -521,11 +539,6 @@ const resolveIdeaDiscussionExtractionState = (
 const getRecordText = (record: Record<string, unknown>, key: string) =>
   typeof record[key] === 'string' ? record[key] : undefined;
 
-const getAuditEventSourceRefs = (event: AuditEvent) =>
-  Array.isArray(event.metadata?.sourceRefs)
-    ? event.metadata.sourceRefs.filter((ref): ref is string => typeof ref === 'string' && ref.trim().length > 0)
-    : [];
-
 const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
   const actorFilter = filters.actor?.trim().toLowerCase();
   const from = parseAuditExportDate(filters.from);
@@ -619,14 +632,6 @@ const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   settings: '设置',
 };
 
-const productionWorkOrderStatusOptions: Array<{ key: ProductionWorkOrderStatus | 'all'; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'awaiting_human', label: '待批准' },
-  { key: 'ready', label: '就绪' },
-  { key: 'running', label: '运行' },
-  { key: 'completed', label: '完成' },
-  { key: 'blocked', label: '阻塞' },
-];
 const connectorJobStatusOptions: Array<{ key: ProjectManagementConnectorJobStatus | 'all'; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'queued', label: '排队' },
@@ -654,13 +659,6 @@ const resourceMutationReceiptTone: Record<BackendResourceMutationBatchReceipt['s
     partial: 'warn',
     succeeded: 'positive',
   };
-const workOrderTone: Record<ProductionWorkOrderStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
-  blocked: 'warn',
-  awaiting_human: 'warn',
-  ready: 'accent',
-  running: 'accent',
-  completed: 'positive',
-};
 const projectStatusReadinessTone: Record<
   WorkerOperationsOverview['projectStatusProjects'][number]['readiness'],
   'neutral' | 'accent' | 'positive' | 'warn'
@@ -671,14 +669,6 @@ const projectStatusReadinessTone: Record<
   ready_for_review: 'positive',
   waiting_for_callback: 'neutral',
 };
-const handoffTargetOptions: Array<{ key: ProjectManagementTargetSystem; label: string }> = [
-  { key: 'generic', label: '通用' },
-  { key: 'plane', label: 'Plane' },
-  { key: 'linear', label: 'Linear' },
-  { key: 'jira', label: 'Jira' },
-  { key: 'feishu', label: '飞书' },
-];
-
 const p0LifecycleViews: ViewKey[] = ['ideas', 'package', 'pipeline', 'workOrders', 'review'];
 
 type JiraConnectorSettings = NonNullable<ProjectManagementConnectorConfig['jira']>;
@@ -2875,23 +2865,11 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const listId = `list-${selectedChannel.id}-custom-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-    const list: ChannelList = {
-      id: listId,
+    const list = createManualChannelList({
+      actorId: actor.id,
       channelId: selectedChannel.id,
-      createdAt: now,
-      createdBy: actor.id,
-      fields: [
-        { id: 'name', label: '名称', type: 'text', required: true },
-        { id: 'owner', label: '负责人', type: 'user' },
-        { id: 'status', label: '状态', type: 'status', options: ['todo', 'doing', 'done', 'blocked'] },
-      ],
-      kind: 'custom',
-      sourceRefs: [`channel:${selectedChannel.id}`, 'manual:list-created'],
-      status: 'active',
-      title: '未命名表格',
-      updatedAt: now,
-    };
+      now,
+    });
 
     setChannelLists((current) => [...current, list]);
     persistBackendResourceMutation(
@@ -3045,33 +3023,12 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const itemId = `list-item-${list.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-    const fieldValues = Object.fromEntries(
-      list.fields.map((field) => {
-        if (field.id === 'owner') {
-          return [field.id, actor.id];
-        }
-        if (field.id === 'status') {
-          return [field.id, field.options?.[0] ?? 'planned'];
-        }
-        return [field.id, field.required ? '无标题项目' : null];
-      }),
-    ) as ChannelListItem['fieldValues'];
-    const item: ChannelListItem = {
-      id: itemId,
-      channelId: list.channelId,
-      createdAt: now,
-      createdBy: actor.id,
-      fieldValues,
-      linkedIdeaIds: [],
-      linkedSignalIds: [],
-      listId: list.id,
-      order: Math.max(0, ...channelListItems.filter((candidate) => candidate.listId === list.id).map((candidate) => candidate.order)) + 1,
-      sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, 'manual:list-inline-add'],
-      status: 'open',
-      title: '无标题项目',
-      updatedAt: now,
-    };
+    const item = createManualChannelListItem({
+      actorId: actor.id,
+      existingItems: channelListItems,
+      list,
+      now,
+    });
 
     setChannelListItems((current) => [...current, item]);
     persistBackendResourceMutation(
@@ -3132,28 +3089,13 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const noteId = `huddle-note-${selectedChannel.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}-${createUiTemporalIdPart()}`;
-    const note: ChannelHuddleNote = {
-      id: noteId,
-      agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
-      attendeeNames: [actor.name, '客户成功', '通用 AI'],
+    const note = buildChannelHuddleNote({
+      actor,
       channelId: selectedChannel.id,
-      createdAt: now,
-      createdBy: actor.id,
-      decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
-      generatedListItemIds: [],
-      generatedOpportunityIds: [],
-      opportunityLeads: ['预算委员会行业案例机会'],
-      risks: ['预算委员会可能需要行业同类案例。'],
-      sourceRefs: [
-        `channel:${selectedChannel.id}`,
-        ...channelWorkspace.messages.slice(-3).map((message) => `message:${message.id}`),
-      ],
-      status: 'ready',
-      title: '客户 ROI 对齐会',
-      todos: ['补充 ROI 决策人反对证据'],
-      updatedAt: now,
-    };
+      messages: channelWorkspace.messages,
+      now,
+      temporalIdPart: createUiTemporalIdPart(),
+    });
 
     setChannelHuddleNotes((current) => [note, ...current]);
     addAuditEvent(
@@ -3185,51 +3127,13 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const existingSourceRef = `huddle-note:${note.id}`;
-    const nextItems = note.todos
-      .filter(
-        (todo) =>
-          !channelListItems.some(
-            (item) => item.title === todo && item.sourceRefs.includes(existingSourceRef),
-          ),
-      )
-      .map((todo, index) => {
-        const fieldValues = Object.fromEntries(
-          list.fields.map((field) => {
-            if (field.id === 'owner') {
-              return [field.id, actor.id];
-            }
-            if (field.id === 'status') {
-              return [field.id, field.options?.[0] ?? 'planned'];
-            }
-            return [field.id, field.required ? todo : null];
-          }),
-        ) as ChannelListItem['fieldValues'];
-
-        return {
-          id: `list-item-${list.id}-${note.id}-${index + 1}`,
-          channelId: list.channelId,
-          createdAt: now,
-          createdBy: actor.id,
-          fieldValues,
-          linkedIdeaIds: [],
-          linkedSignalIds: [],
-          listId: list.id,
-          order:
-            Math.max(
-              0,
-              ...channelListItems
-                .filter((candidate) => candidate.listId === list.id)
-                .map((candidate) => candidate.order),
-            ) +
-            index +
-            1,
-          sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, existingSourceRef],
-          status: 'open',
-          title: todo,
-          updatedAt: now,
-        } satisfies ChannelListItem;
-      });
+    const nextItems = buildChannelListItemsFromHuddleNote({
+      actor,
+      existingItems: channelListItems,
+      list,
+      note,
+      now,
+    });
 
     if (nextItems.length === 0) {
       return;
@@ -3273,43 +3177,11 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const nextOpportunities = note.opportunityLeads
-      .filter(
-        (lead) =>
-          !opportunityRows.some(
-            (opportunity) =>
-              opportunity.title === lead && opportunity.evidenceRefs.includes(`huddle-note:${note.id}`),
-          ),
-      )
-      .map((lead, index) => ({
-        id: `opp-${note.id}-${index + 1}`,
-        businessImpact: 68,
-        channelIds: [note.channelId],
-        createdAt: now,
-        evidenceRefs: [`huddle-note:${note.id}`],
-        evidenceStrength: 0.62,
-        heatScore: 64,
-        hypothesisIds: [],
-        knowledgeInteractionIds: [],
-        knowledgeSupport: 0.4,
-        ontologyRefs: [],
-        relatedIdeaIds: [],
-        riskLevel: 'L1' as const,
-        signalIds: [],
-        sourceRefs: [
-          {
-            id: note.id,
-            label: note.title,
-            occurredAt: note.createdAt,
-            parentId: note.channelId,
-            type: 'manual' as const,
-          },
-        ],
-        status: 'emerging' as const,
-        summary: `来自 Huddle 会议记录《${note.title}》的机会线索，需要补充客户样本、ROI 证据和可验证假设。`,
-        title: lead,
-        updatedAt: now,
-      }));
+    const nextOpportunities = buildOpportunitiesFromHuddleNote({
+      existingOpportunities: opportunityRows,
+      note,
+      now,
+    });
 
     if (nextOpportunities.length === 0) {
       return;
@@ -3367,14 +3239,11 @@ function App() {
       fields: nextFields,
       updatedAt: now,
     };
-    const previousFieldIds = new Set(currentList?.fields.map((field) => field.id) ?? []);
-    const nextFieldIds = new Set(nextFields.map((field) => field.id));
-    const addedFieldIds = patch.fields
-      ? nextFields.filter((field) => !previousFieldIds.has(field.id)).map((field) => field.id)
-      : [];
-    const removedFieldIds = patch.fields
-      ? (currentList?.fields ?? []).filter((field) => !nextFieldIds.has(field.id)).map((field) => field.id)
-      : [];
+    const fieldChangeSet = resolveChannelListFieldChangeSet({
+      enabled: Boolean(patch.fields),
+      nextFields,
+      previousFields: currentList?.fields ?? [],
+    });
 
     setChannelLists((current) =>
       current.map((list) => {
@@ -3399,40 +3268,23 @@ function App() {
       },
     );
 
-    if (addedFieldIds.length > 0 || removedFieldIds.length > 0) {
-      const affectedItems = channelListItems.filter((item) => item.listId === listId);
+    if (fieldChangeSet.addedFieldIds.length > 0 || fieldChangeSet.removedFieldIds.length > 0) {
+      const affectedItems = applyChannelListFieldChangeSet({
+        changeSet: fieldChangeSet,
+        items: channelListItems,
+        listId,
+        now,
+      });
+      const affectedItemById = new Map(affectedItems.map((item) => [item.id, item]));
       setChannelListItems((current) =>
-        current.map((item) => {
-          if (item.listId !== listId) {
-            return item;
-          }
-
-          const fieldValues = { ...item.fieldValues };
-          for (const fieldId of addedFieldIds) {
-            fieldValues[fieldId] ??= null;
-          }
-          for (const fieldId of removedFieldIds) {
-            delete fieldValues[fieldId];
-          }
-
-          return {
-            ...item,
-            fieldValues,
-            updatedAt: now,
-          };
-        }),
+        current.map((item) => affectedItemById.get(item.id) ?? item),
       );
       for (const item of affectedItems) {
-        const fieldValues = { ...item.fieldValues };
-        for (const fieldId of addedFieldIds) {
-          fieldValues[fieldId] ??= null;
-        }
-        for (const fieldId of removedFieldIds) {
-          delete fieldValues[fieldId];
-        }
-
         persistBackendResourceMutation(
-          (api) => api.patchResource<ChannelListItem>('channel_list_items', item.id, { fieldValues, updatedAt: now }),
+          (api) => api.patchResource<ChannelListItem>('channel_list_items', item.id, {
+            fieldValues: item.fieldValues,
+            updatedAt: item.updatedAt,
+          }),
           {
             operation: 'channel_list_item.update_fields',
             resourceId: item.id,
@@ -3450,35 +3302,11 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const safeNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
-    const canvasId = `canvas-${selectedChannel.id}-custom-${safeNow}`;
-    const sourceRefs = [`channel:${selectedChannel.id}`, 'manual:document-created'];
-    const canvas: ChannelCanvas = {
-      id: canvasId,
+    const { canvas, firstBlock } = createManualChannelCanvas({
+      actorId: actor.id,
       channelId: selectedChannel.id,
-      createdAt: now,
-      createdBy: actor.id,
-      purpose: 'custom',
-      sourceRefs,
-      status: 'active',
-      title: '未命名文档',
-      updatedAt: now,
-    };
-    const firstBlock: ChannelCanvasBlock = {
-      id: `canvas-block-${canvasId}-manual-1`,
-      body: '',
-      canvasId,
-      channelId: selectedChannel.id,
-      createdAt: now,
-      createdBy: actor.id,
-      kind: 'note',
-      linkedIdeaIds: [],
-      linkedSignalIds: [],
-      order: 1,
-      sourceRefs: [...sourceRefs, `canvas:${canvasId}`, 'manual:document-first-block'],
-      title: '',
-      updatedAt: now,
-    };
+      now,
+    });
 
     setChannelCanvases((current) => [...current, canvas]);
     setChannelCanvasBlocks((current) => [...current, firstBlock]);
@@ -3511,33 +3339,14 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const safeNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
-    const nextCanvasId = `canvas-${selectedChannel.id}-copy-${safeNow}`;
-    const sourceRefs = Array.from(
-      new Set([...sourceCanvas.sourceRefs, `channel:${selectedChannel.id}`, `canvas:${sourceCanvas.id}`, 'manual:document-copy']),
-    );
-    const copiedCanvas: ChannelCanvas = {
-      ...sourceCanvas,
-      id: nextCanvasId,
-      createdAt: now,
-      createdBy: actor.id,
-      sourceRefs,
-      status: 'active',
-      title: `${formatChannelDocumentTitle(sourceCanvas.title)} 副本`,
-      updatedAt: now,
-    };
-    const copiedBlocks = channelCanvasBlocks
-      .filter((block) => block.canvasId === sourceCanvas.id)
-      .sort((first, second) => first.order - second.order)
-      .map((block, index): ChannelCanvasBlock => ({
-        ...block,
-        id: `canvas-block-${nextCanvasId}-copy-${index + 1}`,
-        canvasId: nextCanvasId,
-        createdAt: now,
-        createdBy: actor.id,
-        sourceRefs: Array.from(new Set([...block.sourceRefs, `canvas:${nextCanvasId}`, 'manual:document-copy'])),
-        updatedAt: now,
-      }));
+    const { canvas: copiedCanvas, blocks: copiedBlocks } = copyChannelCanvas({
+      actorId: actor.id,
+      blocks: channelCanvasBlocks,
+      channelId: selectedChannel.id,
+      formatTitle: formatChannelDocumentTitle,
+      now,
+      sourceCanvas,
+    });
 
     setChannelCanvases((current) => [...current, copiedCanvas]);
     setChannelCanvasBlocks((current) => [...current, ...copiedBlocks]);
@@ -3596,28 +3405,16 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const blockId = `canvas-block-${canvas.id}-manual-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}-${createUiTemporalIdPart()}-${Math.random().toString(36).slice(2, 8)}`;
-    const block: ChannelCanvasBlock = {
-      id: blockId,
-      body: '',
-      canvasId: canvas.id,
-      channelId: canvas.channelId,
-      createdAt: now,
-      createdBy: actor.id,
+    const block = createManualChannelCanvasBlock({
+      actorId: actor.id,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
       kind,
-      linkedIdeaIds: [],
-      linkedSignalIds: [],
-      order:
-        Math.max(
-          0,
-          ...channelCanvasBlocks
-            .filter((candidate) => candidate.canvasId === canvas.id)
-            .map((candidate) => candidate.order),
-        ) + 1,
-      sourceRefs: Array.from(new Set([...canvas.sourceRefs, `canvas:${canvas.id}`, 'manual:canvas-inline-add'])),
-      title: channelCanvasDefaultBlockTitleByKind[kind],
-      updatedAt: now,
-    };
+      now,
+      randomIdPart: Math.random().toString(36).slice(2, 8),
+      temporalIdPart: createUiTemporalIdPart(),
+      titleByKind: channelCanvasDefaultBlockTitleByKind,
+    });
 
     setChannelCanvasBlocks((current) => [...current, block]);
     persistBackendResourceMutation(
@@ -3735,31 +3532,13 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const compactNow = normalizeSignalSourceId(now);
-    const sourceRefs = Array.from(
-      new Set([...canvas.sourceRefs, `channel:${canvas.channelId}`, result.sourceRef, 'search:result-action']),
-    );
-    const block: ChannelCanvasBlock = {
-      id: `canvas-block-${canvas.id}-search-${compactNow}-${normalizeSignalSourceId(result.sourceRef)}`,
-      body: result.summary,
-      canvasId: canvas.id,
-      channelId: canvas.channelId,
-      createdAt: now,
-      createdBy: actor.id,
-      kind: result.kind === 'file' ? 'attachment' : 'note',
-      linkedIdeaIds: [],
-      linkedSignalIds: [],
-      order:
-        Math.max(
-          0,
-          ...channelCanvasBlocks
-            .filter((candidate) => candidate.canvasId === canvas.id)
-            .map((candidate) => candidate.order),
-        ) + 1,
-      sourceRefs,
-      title: `搜索引用：${result.title}`,
-      updatedAt: now,
-    };
+    const block = buildChannelCanvasBlockFromSearchResult({
+      actor,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
+      now,
+      result,
+    });
 
     setChannelCanvasBlocks((current) => [...current, block]);
     persistBackendResourceMutation(
@@ -3801,43 +3580,13 @@ function App() {
     }
 
     const now = new Date().toISOString();
-    const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
-    const sourceRefs = Array.from(
-      new Set([...list.sourceRefs, `channel:${list.channelId}`, `list:${list.id}`, result.sourceRef, 'search:result-action']),
-    );
-    const fieldValues = Object.fromEntries(
-      list.fields.map((field) => {
-        if (field.id === primaryField?.id) {
-          return [field.id, result.title];
-        }
-        if (field.id === 'owner' || field.type === 'user') {
-          return [field.id, actor.id];
-        }
-        if (field.type === 'status' || field.type === 'select') {
-          return [field.id, field.options?.[0] ?? null];
-        }
-        if (field.id === 'metric') {
-          return [field.id, result.summary];
-        }
-
-        return [field.id, null];
-      }),
-    ) as ChannelListItem['fieldValues'];
-    const item: ChannelListItem = {
-      id: `list-item-${list.id}-search-${normalizeSignalSourceId(result.sourceRef)}-${normalizeSignalSourceId(now)}`,
-      channelId: list.channelId,
-      createdAt: now,
-      createdBy: actor.id,
-      fieldValues,
-      linkedIdeaIds: [],
-      linkedSignalIds: [],
-      listId: list.id,
-      order: Math.max(0, ...channelListItems.filter((candidate) => candidate.listId === list.id).map((candidate) => candidate.order)) + 1,
-      sourceRefs,
-      status: 'open',
-      title: result.title,
-      updatedAt: now,
-    };
+    const item = buildChannelListItemFromSearchResult({
+      actor,
+      existingItems: channelListItems,
+      list,
+      now,
+      result,
+    });
 
     setChannelListItems((current) => [...current, item]);
     persistBackendResourceMutation(
@@ -3875,44 +3624,19 @@ function App() {
       return false;
     }
 
-    const existingOpportunity = opportunityRows.find((opportunity) =>
-      opportunity.evidenceRefs.includes(result.sourceRef),
-    );
+    const now = new Date().toISOString();
+    const opportunityBuild = buildOpportunityFromSearchResult({
+      channelId: targetChannelId,
+      existingOpportunities: opportunityRows,
+      now,
+      result,
+    });
 
-    if (existingOpportunity) {
+    if (!opportunityBuild.created) {
       return true;
     }
 
-    const now = new Date().toISOString();
-    const opportunity: Opportunity = {
-      id: `opp-search-${normalizeSignalSourceId(result.sourceRef)}-${normalizeSignalSourceId(now)}`,
-      businessImpact: 60,
-      channelIds: [targetChannelId],
-      createdAt: now,
-      evidenceRefs: [result.sourceRef],
-      evidenceStrength: 0.48,
-      heatScore: 58,
-      hypothesisIds: [],
-      knowledgeInteractionIds: [],
-      knowledgeSupport: 0.35,
-      ontologyRefs: [],
-      relatedIdeaIds: [],
-      riskLevel: 'L1',
-      signalIds: [],
-      sourceRefs: [
-        {
-          id: result.sourceRef,
-          label: result.title,
-          occurredAt: result.updatedAt ?? now,
-          parentId: targetChannelId,
-          type: 'manual',
-        },
-      ],
-      status: 'emerging',
-      summary: `${result.summary}。该机会由 SignalHub 搜索结果转入，需要补充证据强度、目标用户、成功指标和决策路径。`,
-      title: result.title,
-      updatedAt: now,
-    };
+    const { opportunity } = opportunityBuild;
 
     setOpportunityRows((current) => [opportunity, ...current]);
     addAuditEvent(
@@ -7340,46 +7064,6 @@ function canShowActiveMemberControls(member: ChannelMember) {
   );
 }
 
-function MemberGovernanceProfileCard({ profile }: { profile: ChannelMemberGovernanceProfile }) {
-  return (
-    <div className="member-governance-profile" aria-label={`${profile.name} 权限说明`}>
-      <div className="member-governance-heading">
-        <Badge tone={profile.governanceRole === 'channel_admin' ? 'positive' : profile.governanceRole.includes('ai') ? 'accent' : 'neutral'}>
-          {profile.statusLabel}
-        </Badge>
-        <span>{profile.governanceRole}</span>
-        {profile.participationMode && <span>{profile.participationMode}</span>}
-      </div>
-      <p>{profile.capabilitySummary}</p>
-      <div className="member-governance-columns">
-        <div>
-          <strong>允许</strong>
-          <div className="member-governance-chip-row">
-            {profile.allowedActions.length === 0 ? (
-              <span>暂无</span>
-            ) : (
-              profile.allowedActions.map((action) => (
-                <span className="allowed" key={action}>
-                  {action}
-                </span>
-              ))
-            )}
-          </div>
-        </div>
-        <div>
-          <strong>需确认</strong>
-          <div className="member-governance-chip-row">
-            {profile.restrictedActions.map((action) => (
-              <span key={action}>{action}</span>
-            ))}
-          </div>
-        </div>
-      </div>
-      <p className="member-governance-hint">{profile.approvalHint}</p>
-    </div>
-  );
-}
-
 function ChannelsView({
   activeLifecycleStage,
   activeTab,
@@ -8969,94 +8653,6 @@ function IdeaCenterView({
   );
 }
 
-function IdeaOwnerAssignmentControl({
-  currentOwnerMemberId,
-  defaultOwnerMemberId,
-  ownerCandidates,
-  onAssignOwner,
-}: {
-  currentOwnerMemberId: string;
-  defaultOwnerMemberId: string;
-  ownerCandidates: ChannelMember[];
-  onAssignOwner: (ownerMemberId: string) => void;
-}) {
-  const [draftOwnerMemberId, setDraftOwnerMemberId] = useState(defaultOwnerMemberId);
-
-  return (
-    <>
-      <label className="inline-field">
-        <span>Owner</span>
-        <select
-          aria-label="选择 Idea Owner"
-          disabled={ownerCandidates.length === 0}
-          onChange={(event) => setDraftOwnerMemberId(event.target.value)}
-          value={draftOwnerMemberId}
-        >
-          {ownerCandidates.map((candidate) => (
-            <option key={candidate.id} value={candidate.id}>
-              {candidate.name} · {candidate.role}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        className="secondary-action"
-        disabled={!draftOwnerMemberId || draftOwnerMemberId === currentOwnerMemberId}
-        onClick={() => onAssignOwner(draftOwnerMemberId)}
-        type="button"
-      >
-        确认指派 Owner
-      </button>
-    </>
-  );
-}
-
-function IdeaDiscussionComposer({ onSendMessage }: { onSendMessage: (content: string) => void }) {
-  const [draftMessage, setDraftMessage] = useState('');
-  const canSend = draftMessage.trim().length > 0;
-
-  const handleSubmit = () => {
-    if (!canSend) {
-      return;
-    }
-
-    onSendMessage(draftMessage);
-    setDraftMessage('');
-  };
-
-  return (
-    <form
-      className="composer idea-discussion-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        handleSubmit();
-      }}
-    >
-      <textarea
-        aria-label="Idea 讨论输入"
-        className="composer-input"
-        onChange={(event) => setDraftMessage(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            handleSubmit();
-          }
-        }}
-        placeholder="补充判断、证据、反例或 @AI 请求调研"
-        rows={2}
-        value={draftMessage}
-      />
-      <div className="composer-tools">
-        <span>消息会写入来源频道，并带上当前 Idea 引用</span>
-        <button className="primary-action" disabled={!canSend} type="submit">
-          发送 Idea 讨论
-          <Send size={15} aria-hidden="true" />
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function IdeaDiscussionMessageCard({
   idea,
   message,
@@ -9093,64 +8689,6 @@ function IdeaDiscussionMessageCard({
         {renderExtractionButton('risk')}
       </div>
     </div>
-  );
-}
-
-function IdeaEvidenceSignalSummary({ idea }: { idea: IdeaRecord }) {
-  const counterEvidence = idea.counterEvidence ?? [];
-
-  return (
-    <section className="idea-signal-summary" role="group" aria-label="Idea 证据信号分组">
-      <article className="idea-signal-column evidence">
-        <div className="channel-card-header compact">
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <h3>支持证据</h3>
-          <span>{idea.evidence.length} 条</span>
-        </div>
-        <div className="signal-chip-list">
-          {idea.evidence.map((evidence) => (
-            <div className="signal-chip" key={evidence.id}>
-              <strong>{evidence.label}</strong>
-              <span>强度 {Math.round(evidence.strength * 100)}/100</span>
-            </div>
-          ))}
-        </div>
-      </article>
-      <article className="idea-signal-column counter-evidence">
-        <div className="channel-card-header compact">
-          <CircleAlert size={16} aria-hidden="true" />
-          <h3>反证</h3>
-          <span>{counterEvidence.length} 条</span>
-        </div>
-        <div className="signal-chip-list">
-          {counterEvidence.length > 0 ? (
-            counterEvidence.map((item) => (
-              <div className="signal-chip" key={item.id}>
-                <strong>{item.label}</strong>
-                <span>{item.sourceMessageId ? '来自讨论消息' : '反证材料'} · 强度 {Math.round(item.strength * 100)}/100</span>
-              </div>
-            ))
-          ) : (
-            <p className="empty-inline">暂无结构化反证</p>
-          )}
-        </div>
-      </article>
-      <article className="idea-signal-column risk">
-        <div className="channel-card-header compact">
-          <ShieldCheck size={16} aria-hidden="true" />
-          <h3>风险</h3>
-          <span>{idea.risks.length} 个</span>
-        </div>
-        <div className="signal-chip-list">
-          {idea.risks.map((risk) => (
-            <div className="signal-chip" key={risk}>
-              <strong>{risk}</strong>
-              <span>执行约束</span>
-            </div>
-          ))}
-        </div>
-      </article>
-    </section>
   );
 }
 
@@ -10111,695 +9649,6 @@ function LearningLoopView({
               onPromoteAction={onPromoteAction}
             />
           ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ReviewActionRow({
-  action,
-  isPromoted,
-  onPromoteAction,
-}: {
-  action: LearningReviewAction;
-  isPromoted: boolean;
-  onPromoteAction: (actionId: string) => void;
-}) {
-  return (
-    <article className="review-action-row">
-      <div>
-        <div className="candidate-meta">
-          <Badge tone="accent">{action.priority}</Badge>
-          <Badge tone={action.riskLevel === 'L0' ? 'neutral' : 'warn'}>{action.riskLevel}</Badge>
-        </div>
-        <h3>{action.title}</h3>
-        <p>{action.rationale}</p>
-      </div>
-      <button
-        className="secondary-action"
-        disabled={isPromoted}
-        onClick={() => onPromoteAction(action.id)}
-        type="button"
-      >
-        {isPromoted ? '已进入行动队列' : '推进行动队列'}
-      </button>
-    </article>
-  );
-}
-
-function PackageView({
-  approvalGrant,
-  approvalGrantStatus,
-  projectPackage,
-  qualityGate,
-  requiresApprovalGrant,
-  onApprove,
-  onMintApprovalToken,
-  onSubmit,
-}: {
-  approvalGrant?: AdminApprovalToken;
-  approvalGrantStatus?: string;
-  projectPackage: ReturnType<typeof buildProjectInitiationPackage>;
-  qualityGate: ProjectQualityGate;
-  requiresApprovalGrant: boolean;
-  onApprove: () => void;
-  onMintApprovalToken: () => void;
-  onSubmit: () => void;
-}) {
-  const canApprove =
-    projectPackage.status === 'pending_approval' && (!requiresApprovalGrant || Boolean(approvalGrant));
-
-  return (
-    <section className="content-grid two-column">
-      <div className="panel wide">
-        <PanelHeader icon={PackageCheck} title="ProjectInitiationPackage" detail={projectPackage.status} />
-        <div className="package-summary">
-          <div>
-            <span>项目标题</span>
-            <strong>{projectPackage.summary.title}</strong>
-          </div>
-          <div>
-            <span>项目类型</span>
-            <strong>{projectPackage.projectType}</strong>
-          </div>
-          <div>
-            <span>准备度</span>
-            <strong>{projectPackage.summary.readinessScore}</strong>
-          </div>
-        </div>
-        <p className="body-copy">{projectPackage.summary.oneLiner}</p>
-        <div className="package-actions">
-          <button
-            className="secondary-action"
-            disabled={!requiresApprovalGrant || projectPackage.status !== 'pending_approval' || Boolean(approvalGrant)}
-            onClick={onMintApprovalToken}
-            type="button"
-          >
-            {approvalGrant ? '已获得频道授权' : '获取频道管理员授权'}
-          </button>
-          <button
-            className="primary-action"
-            disabled={!qualityGate.canCreateDraft || projectPackage.status !== 'draft'}
-            onClick={onSubmit}
-            type="button"
-          >
-            {projectPackage.status === 'draft' ? '提交审批' : '已提交审批'}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-          <button
-            className="secondary-action"
-            disabled={!canApprove}
-            onClick={onApprove}
-            type="button"
-          >
-            {projectPackage.status === 'approved' ? '已批准' : '审批通过'}
-          </button>
-        </div>
-        <p className="notice-text">
-          审批治理：{requiresApprovalGrant ? '后端模式需要频道管理员 scoped token' : '本地模拟审批'}
-          {approvalGrantStatus ? ` · ${approvalGrantStatus}` : ''}
-        </p>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader
-          icon={qualityGate.canCreateDraft ? CheckCircle2 : CircleAlert}
-          title="立项质量门"
-          detail={qualityGate.canCreateDraft ? '可生成项目草案' : '需要补齐材料'}
-        />
-        <div className="gate-list">
-          {qualityGate.checks.map((check) => (
-            <div className={check.passed ? 'gate-row passed' : 'gate-row blocked'} key={check.label}>
-              {check.passed ? <CheckCircle2 size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
-              <span>{check.label}</span>
-            </div>
-          ))}
-        </div>
-        {qualityGate.knowledgeConflictRefs.length > 0 && (
-          <p className="notice-text">
-            知识冲突引用：{qualityGate.knowledgeConflictRefs.join('、')}
-          </p>
-        )}
-      </div>
-
-      <div className="panel">
-        <PanelHeader icon={CheckCircle2} title="假设与指标" detail={`${projectPackage.assumptions.length} 个假设`} />
-        <StructuredList
-          items={[
-            ['假设', projectPackage.assumptions.map((item) => item.statement).join('；')],
-            ['指标', projectPackage.successMetrics.join('、')],
-          ]}
-        />
-      </div>
-
-      <div className="panel">
-        <PanelHeader icon={CircleAlert} title="风险与知识引用" detail={`${projectPackage.risks.length} 个风险`} />
-        <StructuredList
-          items={[
-            ['风险', projectPackage.risks.map((item) => item.description).join('；')],
-            ['知识引用', projectPackage.knowledgeLinks.map((item) => item.id).join('、')],
-          ]}
-        />
-      </div>
-
-      <div className="panel">
-        <PanelHeader
-          icon={GitBranch}
-          title="来源链路"
-          detail={projectPackage.traceability.opportunityId ?? '未绑定机会'}
-        />
-        <StructuredList
-          items={[
-            ['Signal', projectPackage.traceability.signalIds.join('、') || '待绑定'],
-            ['Opportunity', projectPackage.traceability.opportunityId ?? '待绑定'],
-            ['Idea', projectPackage.traceability.ideaId],
-            ['Evidence', projectPackage.traceability.evidenceRefs.join('、') || '待补充'],
-            ['Agent 调研产物', projectPackage.traceability.agentResearchArtifactIds?.join('、') || '无'],
-            ['Hypotheses', projectPackage.traceability.hypothesisIds.join('、') || '待补充'],
-          ]}
-        />
-      </div>
-
-      <div className="panel">
-        <PanelHeader
-          icon={BrainCircuit}
-          title="假设台账"
-          detail={`${projectPackage.hypothesisLedger.length} 条`}
-        />
-        <div className="gate-list">
-          {projectPackage.hypothesisLedger.map((hypothesis) => (
-            <div className="gate-row passed" key={hypothesis.id}>
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>
-                {hypothesis.statement} · {hypothesis.status}
-              </span>
-            </div>
-          ))}
-        </div>
-        <p className="notice-text">
-          证据图 {projectPackage.evidenceGraph.nodeRefs.length} 节点 · {projectPackage.evidenceGraph.links.length} 关系 · 决策日志{' '}
-          {projectPackage.decisionLog.length} 条
-        </p>
-      </div>
-    </section>
-  );
-}
-
-const handoffStepTone: Record<ProjectHandoffOperationStepStatus, 'neutral' | 'accent' | 'positive' | 'warn'> = {
-  active: 'accent',
-  blocked: 'warn',
-  done: 'positive',
-  pending: 'neutral',
-};
-
-function HandoffOperationTimeline({
-  compact = false,
-  timeline,
-}: {
-  compact?: boolean;
-  timeline: ProjectHandoffOperationTimeline;
-}) {
-  return (
-    <div className={compact ? 'handoff-operation compact' : 'handoff-operation'}>
-      <div className="handoff-operation-summary">
-        <div>
-          <span>自动交接链路</span>
-          <strong>{timeline.currentStepLabel}</strong>
-        </div>
-        <Badge tone={timeline.health === 'healthy' ? 'positive' : timeline.health === 'blocked' ? 'warn' : 'accent'}>
-          {timeline.completedCount}/{timeline.totalCount}
-        </Badge>
-      </div>
-      {timeline.blocker && <p className="notice-text">{timeline.blocker}</p>}
-      <div className="handoff-operation-steps">
-        {timeline.steps.map((step) => (
-          <article className={`handoff-operation-step ${step.status}`} key={step.key}>
-            <div className="handoff-operation-marker" aria-hidden="true" />
-            <div>
-              <strong>{step.label}</strong>
-              <span>{step.detail}</span>
-              {!compact && <small>{step.evidence}</small>}
-            </div>
-            <Badge tone={handoffStepTone[step.status]}>
-              {formatProjectHandoffOperationStepStatus(step.status)}
-            </Badge>
-          </article>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PipelineView({
-  activationPlan,
-  adapterPayload,
-  connectorJob,
-  connectorReceipt,
-  connectorRequest,
-  connectorReadiness,
-  handoffOperationTimeline,
-  handoffPayload,
-  handoffTargetSystem,
-  onFailConnectorJob,
-  onQueueConnectorJob,
-  onReceiveProjectStatusCallback,
-  onRetryConnectorJob,
-  onRunConnectorJob,
-  onTargetSystemChange,
-  pipeline,
-  projectPackage,
-}: {
-  activationPlan: ProductionActivationPlan;
-  adapterPayload: ProjectManagementAdapterPayload;
-  connectorJob?: ProjectManagementConnectorJob;
-  connectorReceipt?: ProjectManagementConnectorReceipt;
-  connectorRequest: ProjectManagementConnectorRequest;
-  connectorReadiness: ProjectManagementConnectorReadiness;
-  handoffOperationTimeline: ProjectHandoffOperationTimeline;
-  handoffPayload: ProjectHandoffPayload;
-  handoffTargetSystem: ProjectManagementTargetSystem;
-  onFailConnectorJob: () => void;
-  onQueueConnectorJob: () => void;
-  onReceiveProjectStatusCallback: () => void;
-  onRetryConnectorJob: () => void;
-  onRunConnectorJob: () => void;
-  onTargetSystemChange: (targetSystem: ProjectManagementTargetSystem) => void;
-  pipeline: ProductionPipeline;
-  projectPackage: ProjectInitiationPackage;
-}) {
-  const taskCount = pipeline.workstreams.reduce((count, workstream) => count + workstream.tasks.length, 0);
-  const canQueueJob = handoffPayload.status === 'ready' && !connectorJob;
-  const canRunJob = connectorJob?.status === 'queued' && (connectorReadiness.canRunLive || connectorReadiness.canRunMock);
-  const canSimulateJob = connectorJob?.status === 'queued' && connectorReadiness.canRunMock;
-  const canRetryJob = connectorJob?.status === 'failed' && connectorJob.retryable;
-  const firstAdapterItem = adapterPayload.items[0];
-  const handoffButtonLabel =
-    connectorJob?.status === 'succeeded'
-      ? '已完成'
-      : connectorJob
-        ? '已入队'
-        : handoffPayload.status === 'blocked'
-        ? '等待审批'
-        : `加入 ${adapterPayload.displayName} 队列`;
-
-  return (
-    <section className="content-grid two-column">
-      <div className="panel wide">
-        <PanelHeader icon={GitBranch} title="项目交接" detail={pipeline.lifecycle} />
-        <div className="pipeline-summary">
-          <div>
-            <span>立项包</span>
-            <strong>{pipeline.projectPackageId}</strong>
-          </div>
-          <div>
-            <span>项目状态</span>
-            <strong>{projectPackage.status}</strong>
-          </div>
-          <div>
-            <span>工作流</span>
-            <strong>{pipeline.workstreams.length}</strong>
-          </div>
-          <div>
-            <span>任务</span>
-            <strong>{taskCount}</strong>
-          </div>
-        </div>
-        <p className="body-copy">
-          {pipeline.projectTitle} 将被拆成研究定义、方案生产、上线学习三段，并在审批后推送到项目管理系统。
-        </p>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader icon={BrainCircuit} title="生产启动计划" detail={activationPlan.status} />
-        <div className="activation-summary">
-          <div>
-            <span>L1 辅助</span>
-            <strong>{activationPlan.autonomySummary.l1Assist}</strong>
-          </div>
-          <div>
-            <span>L2 评审执行</span>
-            <strong>{activationPlan.autonomySummary.l2Review}</strong>
-          </div>
-          <div>
-            <span>L3 自主运行</span>
-            <strong>{activationPlan.autonomySummary.l3Autonomous}</strong>
-          </div>
-          <div>
-            <span>人工批准</span>
-            <strong>{activationPlan.autonomySummary.humanApprovalRequired}</strong>
-          </div>
-        </div>
-        {activationPlan.readiness.blockers.length > 0 && (
-          <p className="notice-text">{activationPlan.readiness.blockers.join('；')}</p>
-        )}
-        <div className="activation-grid">
-          <section>
-            <h3>能力与本体节点</h3>
-            <div className="activation-node-list">
-              {activationPlan.capabilityNodes.map((node) => (
-                <article className="activation-node" key={node.id}>
-                  <Badge tone={node.type === 'risk_control' ? 'warn' : 'accent'}>{node.type}</Badge>
-                  <div>
-                    <strong>{node.label}</strong>
-                    <span>{node.downstreamWorkOrderIds.length} 个下游工单 · {node.sourceRefs.join('、') || '项目定义'}</span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-          <section>
-            <h3>启动顺序</h3>
-            <div className="activation-node-list">
-              {activationPlan.launchSequence.slice(0, 5).map((step) => (
-                <article className="activation-node" key={step.id}>
-                  <Badge tone={step.status === 'waiting_human' || step.status === 'blocked' ? 'warn' : 'positive'}>
-                    {step.status}
-                  </Badge>
-                  <div>
-                    <strong>{step.title}</strong>
-                    <span>{step.autonomyLevel} · {step.ownerRole}</span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader icon={FileText} title="项目系统交接包" detail={`${adapterPayload.displayName} · ${handoffPayload.status}`} />
-        <HandoffOperationTimeline timeline={handoffOperationTimeline} />
-        <div className="adapter-selector" role="group" aria-label="目标项目系统">
-          {handoffTargetOptions.map((option) => (
-            <button
-              className={handoffTargetSystem === option.key ? 'adapter-option active' : 'adapter-option'}
-              key={option.key}
-              onClick={() => onTargetSystemChange(option.key)}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <div className="pipeline-summary">
-          <div>
-            <span>目标系统</span>
-            <strong>{adapterPayload.displayName}</strong>
-          </div>
-          <div>
-            <span>外部项目键</span>
-            <strong>{adapterPayload.project.key}</strong>
-          </div>
-          <div>
-            <span>外部任务</span>
-            <strong>{adapterPayload.items.length}</strong>
-          </div>
-          <div>
-            <span>阶段门</span>
-            <strong>{adapterPayload.stageGates.length}</strong>
-          </div>
-        </div>
-        {handoffPayload.blockedReason && <p className="notice-text">{handoffPayload.blockedReason}</p>}
-        <div className="adapter-fields">
-          <div>
-            <span>项目字段</span>
-            <strong>{Object.keys(adapterPayload.project.fields).join(' / ')}</strong>
-          </div>
-          <div>
-            <span>任务字段</span>
-            <strong>{firstAdapterItem ? Object.keys(firstAdapterItem.fields).join(' / ') : '暂无'}</strong>
-          </div>
-          <div>
-            <span>追溯链路</span>
-            <strong>假设 / 风险 / 知识 / 指标</strong>
-          </div>
-        </div>
-        <div className="connector-grid">
-          <div>
-            <span>连接器请求</span>
-            <strong>{connectorRequest.method} {connectorRequest.endpoint}</strong>
-          </div>
-          <div>
-            <span>幂等键</span>
-            <strong>{connectorRequest.idempotencyKey}</strong>
-          </div>
-          <div>
-            <span>作业状态</span>
-            <strong>{connectorJob?.status ?? '未入队'}</strong>
-          </div>
-          <div>
-            <span>连接器状态</span>
-            <strong>{connectorReadiness.status}</strong>
-          </div>
-          <div>
-            <span>缺失凭证</span>
-            <strong>{connectorReadiness.missingSecrets.join(' / ') || '无'}</strong>
-          </div>
-          <div>
-            <span>尝试次数</span>
-            <strong>{connectorJob ? `${connectorJob.attempt}/${connectorJob.maxAttempts}` : '0/3'}</strong>
-          </div>
-          <div>
-            <span>下次运行</span>
-            <strong>{connectorJob?.nextRunAt ?? '无'}</strong>
-          </div>
-          <div>
-            <span>回执状态</span>
-            <strong>{connectorReceipt?.status ?? '等待发送'}</strong>
-          </div>
-          <div>
-            <span>外部项目 ID</span>
-            <strong>{connectorReceipt?.externalProjectId ?? '待生成'}</strong>
-          </div>
-        </div>
-        {connectorReceipt?.errorMessage && <p className="notice-text">{connectorReceipt.errorMessage}</p>}
-        <div className="handoff-preview">
-          {adapterPayload.items.slice(0, 3).map((item) => (
-            <article className="handoff-row" key={item.externalKey}>
-              <div>
-                <strong>{item.title}</strong>
-                <span>{item.fields.workstream} · {item.fields.ownerRole}</span>
-              </div>
-              <Badge>{item.status}</Badge>
-            </article>
-          ))}
-        </div>
-        <div className="package-actions">
-          <button className="primary-action" disabled={!canQueueJob} onClick={onQueueConnectorJob} type="button">
-            {handoffButtonLabel}
-            <ArrowRight size={16} aria-hidden="true" />
-          </button>
-          <button className="secondary-action" disabled={!canRunJob} onClick={onRunConnectorJob} type="button">
-            {connectorReadiness.canRunLive ? '运行作业' : connectorReadiness.canRunMock ? '模拟运行' : '配置后运行'}
-          </button>
-          <button className="ghost-action" disabled={!canSimulateJob} onClick={onFailConnectorJob} type="button">
-            模拟失败
-          </button>
-          <button className="secondary-action" disabled={!canRetryJob} onClick={onRetryConnectorJob} type="button">
-            重新排队
-          </button>
-          <button
-            className="secondary-action"
-            disabled={connectorJob?.status !== 'succeeded'}
-            onClick={onReceiveProjectStatusCallback}
-            type="button"
-          >
-            接收上线回写
-          </button>
-        </div>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader icon={ListChecks} title="工作流拆解" detail={`${taskCount} 个可追溯任务`} />
-        <div className="pipeline-layout">
-          {pipeline.workstreams.map((workstream) => (
-            <article className="pipeline-workstream" key={workstream.id}>
-              <div className="workstream-heading">
-                <div>
-                  <h3>{workstream.name}</h3>
-                  <p>{workstream.objective}</p>
-                </div>
-                <Badge tone="accent">{workstream.tasks.length} tasks</Badge>
-              </div>
-              <div className="task-list">
-                {workstream.tasks.map((task) => (
-                  <article className="task-card" key={task.id}>
-                    <div className="task-card-header">
-                      <div>
-                        <h4>{task.title}</h4>
-                        <span>{task.ownerRole}</span>
-                      </div>
-                      {task.successMetric && <Badge tone="positive">{task.successMetric}</Badge>}
-                    </div>
-                    <p>{task.objective}</p>
-                    <ul className="criteria-list">
-                      {task.acceptanceCriteria.map((criterion) => (
-                        <li key={criterion}>{criterion}</li>
-                      ))}
-                    </ul>
-                    <div className="task-meta">
-                      <span>假设 {task.linkedAssumptionIds.length}</span>
-                      <span>风险 {task.linkedRiskIds.length}</span>
-                      <span>知识 {task.linkedKnowledgeIds.length}</span>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader icon={ShieldCheck} title="阶段门" detail={`${pipeline.stageGates.length} 个控制点`} />
-        <div className="stage-gate-list">
-          {pipeline.stageGates.map((gate) => (
-            <article className={`stage-gate-row ${gate.status}`} key={gate.id}>
-              <div>
-                <h3>{gate.name}</h3>
-                <span>{gate.status}</span>
-              </div>
-              <ul>
-                {gate.criteria.map((criterion) => (
-                  <li key={criterion}>{criterion}</li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ProductionWorkOrdersView({
-  pipeline,
-  statusFilter,
-  summary,
-  workOrders,
-  onStatusFilterChange,
-  onTransition,
-}: {
-  pipeline: ProductionPipeline;
-  statusFilter: ProductionWorkOrderStatus | 'all';
-  summary: ProductionWorkOrderSummary;
-  workOrders: ProductionWorkOrder[];
-  onStatusFilterChange: (status: ProductionWorkOrderStatus | 'all') => void;
-  onTransition: (workOrderId: string, transition: 'approve' | 'start' | 'complete', actor: string) => void;
-}) {
-  return (
-    <section className="content-grid two-column">
-      <div className="panel wide">
-        <PanelHeader icon={CheckCircle2} title="AI 执行工单" detail={pipeline.lifecycle} />
-        <div className="work-order-summary">
-          <div>
-            <span>总数</span>
-            <strong>{summary.total}</strong>
-          </div>
-          <div>
-            <span>待批准</span>
-            <strong>{summary.awaitingHuman}</strong>
-          </div>
-          <div>
-            <span>就绪</span>
-            <strong>{summary.ready}</strong>
-          </div>
-          <div>
-            <span>运行中</span>
-            <strong>{summary.running}</strong>
-          </div>
-          <div>
-            <span>完成</span>
-            <strong>{summary.completed}</strong>
-          </div>
-          <div>
-            <span>阻塞</span>
-            <strong>{summary.blocked}</strong>
-          </div>
-        </div>
-        <p className="body-copy">每个工单都绑定原始任务、验收产物、知识/风险/指标追溯，便于 AI 进入执行而不是只停留在计划。</p>
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader icon={ListChecks} title="工单队列" detail={statusFilter === 'all' ? '全部状态' : statusFilter} />
-        <div className="segmented" role="group" aria-label="生产工单状态筛选">
-          {productionWorkOrderStatusOptions.map((option) => (
-            <button
-              className={statusFilter === option.key ? 'segment active' : 'segment'}
-              key={option.key}
-              onClick={() => onStatusFilterChange(option.key)}
-              type="button"
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-
-        {workOrders.length === 0 && <p className="notice-text">当前筛选下没有工单。</p>}
-
-        <div className="work-order-list">
-          {workOrders.map((workOrder) => {
-            const canApprove = workOrder.status === 'awaiting_human';
-            const canStart = workOrder.status === 'ready';
-            const canComplete = workOrder.status === 'running';
-
-            return (
-              <article className="work-order-row" key={workOrder.id}>
-                <div className="work-order-heading">
-                  <div>
-                    <h3>{workOrder.title}</h3>
-                    <p>{workOrder.workstreamName} · {workOrder.agentRole} · {workOrder.autonomyLevel}</p>
-                  </div>
-                  <Badge tone={workOrderTone[workOrder.status]}>{workOrder.status}</Badge>
-                </div>
-                {workOrder.blockedReason && <p className="notice-text">{workOrder.blockedReason}</p>}
-                <p className="body-copy">{workOrder.objective}</p>
-                <div className="work-order-meta">
-                  <span>假设 {workOrder.linkedAssumptionIds.length}</span>
-                  <span>风险 {workOrder.linkedRiskIds.length}</span>
-                  <span>知识 {workOrder.linkedKnowledgeIds.length}</span>
-                  <span>指标 {workOrder.successMetric ?? '无'}</span>
-                  <span>人工批准 {workOrder.requiresHumanApproval ? '需要' : '不需要'}</span>
-                </div>
-                <div className="artifact-list">
-                  {workOrder.expectedArtifacts.map((artifact) => (
-                    <div className="artifact-row" key={artifact.id}>
-                      <span>{artifact.title}</span>
-                      <Badge tone={artifact.status === 'accepted' ? 'positive' : 'neutral'}>{artifact.status}</Badge>
-                    </div>
-                  ))}
-                </div>
-                <div className="workflow-actions work-order-actions">
-                  <button
-                    className="secondary-action"
-                    disabled={!canApprove}
-                    onClick={() => onTransition(workOrder.id, 'approve', 'project-admin')}
-                    type="button"
-                  >
-                    批准执行
-                  </button>
-                  <button
-                    className="secondary-action"
-                    disabled={!canStart}
-                    onClick={() => onTransition(workOrder.id, 'start', 'ai-worker')}
-                    type="button"
-                  >
-                    启动
-                  </button>
-                  <button
-                    className="primary-action"
-                    disabled={!canComplete}
-                    onClick={() => onTransition(workOrder.id, 'complete', 'ai-worker')}
-                    type="button"
-                  >
-                    完成
-                    <CheckCircle2 size={16} aria-hidden="true" />
-                  </button>
-                </div>
-              </article>
-            );
-          })}
         </div>
       </div>
     </section>
@@ -13658,335 +12507,6 @@ function ConnectorJobsView({
       </aside>
     )}
     </>
-  );
-}
-
-function AiRail({
-  selectedChannel,
-  selectedIdea,
-  readiness,
-  qualityGate,
-  auditEvents,
-  eventContext,
-  onClose,
-  onOpenContext,
-}: {
-  selectedChannel: Channel;
-  selectedIdea: IdeaRecord;
-  readiness: ReturnType<typeof calculateReadinessScore>;
-  qualityGate: ProjectQualityGate;
-  auditEvents: AuditEvent[];
-  eventContext: AiEventPanelContext;
-  onClose: () => void;
-  onOpenContext: () => void;
-}) {
-  return (
-    <>
-      <div className="rail-header">
-        <div className="rail-title">
-          <Bot size={20} aria-hidden="true" />
-          <div>
-            <strong>AI 专家同事</strong>
-            <span>事件触发面板</span>
-          </div>
-        </div>
-        <button className="icon-button" onClick={onClose} type="button" aria-label="关闭 AI 事件面板">
-          <X size={17} aria-hidden="true" />
-        </button>
-      </div>
-      <section className="rail-section">
-        <h2>触发建议</h2>
-        <p>{eventContext.rationale}</p>
-        <div className="ai-event-context">
-          <span>{eventContext.sourceLabel}</span>
-          <button className="secondary-action" onClick={onOpenContext} type="button">
-            {eventContext.primaryActionLabel}
-            <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        </div>
-      </section>
-      <section className="rail-section">
-        <h2>当前上下文</h2>
-        <StructuredList
-          items={[
-            ['频道', selectedChannel.name],
-            ['AI 模式', selectedChannel.aiMode],
-            ['Idea', selectedIdea.title],
-            ['准备度', `${readiness.overall} · ${readiness.recommendation}`],
-          ]}
-        />
-      </section>
-      <section className="rail-section">
-        <h2>质量门</h2>
-        <ul className="check-list">
-          {qualityGate.checks.slice(0, 3).map((check) => (
-            <li key={check.label}>
-              {check.passed ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock size={15} aria-hidden="true" />}
-              {check.label}
-            </li>
-          ))}
-        </ul>
-      </section>
-      <section className="rail-section">
-        <h2>审计事件</h2>
-        {auditEvents.length === 0 ? (
-          <p>尚无人工确认动作。</p>
-        ) : (
-          <div className="audit-list">
-            {auditEvents.map((event) => {
-              const sourceRefs = getAuditEventSourceRefs(event);
-
-              return (
-                <article className="audit-row" key={event.id}>
-                  <strong>{event.action}</strong>
-                  <span>{event.summary}</span>
-                  {sourceRefs.length > 0 && (
-                    <div className="action-origin-chain audit-source-refs" aria-label={`审计来源 ${event.id}`}>
-                      {sourceRefs.slice(0, 4).map((sourceRef) => (
-                        <span className="source-ref-chip" key={sourceRef}>{sourceRef}</span>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
-  if (mentionedMembers.length === 0) {
-    return content;
-  }
-
-  const mentionLabels = [...new Set(mentionedMembers.map((member) => `@${member.name}`))]
-    .filter(Boolean)
-    .sort((left, right) => right.length - left.length);
-
-  if (mentionLabels.length === 0) {
-    return content;
-  }
-
-  const mentionNamesByLabel = new Map(mentionedMembers.map((member) => [`@${member.name}`, member.name]));
-  const mentionPattern = new RegExp(`(${mentionLabels.map(escapeRegExp).join('|')})`, 'g');
-
-  return content.split(mentionPattern).map((part, index) => {
-    const mentionName = mentionNamesByLabel.get(part);
-    if (!mentionName) {
-      return part;
-    }
-
-    return (
-      <span className="message-mention" aria-label={`提及成员：${mentionName}`} key={`${part}-${index}`}>
-        {part}
-      </span>
-    );
-  });
-}
-
-function ChannelMessageBubble({
-  isExperimentItemCreated = false,
-  isMarkedForLater = false,
-  isSaved = false,
-  isSignalMarked = false,
-  message,
-  mentionedMembers = [],
-  onCreateDiscussion,
-  onCreateCanvasBlock,
-  onCreateExperimentListItem,
-  onCreateThread,
-  onMarkSignal,
-  onOpenSummary,
-  onPin,
-  onReply,
-  onToggleLater,
-  onToggleReaction,
-  onToggleSaved,
-}: {
-  isExperimentItemCreated?: boolean;
-  isMarkedForLater?: boolean;
-  isSaved?: boolean;
-  isSignalMarked?: boolean;
-  message: ChannelMessage;
-  mentionedMembers?: ChannelMember[];
-  onCreateDiscussion?: () => void;
-  onCreateCanvasBlock?: () => void;
-  onCreateExperimentListItem?: () => void;
-  onCreateThread?: () => void;
-  onMarkSignal?: () => void;
-  onOpenSummary: () => void;
-  onPin?: () => void;
-  onReply?: () => void;
-  onToggleLater?: () => void;
-  onToggleReaction?: (reactionKey: string) => void;
-  onToggleSaved?: () => void;
-}) {
-  const createdAt = new Date(message.createdAt);
-  const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
-  const likeReactionCount = message.reactionSummary?.find((reaction) => reaction.key === 'like')?.userIds.length ?? 0;
-  const hasActions =
-    canOpenSummary ||
-    Boolean(onCreateDiscussion) ||
-    Boolean(onCreateCanvasBlock) ||
-    Boolean(onCreateExperimentListItem) ||
-    Boolean(onCreateThread) ||
-    Boolean(onMarkSignal) ||
-    Boolean(onPin) ||
-    Boolean(onReply) ||
-    Boolean(onToggleLater) ||
-    Boolean(onToggleReaction) ||
-    Boolean(onToggleSaved);
-
-  return (
-    <article
-      aria-label={`频道消息：${message.content}`}
-      className={message.authorKind === 'ai' ? 'message ai' : 'message'}
-      role="article"
-    >
-      <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
-      <div className="message-body">
-        <div className="message-meta">
-          <strong>{message.authorName}</strong>
-          <span>{message.authorRole} · {timeLabel}</span>
-          {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
-        </div>
-        {message.replyToMessageId && (
-          <div className="message-reply-preview" aria-label="引用消息">
-            <strong>引用 {message.replyToAuthorName ?? '原消息'}</strong>
-            {message.replyToContentPreview && <span>{message.replyToContentPreview}</span>}
-          </div>
-        )}
-        {message.sharedPost && (
-          <div className="message-shared-post" aria-label="分享帖子">
-            <div>
-              <Badge tone="accent">{message.sharedPost.sourceLabel ?? '分享'}</Badge>
-              <strong>{message.sharedPost.title}</strong>
-            </div>
-            {message.sharedPost.url && (
-              <a href={message.sharedPost.url} rel="noreferrer" target="_blank">
-                {message.sharedPost.url}
-              </a>
-            )}
-          </div>
-        )}
-        <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
-        {hasActions && (
-          <div className="message-actions">
-            {canOpenSummary && (
-              <button className="ghost-action" onClick={onOpenSummary} type="button">
-                打开每日洞察
-              </button>
-            )}
-            {onReply && (
-              <button className="ghost-action" onClick={onReply} type="button">
-                引用
-              </button>
-            )}
-            {onCreateThread && (
-              <button className="message-suite-action" onClick={onCreateThread} type="button">
-                创建线程
-              </button>
-            )}
-            {onCreateDiscussion && (
-              <button className="message-suite-action" onClick={onCreateDiscussion} type="button">
-                创建讨论
-              </button>
-            )}
-            {onCreateCanvasBlock && (
-              <button className="message-suite-action" onClick={onCreateCanvasBlock} type="button">
-                写入文档
-              </button>
-            )}
-            {onCreateExperimentListItem && (
-              <button
-                className={isExperimentItemCreated ? 'ghost-action extracted' : 'message-suite-action'}
-                disabled={isExperimentItemCreated}
-                onClick={onCreateExperimentListItem}
-                type="button"
-              >
-                {isExperimentItemCreated ? '已加入全部 List' : '加入 List'}
-              </button>
-            )}
-            {onPin && (
-              <button className="message-suite-action" onClick={onPin} type="button">
-                置顶
-              </button>
-            )}
-            {onToggleReaction && (
-              <button
-                aria-label={`消息点赞，当前 ${likeReactionCount}`}
-                className="message-reaction-action"
-                onClick={() => onToggleReaction('like')}
-                type="button"
-              >
-                {`赞 ${likeReactionCount}`}
-              </button>
-            )}
-            {onToggleSaved && (
-              <button
-                className={isSaved ? 'ghost-action extracted' : 'message-suite-action'}
-                onClick={onToggleSaved}
-                type="button"
-              >
-                {isSaved ? '已收藏' : '收藏'}
-              </button>
-            )}
-            {onToggleLater && (
-              <button
-                className={isMarkedForLater ? 'ghost-action extracted' : 'message-suite-action'}
-                onClick={onToggleLater}
-                type="button"
-              >
-                {isMarkedForLater ? '已稍后处理' : '稍后处理'}
-              </button>
-            )}
-            {onMarkSignal && (
-              <button
-                className={isSignalMarked ? 'ghost-action extracted' : 'ghost-action'}
-                disabled={isSignalMarked}
-                onClick={onMarkSignal}
-                type="button"
-              >
-                {isSignalMarked ? '已标记信号' : '标记为信号'}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </article>
-  );
-}
-
-function MetricBars({ dimensions }: { dimensions: ReturnType<typeof calculateReadinessScore>['dimensions'] }) {
-  const rows = [
-    ['证据强度', dimensions.evidenceStrength],
-    ['假设可信度', dimensions.assumptionConfidence],
-    ['指标清晰度', dimensions.metricClarity],
-    ['风险识别', dimensions.riskReadiness],
-    ['知识覆盖', dimensions.knowledgeCoverage],
-    ['范围清晰', dimensions.scopeClarity],
-  ] as const;
-
-  return (
-    <div className="metric-bars">
-      {rows.map(([label, value]) => (
-        <div className="metric-row" key={label}>
-          <div>
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </div>
-          <meter max="100" min="0" value={value} />
-        </div>
-      ))}
-    </div>
   );
 }
 

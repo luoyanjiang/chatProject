@@ -1,0 +1,166 @@
+import type {
+  ChannelHuddleNote,
+  ChannelList,
+  ChannelListItem,
+  ChannelMessage,
+  Opportunity,
+} from './types';
+
+export interface ChannelHuddleActor {
+  id: string;
+  name: string;
+}
+
+export interface BuildChannelHuddleNoteInput {
+  actor: ChannelHuddleActor;
+  channelId: string;
+  messages: ChannelMessage[];
+  now: string;
+  temporalIdPart: number | string;
+}
+
+export interface BuildChannelListItemsFromHuddleNoteInput {
+  actor: ChannelHuddleActor;
+  existingItems: ChannelListItem[];
+  list: ChannelList;
+  note: ChannelHuddleNote;
+  now: string;
+}
+
+export interface BuildOpportunitiesFromHuddleNoteInput {
+  existingOpportunities: Opportunity[];
+  note: ChannelHuddleNote;
+  now: string;
+}
+
+const normalizeHuddleIdPart = (id: string) => id.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const nextOrder = (orders: number[], offset: number) => Math.max(0, ...orders) + offset;
+
+export function buildChannelHuddleNote({
+  actor,
+  channelId,
+  messages,
+  now,
+  temporalIdPart,
+}: BuildChannelHuddleNoteInput): ChannelHuddleNote {
+  return {
+    id: `huddle-note-${channelId}-${normalizeHuddleIdPart(now)}-${temporalIdPart}`,
+    agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
+    attendeeNames: [actor.name, '客户成功', '通用 AI'],
+    channelId,
+    createdAt: now,
+    createdBy: actor.id,
+    decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
+    generatedListItemIds: [],
+    generatedOpportunityIds: [],
+    opportunityLeads: ['预算委员会行业案例机会'],
+    risks: ['预算委员会可能需要行业同类案例。'],
+    sourceRefs: [
+      `channel:${channelId}`,
+      ...messages.slice(-3).map((message) => `message:${message.id}`),
+    ],
+    status: 'ready',
+    title: '客户 ROI 对齐会',
+    todos: ['补充 ROI 决策人反对证据'],
+    updatedAt: now,
+  };
+}
+
+export function buildChannelListItemsFromHuddleNote({
+  actor,
+  existingItems,
+  list,
+  note,
+  now,
+}: BuildChannelListItemsFromHuddleNoteInput): ChannelListItem[] {
+  const huddleSourceRef = `huddle-note:${note.id}`;
+  const existingOrders = existingItems
+    .filter((candidate) => candidate.listId === list.id)
+    .map((candidate) => candidate.order);
+
+  return note.todos
+    .filter(
+      (todo) =>
+        !existingItems.some(
+          (item) => item.title === todo && item.sourceRefs.includes(huddleSourceRef),
+        ),
+    )
+    .map((todo, index) => {
+      const fieldValues = Object.fromEntries(
+        list.fields.map((field) => {
+          if (field.id === 'owner') {
+            return [field.id, actor.id];
+          }
+
+          if (field.id === 'status') {
+            return [field.id, field.options?.[0] ?? 'planned'];
+          }
+
+          return [field.id, field.required ? todo : null];
+        }),
+      ) as ChannelListItem['fieldValues'];
+
+      return {
+        id: `list-item-${list.id}-${note.id}-${index + 1}`,
+        channelId: list.channelId,
+        createdAt: now,
+        createdBy: actor.id,
+        fieldValues,
+        linkedIdeaIds: [],
+        linkedSignalIds: [],
+        listId: list.id,
+        order: nextOrder(existingOrders, index + 1),
+        sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, huddleSourceRef],
+        status: 'open',
+        title: todo,
+        updatedAt: now,
+      };
+    });
+}
+
+export function buildOpportunitiesFromHuddleNote({
+  existingOpportunities,
+  note,
+  now,
+}: BuildOpportunitiesFromHuddleNoteInput): Opportunity[] {
+  const huddleSourceRef = `huddle-note:${note.id}`;
+
+  return note.opportunityLeads
+    .filter(
+      (lead) =>
+        !existingOpportunities.some(
+          (opportunity) =>
+            opportunity.title === lead && opportunity.evidenceRefs.includes(huddleSourceRef),
+        ),
+    )
+    .map((lead, index) => ({
+      id: `opp-${note.id}-${index + 1}`,
+      businessImpact: 68,
+      channelIds: [note.channelId],
+      createdAt: now,
+      evidenceRefs: [huddleSourceRef],
+      evidenceStrength: 0.62,
+      heatScore: 64,
+      hypothesisIds: [],
+      knowledgeInteractionIds: [],
+      knowledgeSupport: 0.4,
+      ontologyRefs: [],
+      relatedIdeaIds: [],
+      riskLevel: 'L1',
+      signalIds: [],
+      sourceRefs: [
+        {
+          id: note.id,
+          label: note.title,
+          occurredAt: note.createdAt,
+          parentId: note.channelId,
+          type: 'manual',
+        },
+      ],
+      status: 'emerging',
+      summary: `来自 Huddle 会议记录《${note.title}》的机会线索，需要补充客户样本、ROI 证据和可验证假设。`,
+      title: lead,
+      updatedAt: now,
+    }));
+}

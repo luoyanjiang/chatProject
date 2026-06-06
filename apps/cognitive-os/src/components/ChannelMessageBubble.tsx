@@ -1,0 +1,210 @@
+import type { ReactNode } from 'react';
+
+import { Badge } from './commonUi';
+import type { ChannelMember, ChannelMessage } from '../domain/types';
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
+  if (mentionedMembers.length === 0) {
+    return content;
+  }
+
+  const mentionLabels = [...new Set(mentionedMembers.map((member) => `@${member.name}`))]
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length);
+
+  if (mentionLabels.length === 0) {
+    return content;
+  }
+
+  const mentionNamesByLabel = new Map(mentionedMembers.map((member) => [`@${member.name}`, member.name]));
+  const mentionPattern = new RegExp(`(${mentionLabels.map(escapeRegExp).join('|')})`, 'g');
+
+  return content.split(mentionPattern).map((part, index) => {
+    const mentionName = mentionNamesByLabel.get(part);
+    if (!mentionName) {
+      return part;
+    }
+
+    return (
+      <span className="message-mention" aria-label={`提及成员：${mentionName}`} key={`${part}-${index}`}>
+        {part}
+      </span>
+    );
+  });
+}
+
+export function ChannelMessageBubble({
+  isExperimentItemCreated = false,
+  isMarkedForLater = false,
+  isSaved = false,
+  isSignalMarked = false,
+  message,
+  mentionedMembers = [],
+  onCreateDiscussion,
+  onCreateCanvasBlock,
+  onCreateExperimentListItem,
+  onCreateThread,
+  onMarkSignal,
+  onOpenSummary,
+  onPin,
+  onReply,
+  onToggleLater,
+  onToggleReaction,
+  onToggleSaved,
+}: {
+  isExperimentItemCreated?: boolean;
+  isMarkedForLater?: boolean;
+  isSaved?: boolean;
+  isSignalMarked?: boolean;
+  message: ChannelMessage;
+  mentionedMembers?: ChannelMember[];
+  onCreateDiscussion?: () => void;
+  onCreateCanvasBlock?: () => void;
+  onCreateExperimentListItem?: () => void;
+  onCreateThread?: () => void;
+  onMarkSignal?: () => void;
+  onOpenSummary: () => void;
+  onPin?: () => void;
+  onReply?: () => void;
+  onToggleLater?: () => void;
+  onToggleReaction?: (reactionKey: string) => void;
+  onToggleSaved?: () => void;
+}) {
+  const createdAt = new Date(message.createdAt);
+  const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const likeReactionCount = message.reactionSummary?.find((reaction) => reaction.key === 'like')?.userIds.length ?? 0;
+  const hasActions =
+    canOpenSummary ||
+    Boolean(onCreateDiscussion) ||
+    Boolean(onCreateCanvasBlock) ||
+    Boolean(onCreateExperimentListItem) ||
+    Boolean(onCreateThread) ||
+    Boolean(onMarkSignal) ||
+    Boolean(onPin) ||
+    Boolean(onReply) ||
+    Boolean(onToggleLater) ||
+    Boolean(onToggleReaction) ||
+    Boolean(onToggleSaved);
+
+  return (
+    <article
+      aria-label={`频道消息：${message.content}`}
+      className={message.authorKind === 'ai' ? 'message ai' : 'message'}
+      role="article"
+    >
+      <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
+      <div className="message-body">
+        <div className="message-meta">
+          <strong>{message.authorName}</strong>
+          <span>{message.authorRole} · {timeLabel}</span>
+          {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
+        </div>
+        {message.replyToMessageId && (
+          <div className="message-reply-preview" aria-label="引用消息">
+            <strong>引用 {message.replyToAuthorName ?? '原消息'}</strong>
+            {message.replyToContentPreview && <span>{message.replyToContentPreview}</span>}
+          </div>
+        )}
+        {message.sharedPost && (
+          <div className="message-shared-post" aria-label="分享帖子">
+            <div>
+              <Badge tone="accent">{message.sharedPost.sourceLabel ?? '分享'}</Badge>
+              <strong>{message.sharedPost.title}</strong>
+            </div>
+            {message.sharedPost.url && (
+              <a href={message.sharedPost.url} rel="noreferrer" target="_blank">
+                {message.sharedPost.url}
+              </a>
+            )}
+          </div>
+        )}
+        <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+        {hasActions && (
+          <div className="message-actions">
+            {canOpenSummary && (
+              <button className="ghost-action" onClick={onOpenSummary} type="button">
+                打开每日洞察
+              </button>
+            )}
+            {onReply && (
+              <button className="ghost-action" onClick={onReply} type="button">
+                引用
+              </button>
+            )}
+            {onCreateThread && (
+              <button className="message-suite-action" onClick={onCreateThread} type="button">
+                创建线程
+              </button>
+            )}
+            {onCreateDiscussion && (
+              <button className="message-suite-action" onClick={onCreateDiscussion} type="button">
+                创建讨论
+              </button>
+            )}
+            {onCreateCanvasBlock && (
+              <button className="message-suite-action" onClick={onCreateCanvasBlock} type="button">
+                写入文档
+              </button>
+            )}
+            {onCreateExperimentListItem && (
+              <button
+                className={isExperimentItemCreated ? 'ghost-action extracted' : 'message-suite-action'}
+                disabled={isExperimentItemCreated}
+                onClick={onCreateExperimentListItem}
+                type="button"
+              >
+                {isExperimentItemCreated ? '已加入全部 List' : '加入 List'}
+              </button>
+            )}
+            {onPin && (
+              <button className="message-suite-action" onClick={onPin} type="button">
+                置顶
+              </button>
+            )}
+            {onToggleReaction && (
+              <button
+                aria-label={`消息点赞，当前 ${likeReactionCount}`}
+                className="message-reaction-action"
+                onClick={() => onToggleReaction('like')}
+                type="button"
+              >
+                {`赞 ${likeReactionCount}`}
+              </button>
+            )}
+            {onToggleSaved && (
+              <button
+                className={isSaved ? 'ghost-action extracted' : 'message-suite-action'}
+                onClick={onToggleSaved}
+                type="button"
+              >
+                {isSaved ? '已收藏' : '收藏'}
+              </button>
+            )}
+            {onToggleLater && (
+              <button
+                className={isMarkedForLater ? 'ghost-action extracted' : 'message-suite-action'}
+                onClick={onToggleLater}
+                type="button"
+              >
+                {isMarkedForLater ? '已稍后处理' : '稍后处理'}
+              </button>
+            )}
+            {onMarkSignal && (
+              <button
+                className={isSignalMarked ? 'ghost-action extracted' : 'ghost-action'}
+                disabled={isSignalMarked}
+                onClick={onMarkSignal}
+                type="button"
+              >
+                {isSignalMarked ? '已标记信号' : '标记为信号'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
