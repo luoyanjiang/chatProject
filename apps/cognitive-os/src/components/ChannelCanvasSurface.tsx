@@ -1,7 +1,6 @@
 import {
   useEffect,
   useState,
-  type KeyboardEvent,
 } from 'react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type {
@@ -32,15 +31,14 @@ import {
 } from './ChannelCanvasDocumentChrome';
 import { ChannelCanvasDirectMediaFileInputs } from './ChannelCanvasDirectMediaFileInputs';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
-import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
+import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
-import { getChannelCanvasBlockInsertionOrdersBelow } from './channelCanvasBlockModel';
 import { useChannelCanvasBlockCreation } from './useChannelCanvasBlockCreation';
 import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDiscussion';
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
@@ -52,11 +50,6 @@ import type {
   ChannelListItemPatch,
   ChannelListPatch,
 } from './channelWorkArtifactTypes';
-
-type ChannelCanvasBlockClipboard = {
-  blocks: ChannelCanvasBlock[];
-  operation: 'copy' | 'cut';
-};
 
 export function ChannelCanvasSurface({
   documentAgentApi,
@@ -94,8 +87,6 @@ export function ChannelCanvasSurface({
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
   const [activeCanvasId, setActiveCanvasId] = useState<string | undefined>(workspace.canvases[0]?.id);
-  const [blockClipboard, setBlockClipboard] = useState<ChannelCanvasBlockClipboard | undefined>();
-  const [deleteBlockCandidate, setDeleteBlockCandidate] = useState<ChannelCanvasBlock[] | undefined>();
   const {
     blockDragSelection,
     blockLineSelectionSegments,
@@ -135,6 +126,24 @@ export function ChannelCanvasSurface({
   const activeCanvasBlocks = activeCanvas
     ? [...(blocksByCanvasId.get(activeCanvas.id) ?? [])].sort((first, second) => first.order - second.order)
     : [];
+  const {
+    deleteBlockCandidate,
+    handleBlockShortcutKeyDown,
+    handleCancelDeleteBlocks,
+    handleDeleteBlocks,
+    renderBlockOperationToolbar,
+  } = useChannelCanvasBlockOperations({
+    activeCanvas,
+    activeCanvasBlocks,
+    onCreateBlock,
+    onDeleteBlock,
+    onUpdateBlock,
+    selectSingleBlock,
+    selectedBlockId,
+    selectedBlockIds,
+    setBlockLineSelectionSegments,
+    setSelectedBlockIds,
+  });
   const {
     activeCanvasCurrentVersion,
     activeCanvasVersions,
@@ -269,128 +278,6 @@ export function ChannelCanvasSurface({
 
     inlineSlashCommandInputRef.current?.focus();
   }, [inlineSlashAnchorBlockId, inlineSlashCommandInputRef]);
-
-  const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
-    const selectedBlockIdSet = new Set(selectedBlockIds);
-    const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
-
-    return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
-  };
-
-  const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) =>
-    getChannelCanvasBlockInsertionOrdersBelow(activeCanvasBlocks, targetBlock, insertedBlockCount);
-
-  const handleCopyBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
-    setBlockClipboard({ blocks: operationBlocks, operation: 'copy' });
-    setSelectedBlockIds(operationBlocks.map((operationBlock) => operationBlock.id));
-  };
-
-  const handleCopyBlock = (block: ChannelCanvasBlock) => {
-    handleCopyBlocks(getSelectedOperationBlocks(block));
-  };
-
-  const handleCutBlocks = (operationBlocks: ChannelCanvasBlock[]) => {
-    const deletedBlockIds = new Set(operationBlocks.map((operationBlock) => operationBlock.id));
-    const firstDeletedIndex = Math.min(
-      ...operationBlocks.map((operationBlock) => activeCanvasBlocks.findIndex((candidate) => candidate.id === operationBlock.id)),
-    );
-    const fallbackBlock =
-      activeCanvasBlocks.find((candidate, index) => index > firstDeletedIndex && !deletedBlockIds.has(candidate.id)) ??
-      [...activeCanvasBlocks].reverse().find((candidate) => !deletedBlockIds.has(candidate.id));
-
-    setBlockClipboard({ blocks: operationBlocks, operation: 'cut' });
-    operationBlocks.forEach((operationBlock) => onDeleteBlock(operationBlock.id));
-    selectSingleBlock(fallbackBlock?.id);
-  };
-
-  const handleCutBlock = (block: ChannelCanvasBlock) => {
-    handleCutBlocks(getSelectedOperationBlocks(block));
-  };
-
-  const handlePasteBlockBelow = (targetBlock: ChannelCanvasBlock) => {
-    if (!activeCanvas || !blockClipboard) {
-      return;
-    }
-
-    const insertionOrders = getBlockInsertionOrdersBelow(targetBlock, blockClipboard.blocks.length);
-    const pastedBlockIds: string[] = [];
-
-    blockClipboard.blocks.forEach((clipboardBlock, index) => {
-      const pastedBlockId = onCreateBlock(activeCanvas.id, clipboardBlock.kind);
-      if (!pastedBlockId) {
-        return;
-      }
-
-      onUpdateBlock(pastedBlockId, {
-        body: clipboardBlock.body,
-        kind: clipboardBlock.kind,
-        order: insertionOrders[index],
-        title: clipboardBlock.title,
-      });
-      pastedBlockIds.push(pastedBlockId);
-    });
-
-    if (pastedBlockIds.length > 0) {
-      setBlockLineSelectionSegments([]);
-      setSelectedBlockIds(pastedBlockIds);
-    }
-  };
-
-  const handleBlockShortcutKeyDown = (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => {
-    const target = event.target;
-    if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) {
-      return;
-    }
-
-    const shortcutKey = event.key.toLowerCase();
-    const hasClipboardModifier = event.metaKey || event.ctrlKey;
-    if (hasClipboardModifier && shortcutKey === 'c') {
-      event.preventDefault();
-      handleCopyBlock(block);
-      return;
-    }
-    if (hasClipboardModifier && shortcutKey === 'x') {
-      event.preventDefault();
-      handleCutBlock(block);
-      return;
-    }
-    if (hasClipboardModifier && shortcutKey === 'v') {
-      event.preventDefault();
-      handlePasteBlockBelow(block);
-      return;
-    }
-    if (event.key === 'Delete' || event.key === 'Backspace') {
-      event.preventDefault();
-      setDeleteBlockCandidate(getSelectedOperationBlocks(block));
-    }
-  };
-
-  const renderBlockOperationToolbar = (block: ChannelCanvasBlock, blockTitle: string) => {
-    if (block.id !== selectedBlockId) {
-      return null;
-    }
-
-    const operationBlocks = getSelectedOperationBlocks(block);
-    return (
-      <ChannelCanvasBlockOperationToolbar
-        blockTitle={blockTitle}
-        clipboardBlocks={blockClipboard?.blocks}
-        operationBlocks={operationBlocks}
-        onCopy={() => handleCopyBlocks(operationBlocks)}
-        onCut={() => handleCutBlocks(operationBlocks)}
-        onDelete={() => setDeleteBlockCandidate(operationBlocks)}
-        onPaste={() => handlePasteBlockBelow(block)}
-      />
-    );
-  };
-
-  const handleDeleteBlocks = (blockIds: string[]) => {
-    const deletedBlockIds = new Set(blockIds);
-    blockIds.forEach((blockId) => onDeleteBlock(blockId));
-    setSelectedBlockIds((current) => current.filter((blockId) => !deletedBlockIds.has(blockId)));
-    setBlockLineSelectionSegments((current) => current.filter((segment) => !deletedBlockIds.has(segment.blockId)));
-    setDeleteBlockCandidate(undefined);
-  };
 
   const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
     if (!activeCanvas) {
@@ -658,7 +545,7 @@ export function ChannelCanvasSurface({
       <ChannelCanvasDeleteConfirmations
         deleteBlockCandidate={deleteBlockCandidate}
         deleteCanvasCandidate={deleteCanvasCandidate}
-        onCancelDeleteBlocks={() => setDeleteBlockCandidate(undefined)}
+        onCancelDeleteBlocks={handleCancelDeleteBlocks}
         onCancelDeleteCanvas={handleCancelDeleteDocument}
         onConfirmDeleteBlocks={handleDeleteBlocks}
         onConfirmDeleteCanvas={handleConfirmDeleteDocument}
