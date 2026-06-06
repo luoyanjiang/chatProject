@@ -117,6 +117,30 @@ import {
   type ChannelListSortState,
   type ChannelListViewFilter,
 } from './channelListModel';
+import {
+  channelCanvasTableHighlightColorOptions,
+  defaultChannelCanvasTableColumnWidth,
+  defaultChannelCanvasTableRowHeight,
+  defaultChannelCanvasTableWidth,
+  formatChannelCanvasTableBody,
+  getChannelCanvasTableCellKey,
+  isChannelCanvasTableBlock,
+  minimumChannelCanvasTableColumnWidth,
+  minimumChannelCanvasTableRowHeight,
+  minimumChannelCanvasTableWidth,
+  normalizeChannelCanvasTableMetadata,
+  normalizeChannelCanvasTableRange,
+  parseChannelCanvasTableBody,
+  parseChannelCanvasTableMetadata,
+  transposeChannelCanvasTableRows,
+  type ChannelCanvasTableCellPosition,
+  type ChannelCanvasTableClipboard,
+  type ChannelCanvasTableHighlightColor,
+  type ChannelCanvasTableMergedCell,
+  type ChannelCanvasTableMetadata,
+  type ChannelCanvasTableSelectionRange,
+  type ChannelCanvasTableVerticalAlign,
+} from './channelCanvasTableModel';
 
 export type ChannelListItemPatch = Partial<Pick<ChannelListItem, 'status' | 'title'>> & {
   fieldValues?: ChannelListItem['fieldValues'];
@@ -1061,259 +1085,6 @@ const formatChannelCanvasTodoItems = (items: ChannelCanvasTodoItem[]) =>
 
 const isChannelCanvasTodoBlock = (block: ChannelCanvasBlock) =>
   block.kind === 'note' && /^\s*-\s*\[[ xX]\]/.test(block.body);
-
-type ChannelCanvasTableMergedCell = {
-  columnSpan: number;
-  rowSpan: number;
-};
-
-const channelCanvasTableHighlightColors = [
-  'blue',
-  'gray',
-  'green',
-  'orange',
-  'pink',
-  'purple',
-  'red',
-  'teal',
-  'yellow',
-] as const;
-
-type ChannelCanvasTableHighlightColor = (typeof channelCanvasTableHighlightColors)[number];
-
-type ChannelCanvasTableVerticalAlign = 'bottom' | 'middle' | 'top';
-
-type ChannelCanvasTableMetadata = {
-  columnWidths?: Record<number, number>;
-  hasLeftHeaderColumn?: boolean;
-  highlightedCells?: Record<string, ChannelCanvasTableHighlightColor>;
-  mergedCells?: Record<string, ChannelCanvasTableMergedCell>;
-  rowHeights?: Record<number, number>;
-  tableWidth?: number;
-  verticalAlign?: ChannelCanvasTableVerticalAlign;
-};
-
-const channelCanvasTableMetadataPattern = /<!--\s*cognitive-os-table-meta:(.*?)\s*-->/s;
-
-const stripChannelCanvasTableMetadata = (body: string) => body.replace(channelCanvasTableMetadataPattern, '').trimEnd();
-
-const sanitizeChannelCanvasTableSizeRecord = (value: unknown) => {
-  const sizeRecord: Record<number, number> = {};
-
-  if (!value || typeof value !== 'object') {
-    return sizeRecord;
-  }
-
-  Object.entries(value as Record<string, unknown>).forEach(([rawIndex, rawSize]) => {
-    const index = Number(rawIndex);
-    const size = typeof rawSize === 'number' ? rawSize : Number(rawSize);
-    if (Number.isInteger(index) && index >= 0 && Number.isFinite(size) && size > 0) {
-      sizeRecord[index] = size;
-    }
-  });
-
-  return sizeRecord;
-};
-
-const sanitizeChannelCanvasTableMergedCells = (value: unknown) => {
-  const mergedCells: Record<string, ChannelCanvasTableMergedCell> = {};
-
-  if (!value || typeof value !== 'object') {
-    return mergedCells;
-  }
-
-  Object.entries(value as Record<string, unknown>).forEach(([cellKey, rawSpan]) => {
-    if (!/^\d+:\d+$/.test(cellKey) || !rawSpan || typeof rawSpan !== 'object') {
-      return;
-    }
-
-    const span = rawSpan as Record<string, unknown>;
-    const columnSpan = typeof span.columnSpan === 'number' ? span.columnSpan : Number(span.columnSpan);
-    const rowSpan = typeof span.rowSpan === 'number' ? span.rowSpan : Number(span.rowSpan);
-    if (Number.isInteger(columnSpan) && columnSpan >= 1 && Number.isInteger(rowSpan) && rowSpan >= 1) {
-      mergedCells[cellKey] = { columnSpan, rowSpan };
-    }
-  });
-
-  return mergedCells;
-};
-
-const sanitizeChannelCanvasTableHighlightedCells = (value: unknown) => {
-  const highlightedCells: Record<string, ChannelCanvasTableHighlightColor> = {};
-
-  if (!value || typeof value !== 'object') {
-    return highlightedCells;
-  }
-
-  Object.entries(value as Record<string, unknown>).forEach(([cellKey, color]) => {
-    if (/^\d+:\d+$/.test(cellKey) && channelCanvasTableHighlightColors.includes(color as ChannelCanvasTableHighlightColor)) {
-      highlightedCells[cellKey] = color as ChannelCanvasTableHighlightColor;
-    }
-  });
-
-  return highlightedCells;
-};
-
-const sanitizeChannelCanvasTableVerticalAlign = (value: unknown): ChannelCanvasTableVerticalAlign | undefined =>
-  value === 'bottom' || value === 'middle' || value === 'top' ? value : undefined;
-
-const sanitizeChannelCanvasTableWidth = (value: unknown) => {
-  const width = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(width) && width > 0 ? width : undefined;
-};
-
-const normalizeChannelCanvasTableMetadata = (metadata?: ChannelCanvasTableMetadata): ChannelCanvasTableMetadata => {
-  const columnWidths = sanitizeChannelCanvasTableSizeRecord(metadata?.columnWidths);
-  const highlightedCells = sanitizeChannelCanvasTableHighlightedCells(metadata?.highlightedCells);
-  const mergedCells = sanitizeChannelCanvasTableMergedCells(metadata?.mergedCells);
-  const rowHeights = sanitizeChannelCanvasTableSizeRecord(metadata?.rowHeights);
-  const tableWidth = sanitizeChannelCanvasTableWidth(metadata?.tableWidth);
-  const verticalAlign = sanitizeChannelCanvasTableVerticalAlign(metadata?.verticalAlign);
-
-  return {
-    ...(Object.keys(columnWidths).length > 0 ? { columnWidths } : {}),
-    ...(metadata?.hasLeftHeaderColumn ? { hasLeftHeaderColumn: true } : {}),
-    ...(Object.keys(highlightedCells).length > 0 ? { highlightedCells } : {}),
-    ...(Object.keys(mergedCells).length > 0 ? { mergedCells } : {}),
-    ...(Object.keys(rowHeights).length > 0 ? { rowHeights } : {}),
-    ...(tableWidth ? { tableWidth } : {}),
-    ...(verticalAlign && verticalAlign !== 'top' ? { verticalAlign } : {}),
-  };
-};
-
-const hasChannelCanvasTableMetadata = (metadata: ChannelCanvasTableMetadata) =>
-  Boolean(
-    (metadata.columnWidths && Object.keys(metadata.columnWidths).length > 0) ||
-      metadata.hasLeftHeaderColumn ||
-      (metadata.highlightedCells && Object.keys(metadata.highlightedCells).length > 0) ||
-      (metadata.mergedCells && Object.keys(metadata.mergedCells).length > 0) ||
-      (metadata.rowHeights && Object.keys(metadata.rowHeights).length > 0) ||
-      metadata.tableWidth ||
-      (metadata.verticalAlign && metadata.verticalAlign !== 'top'),
-  );
-
-const parseChannelCanvasTableMetadata = (body: string): ChannelCanvasTableMetadata => {
-  const metadataMatch = body.match(channelCanvasTableMetadataPattern);
-  if (!metadataMatch) {
-    return {};
-  }
-
-  try {
-    return normalizeChannelCanvasTableMetadata(JSON.parse(metadataMatch[1]) as ChannelCanvasTableMetadata);
-  } catch {
-    return {};
-  }
-};
-
-const parseChannelCanvasTableBody = (body: string) => {
-  const rows = stripChannelCanvasTableMetadata(body)
-    .split('\n')
-    .map((line) => {
-      const trimmedLine = line.trim();
-      if (!trimmedLine.includes('|')) {
-        return [];
-      }
-
-      const trimmedCells = trimmedLine.replace(/^\|/, '').replace(/\|$/, '');
-      return trimmedCells.split('|').map((cell) => cell.trim().replace(/<br\s*\/?>/gi, '\n'));
-    })
-    .filter((cells) => cells.length > 0)
-    .filter((cells) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell)));
-
-  const columnCount = Math.max(2, ...rows.map((row) => row.length));
-  const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
-    Array.from({ length: columnCount }, (_, index) => row[index] ?? ''),
-  );
-
-  return normalizedRows.length > 1 ? normalizedRows : [...normalizedRows, Array.from({ length: columnCount }, () => '')];
-};
-
-const formatChannelCanvasTableBody = (rows: string[][], metadata?: ChannelCanvasTableMetadata) => {
-  const columnCount = Math.max(2, ...rows.map((row) => row.length));
-  const normalizedRows = (rows.length > 0 ? rows : [['列 1', '列 2'], ['', '']]).map((row) =>
-    Array.from({ length: columnCount }, (_, index) =>
-      (row[index] ?? '').replaceAll('|', '｜').replace(/\r?\n/g, '<br>'),
-    ),
-  );
-  const [headerRow, ...bodyRows] = normalizedRows.length > 1 ? normalizedRows : [normalizedRows[0], []];
-  const tableRows = [
-    `| ${headerRow.join(' | ')} |`,
-    `| ${headerRow.map(() => '---').join(' | ')} |`,
-    ...bodyRows.map((row) => `| ${row.join(' | ')} |`),
-  ];
-
-  const tableBody = tableRows.join('\n');
-  const normalizedMetadata = normalizeChannelCanvasTableMetadata(metadata);
-  if (!hasChannelCanvasTableMetadata(normalizedMetadata)) {
-    return tableBody;
-  }
-
-  return `${tableBody}\n<!-- cognitive-os-table-meta:${JSON.stringify(normalizedMetadata)} -->`;
-};
-
-const isChannelCanvasTableBlock = (block: ChannelCanvasBlock) =>
-  block.kind === 'note' && /\|[\s:-]*---[\s:-]*\|/.test(block.body);
-
-type ChannelCanvasTableCellPosition = {
-  columnIndex: number;
-  rowIndex: number;
-};
-
-type ChannelCanvasTableSelectionRange = {
-  end: ChannelCanvasTableCellPosition;
-  start: ChannelCanvasTableCellPosition;
-};
-
-type ChannelCanvasTableClipboard =
-  | { columns: string[][]; kind: 'column' }
-  | { kind: 'row'; rows: string[][] }
-  | { kind: 'table'; rows: string[][] };
-
-const defaultChannelCanvasTableColumnWidth = 150;
-const defaultChannelCanvasTableRowHeight = 32;
-const defaultChannelCanvasTableWidth = 640;
-const minimumChannelCanvasTableColumnWidth = 72;
-const minimumChannelCanvasTableRowHeight = 28;
-const minimumChannelCanvasTableWidth = 320;
-
-const channelCanvasTableHighlightColorOptions: Array<{
-  color: ChannelCanvasTableHighlightColor;
-  label: string;
-}> = [
-  { color: 'gray', label: '灰色' },
-  { color: 'red', label: '红色' },
-  { color: 'orange', label: '橙色' },
-  { color: 'yellow', label: '黄色' },
-  { color: 'green', label: '绿色' },
-  { color: 'teal', label: '青色' },
-  { color: 'blue', label: '蓝色' },
-  { color: 'purple', label: '紫色' },
-  { color: 'pink', label: '粉色' },
-];
-
-const getChannelCanvasTableCellKey = (cell: ChannelCanvasTableCellPosition) => `${cell.rowIndex}:${cell.columnIndex}`;
-
-const normalizeChannelCanvasTableRange = (
-  range: ChannelCanvasTableSelectionRange,
-): {
-  endColumnIndex: number;
-  endRowIndex: number;
-  startColumnIndex: number;
-  startRowIndex: number;
-} => ({
-  endColumnIndex: Math.max(range.start.columnIndex, range.end.columnIndex),
-  endRowIndex: Math.max(range.start.rowIndex, range.end.rowIndex),
-  startColumnIndex: Math.min(range.start.columnIndex, range.end.columnIndex),
-  startRowIndex: Math.min(range.start.rowIndex, range.end.rowIndex),
-});
-
-const transposeChannelCanvasTableRows = (rows: string[][]) => {
-  const columnCount = Math.max(2, ...rows.map((row) => row.length));
-
-  return Array.from({ length: columnCount }, (_, columnIndex) =>
-    rows.map((row) => row[columnIndex] ?? ''),
-  );
-};
 
 function ChannelCanvasRichTextBlockEditor({
   block,
