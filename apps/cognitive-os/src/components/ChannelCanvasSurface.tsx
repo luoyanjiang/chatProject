@@ -83,6 +83,10 @@ import {
 } from './ChannelCanvasAgentChatPanel';
 import { ChannelCanvasSlashCommandMenu } from './ChannelCanvasSlashCommandMenu';
 import {
+  ChannelCanvasBlockLineSelectionOverlay,
+  type ChannelCanvasBlockLineSelectionSegment,
+} from './ChannelCanvasBlockLineSelectionOverlay';
+import {
   channelCanvasSlashCommandOptions,
   serializeChannelCanvasListRef,
   type ChannelCanvasSlashCommandOption,
@@ -122,14 +126,6 @@ type ChannelCanvasBlockClipboard = {
 };
 
 type ChannelCanvasBlockDragSelectionScope = 'document' | 'maximized';
-
-type ChannelCanvasBlockLineSelectionSegment = {
-  blockId: string;
-  height: number;
-  left: number;
-  top: number;
-  width: number;
-};
 
 type ChannelCanvasBlockDragSelection = {
   currentX: number;
@@ -1596,27 +1592,6 @@ export function ChannelCanvasSurface({
   const getBlockLineSelectionSegment = (blockId: string) =>
     blockLineSelectionSegments.find((segment) => segment.blockId === blockId);
 
-  const renderBlockLineSelectionSegment = (blockId: string) => {
-    const segment = getBlockLineSelectionSegment(blockId);
-    if (!segment) {
-      return null;
-    }
-
-    return (
-      <div
-        aria-hidden="true"
-        className="slack-canvas-block-line-selection"
-        data-canvas-block-line-selection-id={blockId}
-        style={{
-          height: segment.height,
-          left: segment.left,
-          top: segment.top,
-          width: segment.width,
-        }}
-      />
-    );
-  };
-
   const handleAddCanvasComment = (commentInput: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => {
     if (!activeCanvas) {
       return undefined;
@@ -1742,7 +1717,8 @@ export function ChannelCanvasSurface({
               >
                 {activeCanvasBlocks.map((block) => {
                   const blockTitle = block.title.trim() || '无标题块';
-                  const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                  const lineSelectionSegment = getBlockLineSelectionSegment(block.id);
+                  const hasLineSelection = Boolean(lineSelectionSegment);
                   const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                   return (
@@ -1758,7 +1734,7 @@ export function ChannelCanvasSurface({
                       role="group"
                       tabIndex={0}
                     >
-                      {renderBlockLineSelectionSegment(block.id)}
+                      <ChannelCanvasBlockLineSelectionOverlay blockId={block.id} segment={lineSelectionSegment} />
                       <div className="slack-canvas-block-controls">
                         <button
                           aria-label={`添加块：${blockTitle}`}
@@ -1969,7 +1945,8 @@ export function ChannelCanvasSurface({
             >
               {activeCanvasBlocks.map((block) => {
                 const blockTitle = block.title.trim() || '无标题块';
-                const hasLineSelection = Boolean(getBlockLineSelectionSegment(block.id));
+                const lineSelectionSegment = getBlockLineSelectionSegment(block.id);
+                const hasLineSelection = Boolean(lineSelectionSegment);
                 const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
 
                 return (
@@ -1985,7 +1962,7 @@ export function ChannelCanvasSurface({
                     role="group"
                     tabIndex={0}
                   >
-                    {renderBlockLineSelectionSegment(block.id)}
+                    <ChannelCanvasBlockLineSelectionOverlay blockId={block.id} segment={lineSelectionSegment} />
                     {renderBlockOperationToolbar(block, blockTitle)}
                     <ChannelCanvasBlockContent
                       block={block}
