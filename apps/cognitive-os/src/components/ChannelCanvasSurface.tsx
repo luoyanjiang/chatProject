@@ -3,26 +3,16 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import type {
-  CognitiveOsBackendCommandApi,
-  CognitiveOsBackendDocumentAgentDraftRequest,
-} from '../domain/backendApi';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type {
   ChannelCanvasBlock,
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
 import {
-  channelCanvasRoleAgentProfiles,
   createUiTemporalIdPart,
   formatChannelDocumentTitle,
-  type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
-import {
-  formatChannelCanvasRichTextBody,
-  sanitizeChannelCanvasRichTextHtml,
-  stripChannelCanvasHtmlToText,
-} from './channelCanvasRichTextModel';
 import {
   getChannelCanvasComments,
   getVisibleChannelCanvasSourceRefs,
@@ -46,17 +36,14 @@ import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperatio
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
 import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocumentActionConfirmation';
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
-import {
-  ChannelCanvasAgentChatPanel,
-  type ChannelCanvasAgentChatState,
-} from './ChannelCanvasAgentChatPanel';
+import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
+import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
 import { getChannelCanvasBlockInsertionOrdersBelow } from './channelCanvasBlockModel';
 import { useChannelCanvasBlockCreation } from './useChannelCanvasBlockCreation';
 import { useChannelCanvasDocumentDiscussion } from './useChannelCanvasDocumentDiscussion';
 import { useChannelCanvasDocumentLifecycle } from './useChannelCanvasDocumentLifecycle';
-import { createChannelCanvasRoleAgentActionBody } from './channelCanvasAgentActionModel';
 
 import type {
   ChannelCanvasBlockPatch,
@@ -122,7 +109,6 @@ export function ChannelCanvasSurface({
     setBlockLineSelectionSegments,
     setSelectedBlockIds,
   } = useChannelCanvasBlockSelection();
-  const [agentChat, setAgentChat] = useState<ChannelCanvasAgentChatState | undefined>();
   const [documentCommentDraft, setDocumentCommentDraft] = useState('');
   const blocksByCanvasId = new Map<string, ChannelCanvasBlock[]>();
   for (const block of workspace.canvasBlocks) {
@@ -187,6 +173,22 @@ export function ChannelCanvasSurface({
     onSelectCanvas: setActiveCanvasId,
     onUpdateBlock,
     onUpdateCanvas,
+    selectSingleBlock,
+  });
+  const {
+    activeAgentProfile,
+    agentChat,
+    handleChangeAgentChatPrompt,
+    handleCloseAgentChat,
+    handleGenerateAgentDocumentContent,
+    handleInviteAgentToDocumentDiscussion,
+  } = useChannelCanvasAgentChat({
+    activeCanvas,
+    activeCanvasBlocks,
+    activeCanvasTitle,
+    documentAgentApi,
+    onCreateBlock,
+    onUpdateBlock,
     selectSingleBlock,
   });
   const {
@@ -259,7 +261,6 @@ export function ChannelCanvasSurface({
     onUpdateBlock,
     selectSingleBlock,
   });
-  const activeAgentProfile = agentChat ? channelCanvasRoleAgentProfiles[agentChat.roleKey] : undefined;
 
   useEffect(() => {
     if (!inlineSlashAnchorBlockId) {
@@ -269,146 +270,11 @@ export function ChannelCanvasSurface({
     inlineSlashCommandInputRef.current?.focus();
   }, [inlineSlashAnchorBlockId, inlineSlashCommandInputRef]);
 
-  const agentDiscussionCollaborators: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['collaborators']> = [
-    { label: '你', type: 'user' },
-    ...(activeAgentProfile
-      ? [
-          {
-            focus: activeAgentProfile.focus,
-            label: activeAgentProfile.label,
-            type: 'agent' as const,
-          },
-        ]
-      : []),
-  ];
-
   const getSelectedOperationBlocks = (targetBlock: ChannelCanvasBlock) => {
     const selectedBlockIdSet = new Set(selectedBlockIds);
     const selectedBlocks = activeCanvasBlocks.filter((block) => selectedBlockIdSet.has(block.id));
 
     return selectedBlockIdSet.has(targetBlock.id) && selectedBlocks.length > 0 ? selectedBlocks : [targetBlock];
-  };
-
-  function handleInviteAgentToDocumentDiscussion(roleKey: ChannelCanvasRoleAgentKey) {
-    setAgentChat((current) => {
-      const shouldKeepConversation = current?.roleKey === roleKey;
-      return {
-        isAgentPickerOpen: false,
-        isUserPickerOpen: false,
-        message: shouldKeepConversation ? current?.message : undefined,
-        messages: shouldKeepConversation ? current?.messages ?? [] : [],
-        participantMemberIds: [],
-        participantRoleKeys: [roleKey],
-        prompt: shouldKeepConversation ? current?.prompt ?? '' : '',
-        roleKey,
-        status: shouldKeepConversation && current?.status === 'generating' ? 'generating' : 'idle',
-      };
-    });
-  }
-
-  const handleGenerateAgentDocumentContent = async () => {
-    if (!activeCanvas || !agentChat) {
-      return;
-    }
-
-    const profile = channelCanvasRoleAgentProfiles[agentChat.roleKey];
-    const userPrompt = agentChat.prompt.trim();
-    if (!userPrompt) {
-      return;
-    }
-    const conversationMessages: NonNullable<CognitiveOsBackendDocumentAgentDraftRequest['conversationMessages']> = [
-      ...agentChat.messages.map((message) => ({
-        content: message.text,
-        role: message.role === 'agent' ? ('assistant' as const) : ('user' as const),
-      })),
-      { content: userPrompt, role: 'user' as const },
-    ];
-    const request: CognitiveOsBackendDocumentAgentDraftRequest = {
-      collaborators: agentDiscussionCollaborators,
-      conversationMessages,
-      contextBlocks: activeCanvasBlocks.map((block) => ({
-        body: stripChannelCanvasHtmlToText(block.body).slice(0, 1200),
-        title: formatChannelDocumentTitle(block.title, '无标题块'),
-      })),
-      documentTitle: activeCanvasTitle,
-      roleFocus: profile.focus,
-      roleLabel: profile.label,
-      userPrompt,
-    };
-    let body = createChannelCanvasRoleAgentActionBody(agentChat.roleKey, userPrompt, {
-      blocks: activeCanvasBlocks,
-      canvas: activeCanvas,
-    });
-    let status: ChannelCanvasAgentChatState['status'] = 'generated';
-    let message = '原型模式：已用本地规则生成内容，并追加到当前文档。';
-
-    if (documentAgentApi) {
-      setAgentChat((current) => (current ? { ...current, message: '正在让 ChatGPT 生成内容...', status: 'generating' } : current));
-      try {
-        const response = await documentAgentApi.generateDocumentAgentDraft(request);
-        body = sanitizeChannelCanvasRichTextHtml(formatChannelCanvasRichTextBody(response.content));
-        status = 'generated';
-        message = '已由 ChatGPT 真实模型生成内容，并追加到当前文档。';
-      } catch (error) {
-        const errorMessage = error instanceof Error && error.message.trim() ? error.message.trim() : undefined;
-        const failureMessage = errorMessage
-          ? `ChatGPT 调用失败（${errorMessage}），未写入本地模拟内容。`
-          : 'ChatGPT 调用失败，未写入本地模拟内容。';
-        setAgentChat((current) =>
-          current
-            ? {
-                ...current,
-                message: failureMessage,
-                status: 'error',
-              }
-            : current,
-        );
-        return;
-      }
-    }
-
-    const createdBlockId = onCreateBlock(activeCanvas.id, 'note');
-    if (!createdBlockId) {
-      return;
-    }
-
-    onUpdateBlock(createdBlockId, {
-      body,
-      title: profile.title,
-    });
-    selectSingleBlock(createdBlockId);
-    const resultSummary = stripChannelCanvasHtmlToText(body)
-      .replace(/[：:]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    const resultText = `已写入文档：${resultSummary.slice(0, 120)}`;
-    const messageIdPrefix = `agent-chat-${createdBlockId}-${agentChat.messages.length}`;
-    setAgentChat((current) =>
-      current
-        ? {
-            ...current,
-            message,
-            messages: [
-              ...agentChat.messages,
-              {
-                id: `${messageIdPrefix}-user`,
-                role: 'user',
-                speakerLabel: '你',
-                text: userPrompt,
-              },
-              {
-                id: `${messageIdPrefix}-result`,
-                role: 'agent',
-                roleKey: agentChat.roleKey,
-                speakerLabel: profile.label,
-                text: resultText,
-              },
-            ],
-            prompt: '',
-            status,
-          }
-        : current,
-    );
   };
 
   const getBlockInsertionOrdersBelow = (targetBlock: ChannelCanvasBlock, insertedBlockCount: number) =>
@@ -667,12 +533,8 @@ export function ChannelCanvasSurface({
                   agentChat={agentChat}
                   agentLabel={activeAgentProfile.label}
                   agentPrompt={activeAgentProfile.prompt}
-                  onChangePrompt={(value) =>
-                    setAgentChat((current) =>
-                      current ? { ...current, message: undefined, prompt: value, status: 'idle' } : current,
-                    )
-                  }
-                  onClose={() => setAgentChat(undefined)}
+                  onChangePrompt={handleChangeAgentChatPrompt}
+                  onClose={handleCloseAgentChat}
                   onGenerate={() => void handleGenerateAgentDocumentContent()}
                 />
               ) : null}
