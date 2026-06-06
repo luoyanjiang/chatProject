@@ -1,0 +1,190 @@
+import type {
+  ClipboardEvent,
+  KeyboardEvent,
+  PointerEvent,
+  ReactNode,
+  Ref,
+} from 'react';
+import { GripVertical, Plus } from 'lucide-react';
+import type { ChannelCanvasBlock, ChannelList, ChannelListItem } from '../domain/types';
+import type { ChannelCanvasComment } from './channelCanvasDiscussionModel';
+import type { ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
+import type { ChannelCanvasSlashCommandOption } from './channelCanvasBlockModel';
+import type {
+  ChannelCanvasBlockPatch,
+  ChannelListItemPatch,
+  ChannelListPatch,
+} from './channelWorkArtifactTypes';
+import { ChannelCanvasBlockContent } from './ChannelCanvasBlockContent';
+import {
+  ChannelCanvasBlockLineSelectionOverlay,
+  type ChannelCanvasBlockLineSelectionSegment,
+} from './ChannelCanvasBlockLineSelectionOverlay';
+import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
+import { isChannelCanvasTableBlock } from './channelCanvasTableModel';
+
+export type ChannelCanvasDocumentBlockVariant = 'document' | 'maximized';
+
+export function ChannelCanvasDocumentBlock({
+  block,
+  blockTitle,
+  canvasId,
+  inlineSlashAnchorBlockId,
+  inlineSlashCommandInputRef,
+  inlineSlashCommandValue,
+  isInlineSlashAgentRoleMenuOpen,
+  isInlineSlashCommandMenuOpen,
+  isNativeSelectionMode,
+  lineSelectionSegment,
+  listItems,
+  lists,
+  operationToolbar,
+  selectedBlockId,
+  selectedBlockIds,
+  slashCommandOptions,
+  variant,
+  onAddBlock,
+  onAddComment,
+  onBackToBlockTypes,
+  onChangeInlineSlashValue,
+  onCloseInlineSlash,
+  onCreateList,
+  onCreateListItem,
+  onDeleteBlock,
+  onExitToInsertLine,
+  onFocusInlineSlash,
+  onInlineSlashKeyDown,
+  onInlineSlashPaste,
+  onInviteAgent,
+  onSelect,
+  onSelectFromEditorFocus,
+  onSelectInlineSlashOption,
+  onSelectSingleBlock,
+  onShortcutKeyDown,
+  onUpdateBlock,
+  onUpdateList,
+  onUpdateListItem,
+}: {
+  block: ChannelCanvasBlock;
+  blockTitle: string;
+  canvasId: string;
+  inlineSlashAnchorBlockId?: string;
+  inlineSlashCommandInputRef?: Ref<HTMLInputElement>;
+  inlineSlashCommandValue: string;
+  isInlineSlashAgentRoleMenuOpen: boolean;
+  isInlineSlashCommandMenuOpen: boolean;
+  isNativeSelectionMode: boolean;
+  lineSelectionSegment?: ChannelCanvasBlockLineSelectionSegment;
+  listItems: ChannelListItem[];
+  lists: ChannelList[];
+  operationToolbar: ReactNode;
+  selectedBlockId?: string;
+  selectedBlockIds: string[];
+  slashCommandOptions: ChannelCanvasSlashCommandOption[];
+  variant: ChannelCanvasDocumentBlockVariant;
+  onAddBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
+  onAddComment: (comment: Omit<ChannelCanvasComment, 'createdAt' | 'id'>) => ChannelCanvasComment | undefined;
+  onBackToBlockTypes: () => void;
+  onChangeInlineSlashValue: (value: string) => void;
+  onCloseInlineSlash: () => void;
+  onCreateList: () => string | undefined;
+  onCreateListItem: (listId: string) => string | undefined;
+  onDeleteBlock: (blockId: string) => void;
+  onExitToInsertLine: () => void;
+  onFocusInlineSlash: () => void;
+  onInlineSlashKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onInlineSlashPaste: (event: ClipboardEvent<HTMLInputElement>) => void;
+  onInviteAgent: (roleKey: ChannelCanvasRoleAgentKey) => void;
+  onSelect: (event: PointerEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
+  onSelectFromEditorFocus: (blockId: string) => void;
+  onSelectInlineSlashOption: (option: ChannelCanvasSlashCommandOption, block: ChannelCanvasBlock) => void;
+  onSelectSingleBlock: (blockId?: string) => void;
+  onShortcutKeyDown: (event: KeyboardEvent<HTMLElement>, block: ChannelCanvasBlock) => void;
+  onUpdateBlock: (blockId: string, patch: ChannelCanvasBlockPatch) => void;
+  onUpdateList: (listId: string, patch: ChannelListPatch) => void;
+  onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
+}) {
+  const isDocumentVariant = variant === 'document';
+  const hasLineSelection = Boolean(lineSelectionSegment);
+  const hasTableLineSelection = hasLineSelection && isChannelCanvasTableBlock(block);
+  const blockClassName = `${isDocumentVariant ? 'slack-canvas-block-shell' : 'slack-canvas-maximized-block'}${
+    selectedBlockIds.includes(block.id) ? ' selected' : ''
+  }${hasLineSelection ? ' line-selected' : ''}${hasTableLineSelection ? ' table-line-selected' : ''}`;
+
+  return (
+    <>
+      <section
+        aria-label={`文档块：${blockTitle}`}
+        className={blockClassName}
+        data-canvas-block-id={block.id}
+        onKeyDown={(event) => onShortcutKeyDown(event, block)}
+        onPointerDown={(event) => onSelect(event, block)}
+        role="group"
+        tabIndex={0}
+      >
+        <ChannelCanvasBlockLineSelectionOverlay blockId={block.id} segment={lineSelectionSegment} />
+        {isDocumentVariant ? (
+          <div className="slack-canvas-block-controls">
+            <button
+              aria-label={`添加块：${blockTitle}`}
+              onClick={() => {
+                const createdBlockId = onAddBlock(canvasId, 'note');
+                if (createdBlockId) {
+                  onSelectSingleBlock(createdBlockId);
+                }
+              }}
+              type="button"
+            >
+              <Plus size={14} aria-hidden="true" />
+            </button>
+            <button aria-label={`拖拽块：${blockTitle}`} type="button">
+              <GripVertical size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+        {operationToolbar}
+        <ChannelCanvasBlockContent
+          autoFocusTodoFirstItem={isDocumentVariant && block.id === selectedBlockId}
+          block={block}
+          blockTitle={blockTitle}
+          isEditing={block.id === selectedBlockId}
+          isNativeSelectionMode={isNativeSelectionMode}
+          listItems={listItems}
+          lists={lists}
+          selectOnTitleFocus={isDocumentVariant}
+          showRefs={isDocumentVariant}
+          onAddComment={onAddComment}
+          onCreateList={onCreateList}
+          onCreateListItem={onCreateListItem}
+          onDeleteBlock={onDeleteBlock}
+          onExitToInsertLine={onExitToInsertLine}
+          onSelect={() => onSelectFromEditorFocus(block.id)}
+          onUpdateBlock={onUpdateBlock}
+          onUpdateList={onUpdateList}
+          onUpdateListItem={onUpdateListItem}
+        />
+      </section>
+      {inlineSlashAnchorBlockId === block.id ? (
+        <ChannelCanvasQuickInsert
+          ariaLabel={`当前行输入 / 添加块：${blockTitle}`}
+          className={`slack-canvas-inline-slash-command${isDocumentVariant ? '' : ' maximized'}`}
+          inputRef={inlineSlashCommandInputRef}
+          isAgentRoleMenuOpen={isInlineSlashAgentRoleMenuOpen}
+          isMenuOpen={isInlineSlashCommandMenuOpen}
+          onBackToBlockTypes={onBackToBlockTypes}
+          onChangeValue={onChangeInlineSlashValue}
+          onFocus={onFocusInlineSlash}
+          onInviteAgent={(roleKey) => {
+            onInviteAgent(roleKey);
+            onCloseInlineSlash();
+          }}
+          onKeyDown={onInlineSlashKeyDown}
+          onPaste={onInlineSlashPaste}
+          onSelectOption={(option) => onSelectInlineSlashOption(option, block)}
+          options={slashCommandOptions}
+          value={inlineSlashCommandValue}
+        />
+      ) : null}
+    </>
+  );
+}
