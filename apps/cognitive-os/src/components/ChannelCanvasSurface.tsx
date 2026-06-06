@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Bot,
   Clipboard,
   Copy,
   FileText,
@@ -24,7 +23,6 @@ import {
   Send,
   Scissors,
   Trash2,
-  UserPlus,
   X,
 } from 'lucide-react';
 import type {
@@ -89,6 +87,7 @@ import { ChannelCanvasRichTextBlockEditor } from './ChannelCanvasRichTextBlockEd
 import { ChannelCanvasTableBlockEditor } from './ChannelCanvasTableBlockEditor';
 import { ChannelCanvasListBlockEditor } from './ChannelCanvasListBlockEditor';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
+import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -353,8 +352,6 @@ export function ChannelCanvasSurface({
   const documentDiscussionAvailableManagedAgents = activeManagedAgents.filter(
     (agent) => !documentDiscussionManagedAgentIds.includes(agent.id),
   );
-  const hasAvailableDocumentDiscussionAgents =
-    documentDiscussionAvailableAgentKeys.length > 0 || documentDiscussionAvailableManagedAgents.length > 0;
   const activeDocumentDiscussionActionCandidateMessage = documentDiscussionMessages.find(
     (message) => message.id === documentDiscussionActionCandidate?.messageId,
   );
@@ -2295,213 +2292,35 @@ export function ChannelCanvasSurface({
               )}
             </div>
             {activeCanvas ? (
-              <aside
-                aria-label={`${activeCanvasTitle} 文档讨论区`}
-                className="slack-canvas-document-discussion"
-                role="region"
-              >
-                <div className="slack-canvas-document-discussion-header">
-                  <span className="slack-canvas-agent-avatar" aria-hidden="true">AI</span>
-                  <div>
-                    <strong>文档讨论区</strong>
-                    <p>围绕当前文档讨论、分工和协作。</p>
-                  </div>
-                </div>
-
-                <div className="slack-canvas-document-discussion-context">
-                  <span>当前文档</span>
-                  <strong>{activeCanvasTitle}</strong>
-                </div>
-
-                <div className="slack-canvas-document-discussion-participants" aria-label="文档讨论参与者">
-                  <span className="slack-canvas-agent-participant user">你</span>
-                  <span className="slack-canvas-agent-participant ai">
-                    <Bot size={13} aria-hidden="true" />
-                    通用 AI
-                  </span>
-                  {documentDiscussionMembers.map((member) => (
-                    <span className="slack-canvas-agent-participant user" key={member.id}>
-                      {member.name}
-                    </span>
-                  ))}
-                  {documentDiscussionRoleKeys.map((roleKey) => {
-                    const profile = channelCanvasRoleAgentProfiles[roleKey];
-                    return (
-                      <span className="slack-canvas-agent-participant ai" key={roleKey}>
-                        <Bot size={13} aria-hidden="true" />
-                        {profile.label}
-                      </span>
-                    );
-                  })}
-                  {documentDiscussionManagedAgents.map((agent) => (
-                    <span className="slack-canvas-agent-participant ai" key={agent.id}>
-                      <Bot size={13} aria-hidden="true" />
-                      {agent.name}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="slack-canvas-document-discussion-actions">
-                  <button
-                    aria-expanded={isDocumentDiscussionMemberPickerOpen}
-                    className="secondary-action compact-action"
-                    onClick={() => {
-                      setIsDocumentDiscussionMemberPickerOpen((current) => !current);
-                      setIsDocumentDiscussionAgentPickerOpen(false);
-                    }}
-                    type="button"
-                  >
-                    <UserPlus size={14} aria-hidden="true" />
-                    拉入成员
-                  </button>
-                  <button
-                    aria-expanded={isDocumentDiscussionAgentPickerOpen}
-                    className="secondary-action compact-action"
-                    onClick={() => {
-                      setIsDocumentDiscussionAgentPickerOpen((current) => !current);
-                      setIsDocumentDiscussionMemberPickerOpen(false);
-                    }}
-                    type="button"
-                  >
-                    <Bot size={14} aria-hidden="true" />
-                    拉入 AI Agent
-                  </button>
-                </div>
-
-                {isDocumentDiscussionMemberPickerOpen ? (
-                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的成员">
-                    {documentDiscussionAvailableMembers.length > 0 ? (
-                      documentDiscussionAvailableMembers.slice(0, 8).map((member) => (
-                        <button
-                          aria-label={member.name}
-                          key={member.id}
-                          onClick={() => handleAddDocumentDiscussionMember(member.id)}
-                          role="menuitem"
-                          type="button"
-                        >
-                          <span>{member.name.slice(0, 1)}</span>
-                          <strong>{member.name}</strong>
-                          <small>{member.role}</small>
-                        </button>
-                      ))
-                    ) : (
-                      <p className="empty-note">可加入的成员都已在讨论区。</p>
-                    )}
-                  </div>
-                ) : null}
-
-                {isDocumentDiscussionAgentPickerOpen ? (
-                  <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的 AI">
-                    {hasAvailableDocumentDiscussionAgents ? (
-                      <>
-                        {documentDiscussionAvailableAgentKeys.map((roleKey) => {
-                          const profile = channelCanvasRoleAgentProfiles[roleKey];
-                          return (
-                            <button
-                              aria-label={profile.label}
-                              key={roleKey}
-                              onClick={() => handleAddDocumentDiscussionAgent(roleKey)}
-                              role="menuitem"
-                              type="button"
-                            >
-                              <span>AI</span>
-                              <strong>{profile.label}</strong>
-                              <small>{profile.focus}</small>
-                            </button>
-                          );
-                        })}
-                        {documentDiscussionAvailableManagedAgents.map((agent) => (
-                          <button
-                            aria-label={agent.name}
-                            key={agent.id}
-                            onClick={() => handleAddDocumentDiscussionManagedAgent(agent.id)}
-                            role="menuitem"
-                            type="button"
-                          >
-                            <span>{agent.source === 'external' ? 'EXT' : 'AI'}</span>
-                            <strong>{agent.name}</strong>
-                            <small>{agent.source === 'external' ? agent.endpoint ?? agent.scope : `${agent.templateName} · ${agent.scope}`}</small>
-                          </button>
-                        ))}
-                      </>
-                    ) : (
-                      <p className="empty-note">可加入的 AI 都已在讨论区。</p>
-                    )}
-                  </div>
-                ) : null}
-
-                <div className="slack-canvas-document-discussion-messages" aria-label="文档讨论消息">
-                  <p className="slack-canvas-agent-chat-message agent">
-                    <strong>通用 AI</strong>
-                    <span>我会结合当前文档上下文协助梳理问题、分派角色和沉淀后续动作。</span>
-                  </p>
-	                  {documentDiscussionMessages.map((message) => (
-	                    <p className={`slack-canvas-agent-chat-message ${message.authorType}`} key={message.id}>
-	                      <strong>{message.authorLabel}</strong>
-	                      <span>{message.text}</span>
-	                      {message.bodyToAppend ? (
-                        message.isAppendedToDocument ? (
-                          <small className="slack-canvas-discussion-action-status">已写入文档</small>
-                        ) : (
-                          <button
-                            className="secondary-action compact-action slack-canvas-discussion-write-action"
-                            onClick={() => handleAppendDocumentDiscussionAgentMessage(message.id)}
-                            type="button"
-                          >
-                            写入文档：{message.authorLabel}
-	                          </button>
-	                        )
-	                      ) : null}
-                        {message.actionProposals?.length ? (
-                          <span className="slack-canvas-discussion-action-cards" role="group" aria-label={`动作提案：${message.authorLabel}`}>
-                            {message.actionProposals.map((action) =>
-                              action.status === 'confirmed' || action.status === 'done' ? (
-                                <small className="slack-canvas-discussion-action-status" key={action.id}>
-                                  {action.resultLabel ?? `已确认：${action.label}`}
-                                </small>
-                              ) : (
-                                <button
-                                  className="secondary-action compact-action slack-canvas-discussion-proposal-action"
-                                  key={action.id}
-                                  onClick={() => handleDocumentDiscussionAction(message.id, action.id)}
-                                  type="button"
-                                >
-                                  确认动作：{action.label}
-                                </button>
-                              ),
-                            )}
-                          </span>
-                        ) : null}
-	                    </p>
-	                  ))}
-	                </div>
-
-                <div className="slack-canvas-document-discussion-composer">
-                  <textarea
-                    aria-label="在文档讨论区发言"
-                    onChange={(event) => setDocumentDiscussionDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                        event.preventDefault();
-                        handleSubmitDocumentDiscussionMessage();
-                      }
-                    }}
-                    placeholder="讨论问题、安排分工，或 @成员 / AI 跟进"
-                    rows={3}
-                    value={documentDiscussionDraft}
-                  />
-                  <button
-                    className="primary-action compact-action"
-                    disabled={documentDiscussionDraft.trim().length === 0}
-                    onClick={handleSubmitDocumentDiscussionMessage}
-                    type="button"
-                  >
-                    发送讨论消息
-                    <Send size={14} aria-hidden="true" />
-                  </button>
-	                </div>
-	              </aside>
-	            ) : null}
+              <ChannelCanvasDocumentDiscussionPanel
+                activeCanvasTitle={activeCanvasTitle}
+                availableAgentKeys={documentDiscussionAvailableAgentKeys}
+                availableManagedAgents={documentDiscussionAvailableManagedAgents}
+                availableMembers={documentDiscussionAvailableMembers}
+                draft={documentDiscussionDraft}
+                isAgentPickerOpen={isDocumentDiscussionAgentPickerOpen}
+                isMemberPickerOpen={isDocumentDiscussionMemberPickerOpen}
+                managedAgents={documentDiscussionManagedAgents}
+                members={documentDiscussionMembers}
+                messages={documentDiscussionMessages}
+                roleKeys={documentDiscussionRoleKeys}
+                onAddAgent={handleAddDocumentDiscussionAgent}
+                onAddManagedAgent={handleAddDocumentDiscussionManagedAgent}
+                onAddMember={handleAddDocumentDiscussionMember}
+                onAppendAgentMessage={handleAppendDocumentDiscussionAgentMessage}
+                onChangeDraft={setDocumentDiscussionDraft}
+                onRequestAction={handleDocumentDiscussionAction}
+                onSubmitMessage={handleSubmitDocumentDiscussionMessage}
+                onToggleAgentPicker={() => {
+                  setIsDocumentDiscussionAgentPickerOpen((current) => !current);
+                  setIsDocumentDiscussionMemberPickerOpen(false);
+                }}
+                onToggleMemberPicker={() => {
+                  setIsDocumentDiscussionMemberPickerOpen((current) => !current);
+                  setIsDocumentDiscussionAgentPickerOpen(false);
+                }}
+              />
+            ) : null}
               {activeDocumentDiscussionActionCandidate ? (
                 <div className="slack-list-confirmation-layer">
                   <div
