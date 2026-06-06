@@ -22,13 +22,11 @@ import type {
   ChannelWorkspace,
   ManagedAgentDefinition,
 } from '../domain/types';
-import { Badge } from './commonUi';
 import {
   channelCanvasRoleAgentKeys,
   channelCanvasRoleAgentProfiles,
   createUiTemporalIdPart,
   formatChannelDocumentTitle,
-  normalizeChannelDocumentTitle,
   type ChannelCanvasRoleAgentKey,
 } from './channelWorkArtifactModel';
 import {
@@ -72,6 +70,7 @@ import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDis
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
+import { ChannelCanvasDocumentHeader } from './ChannelCanvasDocumentHeader';
 import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { ChannelCanvasBlockOperationToolbar } from './ChannelCanvasBlockOperationToolbar';
 import { ChannelCanvasDeleteConfirmations } from './ChannelCanvasDeleteConfirmations';
@@ -106,14 +105,6 @@ import type {
   ChannelListItemPatch,
   ChannelListPatch,
 } from './channelWorkArtifactTypes';
-
-const channelCanvasPurposeLabel: Record<ChannelCanvas['purpose'], string> = {
-  custom: '自定义文档',
-  idea_validation: 'Idea 验证',
-  opportunity_discovery: '机会发现',
-  post_launch_review: '复盘学习',
-  project_handoff: '立项交接',
-};
 
 type ChannelCanvasDocumentDiscussionActionCandidate = {
   actionId: string;
@@ -1687,23 +1678,12 @@ export function ChannelCanvasSurface({
 
               {activeCanvas && (
                 <article className="slack-canvas-document wide" aria-label={`${activeCanvasTitle} 文档`} onPaste={handleDocumentPaste}>
-              <header className="slack-canvas-document-header">
-                <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
-                <span>{channelCanvasPurposeLabel[activeCanvas.purpose]}</span>
-                <h3 aria-label={activeCanvasTitle}>
-                  <input
-                    aria-label="文档标题"
-                    className="slack-canvas-title-input"
-                    onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
-                    value={normalizeChannelDocumentTitle(activeCanvas.title)}
-                  />
-                </h3>
-                <div className="slack-canvas-meta">
-                  <Badge tone={activeCanvas.status === 'active' ? 'positive' : 'neutral'}>自动保存</Badge>
-                  <span>{activeCanvasBlocks.length} 个内容块</span>
-                  <span>更新于 {activeCanvas.updatedAt.slice(0, 10)}</span>
-                </div>
-              </header>
+              <ChannelCanvasDocumentHeader
+                blockCount={activeCanvasBlocks.length}
+                canvas={activeCanvas}
+                title={activeCanvasTitle}
+                onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+              />
 
               <div className="artifact-ref-row" aria-label={`${activeCanvasTitle} 来源`}>
                 {activeCanvasVisibleSourceRefs.slice(0, 5).map((ref) => (
@@ -1903,21 +1883,15 @@ export function ChannelCanvasSurface({
             </div>
           </div>
           <article className="slack-canvas-document maximized" aria-label={`${activeCanvasTitle} 最大化编辑`} onPaste={handleDocumentPaste}>
-            <header className="slack-canvas-document-header">
-              <span className="slack-canvas-document-icon" aria-hidden="true">文</span>
-              <h3 aria-label={activeCanvasTitle}>
-                <input
-                  aria-label="文档标题"
-                  className="slack-canvas-title-input"
-                  onChange={(event) => onUpdateCanvas(activeCanvas.id, { title: event.target.value })}
-                  value={normalizeChannelDocumentTitle(activeCanvas.title)}
-                />
-              </h3>
-              <div className="slack-canvas-meta">
-                <Badge tone="positive">自动保存</Badge>
-                <span>{activeCanvasBlocks.length} 个内容块</span>
-              </div>
-            </header>
+            <ChannelCanvasDocumentHeader
+              blockCount={activeCanvasBlocks.length}
+              canvas={activeCanvas}
+              showPurpose={false}
+              showUpdatedAt={false}
+              title={activeCanvasTitle}
+              useCanvasStatusTone={false}
+              onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+            />
             <div
               className={`slack-canvas-block-list${blockDragSelection?.scope === 'maximized' ? ' drag-selecting' : ''}`}
               onPointerDown={(event) => handleBlockListDragSelectPointerDown(event, 'maximized')}
