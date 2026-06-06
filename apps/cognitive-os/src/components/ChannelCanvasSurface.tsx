@@ -68,10 +68,12 @@ import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDis
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
-import { ChannelCanvasDocumentHeader } from './ChannelCanvasDocumentHeader';
-import { ChannelCanvasDocumentArticle } from './ChannelCanvasDocumentArticle';
-import { ChannelCanvasEmptyState } from './ChannelCanvasEmptyState';
-import { ChannelCanvasMaximizedDocumentLayer } from './ChannelCanvasMaximizedDocumentLayer';
+import {
+  ChannelCanvasDocumentArticle,
+  ChannelCanvasDocumentHeader,
+  ChannelCanvasEmptyState,
+  ChannelCanvasMaximizedDocumentLayer,
+} from './ChannelCanvasDocumentChrome';
 import {
   ChannelCanvasDirectMediaFileInputs,
   directChannelCanvasAttachmentInputId,
