@@ -86,6 +86,7 @@ import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDis
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
 import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { ChannelCanvasDocumentToolbar } from './ChannelCanvasDocumentToolbar';
+import { ChannelCanvasDocumentComments } from './ChannelCanvasDocumentComments';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -2138,51 +2139,13 @@ export function ChannelCanvasSurface({
                 </section>
               ) : null}
 
-              <section className="slack-canvas-document-comments" aria-label={`${activeCanvasTitle} 文档评论`}>
-                <div className="slack-canvas-document-comments-header">
-                  <strong>评论</strong>
-                  <span>{activeCanvasComments.length} 条</span>
-                </div>
-                {activeCanvasComments.length > 0 ? (
-                  <div className="slack-canvas-document-comment-list">
-                    {activeCanvasComments.map((comment) => (
-                      <article className="slack-canvas-document-comment" key={comment.id}>
-                        <div>
-                          <strong>{comment.scope === 'annotation' ? '批注' : '评论'}</strong>
-                          <time>{comment.createdAt.slice(0, 10)}</time>
-                        </div>
-                        {comment.anchorText ? <small>引用：{comment.anchorText}</small> : null}
-                        <p>{comment.text}</p>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="slack-canvas-document-comment-empty">暂无评论。</p>
-                )}
-                <div className="slack-canvas-document-comment-composer">
-                  <input
-                    aria-label="文档评论输入"
-                    onChange={(event) => setDocumentCommentDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        handleSubmitDocumentComment();
-                      }
-                    }}
-                    placeholder="添加文档评论"
-                    type="text"
-                    value={documentCommentDraft}
-                  />
-                  <button
-                    className="secondary-action compact-action"
-                    disabled={documentCommentDraft.trim().length === 0}
-                    onClick={handleSubmitDocumentComment}
-                    type="button"
-                  >
-                    发表评论
-                  </button>
-                </div>
-              </section>
+              <ChannelCanvasDocumentComments
+                activeCanvasTitle={activeCanvasTitle}
+                comments={activeCanvasComments}
+                draft={documentCommentDraft}
+                onChangeDraft={setDocumentCommentDraft}
+                onSubmit={handleSubmitDocumentComment}
+              />
                 </article>
               )}
             </div>
