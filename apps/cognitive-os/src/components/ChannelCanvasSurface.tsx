@@ -89,6 +89,7 @@ import { ChannelCanvasListBlockEditor } from './ChannelCanvasListBlockEditor';
 import { ChannelCanvasVersionHistoryDialog } from './ChannelCanvasVersionHistoryDialog';
 import { ChannelCanvasDocumentDiscussionPanel } from './ChannelCanvasDocumentDiscussionPanel';
 import { ChannelCanvasDocumentDirectory } from './ChannelCanvasDocumentDirectory';
+import { ChannelCanvasDocumentTabs } from './ChannelCanvasDocumentTabs';
 import { isChannelCanvasTodoBlock } from './channelCanvasTodoModel';
 import {
   channelCanvasSlashCommandOptions,
@@ -1830,28 +1831,12 @@ export function ChannelCanvasSurface({
             />
             <div className="slack-canvas-editor-panel document-focused">
               <div className="slack-canvas-topbar">
-                <div className="slack-canvas-tabs" role="tablist" aria-label="频道文档">
-                  {workspace.canvases.map((canvas) => {
-                    const blocks = blocksByCanvasId.get(canvas.id) ?? [];
-                    const documentTitle = formatChannelDocumentTitle(canvas.title);
-
-                    return (
-                      <button
-                        aria-label={documentTitle}
-                        aria-selected={canvas.id === activeCanvas?.id}
-                        className={canvas.id === activeCanvas?.id ? 'active' : undefined}
-                        key={canvas.id}
-                        onClick={() => setActiveCanvasId(canvas.id)}
-                        role="tab"
-                        type="button"
-                      >
-                        <FileText size={14} aria-hidden="true" />
-                        <span>{documentTitle}</span>
-                        <strong>{blocks.length}</strong>
-                      </button>
-                    );
-                  })}
-                </div>
+                <ChannelCanvasDocumentTabs
+                  activeCanvasId={activeCanvas?.id}
+                  blocksByCanvasId={blocksByCanvasId}
+                  canvases={workspace.canvases}
+                  onSelectCanvas={setActiveCanvasId}
+                />
                 <div className="slack-canvas-toolbar">
                   <button className="secondary-action compact-action" onClick={handleCreateDocument} type="button">
                     <Plus size={14} aria-hidden="true" />
