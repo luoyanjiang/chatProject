@@ -1,0 +1,66 @@
+import type { AuditExportFilters } from '../components/settingsModel';
+import { filterAuditEventsForExport } from '../components/settingsModel';
+import type { CognitiveOsApiMode } from '../domain/backendApi';
+import type { AuditEvent } from '../domain/types';
+
+interface CreateAuditExportActionsOptions {
+  apiMode: CognitiveOsApiMode;
+  auditEvents: AuditEvent[];
+  setAuditExportStatus: (status: string) => void;
+}
+
+export function createAuditExportActions({
+  apiMode,
+  auditEvents,
+  setAuditExportStatus,
+}: CreateAuditExportActionsOptions) {
+  const handleAuditExport = (filters: AuditExportFilters = {}) => {
+    if (apiMode.mode === 'backend') {
+      const endpoint = new URL(
+        `${apiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
+          apiMode.workspaceId,
+        )}/audit/export`,
+      );
+
+      if (filters.actor?.trim()) {
+        endpoint.searchParams.set('actor', filters.actor.trim());
+      }
+      if (filters.action && filters.action !== 'all') {
+        endpoint.searchParams.set('action', filters.action);
+      }
+      if (filters.targetType && filters.targetType !== 'all') {
+        endpoint.searchParams.set('targetType', filters.targetType);
+      }
+      if (filters.from?.trim()) {
+        endpoint.searchParams.set('from', filters.from.trim());
+      }
+      if (filters.to?.trim()) {
+        endpoint.searchParams.set('to', filters.to.trim());
+      }
+
+      void fetch(endpoint)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Audit export failed: ${response.status}`);
+          }
+
+          return response.json() as Promise<{ events?: AuditEvent[] }>;
+        })
+        .then((payload) => {
+          const filteredEvents = filterAuditEventsForExport(payload.events ?? [], filters);
+          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · backend audit/export`);
+        })
+        .catch((error: unknown) => {
+          setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
+        });
+      return;
+    }
+
+    const filteredEvents = filterAuditEventsForExport(auditEvents, filters);
+    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · localStorage mock`);
+  };
+
+  return {
+    handleAuditExport,
+  };
+}

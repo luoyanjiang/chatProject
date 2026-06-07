@@ -19,12 +19,16 @@ import {
   type BackendResourceMutationRunOptions,
 } from './app/appBackendMutationHelpers';
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
+import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
+import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
 import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
+import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -59,20 +63,11 @@ import { type ConnectorJobRecord } from './components/connectorOperationsModel';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { PackageView } from './components/PackageView';
 import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
-import {
-  filterAuditEventsForExport,
-  type AuditExportFilters,
-  type RoleBindingStatus,
-} from './components/settingsModel';
 import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
 import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
 } from './domain/backendResourceHydration';
-import {
-  type EnterprisePermissionAction,
-  type EnterpriseRoleBinding,
-} from './domain/enterpriseAccess';
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
@@ -121,10 +116,6 @@ import {
   buildWorkerOperationsOverview,
   resolveEffectiveWorkerOperationsOverview,
 } from './domain/workerOperations';
-import {
-  applyConnectorRemediationAction,
-  type ConnectorRemediationActionOptions,
-} from './domain/connectorRemediation';
 import {
   applyGovernanceApprovalDecision,
   type GovernanceApprovalDecision,
@@ -190,10 +181,8 @@ import {
   isAiEventPanelTriggerEvent,
   listProjectManagementConnectorDefinitions,
   reviewKnowledgeCandidate,
-  retryProjectManagementConnectorJob,
   resolveAiEventPanelState,
   resolveProjectKnowledgeConflictRefs,
-  runProjectManagementConnectorJob,
   summarizeProjectManagementConnectorJobs,
   summarizeProductionWorkOrders,
   summarizeWorkOrderLearningEntries,
@@ -271,7 +260,6 @@ import type {
   ChannelListItem,
   ChannelMessage,
   ChannelKnowledgePacket,
-  ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
   ProjectManagementConnectorReadiness,
@@ -3744,161 +3732,32 @@ function App() {
     setManagedAgents,
   });
 
-  const handleAuditExport = (filters: AuditExportFilters = {}) => {
-    if (cognitiveOsApiMode.mode === 'backend') {
-      const endpoint = new URL(`${cognitiveOsApiMode.backendBaseUrl.replace(/\/+$/, '')}/api/workspaces/${encodeURIComponent(
-        cognitiveOsApiMode.workspaceId,
-      )}/audit/export`);
-      if (filters.actor?.trim()) {
-        endpoint.searchParams.set('actor', filters.actor.trim());
-      }
-      if (filters.action && filters.action !== 'all') {
-        endpoint.searchParams.set('action', filters.action);
-      }
-      if (filters.targetType && filters.targetType !== 'all') {
-        endpoint.searchParams.set('targetType', filters.targetType);
-      }
-      if (filters.from?.trim()) {
-        endpoint.searchParams.set('from', filters.from.trim());
-      }
-      if (filters.to?.trim()) {
-        endpoint.searchParams.set('to', filters.to.trim());
-      }
+  const { handleAuditExport } = createAuditExportActions({
+    apiMode: cognitiveOsApiMode,
+    auditEvents,
+    setAuditExportStatus,
+  });
 
-      void fetch(endpoint)
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error(`Audit export failed: ${response.status}`);
-          }
+  const {
+    handleAddExternalScannerRoleBinding,
+    handleCreateRoleBinding,
+    handleDeleteRoleBinding,
+    handleToggleRoleBindingStatus,
+  } = createRoleBindingActions({
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    resourceApi: cognitiveOsResourceApi,
+    roleBindings,
+    setRoleBindings,
+    workspaceId: cognitiveOsApiMode.workspaceId,
+  });
 
-          return response.json() as Promise<{ events?: AuditEvent[] }>;
-        })
-        .then((payload) => {
-          const filteredEvents = filterAuditEventsForExport(payload.events ?? [], filters);
-          setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · backend audit/export`);
-        })
-        .catch((error: unknown) => {
-          setAuditExportStatus(error instanceof Error ? error.message : '审计导出失败');
-        });
-      return;
-    }
-
-    const filteredEvents = filterAuditEventsForExport(auditEvents, filters);
-    setAuditExportStatus(`最近导出 ${filteredEvents.length} 条审计事件 · localStorage mock`);
-  };
-
-  const upsertRoleBinding = (binding: EnterpriseRoleBinding) => {
-    setRoleBindings((current) => [binding, ...current.filter((item) => item.id !== binding.id)]);
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi.upsertResource('role_bindings', binding, binding.id).catch(() => undefined);
-    }
-  };
-
-  const handleCreateRoleBinding = (binding: EnterpriseRoleBinding) => {
-    upsertRoleBinding(binding);
-  };
-
-  const handleAddExternalScannerRoleBinding = () => {
-    const allowedActions: EnterprisePermissionAction[] = [
-      'scanner.source_manage',
-      'scanner.job_run',
-      'scanner.result_ingest',
-    ];
-    const binding: EnterpriseRoleBinding = {
-      allowedActions,
-      id: `rb-external-scanner-${cognitiveOsApiMode.workspaceId}`,
-      principalId: 'svc-external-scanner',
-      principalType: 'service_account',
-      role: 'external_service',
-      scope: {
-        id: cognitiveOsApiMode.workspaceId,
-        type: 'workspace',
-      },
-      tenantId: 'tenant-acme',
-      workspaceId: cognitiveOsApiMode.workspaceId,
-      status: 'active',
-    };
-
-    upsertRoleBinding(binding);
-  };
-
-  const handleToggleRoleBindingStatus = (bindingId: string, status: RoleBindingStatus) => {
-    const binding = roleBindings.find((item) => item.id === bindingId);
-    if (!binding) {
-      return;
-    }
-    const nextBinding: EnterpriseRoleBinding = {
-      ...binding,
-      status,
-    };
-    setRoleBindings((current) => current.map((item) => (item.id === bindingId ? nextBinding : item)));
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi.patchResource<EnterpriseRoleBinding>('role_bindings', bindingId, { status }).catch(() => undefined);
-    }
-  };
-
-  const handleDeleteRoleBinding = (bindingId: string) => {
-    setRoleBindings((current) => current.filter((item) => item.id !== bindingId));
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi.deleteResource('role_bindings', bindingId).catch(() => undefined);
-    }
-  };
-
-  const handleResolveExternalSourcePolicy = (
-    sourceId: string,
-    decision: 'approve' | 'keep_blocked',
-  ) => {
-    const source = externalInformationSourceRows.find((item) => item.id === sourceId);
-    if (!source) {
-      return;
-    }
-
-    const patch: Partial<ExternalInformationSource> =
-      decision === 'approve'
-        ? {
-            enabled: true,
-            legalBasis: source.legalBasis ?? 'public_low_risk',
-            robotsStatus: source.robotsStatus === 'disallowed' ? 'allowed' : (source.robotsStatus ?? 'allowed'),
-            sourcePolicyGate: 'approved',
-            sourcePolicyReason: '合规管理员确认授权、robots 与内容许可后批准扫描。',
-          }
-        : {
-            enabled: false,
-            sourcePolicyGate: 'blocked',
-            sourcePolicyReason: source.sourcePolicyReason ?? '合规管理员保持阻断，等待授权或法务复核。',
-          };
-
-    const now = new Date().toISOString();
-    const auditEvent: AuditEvent = {
-      id: `audit-external-source-policy-${decision}-${sourceId}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
-      action: decision === 'approve' ? 'external_source.policy_approved' : 'external_source.policy_blocked',
-      actor: '合规管理员',
-      targetId: sourceId,
-      targetType: 'ExternalInformationSource',
-      summary:
-        decision === 'approve'
-          ? `合规管理员批准 ${source.name} 进入外部扫描。`
-          : `合规管理员保持 ${source.name} 阻断。`,
-      createdAt: now,
-      metadata: {
-        sourcePolicyGate: patch.sourcePolicyGate,
-        robotsStatus: patch.robotsStatus ?? source.robotsStatus,
-      },
-    };
-
-    setExternalInformationSourceRows((current) =>
-      current.map((item) => (item.id === sourceId ? { ...item, ...patch } : item)),
-    );
-    addAuditEvent(auditEvent, { openPanel: false });
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi
-        .patchResource<ExternalInformationSource>('external_information_sources', sourceId, patch)
-        .catch(() => undefined);
-      void cognitiveOsResourceApi.upsertResource('audit_events', auditEvent, auditEvent.id).catch(() => undefined);
-    }
-  };
+  const { handleResolveExternalSourcePolicy } = createExternalSourcePolicyActions({
+    addAuditEvent,
+    externalInformationSourceRows,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    resourceApi: cognitiveOsResourceApi,
+    setExternalInformationSourceRows,
+  });
 
   const handleWorkOrderTransition = (
     workOrderId: string,
@@ -3935,118 +3794,29 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
-  const resolveConnectorRequest = (jobKey: string) => {
-    if (jobKey === handoffStatusKey) {
-      return connectorRequest;
-    }
-
-    return connectorRequests[jobKey];
-  };
-
-  const handleRunConnectorJob = (jobKey: string) => {
-    const job = connectorJobs[jobKey];
-    const request = resolveConnectorRequest(jobKey);
-    if (!job || !request) {
-      return;
-    }
-
-    if (cognitiveOsCommandApi) {
-      void cognitiveOsCommandApi
-        .runConnectorJob(job.id, {
-          actor: 'connector-worker',
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          setIsAiEventPanelOpen(true);
-          setIsAiEventPanelDismissed(false);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const readiness = connectorReadinessByTarget[request.targetSystem];
-    const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
-      connectorReadiness: readiness.canRunLive ? readiness : undefined,
-    });
-    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
-    if (result.item.status === 'succeeded') {
-      setHandoffStatuses((current) => ({ ...current, [jobKey]: 'sent' }));
-      if (jobKey === handoffStatusKey) {
-        setActiveIdeaLifecycleStatus('In Production');
-      }
-    }
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleFailConnectorJob = (jobKey: string) => {
-    const job = connectorJobs[jobKey];
-    const request = resolveConnectorRequest(jobKey);
-    if (!job || !request) {
-      return;
-    }
-
-    const result = runProjectManagementConnectorJob(job, request, 'connector-worker', {
-      outcome: 'transient_error',
-    });
-    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleRetryConnectorJob = (jobKey: string) => {
-    const job = connectorJobs[jobKey];
-    if (!job) {
-      return;
-    }
-
-    const result = retryProjectManagementConnectorJob(job, 'connector-worker', {
-      reason: job.status === 'dead_letter' || job.status === 'blocked' ? '人工重放连接器作业' : undefined,
-    });
-    setConnectorJobs((current) => ({ ...current, [jobKey]: result.item }));
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleConnectorRemediationAction = (
-    jobId: string,
-    mode: ConnectorRemediationActionOptions['mode'],
-    reason?: string,
-  ) => {
-    const jobEntry = Object.entries(connectorJobs).find(([, job]) => job.id === jobId);
-    if (!jobEntry) {
-      return;
-    }
-
-    const [jobKey, job] = jobEntry;
-    const normalizedReason = reason ?? job.lastErrorMessage ?? job.lastErrorCode ?? '连接器故障处置';
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsCommandApi
-        .applyConnectorRemediation(job.id, {
-          actor: 'operations-admin',
-          mode,
-          reason: normalizedReason,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          setIsAiEventPanelOpen(false);
-          setIsAiEventPanelDismissed(true);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const result = applyConnectorRemediationAction(job, {
-      actor: 'operations-admin',
-      mode,
-      now: new Date().toISOString(),
-      reason: normalizedReason,
-    });
-
-    setConnectorRemediationRecords((current) => [result.record, ...current].slice(0, 12));
-    if (result.job) {
-      setConnectorJobs((current) => ({ ...current, [jobKey]: result.job! }));
-    }
-    setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
-  };
+  const {
+    handleConnectorRemediationAction,
+    handleFailConnectorJob,
+    handleRetryConnectorJob,
+    handleRunConnectorJob,
+  } = createConnectorJobActions({
+    addAuditEvent,
+    applySnapshotToState,
+    commandApi: cognitiveOsCommandApi,
+    connectorJobs,
+    connectorReadinessByTarget,
+    connectorRequests,
+    handoffRequest: connectorRequest,
+    handoffStatusKey,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    setActiveIdeaLifecycleStatus,
+    setAuditEvents,
+    setConnectorJobs,
+    setConnectorRemediationRecords,
+    setHandoffStatuses,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+  });
 
   const handleReceiveProjectManagementStatusCallback = () => {
     const now = new Date().toISOString();
