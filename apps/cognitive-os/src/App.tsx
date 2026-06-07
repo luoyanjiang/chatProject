@@ -4,7 +4,6 @@ import {
   p0LifecycleViews,
   primaryNavItems,
   workspaceFallbackLabelByView,
-  type ViewKey,
 } from './app/appNavigationModel';
 import {
   cognitiveOsApi,
@@ -14,6 +13,15 @@ import {
   cognitiveOsResourceApi,
   initialSnapshot,
 } from './app/appRuntime';
+import {
+  getRecordText,
+  isBackendResourceMutationBatchReceipt,
+  type BackendResourceMutationRunOptions,
+} from './app/appBackendMutationHelpers';
+import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
+import { createManagedAgentActions } from './app/appManagedAgentActions';
+import { createAppNavigationActions } from './app/appNavigationActions';
+import { createOpportunityActions } from './app/appOpportunityActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -84,7 +92,6 @@ import {
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
   type BackendResourceMutationApi,
-  type BackendResourceMutationBatchReceipt,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
 import { buildBackendResourceCatalog } from './domain/backendResources';
@@ -92,8 +99,6 @@ import { buildExternalScannerOperationsOverview } from './domain/externalScanner
 import {
   buildChannelNavigationTree,
   resolveChannelNavigationGroup,
-  toggleChannelTreeGroup,
-  type CollapsibleChannelNavigationGroupKey,
 } from './domain/channelNavigation';
 import { createChannelFromManagement, type ChannelCreationGroup } from './domain/channelCreation';
 import {
@@ -141,21 +146,12 @@ import {
 } from './domain/governanceApproval';
 import {
   channelWorkspaceTabs,
-  createDefaultChannelPreference,
   createSourceChannelOrganizationScope,
   describeOrganizationScope,
   filterRowsByOrganizationScope,
-  isChannelModuleView,
-  isChannelLifecycleStageTab,
   resolvePrimaryWorkspaceFromView,
-  resolveChannelTabFromSmartLink,
   resolveChannelTabFromView,
-  resolveSmartLinkForChannelTab,
   resolveWorkspaceViewForChannelTab,
-  type ChannelWorkspaceTabKey,
-  type OrganizationScope,
-  type PrimaryWorkspaceKey,
-  type UserChannelPreference,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import {
@@ -166,10 +162,8 @@ import { buildKnowledgeInteractionInbox } from './domain/knowledgeInteractionInb
 import {
   buildOpportunityRadarRows,
   buildOpportunitySignalInboxRows,
-  createIdeaFromOpportunity,
-  transitionOpportunityForRadar,
 } from './domain/opportunityRadar';
-import { createManualSignalFromChannelMessage, promoteSignalsToOpportunity } from './domain/opportunitySignals';
+import { createManualSignalFromChannelMessage } from './domain/opportunitySignals';
 import {
   applyProjectManagementStatusCallback,
   type ProjectManagementStatusCallback,
@@ -299,13 +293,10 @@ import type {
   ChannelList,
   ChannelListItem,
   ChannelMessage,
-  ChannelSmartLinkKey,
   ChannelKnowledgePacket,
   ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
-  ManagedAgentDefinition,
-  Opportunity,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorReadiness,
   ProjectManagementTargetSystem,
@@ -313,35 +304,6 @@ import type {
   ProductionWorkOrder,
   ProjectInitiationPackage,
 } from './domain/types';
-
-interface BackendResourceMutationRunOptions {
-  operation: string;
-  resourceId?: string;
-  resourceTable: string;
-}
-
-const channelInviteErrorMessageByCode: Record<string, string> = {
-  'Member already exists in channel.': '该成员已在频道中。',
-  'Member name is required.': '请输入成员姓名。',
-};
-
-const getRecordText = (record: Record<string, unknown>, key: string) =>
-  typeof record[key] === 'string' ? record[key] : undefined;
-
-const isBackendResourceMutationBatchReceipt = (value: unknown): value is BackendResourceMutationBatchReceipt => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.id === 'string' &&
-    typeof record.idempotencyKey === 'string' &&
-    typeof record.operation === 'string' &&
-    typeof record.status === 'string' &&
-    Array.isArray(record.steps)
-  );
-};
 
 function App() {
   const {
@@ -966,243 +928,38 @@ function App() {
     workflowOutboxItems,
   });
 
-  const selectIdeaForOrganizationScope = (scope: OrganizationScope, focusIdeaId?: string) => {
-    const scopedIdeas = filterRowsByOrganizationScope(ideaRows, scope, userChannelPreferences);
-    const focusedIdea = focusIdeaId ? scopedIdeas.find((idea) => idea.id === focusIdeaId) : undefined;
-    const selectedIdeaInScope = scopedIdeas.find((idea) => idea.id === selectedIdeaId);
-    const nextIdea = focusedIdea ?? selectedIdeaInScope ?? scopedIdeas[0];
-
-    if (nextIdea) {
-      setSelectedIdeaId(nextIdea.id);
-    }
-  };
-
-  const handleOrganizationScopeChange = (scope: OrganizationScope, focusIdeaId?: string) => {
-    setOrganizationScope(scope);
-    selectIdeaForOrganizationScope(scope, focusIdeaId);
-  };
-
-  const focusChannelScope = (channelId: string, focusIdeaId?: string) => {
-    const scope = createSourceChannelOrganizationScope(channelId);
-    setOrganizationScope(scope);
-    selectIdeaForOrganizationScope(scope, focusIdeaId);
-  };
-
-  const updateChannelPreference = (
-    channelId: string,
-    updater: (preference: UserChannelPreference) => UserChannelPreference,
-  ) => {
-    setUserChannelPreferences((current) => {
-      const previous = current[channelId] ?? createDefaultChannelPreference(channelId);
-      return {
-        ...current,
-        [channelId]: updater(previous),
-      };
-    });
-  };
-
-  const markChannelVisited = (channelId: string) => {
-    updateChannelPreference(channelId, (preference) => ({
-      ...preference,
-      channelId,
-      lastVisitedAt: new Date().toISOString(),
-    }));
-  };
-
-  const handleJoinChannel = (channelId: string) => {
-    updateChannelPreference(channelId, (preference) => ({
-      ...preference,
-      channelId,
-      isJoined: true,
-      lastVisitedAt: new Date().toISOString(),
-    }));
-  };
-
-  const handleToggleFollowChannel = (channelId: string) => {
-    updateChannelPreference(channelId, (preference) => ({
-      ...preference,
-      channelId,
-      isFollowed: !preference.isFollowed,
-    }));
-  };
-
-  const handleTogglePinChannel = (channelId: string) => {
-    updateChannelPreference(channelId, (preference) => ({
-      ...preference,
-      channelId,
-      isPinned: !preference.isPinned,
-    }));
-  };
-
-  const openWorkspaceView = (
-    view: ViewKey,
-    options: {
-      focusIdeaId?: string;
-      channelTab?: ChannelWorkspaceTabKey;
-      organizationScope?: OrganizationScope;
-      preserveOrganizationScope?: boolean;
-    } = {},
-  ) => {
-    if (view === 'agents' || view === 'inbox' || view === 'jobs' || view === 'search' || view === 'settings') {
-      setIsAiEventPanelOpen(false);
-      setIsAiEventPanelDismissed(true);
-      setActiveView(view);
-      return;
-    }
-
-    if (view === 'radar') {
-      setActiveView('radar');
-      return;
-    }
-
-    if (view === 'channelManagement') {
-      setIsAiEventPanelOpen(false);
-      setIsAiEventPanelDismissed(true);
-      setActiveChannelNavigationGroup('management');
-      setActiveView(view);
-      return;
-    }
-
-    if (isChannelModuleView(view)) {
-      const nextScope =
-        options.organizationScope ??
-        (options.preserveOrganizationScope ? organizationScope : createSourceChannelOrganizationScope(selectedChannel.id));
-      const channelTab = options.channelTab ?? resolveChannelTabFromView(view, activeChannelTab);
-      const smartLink = resolveSmartLinkForChannelTab(channelTab);
-
-      setActiveView(view);
-      setActiveChannelTab(channelTab);
-      if (isChannelLifecycleStageTab(channelTab)) {
-        setActiveChannelLifecycleStage(channelTab);
-      }
-      setOrganizationScope(nextScope);
-      if (smartLink) {
-        setActiveChannelSmartLink(smartLink);
-      }
-      if (view === 'ideas' || options.focusIdeaId || nextScope.kind === 'source_channel') {
-        selectIdeaForOrganizationScope(nextScope, options.focusIdeaId);
-      }
-      return;
-    }
-
-    if (view === 'actions' || view === 'diff') {
-      setActiveView('channels');
-      setActiveChannelTab('summary');
-      setActiveChannelLifecycleStage('summary');
-      setActiveChannelSmartLink(view);
-      focusChannelScope(selectedChannel.id);
-      return;
-    }
-
-    const channelTab = resolveChannelTabFromView(view, activeChannelTab);
-    const smartLink = resolveSmartLinkForChannelTab(channelTab);
-    setActiveView('channels');
-    setActiveChannelTab(channelTab);
-    if (isChannelLifecycleStageTab(channelTab)) {
-      setActiveChannelLifecycleStage(channelTab);
-    }
-    if (smartLink) {
-      setActiveChannelSmartLink(smartLink);
-    }
-  };
-
-  const handleChannelSelect = (channelId: string) => {
-    const channel = channelRows.find((item) => item.id === channelId);
-
-    if (channel) {
-      const group = resolveChannelNavigationGroup(channel);
-      setActiveChannelNavigationGroup(group);
-      setChannelTreeExpansion((current) => ({
-        ...current,
-        [group]: true,
-      }));
-    }
-
-    setSelectedChannelId(channelId);
-    setActiveView('channels');
-    setActiveChannelTab('discussion');
-    setActiveChannelLifecycleStage('summary');
-    setActiveChannelSmartLink('summary');
-    focusChannelScope(channelId);
-    markChannelVisited(channelId);
-  };
-
-  const handleToggleChannelTreeBranch = (group: CollapsibleChannelNavigationGroupKey) => {
-    setActiveChannelNavigationGroup(group);
-    setChannelTreeExpansion((current) => toggleChannelTreeGroup(current, group));
-  };
-
-  const handleChannelTabSelect = (tab: ChannelWorkspaceTabKey) => {
-    const nextView = resolveWorkspaceViewForChannelTab(tab);
-    const smartLink = resolveSmartLinkForChannelTab(tab);
-    setActiveChannelTab(tab);
-    if (isChannelLifecycleStageTab(tab)) {
-      setActiveChannelLifecycleStage(tab);
-    }
-    if (nextView !== 'channels') {
-      openWorkspaceView(nextView, {
-        channelTab: tab,
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-        preserveOrganizationScope: true,
-      });
-      return;
-    }
-
-    setActiveView('channels');
-    focusChannelScope(selectedChannel.id);
-    if (smartLink) {
-      setActiveChannelSmartLink(smartLink);
-      return;
-    }
-
-    if (tab === 'discussion') {
-      setActiveChannelSmartLink('summary');
-    }
-  };
-
-  const handlePrimaryWorkspaceSelect = (workspace: PrimaryWorkspaceKey) => {
-    if (workspace === 'settings') {
-      openWorkspaceView('settings');
-      return;
-    }
-
-    if (workspace === 'inbox') {
-      openWorkspaceView('inbox');
-      return;
-    }
-
-    if (workspace === 'search') {
-      openWorkspaceView('search');
-      return;
-    }
-
-    if (workspace === 'opportunities') {
-      openWorkspaceView('radar');
-      return;
-    }
-
-    if (workspace === 'agents') {
-      openWorkspaceView('agents');
-      return;
-    }
-
-    setActiveView('channels');
-    setActiveChannelNavigationGroup(resolveChannelNavigationGroup(selectedChannel));
-    setActiveChannelTab('discussion');
-    setActiveChannelLifecycleStage('summary');
-    setActiveChannelSmartLink('summary');
-    focusChannelScope(selectedChannel.id);
-  };
-
-  const handleChannelSmartLinkChange = (smartLink: ChannelSmartLinkKey) => {
-    const channelTab = resolveChannelTabFromSmartLink(smartLink);
-    setActiveView('channels');
-    setActiveChannelTab(channelTab);
-    if (isChannelLifecycleStageTab(channelTab)) {
-      setActiveChannelLifecycleStage(channelTab);
-    }
-    setActiveChannelSmartLink(smartLink);
-  };
+  const {
+    handleChannelSelect,
+    handleChannelSmartLinkChange,
+    handleChannelTabSelect,
+    handleJoinChannel,
+    handleOrganizationScopeChange,
+    handlePrimaryWorkspaceSelect,
+    handleToggleChannelTreeBranch,
+    handleToggleFollowChannel,
+    handleTogglePinChannel,
+    openWorkspaceView,
+  } = createAppNavigationActions({
+    activeChannelTab,
+    channelRows,
+    ideaRows,
+    organizationScope,
+    selectedChannel,
+    selectedIdeaId,
+    userChannelPreferences,
+    setActiveChannelLifecycleStage,
+    setActiveChannelNavigationGroup,
+    setActiveChannelSmartLink,
+    setActiveChannelTab,
+    setActiveView,
+    setChannelTreeExpansion,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setOrganizationScope,
+    setSelectedChannelId,
+    setSelectedIdeaId,
+    setUserChannelPreferences,
+  });
 
   const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
     setAuditEvents((current) => [event, ...current].slice(0, 8));
@@ -1224,178 +981,26 @@ function App() {
     setIsAiEventPanelDismissed(false);
   };
 
-  const addOpportunityAuditEvent = (
-    opportunity: Opportunity,
-    action: Extract<AuditEvent['action'], `opportunity.${string}`>,
-    summary: string,
-    now: string,
-  ) => {
-    addAuditEvent(
-      {
-        id: `audit-${action}-${opportunity.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
-        action,
-        actor: '机会雷达',
-        targetId: opportunity.id,
-        targetType: 'Opportunity',
-        summary,
-        createdAt: now,
-      },
-      { openPanel: false },
-    );
-  };
-
-  const updateOpportunityRow = (
-    opportunityId: string,
-    updater: (opportunity: Opportunity, now: string) => Opportunity,
-    audit: {
-      action: Extract<AuditEvent['action'], `opportunity.${string}`>;
-      summary: string;
-    },
-  ) => {
-    const now = new Date().toISOString();
-    const opportunity = opportunityRows.find((item) => item.id === opportunityId);
-
-    if (!opportunity) {
-      return;
-    }
-
-    const nextOpportunity = updater(opportunity, now);
-    setOpportunityRows((current) => current.map((item) => (item.id === opportunityId ? nextOpportunity : item)));
-    addOpportunityAuditEvent(nextOpportunity, audit.action, audit.summary, now);
-  };
-
-  const handleAssignOpportunityOwner = (opportunityId: string) => {
-    updateOpportunityRow(
-      opportunityId,
-      (opportunity, now) =>
-        transitionOpportunityForRadar(opportunity, {
-          action: 'assign_owner',
-          now,
-          ownerRole: opportunity.ownerRole ?? '频道管理员',
-        }),
-      {
-        action: 'opportunity.owner_assigned',
-        summary: '机会雷达已为机会指定频道管理员 Owner。',
-      },
-    );
-  };
-
-  const handleRequestOpportunityResearch = (opportunityId: string) => {
-    updateOpportunityRow(
-      opportunityId,
-      (opportunity, now) =>
-        transitionOpportunityForRadar(opportunity, {
-          action: 'request_ai_research',
-          now,
-        }),
-      {
-        action: 'opportunity.research_requested',
-        summary: '机会进入 AI 辅助可行性调研。',
-      },
-    );
-  };
-
-  const handleDismissOpportunity = (opportunityId: string) => {
-    updateOpportunityRow(
-      opportunityId,
-      (opportunity, now) =>
-        transitionOpportunityForRadar(opportunity, {
-          action: 'dismiss',
-          now,
-        }),
-      {
-        action: 'opportunity.dismissed',
-        summary: '机会已从雷达中暂时忽略。',
-      },
-    );
-  };
-
-  const handleArchiveOpportunity = (opportunityId: string) => {
-    updateOpportunityRow(
-      opportunityId,
-      (opportunity, now) =>
-        transitionOpportunityForRadar(opportunity, {
-          action: 'archive',
-          now,
-        }),
-      {
-        action: 'opportunity.archived',
-        summary: '机会已归档。',
-      },
-    );
-  };
-
-  const handleCreateIdeaFromOpportunity = (opportunityId: string) => {
-    const opportunity = opportunityRows.find((item) => item.id === opportunityId);
-
-    if (!opportunity) {
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const idea = createIdeaFromOpportunity(opportunity, {
-      existingIdeas: ideaRows,
-      now,
-    });
-
-    setIdeaRows((current) => (current.some((item) => item.id === idea.id) ? current : [idea, ...current]));
-    setOpportunityRows((current) =>
-      current.map((item) =>
-        item.id === opportunityId
-          ? transitionOpportunityForRadar(item, {
-              action: 'create_idea',
-              now,
-              relatedIdeaId: idea.id,
-            })
-          : item,
-      ),
-    );
-    setSelectedIdeaId(idea.id);
-    setOrganizationScope(createSourceChannelOrganizationScope(idea.sourceChannelId));
-    addOpportunityAuditEvent(opportunity, 'opportunity.idea_created', `机会已生成 Idea：${idea.title}`, now);
-    openWorkspaceView('ideas', {
-      focusIdeaId: idea.id,
-      organizationScope: createSourceChannelOrganizationScope(idea.sourceChannelId),
-      preserveOrganizationScope: true,
-    });
-  };
-
-  const handleCreateOpportunityFromSignal = (signalId: string) => {
-    const signal = signalRows.find((item) => item.id === signalId);
-    if (!signal || opportunityRows.some((opportunity) => opportunity.signalIds.includes(signal.id))) {
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const baseOpportunityId = `opp-from-${signal.id.replace(/^signal-/, '')}`;
-    const opportunityId = opportunityRows.some((opportunity) => opportunity.id === baseOpportunityId)
-      ? `${baseOpportunityId}-${opportunityRows.length + 1}`
-      : baseOpportunityId;
-    const opportunity = promoteSignalsToOpportunity({
-      id: opportunityId,
-      now,
-      signals: [signal],
-      title: signal.title,
-    });
-
-    setOpportunityRows((current) =>
-      current.some((item) => item.id === opportunity.id || item.signalIds.includes(signal.id))
-        ? current
-        : [opportunity, ...current],
-    );
-    setSignalRows((current) =>
-      current.map((item) =>
-        item.id === signal.id ? { ...item, status: 'promoted_to_opportunity', updatedAt: now } : item,
-      ),
-    );
-    setSelectedOpportunityId(opportunity.id);
-    addOpportunityAuditEvent(
-      opportunity,
-      'opportunity.created_from_signal',
-      `Signal 已生成 Opportunity：${signal.title}`,
-      now,
-    );
-  };
+  const {
+    handleArchiveOpportunity,
+    handleAssignOpportunityOwner,
+    handleCreateIdeaFromOpportunity,
+    handleCreateOpportunityFromSignal,
+    handleDismissOpportunity,
+    handleRequestOpportunityResearch,
+  } = createOpportunityActions({
+    addAuditEvent,
+    ideaRows,
+    openWorkspaceView,
+    opportunityRows,
+    signalRows,
+    setIdeaRows,
+    setOpportunityRows,
+    setOrganizationScope,
+    setSelectedIdeaId,
+    setSelectedOpportunityId,
+    setSignalRows,
+  });
 
   const persistBackendResourceMutation = (
     mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
@@ -4720,79 +4325,17 @@ function App() {
     }
   };
 
-  const upsertManagedAgentResource = (agent: ManagedAgentDefinition, operation: string) => {
-    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
-      return;
-    }
-
-    void cognitiveOsResourceApi.upsertResource('managed_agents', agent, agent.id).catch((error: unknown) => {
-      addAuditEvent(
-        createBackendResourceMutationFailureAuditEvent({
-          actor: 'Cognitive OS Client',
-          createdAt: new Date().toISOString(),
-          error,
-          operation,
-          resourceId: agent.id,
-          resourceTable: 'managed_agents',
-        }),
-        { openPanel: true },
-      );
-    });
-  };
-
-  const deleteManagedAgentResource = (agentId: string) => {
-    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
-      return;
-    }
-
-    void cognitiveOsResourceApi.deleteResource('managed_agents', agentId).catch((error: unknown) => {
-      addAuditEvent(
-        createBackendResourceMutationFailureAuditEvent({
-          actor: 'Cognitive OS Client',
-          createdAt: new Date().toISOString(),
-          error,
-          operation: '删除托管 Agent',
-          resourceId: agentId,
-          resourceTable: 'managed_agents',
-        }),
-        { openPanel: true },
-      );
-    });
-  };
-
-  const createManagedAgentId = (source: ManagedAgentDefinition['source'], name: string) =>
-    `managed-agent-${source}-${createUiTemporalIdPart()}-${name.trim().toLowerCase().replace(/[^a-z0-9]+/gi, '-') || 'agent'}`;
-
-  const handleCreateManagedAgent = (agent: Omit<ManagedAgentDefinition, 'id' | 'status'>) => {
-    const createdAgent: ManagedAgentDefinition = {
-      ...agent,
-      id: createManagedAgentId(agent.source, agent.name),
-      status: 'active',
-    };
-    setManagedAgents((current) => [createdAgent, ...current]);
-    upsertManagedAgentResource(createdAgent, '创建托管 Agent');
-  };
-
-  const handleToggleManagedAgentStatus = (agentId: string) => {
-    const currentAgent = managedAgents.find((agent) => agent.id === agentId);
-    if (!currentAgent) {
-      return;
-    }
-
-    const nextAgent: ManagedAgentDefinition = {
-      ...currentAgent,
-      status: currentAgent.status === 'active' ? 'paused' : 'active',
-    };
-    setManagedAgents((current) =>
-      current.map((agent) => (agent.id === agentId ? nextAgent : agent)),
-    );
-    upsertManagedAgentResource(nextAgent, '更新托管 Agent 状态');
-  };
-
-  const handleRemoveManagedAgent = (agentId: string) => {
-    setManagedAgents((current) => current.filter((agent) => agent.id !== agentId));
-    deleteManagedAgentResource(agentId);
-  };
+  const {
+    handleCreateManagedAgent,
+    handleRemoveManagedAgent,
+    handleToggleManagedAgentStatus,
+  } = createManagedAgentActions({
+    addAuditEvent,
+    apiMode: cognitiveOsApiMode,
+    managedAgents,
+    resourceApi: cognitiveOsResourceApi,
+    setManagedAgents,
+  });
 
   const handleAuditExport = (filters: AuditExportFilters = {}) => {
     if (cognitiveOsApiMode.mode === 'backend') {
