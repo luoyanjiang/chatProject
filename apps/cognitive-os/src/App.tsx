@@ -20,6 +20,7 @@ import {
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createChannelDerivedArtifactActions } from './app/appChannelDerivedArtifactActions';
 import { createChannelHuddleActions } from './app/appChannelHuddleActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
 import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
@@ -168,11 +169,7 @@ import {
   buildChannelCommandIdeaCandidate,
   buildChannelCommandResearchTask,
 } from './domain/channelWorkflowCommandExecutions';
-import {
-  createChannelCanvasBlockFromDiscussion,
-  createChannelCanvasBlockFromMessage,
-  createChannelListItemFromMessage,
-} from './domain/channelWorkArtifacts';
+import { createChannelCanvasBlockFromDiscussion } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
   applyApprovedActionIdeaPromotion,
@@ -207,8 +204,6 @@ import type {
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
-  ChannelCanvas,
-  ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelIdeaCandidate,
   ChannelMessage,
@@ -1263,193 +1258,29 @@ function App() {
     return commandMessage.openSmartLink;
   };
 
-  const handleCreateExperimentListItemFromMessage = (message: ChannelMessage, listId?: string) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const targetList =
-      channelWorkspace.lists.find((list) => list.id === listId && list.status === 'active') ??
-      channelWorkspace.lists.find((list) => list.kind === 'experiment_tracker' && list.status === 'active') ??
-      channelWorkspace.lists.find((list) => list.status === 'active');
-    if (!targetList) {
-      setActiveChannelTab('lists');
-      return;
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      setActiveChannelTab('lists');
-      void cognitiveOsCommandApi
-        .createChannelListItemFromMessage(selectedChannel.id, targetList.id, {
-          actorId: channelActor.id,
-          messageId: message.id,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          setActiveChannelTab('lists');
-          setPendingChannelListFocusItemId(response.item.id);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const linkedSignalIds = signalRows
-      .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
-      .map((signal) => signal.id);
-    const linkedIdeaIds = Array.from(
-      new Set(targetList.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
-    );
-    const result = createChannelListItemFromMessage({
-      actorId: channelActor.id,
-      actorName: channelActor.name,
-      existingItems: channelListItems,
-      linkedIdeaIds,
-      linkedSignalIds,
-      list: targetList,
-      message,
-      now: new Date().toISOString(),
-    });
-
-    if (result.created) {
-      setChannelListItems((current) =>
-        current.some((item) => item.id === result.item.id) ? current : [...current, result.item],
-      );
-      if (result.auditEvent) {
-        addAuditEvent(result.auditEvent, { openPanel: false });
-      }
-    }
-
-    setPendingChannelListFocusItemId(result.item.id);
-    setActiveChannelTab('lists');
-  };
-
-  const handleCreateCanvasBlockFromDiscussion = (discussion: ChannelDiscussion) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const canvas =
-      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
-      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
-      channelWorkspace.canvases[0];
-    if (!canvas) {
-      setActiveChannelTab('canvas');
-      return;
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      setActiveChannelTab('canvas');
-      void cognitiveOsCommandApi
-        .createChannelCanvasBlockFromDiscussion(selectedChannel.id, canvas.id, {
-          actorId: channelActor.id,
-          discussionId: discussion.id,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          setActiveChannelTab('canvas');
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const result = createChannelCanvasBlockFromDiscussion({
-      actorId: channelActor.id,
-      actorName: channelActor.name,
-      canvas,
-      discussion,
-      existingBlocks: channelCanvasBlocks,
-      now: new Date().toISOString(),
-    });
-
-    if (result.created) {
-      setChannelCanvasBlocks((current) =>
-        current.some((block) => block.id === result.block.id) ? current : [...current, result.block],
-      );
-      if (result.auditEvent) {
-        addAuditEvent(result.auditEvent, { openPanel: false });
-      }
-    }
-
-    setActiveChannelTab('canvas');
-  };
-
-  const handleCreateCanvasBlockFromMessage = (message: ChannelMessage, canvasId?: string) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const canvas =
-      channelWorkspace.canvases.find((candidate) => candidate.id === canvasId && candidate.status === 'active') ??
-      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
-      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
-      channelWorkspace.canvases[0];
-    if (!canvas) {
-      setActiveChannelTab('canvas');
-      return;
-    }
-
-    const linkedSignalIds = signalRows
-      .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === message.id)
-      .map((signal) => signal.id);
-    const linkedIdeaIds = Array.from(
-      new Set(canvas.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
-    );
-    const now = new Date().toISOString();
-    const result = createChannelCanvasBlockFromMessage({
-      actorId: channelActor.id,
-      actorName: channelActor.name,
-      canvas,
-      existingBlocks: channelCanvasBlocks,
-      linkedIdeaIds,
-      linkedSignalIds,
-      message,
-      now,
-    });
-    const nextCanvasSourceRefs = Array.from(new Set([...canvas.sourceRefs, `message:${message.id}`]));
-
-    if (result.created) {
-      setChannelCanvasBlocks((current) =>
-        current.some((block) => block.id === result.block.id) ? current : [...current, result.block],
-      );
-      persistBackendResourceMutation(
-        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', result.block, result.block.id),
-        {
-          operation: 'channel_canvas_block.create_from_message',
-          resourceId: result.block.id,
-          resourceTable: 'channel_canvas_blocks',
-        },
-      );
-      if (result.auditEvent) {
-        addAuditEvent(result.auditEvent, { openPanel: false });
-      }
-    }
-
-    setChannelCanvases((current) =>
-      current.map((item) =>
-        item.id === canvas.id
-          ? {
-              ...item,
-              sourceRefs: nextCanvasSourceRefs,
-              updatedAt: now,
-            }
-          : item,
-      ),
-    );
-    persistBackendResourceMutation(
-      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvas.id, {
-        sourceRefs: nextCanvasSourceRefs,
-        updatedAt: now,
-      }),
-      {
-        operation: 'channel_canvas.source_refs.add_message',
-        resourceId: canvas.id,
-        resourceTable: 'channel_canvases',
-      },
-    );
-
-    setPendingChannelCanvasFocusCanvasId(canvas.id);
-    setActiveChannelTab('canvas');
-  };
+  const {
+    handleCreateCanvasBlockFromDiscussion,
+    handleCreateCanvasBlockFromMessage,
+    handleCreateExperimentListItemFromMessage,
+  } = createChannelDerivedArtifactActions({
+    addAuditEvent,
+    applySnapshotToState,
+    channelActor,
+    channelCanvasBlocks,
+    channelListItems,
+    channelWorkspace,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    persistBackendResourceMutation,
+    selectedChannel,
+    setActiveChannelTab,
+    setChannelCanvasBlocks,
+    setChannelCanvases,
+    setChannelListItems,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusItemId,
+    signalRows,
+  });
 
   const {
     handleCreateHuddleNote,
