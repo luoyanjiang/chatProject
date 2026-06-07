@@ -1,0 +1,471 @@
+import type { Dispatch, SetStateAction } from 'react';
+import {
+  type ChannelCanvasBlockPatch,
+  type ChannelCanvasPatch,
+  type ChannelListCreateOptions,
+  type ChannelListItemPatch,
+  type ChannelListPatch,
+} from '../components/ChannelWorkArtifacts';
+import {
+  channelCanvasDefaultBlockTitleByKind,
+  createUiTemporalIdPart,
+  formatChannelDocumentTitle,
+} from '../components/channelWorkArtifactModel';
+import type {
+  BackendResourceMutationApi,
+} from '../domain/backendResourceMutations';
+import {
+  applyChannelListFieldChangeSet,
+  copyChannelCanvas,
+  createManualChannelCanvas,
+  createManualChannelCanvasBlock,
+  createManualChannelList,
+  createManualChannelListItem,
+  resolveChannelListFieldChangeSet,
+} from '../domain/channelWorkArtifacts';
+import type {
+  Channel,
+  ChannelCanvas,
+  ChannelCanvasBlock,
+  ChannelList,
+  ChannelListItem,
+  ChannelMember,
+  ChannelWorkspace,
+} from '../domain/types';
+import type { ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
+import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
+
+interface CreateChannelArtifactActionsOptions {
+  channelActor?: ChannelMember;
+  channelCanvasBlocks: ChannelCanvasBlock[];
+  channelListItems: ChannelListItem[];
+  channelLists: ChannelList[];
+  channelWorkspace: ChannelWorkspace;
+  persistBackendResourceMutation: (
+    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+    options: BackendResourceMutationRunOptions,
+  ) => void;
+  selectedChannel: Channel;
+  setActiveChannelTab: Dispatch<SetStateAction<ChannelWorkspaceTabKey>>;
+  setChannelCanvasBlocks: Dispatch<SetStateAction<ChannelCanvasBlock[]>>;
+  setChannelCanvases: Dispatch<SetStateAction<ChannelCanvas[]>>;
+  setChannelListItems: Dispatch<SetStateAction<ChannelListItem[]>>;
+  setChannelLists: Dispatch<SetStateAction<ChannelList[]>>;
+}
+
+export function createChannelArtifactActions({
+  channelActor,
+  channelCanvasBlocks,
+  channelListItems,
+  channelLists,
+  channelWorkspace,
+  persistBackendResourceMutation,
+  selectedChannel,
+  setActiveChannelTab,
+  setChannelCanvasBlocks,
+  setChannelCanvases,
+  setChannelListItems,
+  setChannelLists,
+}: CreateChannelArtifactActionsOptions) {
+  const resolveHumanActor = () => channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+
+  const handleCreateChannelList = (options?: ChannelListCreateOptions) => {
+    const actor = resolveHumanActor();
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const list = createManualChannelList({
+      actorId: actor.id,
+      channelId: selectedChannel.id,
+      now,
+    });
+
+    setChannelLists((current) => [...current, list]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelList>('channel_lists', list, list.id),
+      {
+        operation: 'channel_list.create',
+        resourceId: list.id,
+        resourceTable: 'channel_lists',
+      },
+    );
+    if (!options?.preserveActiveTab) {
+      setActiveChannelTab('lists');
+    }
+
+    return list.id;
+  };
+
+  const handleCreateChannelListItem = (listId: string, options?: { preserveActiveTab?: boolean }) => {
+    const list = channelWorkspace.lists.find((candidate) => candidate.id === listId);
+    const actor = resolveHumanActor();
+    if (!list || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const item = createManualChannelListItem({
+      actorId: actor.id,
+      existingItems: channelListItems,
+      list,
+      now,
+    });
+
+    setChannelListItems((current) => [...current, item]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelListItem>('channel_list_items', item, item.id),
+      {
+        operation: 'channel_list_item.create',
+        resourceId: item.id,
+        resourceTable: 'channel_list_items',
+      },
+    );
+    if (!options?.preserveActiveTab) {
+      setActiveChannelTab('lists');
+    }
+
+    return item.id;
+  };
+
+  const handleUpdateChannelListItem = (itemId: string, patch: ChannelListItemPatch) => {
+    const now = new Date().toISOString();
+    const currentItem = channelListItems.find((item) => item.id === itemId);
+    const persistedPatch: Partial<ChannelListItem> = {
+      ...('status' in patch && patch.status ? { status: patch.status } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
+      updatedAt: now,
+    };
+
+    setChannelListItems((current) =>
+      current.map((item) => {
+        if (item.id !== itemId) {
+          return item;
+        }
+
+        return {
+          ...item,
+          ...('status' in patch && patch.status ? { status: patch.status } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
+          updatedAt: now,
+        };
+      }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelListItem>('channel_list_items', itemId, persistedPatch),
+      {
+        operation: 'channel_list_item.update',
+        resourceId: itemId,
+        resourceTable: 'channel_list_items',
+      },
+    );
+  };
+
+  const handleDeleteChannelListItem = (itemId: string) => {
+    setChannelListItems((current) => current.filter((item) => item.id !== itemId));
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelListItem>('channel_list_items', itemId),
+      {
+        operation: 'channel_list_item.delete',
+        resourceId: itemId,
+        resourceTable: 'channel_list_items',
+      },
+    );
+  };
+
+  const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
+    const now = new Date().toISOString();
+    const currentList = channelLists.find((list) => list.id === listId);
+    const nextFields = patch.fields ?? currentList?.fields ?? [];
+    const persistedPatch: Partial<ChannelList> = {
+      ...patch,
+      fields: nextFields,
+      updatedAt: now,
+    };
+    const fieldChangeSet = resolveChannelListFieldChangeSet({
+      enabled: Boolean(patch.fields),
+      nextFields,
+      previousFields: currentList?.fields ?? [],
+    });
+
+    setChannelLists((current) =>
+      current.map((list) => {
+        if (list.id !== listId) {
+          return list;
+        }
+
+        return {
+          ...list,
+          ...patch,
+          fields: nextFields,
+          updatedAt: now,
+        };
+      }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelList>('channel_lists', listId, persistedPatch),
+      {
+        operation: 'channel_list.update',
+        resourceId: listId,
+        resourceTable: 'channel_lists',
+      },
+    );
+
+    if (fieldChangeSet.addedFieldIds.length > 0 || fieldChangeSet.removedFieldIds.length > 0) {
+      const affectedItems = applyChannelListFieldChangeSet({
+        changeSet: fieldChangeSet,
+        items: channelListItems,
+        listId,
+        now,
+      });
+      const affectedItemById = new Map(affectedItems.map((item) => [item.id, item]));
+      setChannelListItems((current) => current.map((item) => affectedItemById.get(item.id) ?? item));
+      for (const item of affectedItems) {
+        persistBackendResourceMutation(
+          (api) => api.patchResource<ChannelListItem>('channel_list_items', item.id, {
+            fieldValues: item.fieldValues,
+            updatedAt: item.updatedAt,
+          }),
+          {
+            operation: 'channel_list_item.update_fields',
+            resourceId: item.id,
+            resourceTable: 'channel_list_items',
+          },
+        );
+      }
+    }
+  };
+
+  const handleCreateChannelCanvas = () => {
+    const actor = resolveHumanActor();
+    if (!actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const { canvas, firstBlock } = createManualChannelCanvas({
+      actorId: actor.id,
+      channelId: selectedChannel.id,
+      now,
+    });
+
+    setChannelCanvases((current) => [...current, canvas]);
+    setChannelCanvasBlocks((current) => [...current, firstBlock]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', canvas, canvas.id),
+      {
+        operation: 'channel_canvas.create',
+        resourceId: canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', firstBlock, firstBlock.id),
+      {
+        operation: 'channel_canvas_block.create',
+        resourceId: firstBlock.id,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+    setActiveChannelTab('canvas');
+
+    return canvas.id;
+  };
+
+  const handleCopyChannelCanvas = (canvasId: string) => {
+    const sourceCanvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!sourceCanvas || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const { canvas: copiedCanvas, blocks: copiedBlocks } = copyChannelCanvas({
+      actorId: actor.id,
+      blocks: channelCanvasBlocks,
+      channelId: selectedChannel.id,
+      formatTitle: formatChannelDocumentTitle,
+      now,
+      sourceCanvas,
+    });
+
+    setChannelCanvases((current) => [...current, copiedCanvas]);
+    setChannelCanvasBlocks((current) => [...current, ...copiedBlocks]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', copiedCanvas, copiedCanvas.id),
+      {
+        operation: 'channel_canvas.copy',
+        resourceId: copiedCanvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+    for (const block of copiedBlocks) {
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+        {
+          operation: 'channel_canvas_block.copy',
+          resourceId: block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+    }
+    setActiveChannelTab('canvas');
+
+    return copiedCanvas.id;
+  };
+
+  const handleDeleteChannelCanvas = (canvasId: string) => {
+    const deletedBlockIds = channelCanvasBlocks.filter((block) => block.canvasId === canvasId).map((block) => block.id);
+    setChannelCanvases((current) => current.filter((canvas) => canvas.id !== canvasId));
+    setChannelCanvasBlocks((current) => current.filter((block) => block.canvasId !== canvasId));
+    for (const blockId of deletedBlockIds) {
+      persistBackendResourceMutation(
+        (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
+        {
+          operation: 'channel_canvas_block.delete',
+          resourceId: blockId,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+    }
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelCanvas>('channel_canvases', canvasId),
+      {
+        operation: 'channel_canvas.delete',
+        resourceId: canvasId,
+        resourceTable: 'channel_canvases',
+      },
+    );
+  };
+
+  const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
+    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
+    const actor = resolveHumanActor();
+    if (!canvas || !actor) {
+      return undefined;
+    }
+
+    const now = new Date().toISOString();
+    const block = createManualChannelCanvasBlock({
+      actorId: actor.id,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
+      kind,
+      now,
+      randomIdPart: Math.random().toString(36).slice(2, 8),
+      temporalIdPart: createUiTemporalIdPart(),
+      titleByKind: channelCanvasDefaultBlockTitleByKind,
+    });
+
+    setChannelCanvasBlocks((current) => [...current, block]);
+    persistBackendResourceMutation(
+      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
+      {
+        operation: 'channel_canvas_block.create',
+        resourceId: block.id,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+    setActiveChannelTab('canvas');
+
+    return block.id;
+  };
+
+  const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
+    const now = new Date().toISOString();
+    const persistedPatch: Partial<ChannelCanvas> = {
+      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedAt: now,
+    };
+
+    setChannelCanvases((current) =>
+      current.map((canvas) => {
+        if (canvas.id !== canvasId) {
+          return canvas;
+        }
+
+        return {
+          ...canvas,
+          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          updatedAt: now,
+        };
+      }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvasId, persistedPatch),
+      {
+        operation: 'channel_canvas.update',
+        resourceId: canvasId,
+        resourceTable: 'channel_canvases',
+      },
+    );
+  };
+
+  const handleUpdateChannelCanvasBlock = (blockId: string, patch: ChannelCanvasBlockPatch) => {
+    const now = new Date().toISOString();
+    const persistedPatch: Partial<ChannelCanvasBlock> = {
+      ...('body' in patch ? { body: patch.body ?? '' } : {}),
+      ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+      ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
+      ...('title' in patch ? { title: patch.title ?? '' } : {}),
+      updatedAt: now,
+    };
+
+    setChannelCanvasBlocks((current) =>
+      current.map((block) => {
+        if (block.id !== blockId) {
+          return block;
+        }
+
+        return {
+          ...block,
+          ...('body' in patch ? { body: patch.body ?? '' } : {}),
+          ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
+          ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
+          ...('title' in patch ? { title: patch.title ?? '' } : {}),
+          updatedAt: now,
+        };
+      }),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId, persistedPatch),
+      {
+        operation: 'channel_canvas_block.update',
+        resourceId: blockId,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+  };
+
+  const handleDeleteChannelCanvasBlock = (blockId: string) => {
+    setChannelCanvasBlocks((current) => current.filter((block) => block.id !== blockId));
+    persistBackendResourceMutation(
+      (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
+      {
+        operation: 'channel_canvas_block.delete',
+        resourceId: blockId,
+        resourceTable: 'channel_canvas_blocks',
+      },
+    );
+  };
+
+  return {
+    handleCopyChannelCanvas,
+    handleCreateChannelCanvas,
+    handleCreateChannelCanvasBlock,
+    handleCreateChannelList,
+    handleCreateChannelListItem,
+    handleDeleteChannelCanvas,
+    handleDeleteChannelCanvasBlock,
+    handleDeleteChannelListItem,
+    handleUpdateChannelCanvas,
+    handleUpdateChannelCanvasBlock,
+    handleUpdateChannelList,
+    handleUpdateChannelListItem,
+  };
+}

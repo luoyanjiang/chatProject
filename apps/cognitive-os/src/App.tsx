@@ -18,6 +18,8 @@ import {
   isBackendResourceMutationBatchReceipt,
   type BackendResourceMutationRunOptions,
 } from './app/appBackendMutationHelpers';
+import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
@@ -44,16 +46,7 @@ import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import { SettingsView } from './components/SettingsView';
 import {
-  type ChannelCanvasBlockPatch,
-  type ChannelCanvasPatch,
-  type ChannelListCreateOptions,
-  type ChannelListItemPatch,
-  type ChannelListPatch,
-} from './components/ChannelWorkArtifacts';
-import {
-  channelCanvasDefaultBlockTitleByKind,
   createUiTemporalIdPart,
-  formatChannelDocumentTitle,
 } from './components/channelWorkArtifactModel';
 import {
   ActionQueueView,
@@ -66,11 +59,8 @@ import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { PackageView } from './components/PackageView';
 import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
 import {
-  buildJiraConnectorSettings,
-  configuredSecretsForJiraSettings,
   filterAuditEventsForExport,
   type AuditExportFilters,
-  type JiraConnectorSettings,
   type RoleBindingStatus,
 } from './components/settingsModel';
 import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
@@ -86,7 +76,6 @@ import {
   persistActionPromotionResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
-  persistConnectorConfigResource,
   persistConnectorJobQueueResources,
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
@@ -236,16 +225,9 @@ import {
   buildChannelCommandResearchTask,
 } from './domain/channelWorkflowCommandExecutions';
 import {
-  copyChannelCanvas,
-  applyChannelListFieldChangeSet,
   createChannelCanvasBlockFromDiscussion,
   createChannelCanvasBlockFromMessage,
-  createManualChannelCanvas,
-  createManualChannelCanvasBlock,
-  createManualChannelList,
-  createManualChannelListItem,
   createChannelListItemFromMessage,
-  resolveChannelListFieldChangeSet,
 } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
@@ -290,14 +272,12 @@ import type {
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelIdeaCandidate,
-  ChannelList,
   ChannelListItem,
   ChannelMessage,
   ChannelKnowledgePacket,
   ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
-  ProjectManagementConnectorConfig,
   ProjectManagementConnectorReadiness,
   ProjectManagementTargetSystem,
   ProjectHandoffPayload,
@@ -1079,6 +1059,34 @@ function App() {
     setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
   };
 
+  const {
+    handleCopyChannelCanvas,
+    handleCreateChannelCanvas,
+    handleCreateChannelCanvasBlock,
+    handleCreateChannelList,
+    handleCreateChannelListItem,
+    handleDeleteChannelCanvas,
+    handleDeleteChannelCanvasBlock,
+    handleDeleteChannelListItem,
+    handleUpdateChannelCanvas,
+    handleUpdateChannelCanvasBlock,
+    handleUpdateChannelList,
+    handleUpdateChannelListItem,
+  } = createChannelArtifactActions({
+    channelActor,
+    channelCanvasBlocks,
+    channelListItems,
+    channelLists,
+    channelWorkspace,
+    persistBackendResourceMutation,
+    selectedChannel,
+    setActiveChannelTab,
+    setChannelCanvasBlocks,
+    setChannelCanvases,
+    setChannelListItems,
+    setChannelLists,
+  });
+
   const handleChannelMessageSend = (
     content: string,
     replyToMessageId?: string,
@@ -1597,35 +1605,6 @@ function App() {
     setActiveChannelTab('lists');
   };
 
-  const handleCreateChannelList = (options?: ChannelListCreateOptions) => {
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    if (!actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const list = createManualChannelList({
-      actorId: actor.id,
-      channelId: selectedChannel.id,
-      now,
-    });
-
-    setChannelLists((current) => [...current, list]);
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelList>('channel_lists', list, list.id),
-      {
-        operation: 'channel_list.create',
-        resourceId: list.id,
-        resourceTable: 'channel_lists',
-      },
-    );
-    if (!options?.preserveActiveTab) {
-      setActiveChannelTab('lists');
-    }
-
-    return list.id;
-  };
-
   const handleCreateCanvasBlockFromDiscussion = (discussion: ChannelDiscussion) => {
     if (!channelActor) {
       return;
@@ -1752,72 +1731,6 @@ function App() {
 
     setPendingChannelCanvasFocusCanvasId(canvas.id);
     setActiveChannelTab('canvas');
-  };
-
-  const handleCreateChannelListItem = (listId: string, options?: { preserveActiveTab?: boolean }) => {
-    const list = channelWorkspace.lists.find((candidate) => candidate.id === listId);
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    if (!list || !actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const item = createManualChannelListItem({
-      actorId: actor.id,
-      existingItems: channelListItems,
-      list,
-      now,
-    });
-
-    setChannelListItems((current) => [...current, item]);
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelListItem>('channel_list_items', item, item.id),
-      {
-        operation: 'channel_list_item.create',
-        resourceId: item.id,
-        resourceTable: 'channel_list_items',
-      },
-    );
-    if (!options?.preserveActiveTab) {
-      setActiveChannelTab('lists');
-    }
-
-    return item.id;
-  };
-
-  const handleUpdateChannelListItem = (itemId: string, patch: ChannelListItemPatch) => {
-    const now = new Date().toISOString();
-    const currentItem = channelListItems.find((item) => item.id === itemId);
-    const persistedPatch: Partial<ChannelListItem> = {
-      ...('status' in patch && patch.status ? { status: patch.status } : {}),
-      ...('title' in patch ? { title: patch.title ?? '' } : {}),
-      ...(patch.fieldValues ? { fieldValues: { ...(currentItem?.fieldValues ?? {}), ...patch.fieldValues } } : {}),
-      updatedAt: now,
-    };
-
-    setChannelListItems((current) =>
-      current.map((item) => {
-        if (item.id !== itemId) {
-          return item;
-        }
-
-        return {
-          ...item,
-          ...('status' in patch && patch.status ? { status: patch.status } : {}),
-          ...('title' in patch ? { title: patch.title ?? '' } : {}),
-          fieldValues: patch.fieldValues ? { ...item.fieldValues, ...patch.fieldValues } : item.fieldValues,
-          updatedAt: now,
-        };
-      }),
-    );
-    persistBackendResourceMutation(
-      (api) => api.patchResource<ChannelListItem>('channel_list_items', itemId, persistedPatch),
-      {
-        operation: 'channel_list_item.update',
-        resourceId: itemId,
-        resourceTable: 'channel_list_items',
-      },
-    );
   };
 
   const handleCreateHuddleNote = () => {
@@ -1954,298 +1867,6 @@ function App() {
         targetType: 'ChannelHuddleNote',
       },
       { openPanel: false },
-    );
-  };
-
-  const handleDeleteChannelListItem = (itemId: string) => {
-    setChannelListItems((current) => current.filter((item) => item.id !== itemId));
-    persistBackendResourceMutation(
-      (api) => api.deleteResource<ChannelListItem>('channel_list_items', itemId),
-      {
-        operation: 'channel_list_item.delete',
-        resourceId: itemId,
-        resourceTable: 'channel_list_items',
-      },
-    );
-  };
-
-  const handleUpdateChannelList = (listId: string, patch: ChannelListPatch) => {
-    const now = new Date().toISOString();
-    const currentList = channelLists.find((list) => list.id === listId);
-    const nextFields = patch.fields ?? currentList?.fields ?? [];
-    const persistedPatch: Partial<ChannelList> = {
-      ...patch,
-      fields: nextFields,
-      updatedAt: now,
-    };
-    const fieldChangeSet = resolveChannelListFieldChangeSet({
-      enabled: Boolean(patch.fields),
-      nextFields,
-      previousFields: currentList?.fields ?? [],
-    });
-
-    setChannelLists((current) =>
-      current.map((list) => {
-        if (list.id !== listId) {
-          return list;
-        }
-
-        return {
-          ...list,
-          ...patch,
-          fields: nextFields,
-          updatedAt: now,
-        };
-      }),
-    );
-    persistBackendResourceMutation(
-      (api) => api.patchResource<ChannelList>('channel_lists', listId, persistedPatch),
-      {
-        operation: 'channel_list.update',
-        resourceId: listId,
-        resourceTable: 'channel_lists',
-      },
-    );
-
-    if (fieldChangeSet.addedFieldIds.length > 0 || fieldChangeSet.removedFieldIds.length > 0) {
-      const affectedItems = applyChannelListFieldChangeSet({
-        changeSet: fieldChangeSet,
-        items: channelListItems,
-        listId,
-        now,
-      });
-      const affectedItemById = new Map(affectedItems.map((item) => [item.id, item]));
-      setChannelListItems((current) =>
-        current.map((item) => affectedItemById.get(item.id) ?? item),
-      );
-      for (const item of affectedItems) {
-        persistBackendResourceMutation(
-          (api) => api.patchResource<ChannelListItem>('channel_list_items', item.id, {
-            fieldValues: item.fieldValues,
-            updatedAt: item.updatedAt,
-          }),
-          {
-            operation: 'channel_list_item.update_fields',
-            resourceId: item.id,
-            resourceTable: 'channel_list_items',
-          },
-        );
-      }
-    }
-  };
-
-  const handleCreateChannelCanvas = () => {
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    if (!actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const { canvas, firstBlock } = createManualChannelCanvas({
-      actorId: actor.id,
-      channelId: selectedChannel.id,
-      now,
-    });
-
-    setChannelCanvases((current) => [...current, canvas]);
-    setChannelCanvasBlocks((current) => [...current, firstBlock]);
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', canvas, canvas.id),
-      {
-        operation: 'channel_canvas.create',
-        resourceId: canvas.id,
-        resourceTable: 'channel_canvases',
-      },
-    );
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', firstBlock, firstBlock.id),
-      {
-        operation: 'channel_canvas_block.create',
-        resourceId: firstBlock.id,
-        resourceTable: 'channel_canvas_blocks',
-      },
-    );
-    setActiveChannelTab('canvas');
-
-    return canvas.id;
-  };
-
-  const handleCopyChannelCanvas = (canvasId: string) => {
-    const sourceCanvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    if (!sourceCanvas || !actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const { canvas: copiedCanvas, blocks: copiedBlocks } = copyChannelCanvas({
-      actorId: actor.id,
-      blocks: channelCanvasBlocks,
-      channelId: selectedChannel.id,
-      formatTitle: formatChannelDocumentTitle,
-      now,
-      sourceCanvas,
-    });
-
-    setChannelCanvases((current) => [...current, copiedCanvas]);
-    setChannelCanvasBlocks((current) => [...current, ...copiedBlocks]);
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelCanvas>('channel_canvases', copiedCanvas, copiedCanvas.id),
-      {
-        operation: 'channel_canvas.copy',
-        resourceId: copiedCanvas.id,
-        resourceTable: 'channel_canvases',
-      },
-    );
-    for (const block of copiedBlocks) {
-      persistBackendResourceMutation(
-        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
-        {
-          operation: 'channel_canvas_block.copy',
-          resourceId: block.id,
-          resourceTable: 'channel_canvas_blocks',
-        },
-      );
-    }
-    setActiveChannelTab('canvas');
-
-    return copiedCanvas.id;
-  };
-
-  const handleDeleteChannelCanvas = (canvasId: string) => {
-    const deletedBlockIds = channelCanvasBlocks.filter((block) => block.canvasId === canvasId).map((block) => block.id);
-    setChannelCanvases((current) => current.filter((canvas) => canvas.id !== canvasId));
-    setChannelCanvasBlocks((current) => current.filter((block) => block.canvasId !== canvasId));
-    for (const blockId of deletedBlockIds) {
-      persistBackendResourceMutation(
-        (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
-        {
-          operation: 'channel_canvas_block.delete',
-          resourceId: blockId,
-          resourceTable: 'channel_canvas_blocks',
-        },
-      );
-    }
-    persistBackendResourceMutation(
-      (api) => api.deleteResource<ChannelCanvas>('channel_canvases', canvasId),
-      {
-        operation: 'channel_canvas.delete',
-        resourceId: canvasId,
-        resourceTable: 'channel_canvases',
-      },
-    );
-  };
-
-  const handleCreateChannelCanvasBlock = (canvasId: string, kind: ChannelCanvasBlock['kind'] = 'note') => {
-    const canvas = channelWorkspace.canvases.find((candidate) => candidate.id === canvasId);
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    if (!canvas || !actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const block = createManualChannelCanvasBlock({
-      actorId: actor.id,
-      canvas,
-      existingBlocks: channelCanvasBlocks,
-      kind,
-      now,
-      randomIdPart: Math.random().toString(36).slice(2, 8),
-      temporalIdPart: createUiTemporalIdPart(),
-      titleByKind: channelCanvasDefaultBlockTitleByKind,
-    });
-
-    setChannelCanvasBlocks((current) => [...current, block]);
-    persistBackendResourceMutation(
-      (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', block, block.id),
-      {
-        operation: 'channel_canvas_block.create',
-        resourceId: block.id,
-        resourceTable: 'channel_canvas_blocks',
-      },
-    );
-    setActiveChannelTab('canvas');
-
-    return block.id;
-  };
-
-  const handleUpdateChannelCanvas = (canvasId: string, patch: ChannelCanvasPatch) => {
-    const now = new Date().toISOString();
-    const persistedPatch: Partial<ChannelCanvas> = {
-      ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
-      ...('title' in patch ? { title: patch.title ?? '' } : {}),
-      updatedAt: now,
-    };
-
-    setChannelCanvases((current) =>
-      current.map((canvas) => {
-        if (canvas.id !== canvasId) {
-          return canvas;
-        }
-
-        return {
-          ...canvas,
-          ...('sourceRefs' in patch ? { sourceRefs: patch.sourceRefs ?? [] } : {}),
-          ...('title' in patch ? { title: patch.title ?? '' } : {}),
-          updatedAt: now,
-        };
-      }),
-    );
-    persistBackendResourceMutation(
-      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvasId, persistedPatch),
-      {
-        operation: 'channel_canvas.update',
-        resourceId: canvasId,
-        resourceTable: 'channel_canvases',
-      },
-    );
-  };
-
-  const handleUpdateChannelCanvasBlock = (blockId: string, patch: ChannelCanvasBlockPatch) => {
-    const now = new Date().toISOString();
-    const persistedPatch: Partial<ChannelCanvasBlock> = {
-      ...('body' in patch ? { body: patch.body ?? '' } : {}),
-      ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
-      ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
-      ...('title' in patch ? { title: patch.title ?? '' } : {}),
-      updatedAt: now,
-    };
-
-    setChannelCanvasBlocks((current) =>
-      current.map((block) => {
-        if (block.id !== blockId) {
-          return block;
-        }
-
-        return {
-          ...block,
-          ...('body' in patch ? { body: patch.body ?? '' } : {}),
-          ...('kind' in patch && patch.kind ? { kind: patch.kind } : {}),
-          ...('order' in patch && typeof patch.order === 'number' ? { order: patch.order } : {}),
-          ...('title' in patch ? { title: patch.title ?? '' } : {}),
-          updatedAt: now,
-        };
-      }),
-    );
-    persistBackendResourceMutation(
-      (api) => api.patchResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId, persistedPatch),
-      {
-        operation: 'channel_canvas_block.update',
-        resourceId: blockId,
-        resourceTable: 'channel_canvas_blocks',
-      },
-    );
-  };
-
-  const handleDeleteChannelCanvasBlock = (blockId: string) => {
-    setChannelCanvasBlocks((current) => current.filter((block) => block.id !== blockId));
-    persistBackendResourceMutation(
-      (api) => api.deleteResource<ChannelCanvasBlock>('channel_canvas_blocks', blockId),
-      {
-        operation: 'channel_canvas_block.delete',
-        resourceId: blockId,
-        resourceTable: 'channel_canvas_blocks',
-      },
     );
   };
 
@@ -4085,221 +3706,22 @@ function App() {
     });
   };
 
-  const handleMarkConnectorConfigured = (targetSystem: ProjectManagementTargetSystem) => {
-    const definition = connectorDefinitions.find((item) => item.targetSystem === targetSystem);
-    if (!definition) {
-      return;
-    }
-
-    const nextConfig: ProjectManagementConnectorConfig = {
-      ...connectorConfigs[targetSystem],
-      targetSystem,
-      enabled: true,
-      mode: 'live',
-      configuredSecrets: definition.requiredSecrets,
-      ownerRole: connectorConfigs[targetSystem]?.ownerRole ?? 'platform-admin',
-      lastValidatedAt: new Date(0).toISOString(),
-    };
-
-    setConnectorConfigs((current) => ({
-      ...current,
-      [targetSystem]: nextConfig,
-    }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-      operation: '标记 Connector 已配置',
-      resourceId: targetSystem,
-      resourceTable: 'connector_configs',
-    });
-  };
-
-  const handleValidatePlaneConnector = () => {
-    if (!cognitiveOsResourceApi) {
-      handleMarkConnectorConfigured('plane');
-      return;
-    }
-
-    void cognitiveOsResourceApi
-      .validatePlaneConnector({})
-      .then((validation) => {
-        setPlaneValidationResult(validation);
-        if (validation.status === 'ready') {
-          const nextConfig: ProjectManagementConnectorConfig = {
-            ...connectorConfigs.plane,
-            configuredSecrets: ['PLANE_BASE_URL', 'PLANE_WORKSPACE_SLUG', 'PLANE_API_KEY'],
-            enabled: true,
-            lastValidatedAt: validation.checkedAt,
-            mode: 'live',
-            targetSystem: 'plane',
-          };
-
-          setConnectorConfigs((current) => ({
-            ...current,
-            plane: nextConfig,
-          }));
-          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-            operation: '写入 Plane Connector 校验结果',
-            resourceId: 'plane',
-            resourceTable: 'connector_configs',
-          });
-        }
-      })
-      .catch((error: unknown) => {
-        setPlaneValidationResult({
-          targetSystem: 'plane',
-          status: 'failed',
-          checkedAt: new Date().toISOString(),
-          missingFields: [],
-          errorCode: 'FRONTEND_VALIDATE_ERROR',
-          errorMessage: error instanceof Error ? error.message : 'Plane validation failed.',
-        });
-      });
-  };
-
-  const handleValidateJiraConnector = () => {
-    const jiraSettings = buildJiraConnectorSettings(connectorConfigs.jira);
-    const jiraSecretRefConfig = {
-      apiTokenRef: jiraSettings.secretRefs.apiToken,
-      authMode: jiraSettings.authMode,
-      baseUrlRef: jiraSettings.secretRefs.baseUrl,
-      bearerTokenRef: jiraSettings.secretRefs.bearerToken,
-      cloudIdRef: jiraSettings.secretRefs.cloudId,
-      deploymentKind: jiraSettings.deploymentKind,
-      emailRef: jiraSettings.secretRefs.email,
-      fieldMap: jiraSettings.fieldMap,
-      issueTypeMap: jiraSettings.issueTypeMap,
-      personalAccessTokenRef: jiraSettings.secretRefs.personalAccessToken,
-      projectKeyRef: jiraSettings.secretRefs.projectKey,
-      webhookSecretRef: jiraSettings.secretRefs.webhookSecret,
-    };
-
-    if (!cognitiveOsResourceApi) {
-      handleMarkConnectorConfigured('jira');
-      setJiraValidationResult({
-        targetSystem: 'jira',
-        deploymentKind: jiraSecretRefConfig.deploymentKind,
-        status: 'not_configured',
-        checkedAt: new Date().toISOString(),
-        missingFields: [],
-        errorCode: 'LOCAL_SECRET_RESOLVER_UNAVAILABLE',
-        errorMessage: '本地模式只展示 Jira secret ref；真实校验需要后端 secret resolver。',
-        repairActions: ['切换到后端模式连接 secret resolver 后重新校验 Jira。'],
-      });
-      return;
-    }
-
-    void cognitiveOsResourceApi
-      .validateJiraConnector(jiraSecretRefConfig)
-      .then((validation) => {
-        setJiraValidationResult(validation);
-        if (validation.status === 'ready') {
-          const nextConfig: ProjectManagementConnectorConfig = {
-            ...connectorConfigs.jira,
-            configuredSecrets: [
-              'JIRA_BASE_URL',
-              'JIRA_PROJECT_KEY',
-              'JIRA_EMAIL',
-              'JIRA_API_TOKEN',
-            ],
-            enabled: true,
-            jira: jiraSettings,
-            lastValidatedAt: validation.checkedAt,
-            mode: 'live',
-            targetSystem: 'jira',
-          };
-
-          setConnectorConfigs((current) => ({
-            ...current,
-            jira: nextConfig,
-          }));
-          persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-            operation: '写入 Jira Connector 校验结果',
-            resourceId: 'jira',
-            resourceTable: 'connector_configs',
-          });
-        }
-      })
-      .catch((error: unknown) => {
-        setJiraValidationResult({
-          targetSystem: 'jira',
-          deploymentKind: jiraSecretRefConfig.deploymentKind,
-          status: 'failed',
-          checkedAt: new Date().toISOString(),
-          missingFields: [],
-          errorCode: 'FRONTEND_VALIDATE_ERROR',
-          errorMessage: error instanceof Error ? error.message : 'Jira validation failed.',
-          repairActions: ['检查后端 /api/connectors/jira/validate 是否可访问后重试。'],
-        });
-      });
-  };
-
-  const handleUpdateJiraConnectorSettings = (jiraSettings: JiraConnectorSettings) => {
-    const currentConfig = connectorConfigs.jira;
-    const nextConfig: ProjectManagementConnectorConfig = {
-      ...(currentConfig ?? {
-        configuredSecrets: [],
-        enabled: true,
-        mode: 'mock' as const,
-        ownerRole: 'platform-admin',
-        targetSystem: 'jira' as const,
-      }),
-      configuredSecrets: configuredSecretsForJiraSettings(jiraSettings),
-      enabled: true,
-      jira: jiraSettings,
-      targetSystem: 'jira',
-    };
-
-    setConnectorConfigs((current) => ({
-      ...current,
-      jira: nextConfig,
-    }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-      operation: '更新 Jira Connector 字段映射',
-      resourceId: 'jira',
-      resourceTable: 'connector_configs',
-    });
-  };
-
-  const handleSetConnectorMode = (
-    targetSystem: ProjectManagementTargetSystem,
-    mode: ProjectManagementConnectorConfig['mode'],
-  ) => {
-    const nextConfig: ProjectManagementConnectorConfig = {
-      ...(connectorConfigs[targetSystem] ?? {
-        targetSystem,
-        enabled: true,
-        configuredSecrets: [],
-        ownerRole: 'platform-admin',
-      }),
-      mode,
-    };
-
-    setConnectorConfigs((current) => ({
-      ...current,
-      [targetSystem]: nextConfig,
-    }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-      operation: '切换 Connector 模式',
-      resourceId: targetSystem,
-      resourceTable: 'connector_configs',
-    });
-  };
-
-  const handleToggleConnectorEnabled = (targetSystem: ProjectManagementTargetSystem) => {
-    const nextConfig: ProjectManagementConnectorConfig = {
-      ...connectorConfigs[targetSystem],
-      enabled: !connectorConfigs[targetSystem].enabled,
-    };
-
-    setConnectorConfigs((current) => ({
-      ...current,
-      [targetSystem]: nextConfig,
-    }));
-    persistBackendResourceMutation((api) => persistConnectorConfigResource(api, nextConfig), {
-      operation: '启停 Connector',
-      resourceId: targetSystem,
-      resourceTable: 'connector_configs',
-    });
-  };
+  const {
+    handleMarkConnectorConfigured,
+    handleSetConnectorMode,
+    handleToggleConnectorEnabled,
+    handleUpdateJiraConnectorSettings,
+    handleValidateJiraConnector,
+    handleValidatePlaneConnector,
+  } = createConnectorSettingsActions({
+    connectorConfigs,
+    connectorDefinitions,
+    persistBackendResourceMutation,
+    resourceApi: cognitiveOsResourceApi,
+    setConnectorConfigs,
+    setJiraValidationResult,
+    setPlaneValidationResult,
+  });
 
   const handleAgentModelRouteChange = (nextRoute: AgentModelRoute) => {
     setAgentModelRoutes((current) =>
