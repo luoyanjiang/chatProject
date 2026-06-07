@@ -20,11 +20,12 @@ import {
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createChannelManagementActions } from './app/appChannelManagementActions';
+import { createChannelParticipantActions } from './app/appChannelParticipantActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
 import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
-import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
@@ -36,7 +37,7 @@ import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { ChannelManagementView } from './components/ChannelManagementView';
-import { ChannelsView, type ChannelAiRoleRequest, type ChannelInvitationDecision, type ChannelInviteRequest } from './components/ChannelsView';
+import { ChannelsView } from './components/ChannelsView';
 import { ConnectorJobsView } from './components/ConnectorJobsView';
 import { IdeaCenterView } from './components/IdeaCenterView';
 import {
@@ -67,28 +68,15 @@ import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExec
 import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
 import {
   persistActionPromotionResources,
-  persistChannelCreationResources,
-  persistChannelLifecycleMutationResources,
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
-  persistInactiveChannelArchiveResources,
   type BackendResourceMutationApi,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
-import {
-  buildChannelNavigationTree,
-  resolveChannelNavigationGroup,
-} from './domain/channelNavigation';
-import { createChannelFromManagement, type ChannelCreationGroup } from './domain/channelCreation';
-import {
-  archiveChannel,
-  archiveInactiveChannels,
-  findInactiveChannelCandidates,
-  restoreChannel,
-  type ChannelLifecycleActor,
-} from './domain/channelLifecycle';
+import { buildChannelNavigationTree } from './domain/channelNavigation';
+import { findInactiveChannelCandidates } from './domain/channelLifecycle';
 import {
   createChannelExternalInformationSource,
   queueExternalScanJob,
@@ -100,14 +88,6 @@ import {
   emptyIdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from './domain/channelInsights';
-import {
-  addAiRoleToChannel,
-  decideChannelMemberInvitation,
-  inviteHumanMemberToChannel,
-  removeChannelMemberFromChannel,
-  updateChannelAiRole,
-  updateChannelMemberRole,
-} from './domain/channelParticipants';
 import {
   buildWorkerOperationsOverview,
   resolveEffectiveWorkerOperationsOverview,
@@ -239,7 +219,6 @@ import type {
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
-  Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
@@ -2264,401 +2243,54 @@ function App() {
     );
   };
 
-  const applyChannelParticipantMutation = (result: ReturnType<typeof inviteHumanMemberToChannel>) => {
-    setChannelRows((current) =>
-      current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
-    );
-    setChannelMemberRows((current) =>
-      current.some((member) => member.id === result.member.id)
-        ? current.map((member) => (member.id === result.member.id ? result.member : member))
-        : [...current, result.member],
-    );
-    setChannelMessageRows((current) =>
-      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
-    );
-    addAuditEvent(result.auditEvent);
-  };
+  const {
+    handleAddChannelAiRole,
+    handleDecideChannelInvitation,
+    handleInviteChannelMember,
+    handleRemoveChannelMember,
+    handleUpdateChannelMemberRole,
+  } = createChannelParticipantActions({
+    addAuditEvent,
+    applySnapshotToState,
+    channelMemberRows,
+    channelWorkspace,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    selectedChannel,
+    setChannelMemberRows,
+    setChannelMessageRows,
+    setChannelRows,
+  });
 
-  const applyChannelMemberRemoval = (result: ReturnType<typeof removeChannelMemberFromChannel>) => {
-    setChannelRows((current) =>
-      current.map((channel) => (channel.id === result.channel.id ? result.channel : channel)),
-    );
-    setChannelMemberRows((current) => current.filter((member) => member.id !== result.member.id));
-    setChannelMessageRows((current) =>
-      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
-    );
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleInviteChannelMember = async ({ memberName, role }: ChannelInviteRequest) => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return '当前频道没有可执行邀请的频道管理员。';
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.inviteChannelMember(selectedChannel.id, {
-          actorId: actor.id,
-          memberName,
-          role,
-        });
-        applySnapshotToState(response.snapshot);
-        return undefined;
-      } catch {
-        return '后端邀请失败，请确认当前用户具备频道管理员权限。';
-      }
-    }
-
-    try {
-      applyChannelParticipantMutation(
-        inviteHumanMemberToChannel({
-          actorId: actor.id,
-          actorName: actor.name,
-          channel: selectedChannel,
-          existingMembers: channelMemberRows,
-          memberName,
-          now: new Date().toISOString(),
-          role,
-        }),
-      );
-      return undefined;
-    } catch (error) {
-      if (error instanceof Error) {
-        return channelInviteErrorMessageByCode[error.message] ?? error.message;
-      }
-
-      return '邀请失败，请稍后重试。';
-    }
-  };
-
-  const handleDecideChannelInvitation = async (memberId: string, decision: ChannelInvitationDecision) => {
-    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
-    const admin = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
-    const actor = decision === 'revoke' ? admin : member;
-
-    if (!member || !actor) {
-      return '找不到可处理的成员邀请。';
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.decideChannelInvitation(selectedChannel.id, member.id, {
-          actorId: actor.id,
-          decision,
-        });
-        applySnapshotToState(response.snapshot);
-        return undefined;
-      } catch {
-        return '邀请处理失败，请确认权限或邀请状态。';
-      }
-    }
-
-    try {
-      applyChannelParticipantMutation(
-        decideChannelMemberInvitation({
-          actorId: actor.id,
-          actorName: actor.name,
-          channel: selectedChannel,
-          decision,
-          member,
-          now: new Date().toISOString(),
-        }),
-      );
-      return undefined;
-    } catch (error) {
-      return error instanceof Error ? error.message : '邀请处理失败。';
-    }
-  };
-
-  const handleUpdateChannelMemberRole = async (memberId: string, role: string, aiMode?: Channel['aiMode']) => {
-    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
-
-    if (!member || !actor) {
-      return '找不到可调整的频道成员。';
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.updateChannelMemberRole(selectedChannel.id, member.id, {
-          actorId: actor.id,
-          aiMode,
-          role,
-        });
-        applySnapshotToState(response.snapshot);
-        return undefined;
-      } catch {
-        return '角色调整失败，请确认频道管理员权限。';
-      }
-    }
-
-    try {
-      applyChannelParticipantMutation(
-        member.kind === 'ai'
-          ? updateChannelAiRole({
-              actorId: actor.id,
-              actorName: actor.name,
-              aiMode,
-              channel: selectedChannel,
-              member,
-              now: new Date().toISOString(),
-              role,
-            })
-          : updateChannelMemberRole({
-              actorId: actor.id,
-              actorName: actor.name,
-              channel: selectedChannel,
-              member,
-              now: new Date().toISOString(),
-              role,
-            }),
-      );
-      return undefined;
-    } catch (error) {
-      return error instanceof Error ? error.message : '角色调整失败。';
-    }
-  };
-
-  const handleRemoveChannelMember = async (memberId: string) => {
-    const member = channelMemberRows.find((item) => item.id === memberId && item.channelId === selectedChannel.id);
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((item) => item.kind === 'human');
-
-    if (!member || !actor) {
-      return '找不到可移出的频道成员。';
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.removeChannelMember(selectedChannel.id, member.id, {
-          actorId: actor.id,
-        });
-        applySnapshotToState(response.snapshot);
-        return undefined;
-      } catch {
-        return '移出成员失败，请确认频道管理员权限。';
-      }
-    }
-
-    try {
-      applyChannelMemberRemoval(
-        removeChannelMemberFromChannel({
-          actorId: actor.id,
-          actorName: actor.name,
-          channel: selectedChannel,
-          member,
-          now: new Date().toISOString(),
-        }),
-      );
-      return undefined;
-    } catch (error) {
-      return error instanceof Error ? error.message : '移出成员失败。';
-    }
-  };
-
-  const handleAddChannelAiRole = async ({ aiMode, aiName, role }: ChannelAiRoleRequest) => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return '当前频道没有可管理 AI 角色的频道管理员。';
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.addChannelAiRole(selectedChannel.id, {
-          actorId: actor.id,
-          aiMode,
-          aiName,
-          role,
-        });
-        applySnapshotToState(response.snapshot);
-        return undefined;
-      } catch {
-        return '添加 AI 角色失败，请确认频道管理员权限。';
-      }
-    }
-
-    try {
-      applyChannelParticipantMutation(
-        addAiRoleToChannel({
-          actorId: actor.id,
-          actorName: actor.name,
-          aiMode,
-          aiName,
-          channel: selectedChannel,
-          existingMembers: channelMemberRows,
-          now: new Date().toISOString(),
-          role,
-        }),
-      );
-      return undefined;
-    } catch (error) {
-      if (error instanceof Error) {
-        return channelInviteErrorMessageByCode[error.message] ?? error.message;
-      }
-
-      return '添加 AI 角色失败。';
-    }
-  };
-
-  const handleCreateManagedChannel = ({
-    externalOrgRef,
-    group,
-    name,
-    summary,
-  }: {
-    externalOrgRef?: string;
-    group: ChannelCreationGroup;
-    name: string;
-    summary?: string;
-  }) => {
-    const actor =
-      channelWorkspace.admins[0] ??
-      channelMemberRows.find((member) => member.kind === 'human' && member.isAdmin) ??
-      channelMemberRows.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return;
-    }
-
-    const result = createChannelFromManagement({
-      actorId: actor.id,
-      actorName: actor.name,
-      existingChannels: channelRows,
-      externalOrgRef,
-      group,
-      name,
-      now: new Date().toISOString(),
-      summary,
-    });
-    const navigationGroup = resolveChannelNavigationGroup(result.channel);
-
-    setChannelRows((current) =>
-      current.some((channel) => channel.id === result.channel.id) ? current : [...current, result.channel],
-    );
-    setChannelMemberRows((current) =>
-      current.some((member) => member.id === result.adminMember.id) ? current : [...current, result.adminMember],
-    );
-    setChannelMessageRows((current) =>
-      current.some((message) => message.id === result.message.id) ? current : [...current, result.message],
-    );
-    setUserChannelPreferences((current) => ({
-      ...current,
-      [result.preference.channelId]: result.preference,
-    }));
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelCreationResources(api, result), {
-      operation: '创建频道资源包',
-      resourceId: result.channel.id,
-      resourceTable: 'channels/channel_members/channel_messages/audit_events',
-    });
-
-    setSelectedChannelId(result.channel.id);
-    setActiveChannelNavigationGroup(navigationGroup);
-    setChannelTreeExpansion((current) => ({
-      ...current,
-      [navigationGroup]: true,
-    }));
-    setActiveView('channels');
-    setActiveChannelTab('discussion');
-    setActiveChannelSmartLink('summary');
-    setOrganizationScope(createSourceChannelOrganizationScope(result.channel.id));
-  };
-
-  const systemAdminLifecycleActor: ChannelLifecycleActor = {
-    id: 'system-admin',
-    name: '系统管理员',
-    role: 'system_admin',
-  };
-
-  const focusChannelManagementAfterArchive = (archivedChannelIds: string[], nextChannels: Channel[]) => {
-    if (!archivedChannelIds.includes(selectedChannelId)) {
-      return;
-    }
-
-    const nextChannel = nextChannels.find((channel) => channel.status !== 'Archived');
-    if (nextChannel) {
-      setSelectedChannelId(nextChannel.id);
-      setActiveChannelNavigationGroup(resolveChannelNavigationGroup(nextChannel));
-      setOrganizationScope(createSourceChannelOrganizationScope(nextChannel.id));
-    }
-    setActiveView('channelManagement');
-    setActiveChannelNavigationGroup('management');
-  };
-
-  const handleArchiveManagedChannel = (channelId: string) => {
-    const channel = channelRows.find((item) => item.id === channelId);
-    if (!channel || channel.status === 'Archived') {
-      return;
-    }
-
-    const result = archiveChannel({
-      actor: systemAdminLifecycleActor,
-      channel,
-      members: channelMemberRows,
-      now: new Date().toISOString(),
-    });
-    const nextChannels = channelRows.map((item) => (item.id === result.channel.id ? result.channel : item));
-    setChannelRows(nextChannels);
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result), {
-      operation: '归档频道',
-      resourceId: result.channel.id,
-      resourceTable: 'channels',
-    });
-    focusChannelManagementAfterArchive([channelId], nextChannels);
-  };
-
-  const handleRestoreManagedChannel = (channelId: string) => {
-    const channel = channelRows.find((item) => item.id === channelId);
-    if (!channel || channel.status !== 'Archived') {
-      return;
-    }
-
-    const result = restoreChannel({
-      actor: systemAdminLifecycleActor,
-      channel,
-      members: channelMemberRows,
-      now: new Date().toISOString(),
-    });
-    setChannelRows((current) => current.map((item) => (item.id === result.channel.id ? result.channel : item)));
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistChannelLifecycleMutationResources(api, result), {
-      operation: '恢复频道',
-      resourceId: result.channel.id,
-      resourceTable: 'channels',
-    });
-    setActiveChannelNavigationGroup(resolveChannelNavigationGroup(result.channel));
-    setChannelTreeExpansion((current) => ({
-      ...current,
-      [resolveChannelNavigationGroup(result.channel)]: true,
-    }));
-  };
-
-  const handleArchiveInactiveManagedChannels = () => {
-    const result = archiveInactiveChannels({
-      auditEvents,
-      channels: channelRows,
-      messages: channelMessageRows,
-      now: new Date().toISOString(),
-    });
-
-    if (result.archivedChannelIds.length === 0) {
-      return;
-    }
-
-    setChannelRows(result.channels);
-    setAuditEvents((current) => [...result.auditEvents, ...current].slice(0, 8));
-    persistBackendResourceMutation((api) => persistInactiveChannelArchiveResources(api, result), {
-      operation: '自动归档不活跃频道',
-      resourceId: result.archivedChannelIds.join(','),
-      resourceTable: 'channels/audit_events',
-    });
-    focusChannelManagementAfterArchive(result.archivedChannelIds, result.channels);
-    setIsAiEventPanelOpen(false);
-    setIsAiEventPanelDismissed(true);
-  };
+  const {
+    handleArchiveInactiveManagedChannels,
+    handleArchiveManagedChannel,
+    handleCreateManagedChannel,
+    handleRestoreManagedChannel,
+  } = createChannelManagementActions({
+    addAuditEvent,
+    auditEvents,
+    channelMemberRows,
+    channelMessageRows,
+    channelRows,
+    channelWorkspaceAdmins: channelWorkspace.admins,
+    persistBackendResourceMutation,
+    selectedChannelId,
+    setActiveChannelNavigationGroup,
+    setActiveChannelSmartLink,
+    setActiveChannelTab,
+    setActiveView,
+    setAuditEvents,
+    setChannelMemberRows,
+    setChannelMessageRows,
+    setChannelRows,
+    setChannelTreeExpansion,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setOrganizationScope,
+    setSelectedChannelId,
+    setUserChannelPreferences,
+  });
 
   const handleCreateChannelExternalSource = () => {
     const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
