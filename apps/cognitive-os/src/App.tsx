@@ -21,6 +21,7 @@ import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
+import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
 import { createChannelParticipantActions } from './app/appChannelParticipantActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
@@ -111,7 +112,6 @@ import {
   buildOpportunityRadarRows,
   buildOpportunitySignalInboxRows,
 } from './domain/opportunityRadar';
-import { createManualSignalFromChannelMessage } from './domain/opportunitySignals';
 import {
   applyProjectManagementStatusCallback,
   type ProjectManagementStatusCallback,
@@ -173,8 +173,6 @@ import {
 } from './domain/channelHuddleNotes';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import { buildChannelDiscussion } from './domain/channelDiscussions';
-import { buildChannelPinnedItem, upsertChannelPinnedItem } from './domain/channelPins';
-import { buildChannelThread } from './domain/channelThreads';
 import { type ChannelWorkflowCommandPreview } from './domain/channelWorkflowCommands';
 import {
   buildChannelCommandIdeaCandidate,
@@ -1140,42 +1138,32 @@ function App() {
     return result.openSmartLink;
   };
 
-  const markChannelMessageAsSignal = (message: ChannelMessage, now = new Date().toISOString()) => {
-    if (signalLinkedChannelMessageIds.has(message.id)) {
-      return;
-    }
-
-    const actorName = channelWorkspace.admins[0]?.name ?? '频道管理员';
-    const signal = createManualSignalFromChannelMessage({
-      actor: actorName,
-      channels: channelRows,
-      message,
-      now,
-      topics: topicRows,
-    });
-
-    setSignalRows((current) =>
-      current.some((item) => item.id === signal.id || (item.sourceRef.id === message.id && item.tags.includes('manual')))
-        ? current
-        : [signal, ...current],
-    );
-    addAuditEvent(
-      {
-        id: `audit-signal-manual-marked-${signal.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
-        action: 'signal.manual_marked',
-        actor: actorName,
-        targetId: signal.id,
-        targetType: 'Signal',
-        summary: `${actorName} 将频道消息标记为机会信号：${signal.title}`,
-        createdAt: now,
-      },
-      { openPanel: false },
-    );
-  };
-
-  const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
-    markChannelMessageAsSignal(message);
-  };
+  const {
+    handleCreateChannelDiscussion,
+    handleCreateChannelThread,
+    handleMarkChannelMessageAsSignal,
+    handleMarkChannelThreadRead,
+    handlePinChannelMessage,
+    handleToggleChannelMessageReaction,
+    handleToggleChannelMessageUserFlag,
+    markChannelMessageAsSignal,
+  } = createChannelMessageQuickActions({
+    addAuditEvent,
+    applySnapshotToState,
+    channelActor,
+    channelRows,
+    channelWorkspaceAdmins: channelWorkspace.admins,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    selectedChannel,
+    setChannelDiscussions,
+    setChannelMessageRows,
+    setChannelPinnedItems,
+    setChannelThreads,
+    setSignalRows,
+    signalLinkedChannelMessageIds,
+    topicRows,
+  });
 
   const createLocalChannelCommandMessage = (
     content: string,
@@ -1403,96 +1391,6 @@ function App() {
     setActiveChannelTab('canvas');
 
     return commandMessage.openSmartLink;
-  };
-
-  const handleCreateChannelThread = (message: ChannelMessage) => {
-    if (!channelActor) {
-      return;
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsCommandApi
-        .createChannelThread(selectedChannel.id, {
-          actorId: channelActor.id,
-          rootMessageId: message.id,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const thread = buildChannelThread({
-      actorId: channelActor.id,
-      now: new Date().toISOString(),
-      rootMessage: message,
-    });
-    setChannelThreads((current) =>
-      current.some((item) => item.id === thread.id) ? current : [...current, thread],
-    );
-  };
-
-  const handleMarkChannelThreadRead = (threadId: string) => {
-    if (!channelActor) {
-      return;
-    }
-
-    setChannelThreads((current) => {
-      let didChange = false;
-      const nextThreads = current.map((thread) => {
-        if (thread.id !== threadId || !thread.unreadByUserIds.includes(channelActor.id)) {
-          return thread;
-        }
-
-        didChange = true;
-
-        return {
-          ...thread,
-          unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== channelActor.id),
-        };
-      });
-
-      return didChange ? nextThreads : current;
-    });
-  };
-
-  const handleCreateChannelDiscussion = (message: ChannelMessage) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const title = message.content.slice(0, 48);
-    const sourceRefs = [`message:${message.id}`];
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsCommandApi
-        .createChannelDiscussion(selectedChannel.id, {
-          actorId: channelActor.id,
-          participantIds: [message.authorId],
-          sourceRefs,
-          title,
-          topic: title,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const discussion = buildChannelDiscussion({
-      actorId: channelActor.id,
-      channelId: message.channelId,
-      now: new Date().toISOString(),
-      participantIds: [message.authorId],
-      sourceRefs,
-      title,
-      topic: title,
-    });
-    setChannelDiscussions((current) =>
-      current.some((item) => item.id === discussion.id) ? current : [...current, discussion],
-    );
   };
 
   const handleCreateExperimentListItemFromMessage = (message: ChannelMessage, listId?: string) => {
@@ -1966,114 +1864,6 @@ function App() {
     );
 
     return true;
-  };
-
-  const handlePinChannelMessage = (message: ChannelMessage) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const label = message.content;
-    const sourceRef = `message:${message.id}`;
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsCommandApi
-        .pinChannelItem(selectedChannel.id, {
-          actorId: channelActor.id,
-          kind: 'message',
-          label,
-          sourceRef,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const pinnedItem = buildChannelPinnedItem({
-      channelId: message.channelId,
-      kind: 'message',
-      label,
-      pinnedAt: new Date().toISOString(),
-      pinnedBy: channelActor.id,
-      sourceRef,
-    });
-    setChannelPinnedItems((current) => upsertChannelPinnedItem(current, pinnedItem));
-  };
-
-  const handleToggleChannelMessageUserFlag = (
-    message: ChannelMessage,
-    field: 'laterByUserIds' | 'savedByUserIds',
-  ) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const actorId = channelActor.id;
-
-    setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const currentUserIds = candidate[field] ?? [];
-        const nextUserIds = currentUserIds.includes(actorId)
-          ? currentUserIds.filter((userId) => userId !== actorId)
-          : [...currentUserIds, actorId];
-
-        return {
-          ...candidate,
-          [field]: nextUserIds,
-        };
-      }),
-    );
-  };
-
-  const handleToggleChannelMessageReaction = (message: ChannelMessage, reactionKey: string) => {
-    if (!channelActor) {
-      return;
-    }
-
-    const actorId = channelActor.id;
-    const reactionLabelByKey: Record<string, string> = {
-      like: '赞',
-    };
-    const reactionLabel = reactionLabelByKey[reactionKey] ?? reactionKey;
-
-    setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const reactionSummary = candidate.reactionSummary ?? [];
-        const existingReaction = reactionSummary.find((reaction) => reaction.key === reactionKey);
-        const nextReaction = existingReaction
-          ? {
-              ...existingReaction,
-              label: existingReaction.label || reactionLabel,
-              userIds: existingReaction.userIds.includes(actorId)
-                ? existingReaction.userIds.filter((userId) => userId !== actorId)
-                : [...existingReaction.userIds, actorId],
-            }
-          : {
-              key: reactionKey,
-              label: reactionLabel,
-              userIds: [actorId],
-            };
-        const nextReactionSummary = [
-          ...reactionSummary.filter((reaction) => reaction.key !== reactionKey),
-          nextReaction,
-        ].filter((reaction) => reaction.userIds.length > 0);
-
-        return {
-          ...candidate,
-          reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
-        };
-      }),
-    );
   };
 
   const handleIdeaDiscussionMessageSend = (content: string) => {
