@@ -69,7 +69,6 @@ import {
   persistActionPromotionResources,
   persistChannelCreationResources,
   persistChannelLifecycleMutationResources,
-  persistConnectorJobQueueResources,
   persistExternalInformationSourceResources,
   persistExternalScanJobResources,
   persistInactiveChannelArchiveResources,
@@ -154,7 +153,6 @@ import {
   buildIdeaResearchDossier,
   buildProjectManagementConnectorReadiness,
   buildProjectManagementAdapterPayload,
-  buildProjectManagementConnectorJob,
   buildProjectManagementConnectorRequest,
   buildPostLaunchAnalysisModel,
   buildPostLaunchReviewSession,
@@ -3668,17 +3666,6 @@ function App() {
     addAuditEvent(result.auditEvent);
   };
 
-  const handleQueueConnectorJob = () => {
-    const job = buildProjectManagementConnectorJob(connectorRequest);
-    setConnectorJobs((current) => ({ ...current, [handoffStatusKey]: job }));
-    setConnectorRequests((current) => ({ ...current, [handoffStatusKey]: connectorRequest }));
-    persistBackendResourceMutation((api) => persistConnectorJobQueueResources(api, { job, request: connectorRequest }), {
-      operation: '创建项目管理 Connector Job',
-      resourceId: job.id,
-      resourceTable: 'connector_requests/connector_jobs',
-    });
-  };
-
   const {
     handleMarkConnectorConfigured,
     handleSetConnectorMode,
@@ -3786,6 +3773,7 @@ function App() {
   const {
     handleConnectorRemediationAction,
     handleFailConnectorJob,
+    handleQueueConnectorJob,
     handleRetryConnectorJob,
     handleRunConnectorJob,
   } = createConnectorJobActions({
@@ -3798,9 +3786,11 @@ function App() {
     handoffRequest: connectorRequest,
     handoffStatusKey,
     isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    persistBackendResourceMutation,
     setActiveIdeaLifecycleStatus,
     setAuditEvents,
     setConnectorJobs,
+    setConnectorRequests,
     setConnectorRemediationRecords,
     setHandoffStatuses,
     setIsAiEventPanelDismissed,

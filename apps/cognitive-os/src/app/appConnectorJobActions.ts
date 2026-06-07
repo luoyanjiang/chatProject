@@ -1,10 +1,16 @@
+import type { BackendResourceMutationRunOptions } from './appBackendMutationHelpers';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import {
+  persistConnectorJobQueueResources,
+  type BackendResourceMutationApi,
+} from '../domain/backendResourceMutations';
 import {
   applyConnectorRemediationAction,
   type ConnectorRemediationActionOptions,
 } from '../domain/connectorRemediation';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
+  buildProjectManagementConnectorJob,
   retryProjectManagementConnectorJob,
   runProjectManagementConnectorJob,
 } from '../domain/selectors';
@@ -29,12 +35,21 @@ interface CreateConnectorJobActionsOptions {
   handoffRequest: ProjectManagementConnectorRequest;
   handoffStatusKey: string;
   isBackendMode: boolean;
+  persistBackendResourceMutation: (
+    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+    options: BackendResourceMutationRunOptions,
+  ) => void;
   setActiveIdeaLifecycleStatus: (status: IdeaRecord['status']) => void;
   setAuditEvents: (updater: (current: AuditEvent[]) => AuditEvent[]) => void;
   setConnectorJobs: (
     updater: (
       current: Record<string, ProjectManagementConnectorJob>,
     ) => Record<string, ProjectManagementConnectorJob>,
+  ) => void;
+  setConnectorRequests: (
+    updater: (
+      current: Record<string, ProjectManagementConnectorRequest>,
+    ) => Record<string, ProjectManagementConnectorRequest>,
   ) => void;
   setConnectorRemediationRecords: (
     updater: (current: ConnectorRemediationRecord[]) => ConnectorRemediationRecord[],
@@ -56,9 +71,11 @@ export function createConnectorJobActions({
   handoffRequest,
   handoffStatusKey,
   isBackendMode,
+  persistBackendResourceMutation,
   setActiveIdeaLifecycleStatus,
   setAuditEvents,
   setConnectorJobs,
+  setConnectorRequests,
   setConnectorRemediationRecords,
   setHandoffStatuses,
   setIsAiEventPanelDismissed,
@@ -70,6 +87,17 @@ export function createConnectorJobActions({
     }
 
     return connectorRequests[jobKey];
+  };
+
+  const handleQueueConnectorJob = () => {
+    const job = buildProjectManagementConnectorJob(handoffRequest);
+    setConnectorJobs((current) => ({ ...current, [handoffStatusKey]: job }));
+    setConnectorRequests((current) => ({ ...current, [handoffStatusKey]: handoffRequest }));
+    persistBackendResourceMutation((api) => persistConnectorJobQueueResources(api, { job, request: handoffRequest }), {
+      operation: '创建项目管理 Connector Job',
+      resourceId: job.id,
+      resourceTable: 'connector_requests/connector_jobs',
+    });
   };
 
   const handleRunConnectorJob = (jobKey: string) => {
@@ -183,6 +211,7 @@ export function createConnectorJobActions({
   return {
     handleConnectorRemediationAction,
     handleFailConnectorJob,
+    handleQueueConnectorJob,
     handleRetryConnectorJob,
     handleRunConnectorJob,
   };
