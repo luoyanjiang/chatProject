@@ -14,7 +14,6 @@ import {
   initialSnapshot,
 } from './app/appRuntime';
 import {
-  getRecordText,
   isBackendResourceMutationBatchReceipt,
   type BackendResourceMutationRunOptions,
 } from './app/appBackendMutationHelpers';
@@ -24,11 +23,13 @@ import { createChannelArtifactActions } from './app/appChannelArtifactActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
+import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
 import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
+import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -64,10 +65,6 @@ import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { PackageView } from './components/PackageView';
 import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
 import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
-import {
-  hydrateSnapshotWithBackendResources,
-  loadBackendResourceHydrationInput,
-} from './domain/backendResourceHydration';
 import {
   persistActionPromotionResources,
   persistChannelCreationResources,
@@ -116,10 +113,6 @@ import {
   buildWorkerOperationsOverview,
   resolveEffectiveWorkerOperationsOverview,
 } from './domain/workerOperations';
-import {
-  applyGovernanceApprovalDecision,
-  type GovernanceApprovalDecision,
-} from './domain/governanceApproval';
 import {
   channelWorkspaceTabs,
   createSourceChannelOrganizationScope,
@@ -241,17 +234,13 @@ import {
 import type { KnowledgePlatformCallback } from './domain/knowledgePlatformContract';
 import {
   enqueueWorkflowOutboxItems,
-  runWorkflowOutboxWorkerBatch,
   summarizeWorkflowOutboxItems,
-  transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
-  type WorkflowOutboxTransition,
 } from './domain/workflowOutbox';
 import type {
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
-  BackendWorkerCycleRun,
   Channel,
   ChannelCanvas,
   ChannelCanvasBlock,
@@ -3978,92 +3967,23 @@ function App() {
     handleOpenOpportunityLifecycleView(opportunityLifecycleSpine.nextAction.targetView);
   };
 
-  const handleOutboxTransition = (
-    itemId: string,
-    transition: WorkflowOutboxTransition,
-    errorMessage?: string,
-  ) => {
-    setWorkflowOutboxItems((current) =>
-      current.map((item) =>
-        item.id === itemId
-          ? transitionWorkflowOutboxItem(item, transition, new Date().toISOString(), errorMessage)
-          : item,
-      ),
-    );
-  };
-
-  const handleRunOutboxWorkerBatch = () => {
-    const result = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
-      now: new Date().toISOString(),
-    });
-
-    setWorkflowOutboxItems(result.items);
-    setWorkflowOutboxWorkerRuns((current) => [result.run, ...current].slice(0, 8));
-  };
-
-  const appendBackendWorkerCycle = (cycle: BackendWorkerCycleRun) => {
-    setBackendWorkerCycles((current) => [cycle, ...current.filter((item) => item.id !== cycle.id)].slice(0, 12));
-  };
-
-  const handleRunBackendWorkerCycle = () => {
-    const now = new Date().toISOString();
-    const triggeredBy = cognitiveOsCommandApi ? 'worker-console' : 'local-worker-console';
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsCommandApi
-        .runBackendWorkerCycle({
-          triggeredBy,
-          workspaceIds: [cognitiveOsApiMode.workspaceId],
-        })
-        .then(async (cycle) => {
-          let snapshot = await cognitiveOsApi.loadSnapshot();
-          if (cognitiveOsResourceApi) {
-            try {
-              const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
-              snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
-              setBackendInnovationOperations(backendResources.innovationOperations);
-              setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
-            } catch {
-              setBackendInnovationOperations(undefined);
-              setBackendWorkerOperationsOverview(undefined);
-            }
-          }
-          applySnapshotToState(snapshot);
-          appendBackendWorkerCycle(cycle);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const outboxResult = runWorkflowOutboxWorkerBatch(workflowOutboxItems, {
-      now,
-      triggeredBy,
-    });
-    const cycle: BackendWorkerCycleRun = {
-      id: `local-backend-worker-cycle-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
-      triggeredBy,
-      startedAt: now,
-      completedAt: now,
-      workspaceCount: 1,
-      outboxProcessedCount: outboxResult.processedCount,
-      connectorProcessedCount: 0,
-      connectorSucceededCount: 0,
-      connectorFailedCount: 0,
-      workspaceResults: [
-        {
-          workspaceId: cognitiveOsApiMode.workspaceId,
-          outboxProcessedCount: outboxResult.processedCount,
-          connectorProcessedCount: 0,
-          connectorSucceededCount: 0,
-          connectorFailedCount: 0,
-        },
-      ],
-    };
-
-    setWorkflowOutboxItems(outboxResult.items);
-    setWorkflowOutboxWorkerRuns((current) => [outboxResult.run, ...current].slice(0, 8));
-    appendBackendWorkerCycle(cycle);
-  };
+  const {
+    handleOutboxTransition,
+    handleRunBackendWorkerCycle,
+    handleRunOutboxWorkerBatch,
+  } = createWorkerCycleActions({
+    api: cognitiveOsApi,
+    apiMode: cognitiveOsApiMode,
+    applySnapshotToState,
+    commandApi: cognitiveOsCommandApi,
+    resourceApi: cognitiveOsResourceApi,
+    setBackendInnovationOperations,
+    setBackendWorkerCycles,
+    setBackendWorkerOperationsOverview,
+    setWorkflowOutboxItems,
+    setWorkflowOutboxWorkerRuns,
+    workflowOutboxItems,
+  });
 
   const signalHubSearchVisibleChannelIds = Array.from(
     new Set(
@@ -4080,65 +4000,15 @@ function App() {
     visibleChannelIds: signalHubSearchVisibleChannelIds,
   });
 
-  const resolveGovernanceApprovalActor = (item: WorkflowOutboxItem) => {
-    const channelId =
-      getRecordText(item.payload, 'channelId') ??
-      (item.sourceType === 'ActionItem' ? selectedChannel.id : undefined);
-    return (
-      channelMemberRows.find((member) => member.channelId === channelId && member.isAdmin) ??
-      channelMemberRows.find((member) => member.channelId === channelId && member.kind === 'human')
-    );
-  };
-
-  const handleGovernanceApprovalDecision = async (
-    outboxItemId: string,
-    decision: GovernanceApprovalDecision,
-    rejectionReason?: string,
-  ) => {
-    const item = workflowOutboxItems.find((candidate) => candidate.id === outboxItemId);
-
-    if (!item) {
-      return;
-    }
-
-    const actor = resolveGovernanceApprovalActor(item);
-    if (!actor) {
-      return;
-    }
-
-    const normalizedRejectionReason = rejectionReason?.trim();
-    if (decision === 'reject' && !normalizedRejectionReason) {
-      return;
-    }
-
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      try {
-        const response = await cognitiveOsCommandApi.decideGovernanceApproval(outboxItemId, {
-          actorId: actor.id,
-          decision,
-          rejectionReason: normalizedRejectionReason,
-        });
-        applySnapshotToState(response.snapshot);
-      } catch {
-        return;
-      }
-      return;
-    }
-
-    try {
-      const result = applyGovernanceApprovalDecision({
-        actorId: actor.id,
-        decision,
-        now: new Date().toISOString(),
-        outboxItemId,
-        rejectionReason: normalizedRejectionReason,
-        snapshot: buildCurrentSnapshot(),
-      });
-      applySnapshotToState(result.snapshot);
-    } catch {
-      return;
-    }
-  };
+  const { handleGovernanceApprovalDecision } = createGovernanceApprovalActions({
+    applySnapshotToState,
+    buildCurrentSnapshot,
+    channelMemberRows,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    selectedChannelId: selectedChannel.id,
+    workflowOutboxItems,
+  });
 
   return (
     <div className="app-shell">
