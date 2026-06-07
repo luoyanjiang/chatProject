@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { useMemo } from 'react';
 import './App.css';
 import {
   p0LifecycleViews,
@@ -19,6 +14,7 @@ import {
   cognitiveOsResourceApi,
   initialSnapshot,
 } from './app/appRuntime';
+import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
@@ -35,10 +31,7 @@ import {
   type IdeaDiscussionExtractionKind,
 } from './components/ideaDiscussionExtractionModel';
 import { KnowledgeSyncView, LearningLoopView } from './components/KnowledgeLearningViews';
-import {
-  SignalHubInboxView,
-  type SignalHubInboxFilterKey,
-} from './components/SignalHubInboxView';
+import { SignalHubInboxView } from './components/SignalHubInboxView';
 import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import { SettingsView } from './components/SettingsView';
@@ -72,18 +65,7 @@ import {
   type JiraConnectorSettings,
   type RoleBindingStatus,
 } from './components/settingsModel';
-import {
-  type CognitiveOsSnapshot,
-} from './domain/mockApi';
-import {
-  type CognitiveOsApiContract,
-  type CognitiveOsBackendHealth,
-  type CognitiveOsBackendPostLaunchReviewBundle,
-  type CognitiveOsBackendReadiness,
-  type CognitiveOsBackendWorkflowCommand,
-  type JiraConnectorValidationResult,
-  type PlaneConnectorValidationResult,
-} from './domain/backendApi';
+import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
 import {
   hydrateSnapshotWithBackendResources,
   loadBackendResourceHydrationInput,
@@ -105,17 +87,13 @@ import {
   type BackendResourceMutationBatchReceipt,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
-import { loadWorkspaceSnapshotWithOfflineFallback, persistWorkspaceSnapshot } from './domain/workspacePersistence';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import {
   buildChannelNavigationTree,
-  defaultChannelTreeExpansion,
   resolveChannelNavigationGroup,
   toggleChannelTreeGroup,
   type CollapsibleChannelNavigationGroupKey,
-  type ChannelNavigationGroupKey,
-  type ChannelTreeExpansionState,
 } from './domain/channelNavigation';
 import { createChannelFromManagement, type ChannelCreationGroup } from './domain/channelCreation';
 import {
@@ -134,7 +112,6 @@ import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
   emptyIdeaCandidateFeedbackCounts,
-  type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from './domain/channelInsights';
 import {
@@ -148,8 +125,6 @@ import {
 import {
   buildWorkerOperationsOverview,
   resolveEffectiveWorkerOperationsOverview,
-  type InnovationOperationsReadModel,
-  type WorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
   applyConnectorRemediationAction,
@@ -158,9 +133,7 @@ import {
 import {
   dryRunAgentModelRoute,
   type AgentModelDryRunResult,
-  type AgentModelProviderCatalogItem,
   type AgentModelRoute,
-  type AgentModelServiceCredential,
 } from './domain/agentModelSettings';
 import {
   applyGovernanceApprovalDecision,
@@ -168,21 +141,17 @@ import {
 } from './domain/governanceApproval';
 import {
   channelWorkspaceTabs,
-  createAllOrganizationScope,
   createDefaultChannelPreference,
   createSourceChannelOrganizationScope,
   describeOrganizationScope,
   filterRowsByOrganizationScope,
   isChannelModuleView,
   isChannelLifecycleStageTab,
-  isChannelWorkspaceView,
   resolvePrimaryWorkspaceFromView,
-  resolveChannelLifecycleStageFromTab,
   resolveChannelTabFromSmartLink,
   resolveChannelTabFromView,
   resolveSmartLinkForChannelTab,
   resolveWorkspaceViewForChannelTab,
-  type ChannelLifecycleStageKey,
   type ChannelWorkspaceTabKey,
   type OrganizationScope,
   type PrimaryWorkspaceKey,
@@ -316,13 +285,8 @@ import {
   transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
   type WorkflowOutboxTransition,
-  type WorkflowOutboxWorkerRun,
 } from './domain/workflowOutbox';
 import type {
-  AdminApprovalToken,
-} from './domain/identityAccess';
-import type {
-  ActionItem,
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
@@ -334,36 +298,20 @@ import type {
   ChannelIdeaCandidate,
   ChannelList,
   ChannelListItem,
-  ChannelMember,
   ChannelMessage,
   ChannelSmartLinkKey,
   ChannelKnowledgePacket,
-  CognitiveDiff,
-  ConnectorRemediationRecord,
-  ConnectorWorkerRun,
-  ExternalInformationScanRun,
-  ExternalScannerJob,
   ExternalInformationSource,
   IdeaRecord,
   IdeaResearchDossier,
-  KnowledgeInteractionRecord,
-  KnowledgeCandidate,
   ManagedAgentDefinition,
   Opportunity,
   ProjectManagementConnectorConfig,
-  ProjectManagementConnectorJob,
-  ProjectManagementConnectorJobStatus,
   ProjectManagementConnectorReadiness,
-  ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
   ProjectHandoffPayload,
   ProductionWorkOrder,
-  ProductionWorkOrderStatus,
   ProjectInitiationPackage,
-  RiskLevel,
-  Signal,
-  Topic,
-  WorkOrderLearningEntry,
 } from './domain/types';
 
 interface BackendResourceMutationRunOptions {
@@ -396,475 +344,166 @@ const isBackendResourceMutationBatchReceipt = (value: unknown): value is Backend
 };
 
 function App() {
-  const [activeView, setActiveView] = useState<ViewKey>(initialSnapshot.uiState.activeView);
-  const [channelRows, setChannelRows] = useState<Channel[]>(initialSnapshot.channels);
-  const [channelSections, setChannelSections] = useState<CognitiveOsSnapshot['channelSections']>(
-    initialSnapshot.channelSections,
-  );
-  const [channelThreads, setChannelThreads] = useState<CognitiveOsSnapshot['channelThreads']>(
-    initialSnapshot.channelThreads,
-  );
-  const [channelDiscussions, setChannelDiscussions] = useState<CognitiveOsSnapshot['channelDiscussions']>(
-    initialSnapshot.channelDiscussions,
-  );
-  const [channelPinnedItems, setChannelPinnedItems] = useState<CognitiveOsSnapshot['channelPinnedItems']>(
-    initialSnapshot.channelPinnedItems,
-  );
-  const [channelCanvases, setChannelCanvases] = useState<CognitiveOsSnapshot['channelCanvases']>(
-    initialSnapshot.channelCanvases,
-  );
-  const [channelCanvasBlocks, setChannelCanvasBlocks] = useState<CognitiveOsSnapshot['channelCanvasBlocks']>(
-    initialSnapshot.channelCanvasBlocks,
-  );
-  const [channelLists, setChannelLists] = useState<CognitiveOsSnapshot['channelLists']>(
-    initialSnapshot.channelLists,
-  );
-  const [channelListItems, setChannelListItems] = useState<CognitiveOsSnapshot['channelListItems']>(
-    initialSnapshot.channelListItems,
-  );
-  const [channelHuddleNotes, setChannelHuddleNotes] = useState<CognitiveOsSnapshot['channelHuddleNotes']>(
-    initialSnapshot.channelHuddleNotes,
-  );
-  const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
-  const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
-  const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
-  const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
-  const [cognitiveDiffRows, setCognitiveDiffRows] = useState<CognitiveDiff[]>(initialSnapshot.cognitiveDiffs);
-  const [externalInformationSourceRows, setExternalInformationSourceRows] = useState<ExternalInformationSource[]>(
-    initialSnapshot.externalInformationSources,
-  );
-  const [externalScannerJobRows, setExternalScannerJobRows] = useState<ExternalScannerJob[]>(
-    initialSnapshot.externalScannerJobs,
-  );
-  const [externalInformationScanRunRows, setExternalInformationScanRunRows] = useState<ExternalInformationScanRun[]>(
-    initialSnapshot.externalInformationScanRuns,
-  );
-  const [selectedChannelId, setSelectedChannelId] = useState(initialSnapshot.uiState.selectedChannelId);
-  const [activeChannelSmartLink, setActiveChannelSmartLink] = useState<ChannelSmartLinkKey>(
-    initialSnapshot.uiState.activeChannelSmartLink,
-  );
-  const [activeChannelTab, setActiveChannelTab] = useState<ChannelWorkspaceTabKey>(
-    initialSnapshot.uiState.activeChannelTab,
-  );
-  const [activeChannelLifecycleStage, setActiveChannelLifecycleStage] = useState<ChannelLifecycleStageKey>(
-    resolveChannelLifecycleStageFromTab(
-      initialSnapshot.uiState.activeChannelLifecycleStage,
-      resolveChannelLifecycleStageFromTab(initialSnapshot.uiState.activeChannelTab),
-    ),
-  );
-  const [activeChannelNavigationGroup, setActiveChannelNavigationGroup] = useState<ChannelNavigationGroupKey>(
-    initialSnapshot.uiState.activeView === 'channelManagement'
-      ? 'management'
-      : resolveChannelNavigationGroup(
-          initialSnapshot.channels.find((channel) => channel.id === initialSnapshot.uiState.selectedChannelId) ??
-            initialSnapshot.channels[0],
-        ),
-  );
-  const [channelTreeExpansion, setChannelTreeExpansion] = useState<ChannelTreeExpansionState>(
-    defaultChannelTreeExpansion,
-  );
-  const [organizationScope, setOrganizationScope] = useState<OrganizationScope>(createAllOrganizationScope());
-  const [ideaRows, setIdeaRows] = useState<IdeaRecord[]>(initialSnapshot.ideas);
-  const [selectedIdeaId, setSelectedIdeaId] = useState(initialSnapshot.uiState.selectedIdeaId);
-  const [selectedOpportunityId, setSelectedOpportunityId] = useState('');
-  const [riskFilter, setRiskFilter] = useState<RiskLevel>('L0');
-  const [signalHubInboxFilter, setSignalHubInboxFilter] = useState<SignalHubInboxFilterKey>('all');
-  const [handledSignalHubInboxItemIds, setHandledSignalHubInboxItemIds] = useState<string[]>([]);
-  const [actions, setActions] = useState<ActionItem[]>(initialSnapshot.actions);
-  const [signalRows, setSignalRows] = useState<Signal[]>(initialSnapshot.signals);
-  const [opportunityRows, setOpportunityRows] = useState<Opportunity[]>(initialSnapshot.opportunities);
-  const [knowledgeCandidates, setKnowledgeCandidates] = useState<KnowledgeCandidate[]>(
-    initialSnapshot.knowledgeCandidates,
-  );
-  const [knowledgeInteractionRecords, setKnowledgeInteractionRecords] = useState<KnowledgeInteractionRecord[]>(
-    initialSnapshot.knowledgeInteractionRecords,
-  );
-  const [userChannelPreferences, setUserChannelPreferences] = useState<Record<string, UserChannelPreference>>(
-    initialSnapshot.userChannelPreferences,
-  );
-  const [projectStatuses, setProjectStatuses] =
-    useState<Record<string, ProjectInitiationPackage['status']>>(initialSnapshot.projectStatuses);
-  const [handoffStatuses, setHandoffStatuses] =
-    useState<Record<string, ProjectHandoffPayload['status']>>(initialSnapshot.handoffStatuses);
-  const [handoffTargetSystem, setHandoffTargetSystem] = useState<ProjectManagementTargetSystem>(
-    initialSnapshot.uiState.handoffTargetSystem,
-  );
-  const [workOrderStatusFilter, setWorkOrderStatusFilter] = useState<ProductionWorkOrderStatus | 'all'>('all');
-  const [workOrderOverrides, setWorkOrderOverrides] =
-    useState<Record<string, ProductionWorkOrder>>(initialSnapshot.workOrderOverrides);
-  const [learningEntryOverrides, setLearningEntryOverrides] =
-    useState<Record<string, WorkOrderLearningEntry>>(initialSnapshot.learningEntryOverrides);
-  const [promotedReviewActionIds, setPromotedReviewActionIds] =
-    useState<Record<string, boolean>>(initialSnapshot.promotedReviewActionIds);
-  const [channelKnowledgePacketStatuses, setChannelKnowledgePacketStatuses] = useState<
-    Record<string, ChannelKnowledgePacket['reviewStatus']>
-  >(initialSnapshot.channelKnowledgePacketStatuses);
-  const [channelIdeaCandidateStatuses, setChannelIdeaCandidateStatuses] = useState<
-    Record<string, ChannelIdeaCandidate['reviewStatus']>
-  >(initialSnapshot.channelIdeaCandidateStatuses);
-  const [channelIdeaCandidateFeedbackCounts, setChannelIdeaCandidateFeedbackCounts] = useState<
-    Record<string, IdeaCandidateFeedbackCounts>
-  >(initialSnapshot.channelIdeaCandidateFeedbackCounts);
-  const [ideaResearchDossierStatuses, setIdeaResearchDossierStatuses] = useState<
-    Record<string, IdeaResearchDossier['status']>
-  >(initialSnapshot.ideaResearchDossierStatuses);
-  const [connectorJobStatusFilter, setConnectorJobStatusFilter] = useState<ProjectManagementConnectorJobStatus | 'all'>(
-    'all',
-  );
-  const [connectorConfigs, setConnectorConfigs] =
-    useState<Record<ProjectManagementTargetSystem, ProjectManagementConnectorConfig>>(initialSnapshot.connectorConfigs);
-  const [connectorJobs, setConnectorJobs] =
-    useState<Record<string, ProjectManagementConnectorJob>>(initialSnapshot.connectorJobs);
-  const [connectorRequests, setConnectorRequests] =
-    useState<Record<string, ProjectManagementConnectorRequest>>(initialSnapshot.connectorRequests);
-  const [connectorRemediationRecords, setConnectorRemediationRecords] = useState<ConnectorRemediationRecord[]>(
-    initialSnapshot.connectorRemediationRecords,
-  );
-  const [agentModelProviders, setAgentModelProviders] = useState<AgentModelProviderCatalogItem[]>(
-    initialSnapshot.agentModelProviders,
-  );
-  const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
-  const [managedAgents, setManagedAgents] = useState<ManagedAgentDefinition[]>(initialSnapshot.managedAgents);
-  const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
-    initialSnapshot.serviceCredentials,
-  );
-  const [roleBindings, setRoleBindings] = useState<EnterpriseRoleBinding[]>(initialSnapshot.roleBindings);
-  const [agentModelDryRunResults, setAgentModelDryRunResults] = useState<Record<string, AgentModelDryRunResult>>({});
-  const [backendWorkerCycles, setBackendWorkerCycles] = useState<BackendWorkerCycleRun[]>(
-    initialSnapshot.backendWorkerCycles,
-  );
-  const [backendResourceMutationReceipts, setBackendResourceMutationReceipts] = useState<
-    BackendResourceMutationBatchReceipt[]
-  >(initialSnapshot.backendResourceMutationReceipts);
-  const [agentRuntimeRuns, setAgentRuntimeRuns] = useState<AgentRuntimeRun[]>(initialSnapshot.agentRuntimeRuns);
-  const [workflowOutboxItems, setWorkflowOutboxItems] = useState<WorkflowOutboxItem[]>(
-    initialSnapshot.workflowOutboxItems,
-  );
-  const [workflowOutboxWorkerRuns, setWorkflowOutboxWorkerRuns] = useState<WorkflowOutboxWorkerRun[]>(
-    initialSnapshot.workflowOutboxWorkerRuns,
-  );
-  const [connectorWorkerRuns, setConnectorWorkerRuns] = useState<ConnectorWorkerRun[]>(
-    initialSnapshot.connectorWorkerRuns,
-  );
-  const [channelMessageRows, setChannelMessageRows] = useState<ChannelMessage[]>(initialSnapshot.channelMessages);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(initialSnapshot.auditEvents);
-  const [auditExportStatus, setAuditExportStatus] = useState<string>();
-  const [isSnapshotLoaded, setIsSnapshotLoaded] = useState(false);
-  const [isAiEventPanelOpen, setIsAiEventPanelOpen] = useState(false);
-  const [isAiEventPanelDismissed, setIsAiEventPanelDismissed] = useState(false);
-  const [planeValidationResult, setPlaneValidationResult] = useState<PlaneConnectorValidationResult | undefined>();
-  const [jiraValidationResult, setJiraValidationResult] = useState<JiraConnectorValidationResult | undefined>();
-  const [backendHealth, setBackendHealth] = useState<CognitiveOsBackendHealth | undefined>();
-  const [backendReadiness, setBackendReadiness] = useState<CognitiveOsBackendReadiness | undefined>();
-  const [backendApiContract, setBackendApiContract] = useState<CognitiveOsApiContract | undefined>();
-  const [backendInnovationOperations, setBackendInnovationOperations] = useState<
-    InnovationOperationsReadModel | undefined
-  >();
-  const [backendWorkerOperationsOverview, setBackendWorkerOperationsOverview] = useState<
-    WorkerOperationsOverview | undefined
-  >();
-  const [projectApprovalGrants, setProjectApprovalGrants] = useState<Record<string, AdminApprovalToken>>({});
-  const [projectApprovalGrantMessages, setProjectApprovalGrantMessages] = useState<Record<string, string>>({});
-  const [backendPostLaunchReviewBundles, setBackendPostLaunchReviewBundles] = useState<
-    Record<string, CognitiveOsBackendPostLaunchReviewBundle>
-  >({});
-  const [postLaunchReviewRefreshMessages, setPostLaunchReviewRefreshMessages] = useState<Record<string, string>>({});
-  const [learningLoopImpactMessages, setLearningLoopImpactMessages] = useState<Record<string, string>>({});
-
-  const applySnapshotToState = useCallback(
-    (snapshot: CognitiveOsSnapshot, options: { initialLoad?: boolean } = {}) => {
-      setChannelRows(snapshot.channels);
-      setChannelSections(snapshot.channelSections);
-      setChannelThreads(snapshot.channelThreads);
-      setChannelDiscussions(snapshot.channelDiscussions);
-      setChannelPinnedItems(snapshot.channelPinnedItems);
-      setChannelCanvases(snapshot.channelCanvases);
-      setChannelCanvasBlocks(snapshot.channelCanvasBlocks);
-      setChannelLists(snapshot.channelLists);
-      setChannelListItems(snapshot.channelListItems);
-      setChannelHuddleNotes(snapshot.channelHuddleNotes);
-      setChannelMemberRows(snapshot.channelMembers);
-      setTopicRows(snapshot.topics);
-      setCognitiveDiffRows(snapshot.cognitiveDiffs);
-      setExternalInformationSourceRows(snapshot.externalInformationSources);
-      setExternalScannerJobRows(snapshot.externalScannerJobs);
-      setExternalInformationScanRunRows(snapshot.externalInformationScanRuns);
-      setActions(snapshot.actions);
-      setSignalRows(snapshot.signals);
-      setOpportunityRows(snapshot.opportunities);
-      setSelectedOpportunityId((current) =>
-        snapshot.opportunities.some((opportunity) => opportunity.id === current) ? current : '',
-      );
-      setIdeaRows(snapshot.ideas);
-      setKnowledgeInteractionRecords(snapshot.knowledgeInteractionRecords);
-      setKnowledgeCandidates(snapshot.knowledgeCandidates);
-      setUserChannelPreferences(snapshot.userChannelPreferences);
-      setProjectStatuses(snapshot.projectStatuses);
-      setHandoffStatuses(snapshot.handoffStatuses);
-      setWorkOrderOverrides(snapshot.workOrderOverrides);
-      setLearningEntryOverrides(snapshot.learningEntryOverrides);
-      setPromotedReviewActionIds(snapshot.promotedReviewActionIds);
-      setChannelKnowledgePacketStatuses(snapshot.channelKnowledgePacketStatuses);
-      setChannelIdeaCandidateStatuses(snapshot.channelIdeaCandidateStatuses);
-      setChannelIdeaCandidateFeedbackCounts(snapshot.channelIdeaCandidateFeedbackCounts);
-      setIdeaResearchDossierStatuses(snapshot.ideaResearchDossierStatuses);
-      setConnectorConfigs(snapshot.connectorConfigs);
-      setConnectorJobs(snapshot.connectorJobs);
-      setConnectorRequests(snapshot.connectorRequests);
-      setConnectorRemediationRecords(snapshot.connectorRemediationRecords);
-      setAgentModelProviders(snapshot.agentModelProviders);
-      setAgentModelRoutes(snapshot.agentModelRoutes);
-      setManagedAgents(snapshot.managedAgents);
-      setServiceCredentials(snapshot.serviceCredentials);
-      setRoleBindings(snapshot.roleBindings);
-      setBackendWorkerCycles(snapshot.backendWorkerCycles);
-      setBackendResourceMutationReceipts(snapshot.backendResourceMutationReceipts);
-      setAgentRuntimeRuns(snapshot.agentRuntimeRuns);
-      setWorkflowOutboxItems(snapshot.workflowOutboxItems);
-      setWorkflowOutboxWorkerRuns(snapshot.workflowOutboxWorkerRuns);
-      setConnectorWorkerRuns(snapshot.connectorWorkerRuns);
-      setChannelMessageRows(snapshot.channelMessages);
-      setAuditEvents(snapshot.auditEvents);
-      setActiveView(isChannelWorkspaceView(snapshot.uiState.activeView) ? 'channels' : snapshot.uiState.activeView);
-      const nextActiveChannelTab =
-        snapshot.uiState.activeView === 'channels'
-          ? resolveWorkspaceViewForChannelTab(snapshot.uiState.activeChannelTab) === 'channels'
-            ? snapshot.uiState.activeChannelTab
-            : resolveChannelTabFromSmartLink(snapshot.uiState.activeChannelSmartLink)
-          : resolveChannelTabFromView(snapshot.uiState.activeView, snapshot.uiState.activeChannelTab);
-      setActiveChannelTab(nextActiveChannelTab);
-      setActiveChannelLifecycleStage(
-        resolveChannelLifecycleStageFromTab(
-          snapshot.uiState.activeChannelLifecycleStage,
-          resolveChannelLifecycleStageFromTab(nextActiveChannelTab),
-        ),
-      );
-      setActiveChannelSmartLink(snapshot.uiState.activeChannelSmartLink);
-      setHandoffTargetSystem(snapshot.uiState.handoffTargetSystem);
-      setSelectedChannelId((current) =>
-        snapshot.channels.some((channel) => channel.id === snapshot.uiState.selectedChannelId)
-          ? snapshot.uiState.selectedChannelId
-          : snapshot.channels.some((channel) => channel.id === current)
-            ? current
-            : snapshot.channels[0]?.id ?? current,
-      );
-      setSelectedIdeaId((current) =>
-        snapshot.ideas.some((idea) => idea.id === snapshot.uiState.selectedIdeaId)
-          ? snapshot.uiState.selectedIdeaId
-          : snapshot.ideas.some((idea) => idea.id === current)
-            ? current
-            : snapshot.ideas[0]?.id ?? current,
-      );
-      setActiveChannelNavigationGroup(
-        snapshot.uiState.activeView === 'channelManagement'
-          ? 'management'
-          : resolveChannelNavigationGroup(
-              snapshot.channels.find((channel) => channel.id === snapshot.uiState.selectedChannelId) ??
-                snapshot.channels[0] ??
-                initialSnapshot.channels[0],
-            ),
-      );
-
-      if (options.initialLoad) {
-        setIsAiEventPanelDismissed(snapshot.auditEvents.length > 0);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    let isMounted = true;
-
-    void loadWorkspaceSnapshotWithOfflineFallback(cognitiveOsApi, cognitiveOsApiMode).then(async (loadedSnapshot) => {
-      if (!isMounted) {
-        return;
-      }
-
-      let snapshot = loadedSnapshot;
-      if (cognitiveOsResourceApi) {
-        try {
-          const backendResources = await loadBackendResourceHydrationInput(cognitiveOsResourceApi);
-          snapshot = hydrateSnapshotWithBackendResources(snapshot, backendResources);
-          if (isMounted) {
-            setBackendInnovationOperations(backendResources.innovationOperations);
-            setBackendWorkerOperationsOverview(backendResources.workerOperations?.overview);
-          }
-        } catch {
-          snapshot = loadedSnapshot;
-          if (isMounted) {
-            setBackendInnovationOperations(undefined);
-            setBackendWorkerOperationsOverview(undefined);
-          }
-        }
-
-        const [healthResult, readinessResult, contractResult] = await Promise.allSettled([
-          cognitiveOsResourceApi.getHealth(),
-          cognitiveOsResourceApi.getReadiness(),
-          cognitiveOsResourceApi.getApiContract(),
-        ]);
-
-        if (isMounted && healthResult.status === 'fulfilled') {
-          setBackendHealth(healthResult.value);
-        }
-        if (isMounted && readinessResult.status === 'fulfilled') {
-          setBackendReadiness(readinessResult.value);
-        }
-        if (isMounted && contractResult.status === 'fulfilled') {
-          setBackendApiContract(contractResult.value);
-        }
-      }
-
-      const archiveResult = archiveInactiveChannels({
-        auditEvents: snapshot.auditEvents,
-        channels: snapshot.channels,
-        messages: snapshot.channelMessages,
-        now: new Date().toISOString(),
-      });
-      if (archiveResult.archivedChannelIds.length > 0) {
-        snapshot = {
-          ...snapshot,
-          auditEvents: [...archiveResult.auditEvents, ...snapshot.auditEvents].slice(0, 8),
-          channels: archiveResult.channels,
-        };
-      }
-
-      applySnapshotToState(snapshot, { initialLoad: true });
-      setIsSnapshotLoaded(true);
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [applySnapshotToState]);
-
-  useEffect(() => {
-    if (!isSnapshotLoaded) {
-      return;
-    }
-
-    const snapshot: CognitiveOsSnapshot = {
-      schemaVersion: initialSnapshot.schemaVersion,
-      persistedAt: new Date().toISOString(),
-      uiState: {
-        activeView,
-        selectedChannelId,
-        selectedIdeaId,
-        activeChannelTab,
-        activeChannelLifecycleStage,
-        activeChannelSmartLink,
-        handoffTargetSystem,
-      },
-      channels: channelRows,
-      channelSections,
-      channelThreads,
-      channelDiscussions,
-      channelPinnedItems,
-      channelCanvases,
-      channelCanvasBlocks,
-      channelLists,
-      channelListItems,
-      channelHuddleNotes,
-      channelMembers: channelMemberRows,
-      channelMessages: channelMessageRows,
-      topics: topicRows,
-      cognitiveDiffs: cognitiveDiffRows,
-      externalInformationSources: externalInformationSourceRows,
-      externalScannerJobs: externalScannerJobRows,
-      externalInformationScanRuns: externalInformationScanRunRows,
-      actions,
-      signals: signalRows,
-      opportunities: opportunityRows,
-      ideas: ideaRows,
-      knowledgeInteractionRecords,
-      knowledgeCandidates,
-      userChannelPreferences,
-      projectStatuses,
-      handoffStatuses,
-      workOrderOverrides,
-      learningEntryOverrides,
-      promotedReviewActionIds,
-      channelKnowledgePacketStatuses,
-      channelIdeaCandidateStatuses,
-      channelIdeaCandidateFeedbackCounts,
-      ideaResearchDossierStatuses,
-      connectorConfigs,
-      connectorJobs,
-      connectorRequests,
-      connectorRemediationRecords,
-      agentModelProviders,
-      agentModelRoutes,
-      managedAgents,
-      serviceCredentials,
-      roleBindings,
-      backendWorkerCycles,
-      backendResourceMutationReceipts,
-      agentRuntimeRuns,
-      workflowOutboxItems,
-      workflowOutboxWorkerRuns,
-      connectorWorkerRuns,
-      auditEvents,
-    };
-
-    void persistWorkspaceSnapshot(cognitiveOsApi, cognitiveOsApiMode, snapshot);
-  }, [
+  const {
     actions,
-    agentRuntimeRuns,
     activeChannelLifecycleStage,
-    activeChannelTab,
+    activeChannelNavigationGroup,
     activeChannelSmartLink,
+    activeChannelTab,
     activeView,
+    agentModelDryRunResults,
     agentModelProviders,
     agentModelRoutes,
-    managedAgents,
-    serviceCredentials,
-    roleBindings,
+    agentRuntimeRuns,
+    applySnapshotToState,
     auditEvents,
-    channelIdeaCandidateStatuses,
+    auditExportStatus,
+    backendApiContract,
+    backendHealth,
+    backendInnovationOperations,
+    backendPostLaunchReviewBundles,
+    backendReadiness,
+    backendResourceMutationReceipts,
+    backendWorkerCycles,
+    backendWorkerOperationsOverview,
+    buildCurrentSnapshot,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelHuddleNotes,
     channelIdeaCandidateFeedbackCounts,
+    channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
+    channelListItems,
+    channelLists,
     channelMemberRows,
     channelMessageRows,
-    channelSections,
-    channelThreads,
-    channelDiscussions,
     channelPinnedItems,
-    channelCanvases,
-    channelCanvasBlocks,
-    channelLists,
-    channelListItems,
-    channelHuddleNotes,
     channelRows,
+    channelThreads,
+    channelTreeExpansion,
     cognitiveDiffRows,
     connectorConfigs,
+    connectorJobStatusFilter,
     connectorJobs,
-    connectorRequests,
     connectorRemediationRecords,
+    connectorRequests,
     connectorWorkerRuns,
-    backendWorkerCycles,
-    backendResourceMutationReceipts,
-    externalScannerJobRows,
     externalInformationScanRunRows,
     externalInformationSourceRows,
+    externalScannerJobRows,
+    handledSignalHubInboxItemIds,
     handoffStatuses,
     handoffTargetSystem,
     ideaResearchDossierStatuses,
     ideaRows,
-    isSnapshotLoaded,
-    knowledgeInteractionRecords,
+    isAiEventPanelDismissed,
+    isAiEventPanelOpen,
+    jiraValidationResult,
     knowledgeCandidates,
+    knowledgeInteractionRecords,
     learningEntryOverrides,
+    learningLoopImpactMessages,
+    managedAgents,
     opportunityRows,
+    organizationScope,
+    pendingChannelCanvasFocusCanvasId,
+    pendingChannelListFocusItemId,
+    planeValidationResult,
+    postLaunchReviewRefreshMessages,
+    projectApprovalGrantMessages,
+    projectApprovalGrants,
     projectStatuses,
     promotedReviewActionIds,
+    riskFilter,
+    roleBindings,
     selectedChannelId,
     selectedIdeaId,
+    selectedOpportunityId,
+    serviceCredentials,
+    setActions,
+    setActiveChannelLifecycleStage,
+    setActiveChannelNavigationGroup,
+    setActiveChannelSmartLink,
+    setActiveChannelTab,
+    setActiveView,
+    setAgentModelDryRunResults,
+    setAgentModelRoutes,
+    setAgentRuntimeRuns,
+    setAuditEvents,
+    setAuditExportStatus,
+    setBackendInnovationOperations,
+    setBackendPostLaunchReviewBundles,
+    setBackendResourceMutationReceipts,
+    setBackendWorkerCycles,
+    setBackendWorkerOperationsOverview,
+    setChannelCanvasBlocks,
+    setChannelCanvases,
+    setChannelDiscussions,
+    setChannelHuddleNotes,
+    setChannelIdeaCandidateFeedbackCounts,
+    setChannelIdeaCandidateStatuses,
+    setChannelKnowledgePacketStatuses,
+    setChannelListItems,
+    setChannelLists,
+    setChannelMemberRows,
+    setChannelMessageRows,
+    setChannelPinnedItems,
+    setChannelRows,
+    setChannelThreads,
+    setChannelTreeExpansion,
+    setCognitiveDiffRows,
+    setConnectorConfigs,
+    setConnectorJobStatusFilter,
+    setConnectorJobs,
+    setConnectorRemediationRecords,
+    setConnectorRequests,
+    setExternalInformationSourceRows,
+    setExternalScannerJobRows,
+    setHandledSignalHubInboxItemIds,
+    setHandoffStatuses,
+    setHandoffTargetSystem,
+    setIdeaResearchDossierStatuses,
+    setIdeaRows,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setJiraValidationResult,
+    setKnowledgeCandidates,
+    setKnowledgeInteractionRecords,
+    setLearningEntryOverrides,
+    setLearningLoopImpactMessages,
+    setManagedAgents,
+    setOpportunityRows,
+    setOrganizationScope,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusItemId,
+    setPlaneValidationResult,
+    setPostLaunchReviewRefreshMessages,
+    setProjectApprovalGrantMessages,
+    setProjectApprovalGrants,
+    setProjectStatuses,
+    setPromotedReviewActionIds,
+    setRiskFilter,
+    setRoleBindings,
+    setSelectedChannelId,
+    setSelectedIdeaId,
+    setSelectedOpportunityId,
+    setSignalHubInboxFilter,
+    setSignalRows,
+    setUserChannelPreferences,
+    setWorkflowOutboxItems,
+    setWorkflowOutboxWorkerRuns,
+    setWorkOrderOverrides,
+    setWorkOrderStatusFilter,
+    signalHubInboxFilter,
     signalRows,
     topicRows,
     userChannelPreferences,
-    workOrderOverrides,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
-  ]);
+    workOrderOverrides,
+    workOrderStatusFilter,
+  } = useAppSnapshotState();
 
   const selectedChannel =
     channelRows.find((channel) => channel.id === selectedChannelId) ?? channelRows[0] ?? initialSnapshot.channels[0];
@@ -5750,69 +5389,6 @@ function App() {
     setWorkflowOutboxWorkerRuns((current) => [outboxResult.run, ...current].slice(0, 8));
     appendBackendWorkerCycle(cycle);
   };
-
-  const buildCurrentSnapshot = (): CognitiveOsSnapshot => ({
-    schemaVersion: initialSnapshot.schemaVersion,
-    persistedAt: new Date().toISOString(),
-    uiState: {
-      activeView,
-      selectedChannelId,
-      selectedIdeaId,
-      activeChannelTab,
-      activeChannelLifecycleStage,
-      activeChannelSmartLink,
-      handoffTargetSystem,
-    },
-    channels: channelRows,
-    channelSections,
-    channelThreads,
-    channelDiscussions,
-    channelPinnedItems,
-    channelCanvases,
-    channelCanvasBlocks,
-    channelLists,
-    channelListItems,
-    channelHuddleNotes,
-    channelMembers: channelMemberRows,
-    channelMessages: channelMessageRows,
-    topics: topicRows,
-    cognitiveDiffs: cognitiveDiffRows,
-    externalInformationSources: externalInformationSourceRows,
-    externalScannerJobs: externalScannerJobRows,
-    externalInformationScanRuns: externalInformationScanRunRows,
-    actions,
-    signals: signalRows,
-    opportunities: opportunityRows,
-    ideas: ideaRows,
-    knowledgeInteractionRecords,
-    knowledgeCandidates,
-    userChannelPreferences,
-    projectStatuses,
-    handoffStatuses,
-    workOrderOverrides,
-    learningEntryOverrides,
-    promotedReviewActionIds,
-    channelKnowledgePacketStatuses,
-    channelIdeaCandidateStatuses,
-    channelIdeaCandidateFeedbackCounts,
-    ideaResearchDossierStatuses,
-    connectorConfigs,
-    connectorJobs,
-    connectorRequests,
-    connectorRemediationRecords,
-    agentModelProviders,
-    agentModelRoutes,
-    managedAgents,
-    serviceCredentials,
-    roleBindings,
-    backendWorkerCycles,
-    backendResourceMutationReceipts,
-    agentRuntimeRuns,
-    workflowOutboxItems,
-    workflowOutboxWorkerRuns,
-    connectorWorkerRuns,
-    auditEvents,
-  });
 
   const signalHubSearchVisibleChannelIds = Array.from(
     new Set(
