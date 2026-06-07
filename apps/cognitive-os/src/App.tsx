@@ -30,6 +30,7 @@ import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
 import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
+import { createIdeaDiscussionActions } from './app/appIdeaDiscussionActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
@@ -45,13 +46,6 @@ import { ChannelManagementView } from './components/ChannelManagementView';
 import { ChannelsView } from './components/ChannelsView';
 import { ConnectorJobsView } from './components/ConnectorJobsView';
 import { IdeaCenterView } from './components/IdeaCenterView';
-import {
-  buildIdeaDiscussionExtractionRefs,
-  ideaDiscussionExtractionLabelByKind,
-  normalizeSignalSourceId,
-  resolveIdeaDiscussionExtractionState,
-  type IdeaDiscussionExtractionKind,
-} from './components/ideaDiscussionExtractionModel';
 import { KnowledgeSyncView, LearningLoopView } from './components/KnowledgeLearningViews';
 import { SignalHubInboxView } from './components/SignalHubInboxView';
 import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
@@ -146,7 +140,6 @@ import {
   buildWorkOrderLearningEntries,
   buildProjectInitiationPackage,
   calculateReadinessScore,
-  composeChannelMessage,
   evaluateProjectQualityGate,
   getActionItemsByRisk,
   getProjectManagementConnectorJobsByStatus,
@@ -1320,172 +1313,25 @@ function App() {
     setOpportunityRows,
   });
 
-  const handleIdeaDiscussionMessageSend = (content: string) => {
-    const trimmedContent = content.trim();
-    const sourceChannel =
-      channelRows.find((channel) => channel.id === activeWorkflowIdea.sourceChannelId) ?? selectedChannel;
-    const sourceMembers = channelMemberRows.filter((member) => member.channelId === sourceChannel.id);
-    const humanActor = sourceMembers.find((member) => member.kind === 'human' && member.isAdmin) ??
-      sourceMembers.find((member) => member.kind === 'human');
-    const aiActor = sourceMembers.find((member) => member.kind === 'ai');
-
-    if (!trimmedContent || !humanActor) {
-      return;
-    }
-
-    const tracedContent = `[Idea:${activeWorkflowIdea.id}] ${trimmedContent}`;
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
-
-      void cognitiveOsResourceApi
-        .createChannelMessage(sourceChannel.id, {
-          actorId: humanActor.id,
-          content: tracedContent,
-        })
-        .then((response) => {
-          setChannelMessageRows((current) =>
-            current.some((message) => message.id === response.message.id)
-              ? current
-              : [...current, response.message],
-          );
-          addAuditEvent(response.auditEvent);
-
-          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
-            return cognitiveOsCommandApi
-              .runAgentRuntimeTask({
-                actor: aiActor.name,
-                channelId: sourceChannel.id,
-                ideaId: activeWorkflowIdea.id,
-                kind: 'discussion_intervention',
-              })
-              .then((agentResponse) => {
-                applySnapshotToState(agentResponse.snapshot);
-                setIsAiEventPanelOpen(true);
-                setIsAiEventPanelDismissed(false);
-              });
-          }
-
-          return undefined;
-        })
-        .catch(() => undefined);
-
-      return;
-    }
-
-    const result = composeChannelMessage({
-      channel: sourceChannel,
-      channelMembers: channelMemberRows,
-      content: tracedContent,
-      currentMessageCount: channelMessageRows.filter((message) => message.channelId === sourceChannel.id).length,
-      humanActor,
-      aiActor,
-      now: new Date().toISOString(),
-    });
-
-    setChannelMessageRows((current) => [...current, ...result.messages]);
-    if (result.auditEvent) {
-      addAuditEvent(result.auditEvent);
-    }
-  };
-
-  const handleIdeaDiscussionMessageExtraction = (
-    message: ChannelMessage,
-    extractionKind: IdeaDiscussionExtractionKind,
-  ) => {
-    const refs = buildIdeaDiscussionExtractionRefs(message);
-    if (!refs.label || resolveIdeaDiscussionExtractionState(activeWorkflowIdea, message)[extractionKind]) {
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const compactNow = normalizeSignalSourceId(now);
-    setIdeaRows((current) =>
-      current.map((idea) => {
-        if (idea.id !== activeWorkflowIdea.id) {
-          return idea;
-        }
-
-        if (extractionKind === 'evidence') {
-          if (idea.evidence.some((evidence) => evidence.id === refs.evidenceId)) {
-            return idea;
-          }
-
-          return {
-            ...idea,
-            evidence: [
-              ...idea.evidence,
-              {
-                id: refs.evidenceId,
-                label: refs.label,
-                strength: 0.68,
-              },
-            ],
-          };
-        }
-
-        if (extractionKind === 'assumption') {
-          if (idea.assumptions.some((assumption) => assumption.id === refs.assumptionId)) {
-            return idea;
-          }
-
-          return {
-            ...idea,
-            assumptions: [
-              ...idea.assumptions,
-              {
-                id: refs.assumptionId,
-                label: refs.label,
-                status: 'unverified',
-              },
-            ],
-          };
-        }
-
-        if (extractionKind === 'counter_evidence') {
-          if ((idea.counterEvidence ?? []).some((counterEvidence) => counterEvidence.id === refs.counterEvidenceId)) {
-            return idea;
-          }
-
-          return {
-            ...idea,
-            counterEvidence: [
-              ...(idea.counterEvidence ?? []),
-              {
-                id: refs.counterEvidenceId,
-                label: refs.label,
-                sourceMessageId: message.id,
-                strength: 0.64,
-              },
-            ],
-          };
-        }
-
-        const riskLabel = refs.riskLabel;
-        if (idea.risks.includes(riskLabel)) {
-          return idea;
-        }
-
-        return {
-          ...idea,
-          risks: [...idea.risks, riskLabel],
-        };
-      }),
-    );
-
-    addAuditEvent(
-      {
-        id: `audit-idea-discussion-extracted-${activeWorkflowIdea.id}-${refs.normalizedMessageId}-${extractionKind}-${compactNow}`,
-        action: 'idea.discussion_extracted',
-        actor: message.authorName,
-        targetId: activeWorkflowIdea.id,
-        targetType: 'IdeaRecord',
-        summary: `${message.authorName} 将讨论消息提取为${ideaDiscussionExtractionLabelByKind[extractionKind]}：${refs.label}`,
-        createdAt: now,
-      },
-      { openPanel: false },
-    );
-  };
+  const {
+    handleIdeaDiscussionMessageExtraction,
+    handleIdeaDiscussionMessageSend,
+  } = createIdeaDiscussionActions({
+    activeWorkflowIdea,
+    addAuditEvent,
+    applySnapshotToState,
+    channelMemberRows,
+    channelMessageRows,
+    channelRows,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    resourceApi: cognitiveOsResourceApi,
+    selectedChannel,
+    setChannelMessageRows,
+    setIdeaRows,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+  });
 
   const {
     handleAddChannelAiRole,
