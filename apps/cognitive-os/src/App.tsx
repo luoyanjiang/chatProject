@@ -20,8 +20,10 @@ import {
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createChannelHuddleActions } from './app/appChannelHuddleActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
 import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
+import { createChannelMessageSendActions } from './app/appChannelMessageSendActions';
 import { createChannelParticipantActions } from './app/appChannelParticipantActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
@@ -53,9 +55,6 @@ import { SignalHubInboxView } from './components/SignalHubInboxView';
 import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import { SettingsView } from './components/SettingsView';
-import {
-  createUiTemporalIdPart,
-} from './components/channelWorkArtifactModel';
 import {
   ActionQueueView,
   ChannelIdeaPicker,
@@ -166,11 +165,6 @@ import {
   buildChannelListItemFromSearchResult,
   buildOpportunityFromSearchResult,
 } from './domain/signalHubSearchActions';
-import {
-  buildChannelHuddleNote,
-  buildChannelListItemsFromHuddleNote,
-  buildOpportunitiesFromHuddleNote,
-} from './domain/channelHuddleNotes';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import { buildChannelDiscussion } from './domain/channelDiscussions';
 import { type ChannelWorkflowCommandPreview } from './domain/channelWorkflowCommands';
@@ -1035,108 +1029,29 @@ function App() {
     setChannelLists,
   });
 
-  const handleChannelMessageSend = (
-    content: string,
-    replyToMessageId?: string,
-    sharedPost?: ChannelMessage['sharedPost'],
-  ) => {
-    const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    const aiActor = channelWorkspace.aiParticipants[0];
-    const trimmedContent = content.trim();
-    if (!trimmedContent || !humanActor) {
-      return undefined;
-    }
-    const replyToMessage = replyToMessageId
-      ? channelMessageRows.find(
-          (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
-        )
-      : undefined;
+  const humanChannelActor =
+    channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
+  const aiChannelActor = channelWorkspace.aiParticipants[0];
 
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      const shouldTriggerAiIntervention = /@ai|@AI/.test(trimmedContent) && Boolean(aiActor && cognitiveOsCommandApi);
-
-      void cognitiveOsResourceApi
-        .createChannelMessage(selectedChannel.id, {
-          actorId: humanActor.id,
-          content: trimmedContent,
-          replyToMessageId: replyToMessage?.id,
-          sharedPost,
-        })
-        .then((response) => {
-          setChannelMessageRows((current) =>
-            current.some((message) => message.id === response.message.id)
-              ? current
-              : [...current, response.message],
-          );
-          addAuditEvent(response.auditEvent);
-
-          if (shouldTriggerAiIntervention && aiActor && cognitiveOsCommandApi) {
-            return cognitiveOsCommandApi
-              .runAgentRuntimeTask({
-                actor: aiActor.name,
-                channelId: selectedChannel.id,
-                kind: 'discussion_intervention',
-              })
-              .then((agentResponse) => {
-                applySnapshotToState(agentResponse.snapshot);
-                setIsAiEventPanelOpen(true);
-                setIsAiEventPanelDismissed(false);
-              });
-          }
-
-          return undefined;
-        })
-        .catch(() => undefined);
-
-      return shouldTriggerAiIntervention ? 'summary' : undefined;
-    }
-
-    const now = new Date().toISOString();
-    const result = composeChannelMessage({
-      channel: selectedChannel,
-      channelMembers: channelMemberRows,
-      content: trimmedContent,
-      currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
-      humanActor,
-      aiActor,
-      now,
-      replyToMessage,
-      sharedPost,
-    });
-    setChannelMessageRows((current) => [...current, ...result.messages]);
-    if (replyToMessage) {
-      const humanReplyCount = result.messages.filter(
-        (message) => message.authorKind === 'human' && message.replyToMessageId === replyToMessage.id,
-      ).length;
-      if (humanReplyCount > 0) {
-        setChannelThreads((current) =>
-          current.map((thread) => {
-            if (thread.rootMessageId !== replyToMessage.id) {
-              return thread;
-            }
-
-            const unreadTargets = [...thread.followerIds, replyToMessage.authorId].filter(
-              (memberId) => memberId !== humanActor.id,
-            );
-
-            return {
-              ...thread,
-              participantIds: Array.from(new Set([...thread.participantIds, humanActor.id])),
-              followerIds: Array.from(new Set([...thread.followerIds, humanActor.id])),
-              replyCount: thread.replyCount + humanReplyCount,
-              unreadByUserIds: Array.from(new Set([...thread.unreadByUserIds, ...unreadTargets])),
-              updatedAt: now,
-            };
-          }),
-        );
-      }
-    }
-    if (result.auditEvent) {
-      addAuditEvent(result.auditEvent);
-    }
-
-    return result.openSmartLink;
-  };
+  const {
+    createLocalChannelCommandMessage,
+    handleChannelMessageSend,
+  } = createChannelMessageSendActions({
+    addAuditEvent,
+    aiActor: aiChannelActor,
+    applySnapshotToState,
+    channelMemberRows,
+    channelMessageRows,
+    commandApi: cognitiveOsCommandApi,
+    humanActor: humanChannelActor,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    resourceApi: cognitiveOsResourceApi,
+    selectedChannel,
+    setChannelMessageRows,
+    setChannelThreads,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+  });
 
   const {
     handleCreateChannelDiscussion,
@@ -1164,46 +1079,6 @@ function App() {
     signalLinkedChannelMessageIds,
     topicRows,
   });
-
-  const createLocalChannelCommandMessage = (
-    content: string,
-    replyToMessageId?: string,
-    sharedPost?: ChannelMessage['sharedPost'],
-  ) => {
-    const humanActor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    const aiActor = channelWorkspace.aiParticipants[0];
-    const trimmedContent = content.trim();
-    if (!trimmedContent || !humanActor) {
-      return undefined;
-    }
-    const replyToMessage = replyToMessageId
-      ? channelMessageRows.find(
-          (message) => message.id === replyToMessageId && message.channelId === selectedChannel.id,
-        )
-      : undefined;
-    const now = new Date().toISOString();
-    const result = composeChannelMessage({
-      channel: selectedChannel,
-      channelMembers: channelMemberRows,
-      content: trimmedContent,
-      currentMessageCount: channelMessageRows.filter((message) => message.channelId === selectedChannel.id).length,
-      humanActor,
-      aiActor,
-      now,
-      replyToMessage,
-      sharedPost,
-    });
-    setChannelMessageRows((current) => [...current, ...result.messages]);
-    if (result.auditEvent) {
-      addAuditEvent(result.auditEvent);
-    }
-
-    return {
-      humanMessage: result.messages.find((message) => message.authorKind === 'human') ?? result.messages[0],
-      now,
-      openSmartLink: result.openSmartLink,
-    };
-  };
 
   const handleExecuteChannelWorkflowCommand = (
     preview: ChannelWorkflowCommandPreview,
@@ -1581,142 +1456,22 @@ function App() {
     setActiveChannelTab('canvas');
   };
 
-  const handleCreateHuddleNote = () => {
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return undefined;
-    }
-
-    const now = new Date().toISOString();
-    const note = buildChannelHuddleNote({
-      actor,
-      channelId: selectedChannel.id,
-      messages: channelWorkspace.messages,
-      now,
-      temporalIdPart: createUiTemporalIdPart(),
-    });
-
-    setChannelHuddleNotes((current) => [note, ...current]);
-    addAuditEvent(
-      {
-        id: `audit-huddle-notes-created-${note.id}`,
-        action: 'huddle.notes_created',
-        actor: actor.name,
-        createdAt: now,
-        metadata: {
-          sourceRefs: note.sourceRefs,
-        },
-        summary: `${actor.name}生成 Huddle 会议记录：${note.title}`,
-        targetId: note.id,
-        targetType: 'ChannelHuddleNote',
-      },
-      { openPanel: false },
-    );
-
-    return note.id;
-  };
-
-  const handleGenerateHuddleListItems = (noteId: string) => {
-    const note = channelHuddleNotes.find((item) => item.id === noteId);
-    const list = channelWorkspace.lists.find((candidate) => candidate.status === 'active');
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!note || !list || !actor) {
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const nextItems = buildChannelListItemsFromHuddleNote({
-      actor,
-      existingItems: channelListItems,
-      list,
-      note,
-      now,
-    });
-
-    if (nextItems.length === 0) {
-      return;
-    }
-
-    setChannelListItems((current) => [...current, ...nextItems]);
-    setChannelHuddleNotes((current) =>
-      current.map((item) =>
-        item.id === note.id
-          ? {
-              ...item,
-              generatedListItemIds: Array.from(new Set([...item.generatedListItemIds, ...nextItems.map((next) => next.id)])),
-              updatedAt: now,
-            }
-          : item,
-      ),
-    );
-    addAuditEvent(
-      {
-        id: `audit-huddle-list-items-generated-${note.id}`,
-        action: 'huddle.list_item_generated',
-        actor: actor.name,
-        createdAt: now,
-        metadata: {
-          generatedListItemIds: nextItems.map((item) => item.id),
-        },
-        summary: `Huddle 会议记录已生成 ${nextItems.length} 个 List 项：${note.title}`,
-        targetId: note.id,
-        targetType: 'ChannelHuddleNote',
-      },
-      { openPanel: false },
-    );
-  };
-
-  const handleGenerateHuddleOpportunityDraft = (noteId: string) => {
-    const note = channelHuddleNotes.find((item) => item.id === noteId);
-    const actor = channelActor ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!note || !actor) {
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const nextOpportunities = buildOpportunitiesFromHuddleNote({
-      existingOpportunities: opportunityRows,
-      note,
-      now,
-    });
-
-    if (nextOpportunities.length === 0) {
-      return;
-    }
-
-    setOpportunityRows((current) => [...nextOpportunities, ...current]);
-    setChannelHuddleNotes((current) =>
-      current.map((item) =>
-        item.id === note.id
-          ? {
-              ...item,
-              generatedOpportunityIds: Array.from(
-                new Set([...item.generatedOpportunityIds, ...nextOpportunities.map((opportunity) => opportunity.id)]),
-              ),
-              updatedAt: now,
-            }
-          : item,
-      ),
-    );
-    addAuditEvent(
-      {
-        id: `audit-huddle-opportunity-drafts-generated-${note.id}`,
-        action: 'huddle.opportunity_draft_created',
-        actor: actor.name,
-        createdAt: now,
-        metadata: {
-          generatedOpportunityIds: nextOpportunities.map((opportunity) => opportunity.id),
-        },
-        summary: `Huddle 会议记录已生成 ${nextOpportunities.length} 个机会草稿：${note.title}`,
-        targetId: note.id,
-        targetType: 'ChannelHuddleNote',
-      },
-      { openPanel: false },
-    );
-  };
+  const {
+    handleCreateHuddleNote,
+    handleGenerateHuddleListItems,
+    handleGenerateHuddleOpportunityDraft,
+  } = createChannelHuddleActions({
+    addAuditEvent,
+    channelActor,
+    channelHuddleNotes,
+    channelListItems,
+    channelWorkspace,
+    opportunityRows,
+    selectedChannel,
+    setChannelHuddleNotes,
+    setChannelListItems,
+    setOpportunityRows,
+  });
 
   const resolveSearchResultTargetChannelId = (result: SignalHubSearchRecord) =>
     result.channelId && channelRows.some((channel) => channel.id === result.channelId)
