@@ -18,6 +18,7 @@ import {
   isBackendResourceMutationBatchReceipt,
   type BackendResourceMutationRunOptions,
 } from './app/appBackendMutationHelpers';
+import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { channelInviteErrorMessageByCode } from './app/channelInvitationMessages';
@@ -124,11 +125,6 @@ import {
   applyConnectorRemediationAction,
   type ConnectorRemediationActionOptions,
 } from './domain/connectorRemediation';
-import {
-  dryRunAgentModelRoute,
-  type AgentModelDryRunResult,
-  type AgentModelRoute,
-} from './domain/agentModelSettings';
 import {
   applyGovernanceApprovalDecision,
   type GovernanceApprovalDecision,
@@ -3723,29 +3719,18 @@ function App() {
     setPlaneValidationResult,
   });
 
-  const handleAgentModelRouteChange = (nextRoute: AgentModelRoute) => {
-    setAgentModelRoutes((current) =>
-      current.map((route) => (route.id === nextRoute.id || route.agentWorkload === nextRoute.agentWorkload ? nextRoute : route)),
-    );
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi
-        .upsertResource('agent_model_routes', nextRoute, nextRoute.id)
-        .catch((error: unknown) => {
-          addAuditEvent(
-            createBackendResourceMutationFailureAuditEvent({
-              actor: 'Cognitive OS Client',
-              createdAt: new Date().toISOString(),
-              error,
-              operation: '更新 Agent 模型路由',
-              resourceId: nextRoute.id,
-              resourceTable: 'agent_model_routes',
-            }),
-            { openPanel: true },
-          );
-        });
-    }
-  };
+  const {
+    handleAgentModelRouteChange,
+    handleAgentModelRouteDryRun,
+  } = createAgentModelRouteActions({
+    addAuditEvent,
+    agentModelProviders,
+    agentModelRoutes,
+    resourceApi: cognitiveOsResourceApi,
+    serviceCredentials,
+    setAgentModelDryRunResults,
+    setAgentModelRoutes,
+  });
 
   const {
     handleCreateManagedAgent,
@@ -3913,51 +3898,6 @@ function App() {
         .catch(() => undefined);
       void cognitiveOsResourceApi.upsertResource('audit_events', auditEvent, auditEvent.id).catch(() => undefined);
     }
-  };
-
-  const handleAgentModelRouteDryRun = (routeId: string) => {
-    const route = agentModelRoutes.find((item) => item.id === routeId || item.agentWorkload === routeId);
-    if (!route) {
-      return;
-    }
-
-    const applyResult = (result: AgentModelDryRunResult) => {
-      setAgentModelDryRunResults((current) => ({
-        ...current,
-        [route.id]: result,
-      }));
-    };
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi
-        .dryRunAgentModelRoute({
-          actor: 'platform-admin',
-          workload: route.agentWorkload,
-        })
-        .then(applyResult)
-        .catch((error: unknown) => {
-          applyResult({
-            checkedAt: new Date().toISOString(),
-            errorCode: 'FRONTEND_AGENT_MODEL_DRY_RUN_FAILED',
-            errorMessage: error instanceof Error ? error.message : 'Agent model dry-run failed.',
-            missingFields: [],
-            status: 'failed',
-            workload: route.agentWorkload,
-          });
-        });
-      return;
-    }
-
-    void dryRunAgentModelRoute({
-      credentials: serviceCredentials,
-      now: new Date().toISOString(),
-      providers: agentModelProviders,
-      request: {
-        actor: 'platform-admin',
-        workload: route.agentWorkload,
-      },
-      routes: agentModelRoutes,
-    }).then(applyResult);
   };
 
   const handleWorkOrderTransition = (
