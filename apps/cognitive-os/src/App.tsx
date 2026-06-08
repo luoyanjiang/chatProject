@@ -41,6 +41,7 @@ import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResu
 import { buildSignalHubSearchViewModel } from './app/appSignalHubSearchModel';
 import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
+import { useAppAiEventInboxModel } from './app/useAppAiEventInboxModel';
 import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
 import { useAppChannelOperatingModel } from './app/useAppChannelOperatingModel';
 import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
@@ -55,7 +56,6 @@ import { IdeaCenterView } from './components/IdeaCenterView';
 import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 import { OperationsAdminViews } from './components/OperationsAdminViews';
 import { SignalHubInboxView } from './components/SignalHubInboxView';
-import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import {
   ActionQueueView,
@@ -80,13 +80,11 @@ import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import {
   buildAgentRoleTemplates,
   buildAgentTraceProjection,
-  buildAiEventPanelContext,
   buildPostLaunchAnalysisModel,
   buildPostLaunchReviewSession,
   buildProductionSystemStatusRecord,
   buildLearningLoopReview,
   getActionItemsByRisk,
-  resolveAiEventPanelState,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
@@ -553,18 +551,22 @@ function App() {
       productionWorkOrders,
     },
   );
-  const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
-  const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
-  const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
-  const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
-  const signalHubInboxItems = buildSignalHubInboxItems({
-    activeActorId: channelActor?.id ?? '',
+  const {
+    aiEventPanelContext,
+    aiEventPanelState,
+    shouldShowAiEventDrawer,
+    shouldShowAiEventToast,
+    signalHubInboxItems,
+  } = useAppAiEventInboxModel({
     activeWorkflowOpportunity,
-    aiEvent: aiEventPanelState.latestEvent,
+    auditEvents,
     canvases: channelCanvases,
     channel: selectedChannel,
-    lists: channelLists,
+    channelActor,
+    isAiEventPanelDismissed,
+    isAiEventPanelOpen,
     listItems: channelListItems,
+    lists: channelLists,
     messages: channelMessageRows,
     opportunityRows: opportunityRadarRows,
     selectedOpportunityRow,

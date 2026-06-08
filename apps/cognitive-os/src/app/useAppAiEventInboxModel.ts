@@ -1,0 +1,80 @@
+import { buildSignalHubInboxItems } from '../components/signalHubInboxModel';
+import {
+  buildAiEventPanelContext,
+  resolveAiEventPanelState,
+} from '../domain/selectors';
+import type {
+  AuditEvent,
+  Channel,
+  ChannelCanvas,
+  ChannelList,
+  ChannelListItem,
+  ChannelMember,
+  ChannelMessage,
+  ChannelThread,
+  Opportunity,
+} from '../domain/types';
+import type { OpportunityRadarRow } from '../domain/opportunityRadar';
+import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
+
+export function useAppAiEventInboxModel({
+  activeWorkflowOpportunity,
+  auditEvents,
+  canvases,
+  channel,
+  channelActor,
+  isAiEventPanelDismissed,
+  isAiEventPanelOpen,
+  listItems,
+  lists,
+  messages,
+  opportunityRows,
+  selectedOpportunityRow,
+  summaryUpdatedAt,
+  threads,
+  workflowOutboxItems,
+}: {
+  activeWorkflowOpportunity?: Opportunity;
+  auditEvents: AuditEvent[];
+  canvases: ChannelCanvas[];
+  channel: Channel;
+  channelActor: ChannelMember | undefined;
+  isAiEventPanelDismissed: boolean;
+  isAiEventPanelOpen: boolean;
+  listItems: ChannelListItem[];
+  lists: ChannelList[];
+  messages: ChannelMessage[];
+  opportunityRows: OpportunityRadarRow[];
+  selectedOpportunityRow: OpportunityRadarRow | undefined;
+  summaryUpdatedAt: string;
+  threads: ChannelThread[];
+  workflowOutboxItems: WorkflowOutboxItem[];
+}) {
+  const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
+  const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
+  const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
+  const shouldShowAiEventToast = aiEventPanelState.isVisible && !isAiEventPanelOpen;
+  const signalHubInboxItems = buildSignalHubInboxItems({
+    activeActorId: channelActor?.id ?? '',
+    activeWorkflowOpportunity,
+    aiEvent: aiEventPanelState.latestEvent,
+    canvases,
+    channel,
+    lists,
+    listItems,
+    messages,
+    opportunityRows,
+    selectedOpportunityRow,
+    summaryUpdatedAt,
+    threads,
+    workflowOutboxItems,
+  });
+
+  return {
+    aiEventPanelContext,
+    aiEventPanelState,
+    shouldShowAiEventDrawer,
+    shouldShowAiEventToast,
+    signalHubInboxItems,
+  };
+}
