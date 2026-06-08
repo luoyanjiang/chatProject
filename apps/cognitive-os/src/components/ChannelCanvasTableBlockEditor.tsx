@@ -50,7 +50,6 @@ import {
   getChannelCanvasTableCellKey,
   defaultChannelCanvasTableRowHeight,
   normalizeChannelCanvasTableMetadata,
-  normalizeChannelCanvasTableRange,
   parseChannelCanvasTableBody,
   parseChannelCanvasTableMetadata,
   transposeChannelCanvasTableRows,
@@ -62,6 +61,16 @@ import {
   type ChannelCanvasTableSelectionRange,
   type ChannelCanvasTableVerticalAlign,
 } from './channelCanvasTableModel';
+import {
+  formatChannelCanvasTableSelectionSummary,
+  getChannelCanvasTableSelectedColumnIndexes,
+  getChannelCanvasTableSelectedRowIndexes,
+  getNormalizedChannelCanvasTableSelectionRange,
+  isChannelCanvasTableCellInSelectedRange,
+  isChannelCanvasTableColumnSelected,
+  isChannelCanvasTableRowSelected,
+  type ChannelCanvasTableSelectionMode,
+} from './channelCanvasTableSelectionModel';
 import { useChannelCanvasTableResize } from './useChannelCanvasTableResize';
 
 export function ChannelCanvasTableBlockEditor({
@@ -106,7 +115,7 @@ export function ChannelCanvasTableBlockEditor({
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isTableMaximized, setIsTableMaximized] = useState(false);
   const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
-  const [tableSelectionMode, setTableSelectionMode] = useState<'cell' | 'column' | 'row' | 'table'>('cell');
+  const [tableSelectionMode, setTableSelectionMode] = useState<ChannelCanvasTableSelectionMode>('cell');
   const [tableSelectionAnchor, setTableSelectionAnchor] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [pendingTableFocus, setPendingTableFocus] = useState<ChannelCanvasTableCellPosition | undefined>();
   const [trendChartValues, setTrendChartValues] = useState<number[] | undefined>();
@@ -300,7 +309,7 @@ export function ChannelCanvasTableBlockEditor({
     start: ChannelCanvasTableCellPosition,
     end: ChannelCanvasTableCellPosition,
     activeCell = end,
-    mode: 'cell' | 'column' | 'row' | 'table' = 'cell',
+    mode: ChannelCanvasTableSelectionMode = 'cell',
   ) => {
     setTableSelectionMode(mode);
     setTableSelectionAnchor(start);
@@ -508,34 +517,22 @@ export function ChannelCanvasTableBlockEditor({
   };
   const getSelectedTableCell = () => activeTableCell;
   const getNormalizedSelectedRange = () => {
-    const selectedCell = getSelectedTableCell();
-    if (!selectedCell) {
-      return undefined;
-    }
-
-    return normalizeChannelCanvasTableRange(selectedTableRange ?? { end: selectedCell, start: selectedCell });
+    return getNormalizedChannelCanvasTableSelectionRange({
+      activeCell: getSelectedTableCell(),
+      selectionRange: selectedTableRange,
+    });
   };
   const getSelectedTableRowIndexes = () => {
-    const normalizedRange = getNormalizedSelectedRange();
-    if (!normalizedRange) {
-      return [];
-    }
-
-    return Array.from(
-      { length: normalizedRange.endRowIndex - normalizedRange.startRowIndex + 1 },
-      (_, offset) => normalizedRange.startRowIndex + offset,
-    );
+    return getChannelCanvasTableSelectedRowIndexes({
+      activeCell: getSelectedTableCell(),
+      selectionRange: selectedTableRange,
+    });
   };
   const getSelectedTableColumnIndexes = () => {
-    const normalizedRange = getNormalizedSelectedRange();
-    if (!normalizedRange) {
-      return [];
-    }
-
-    return Array.from(
-      { length: normalizedRange.endColumnIndex - normalizedRange.startColumnIndex + 1 },
-      (_, offset) => normalizedRange.startColumnIndex + offset,
-    );
+    return getChannelCanvasTableSelectedColumnIndexes({
+      activeCell: getSelectedTableCell(),
+      selectionRange: selectedTableRange,
+    });
   };
   const getMergedCellForRender = (cell: ChannelCanvasTableCellPosition) =>
     mergedTableCells[getChannelCanvasTableCellKey(cell)];
@@ -840,69 +837,32 @@ export function ChannelCanvasTableBlockEditor({
 
       return row.some((cell) => cell.toLocaleLowerCase('zh-CN').includes(normalizedTableFilterQuery));
     });
-  const selectedRangeForRender = selectedTableRange ? normalizeChannelCanvasTableRange(selectedTableRange) : undefined;
+  const selectedRangeForRender = getNormalizedChannelCanvasTableSelectionRange({
+    activeCell: activeTableCell,
+    selectionRange: selectedTableRange,
+  });
   const filteredBodyRowCount = visibleTableRowEntries.filter(({ rowIndex }) => rowIndex > 0).length;
   const totalBodyRowCount = Math.max(0, tableRows.length - 1);
   const isTableEditing = Boolean(activeTableCell);
-  const isCellInSelectedRange = (cell: ChannelCanvasTableCellPosition) => {
-    if (!selectedRangeForRender) {
-      return false;
-    }
-
-    return (
-      cell.rowIndex >= selectedRangeForRender.startRowIndex &&
-      cell.rowIndex <= selectedRangeForRender.endRowIndex &&
-      cell.columnIndex >= selectedRangeForRender.startColumnIndex &&
-      cell.columnIndex <= selectedRangeForRender.endColumnIndex
-    );
-  };
+  const isCellInSelectedRange = (cell: ChannelCanvasTableCellPosition) =>
+    isChannelCanvasTableCellInSelectedRange(cell, selectedRangeForRender);
   const isTableRowSelected = (rowIndex: number) =>
-    Boolean(
-      selectedRangeForRender &&
-        rowIndex >= selectedRangeForRender.startRowIndex &&
-        rowIndex <= selectedRangeForRender.endRowIndex &&
-        selectedRangeForRender.startColumnIndex === 0 &&
-        selectedRangeForRender.endColumnIndex === tableColumnCount - 1,
-    );
+    isChannelCanvasTableRowSelected({
+      rowIndex,
+      selectionRange: selectedRangeForRender,
+      tableColumnCount,
+    });
   const isTableColumnSelected = (columnIndex: number) =>
-    Boolean(
-      selectedRangeForRender &&
-        columnIndex >= selectedRangeForRender.startColumnIndex &&
-        columnIndex <= selectedRangeForRender.endColumnIndex &&
-        selectedRangeForRender.startRowIndex === 0 &&
-        selectedRangeForRender.endRowIndex === tableRows.length - 1,
-    );
-  const tableSelectionSummary = (() => {
-    if (!selectedRangeForRender) {
-      return activeTableCell
-        ? `已选第 ${activeTableCell.rowIndex + 1} 行第 ${activeTableCell.columnIndex + 1} 列`
-        : '未选择单元格';
-    }
-
-    const selectedRowCount = selectedRangeForRender.endRowIndex - selectedRangeForRender.startRowIndex + 1;
-    const selectedColumnCount = selectedRangeForRender.endColumnIndex - selectedRangeForRender.startColumnIndex + 1;
-
-    const isExplicitRowSelection = tableSelectionMode === 'row';
-    const isExplicitColumnSelection = tableSelectionMode === 'column';
-
-    if (tableSelectionMode === 'table') {
-      return '已选整张表格';
-    }
-
-    if (isExplicitRowSelection) {
-      return `已选 ${selectedRowCount} 行`;
-    }
-
-    if (isExplicitColumnSelection) {
-      return `已选 ${selectedColumnCount} 列`;
-    }
-
-    if (selectedRowCount === 1 && selectedColumnCount === 1) {
-      return `已选第 ${selectedRangeForRender.startRowIndex + 1} 行第 ${selectedRangeForRender.startColumnIndex + 1} 列`;
-    }
-
-    return `已选 ${selectedRowCount} 行 x ${selectedColumnCount} 列`;
-  })();
+    isChannelCanvasTableColumnSelected({
+      columnIndex,
+      selectionRange: selectedRangeForRender,
+      tableRowCount: tableRows.length,
+    });
+  const tableSelectionSummary = formatChannelCanvasTableSelectionSummary({
+    activeCell: activeTableCell,
+    selectionMode: tableSelectionMode,
+    selectionRange: selectedRangeForRender,
+  });
   const tableEditorClassName = [
     'slack-canvas-table-editor',
     'responsive',
