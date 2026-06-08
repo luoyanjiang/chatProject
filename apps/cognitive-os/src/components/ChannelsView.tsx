@@ -290,6 +290,21 @@ export function ChannelsView({
         .filter((message) => message.replyToMessageId === activeThreadRootMessage.id)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     : [];
+  const threadReplyCountsByRootMessageId = new Map<string, number>();
+  for (const message of workspace.messages) {
+    if (!message.replyToMessageId) {
+      continue;
+    }
+
+    threadReplyCountsByRootMessageId.set(
+      message.replyToMessageId,
+      (threadReplyCountsByRootMessageId.get(message.replyToMessageId) ?? 0) + 1,
+    );
+  }
+  for (const thread of workspace.threads) {
+    const visibleReplyCount = threadReplyCountsByRootMessageId.get(thread.rootMessageId) ?? 0;
+    threadReplyCountsByRootMessageId.set(thread.rootMessageId, Math.max(visibleReplyCount, thread.replyCount));
+  }
   const canvasBlockDiscussionIds = new Set(
     workspace.canvasBlocks
       .flatMap((block) => block.sourceRefs)
@@ -487,6 +502,7 @@ export function ChannelsView({
                 const linkedListIds = listIdsByMessageId.get(message.id) ?? new Set<string>();
                 const isMessageInAllLists =
                   activeLists.length > 0 && activeLists.every((list) => linkedListIds.has(list.id));
+                const threadReplyCount = threadReplyCountsByRootMessageId.get(message.id) ?? 0;
 
                 return (
                   <ChannelMessageBubble
@@ -523,6 +539,8 @@ export function ChannelsView({
                     onToggleLater={() => onToggleMessageLater(message)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}
+                    onOpenThreadSummary={threadReplyCount > 0 ? () => handleOpenThread(message) : undefined}
+                    threadReplyCount={threadReplyCount}
                   />
                 );
               })}

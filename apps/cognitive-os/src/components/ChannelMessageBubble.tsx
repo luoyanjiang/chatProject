@@ -70,6 +70,8 @@ export function ChannelMessageBubble({
   onToggleLater,
   onToggleReaction,
   onToggleSaved,
+  onOpenThreadSummary,
+  threadReplyCount = 0,
 }: {
   isLinkCopied?: boolean;
   isLinkedMessage?: boolean;
@@ -93,6 +95,8 @@ export function ChannelMessageBubble({
   onToggleLater?: () => void;
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
+  onOpenThreadSummary?: () => void;
+  threadReplyCount?: number;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
@@ -207,6 +211,11 @@ export function ChannelMessageBubble({
           </div>
         ) : (
           <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+        )}
+        {threadReplyCount > 0 && onOpenThreadSummary && (
+          <button className="message-thread-summary" onClick={onOpenThreadSummary} type="button">
+            {`查看 ${threadReplyCount} 条线程回复`}
+          </button>
         )}
         {isDeleteConfirmOpen && (
           <div className="message-delete-confirm" role="dialog" aria-label={`确认删除消息：${message.content}`}>

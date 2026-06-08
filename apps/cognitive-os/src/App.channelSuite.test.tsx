@@ -1094,6 +1094,48 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('shows a message row thread reply summary that opens the thread drawer', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner', 'member-cs'],
+      followerIds: ['member-sales-owner', 'member-cs'],
+      replyCount: 1,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:12:00.000Z',
+    };
+    const threadReply: ChannelMessage = {
+      id: `message-${suiteMessage.id}-thread-reply-1`,
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: '我补充一个客户现场例子，champion 需要能复述的短材料。',
+      createdAt: '2026-05-24T08:12:00.000Z',
+      kind: 'message',
+      replyToAuthorName: suiteMessage.authorName,
+      replyToContentPreview: suiteMessage.content,
+      replyToMessageId: suiteMessage.id,
+    };
+
+    const messageBubble = await renderChannelSuiteApp({
+      channelMessages: [threadReply],
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '查看 1 条线程回复' }));
+
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    expect(within(threadDrawer).getByText(threadReply.content)).toBeTruthy();
+  });
+
   it('creates a discussion from a message and renders it in the channel workspace', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
