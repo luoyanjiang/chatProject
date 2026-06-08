@@ -41,6 +41,7 @@ import { createLearningLoopActions } from './app/appLearningLoopActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
+import { createOpportunityLifecycleActions } from './app/appOpportunityLifecycleActions';
 import { createProjectExecutionActions } from './app/appProjectExecutionActions';
 import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
@@ -97,10 +98,7 @@ import {
   resolveWorkspaceViewForChannelTab,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
-import {
-  buildOpportunityLifecycleSpine,
-  type OpportunityLifecycleTargetView,
-} from './domain/opportunityLifecycle';
+import { buildOpportunityLifecycleSpine } from './domain/opportunityLifecycle';
 import { buildKnowledgeInteractionInbox } from './domain/knowledgeInteractionInbox';
 import {
   buildOpportunityRadarRows,
@@ -1548,108 +1546,29 @@ function App() {
     setIsAiEventPanelOpen,
   });
 
-  const handleOpenOpportunityLifecycleView = (view: OpportunityLifecycleTargetView) => {
-    openWorkspaceView(view, {
-      preserveOrganizationScope: true,
-    });
-    if (view === 'channels') {
-      setActiveChannelSmartLink('summary');
-    }
-  };
-
-  const handleAdvanceOpportunityLifecycle = () => {
-    const nextAction = opportunityLifecycleSpine.nextAction.key;
-
-    if (nextAction === 'open_insight') {
-      handleOpenOpportunityLifecycleView('channels');
-      return;
-    }
-
-    if (nextAction === 'assign_owner') {
-      const defaultOwnerMemberId =
-        activeIdeaOwnerCandidates.find((candidate) => candidate.name === activeWorkflowIdea.ownerName)?.id ??
-        activeIdeaOwnerCandidates[0]?.id;
-
-      if (defaultOwnerMemberId) {
-        handleAssignIdeaOwner(defaultOwnerMemberId);
-      }
-      openWorkspaceView('ideas', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'complete_research') {
-      handleCompleteIdeaResearch();
-      return;
-    }
-
-    if (nextAction === 'submit_project_package') {
-      handleSubmitProject();
-      return;
-    }
-
-    if (nextAction === 'approve_project_package') {
-      handleApproveProject();
-      return;
-    }
-
-    if (nextAction === 'queue_handoff') {
-      handleQueueConnectorJob();
-      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'run_handoff') {
-      handleRunConnectorJob(handoffStatusKey);
-      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'retry_handoff') {
-      handleRetryConnectorJob(handoffStatusKey);
-      openWorkspaceView('pipeline', { preserveOrganizationScope: true });
-      return;
-    }
-
-    const approvalWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'awaiting_human');
-    const readyWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'ready');
-    const runningWorkOrder = productionWorkOrders.find((workOrder) => workOrder.status === 'running');
-
-    if (nextAction === 'approve_work_order' && approvalWorkOrder) {
-      handleWorkOrderTransition(approvalWorkOrder.id, 'approve', 'project-admin');
-      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'start_work_order' && readyWorkOrder) {
-      handleWorkOrderTransition(readyWorkOrder.id, 'start', 'ai-worker');
-      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'complete_work_order' && runningWorkOrder) {
-      handleWorkOrderTransition(runningWorkOrder.id, 'complete', 'ai-worker');
-      openWorkspaceView('workOrders', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'refresh_review') {
-      handleRefreshPostLaunchReview();
-      openWorkspaceView('review', { preserveOrganizationScope: true });
-      return;
-    }
-
-    if (nextAction === 'sync_review_knowledge') {
-      const readyEntry = workOrderLearningEntries.find((entry) => entry.syncStatus === 'ready_to_sync');
-      if (readyEntry) {
-        handleLearningSync(readyEntry.id);
-        return;
-      }
-      openWorkspaceView('knowledge', { preserveOrganizationScope: true });
-      return;
-    }
-
-    handleOpenOpportunityLifecycleView(opportunityLifecycleSpine.nextAction.targetView);
-  };
+  const {
+    handleAdvanceOpportunityLifecycle,
+    handleOpenOpportunityLifecycleView,
+  } = createOpportunityLifecycleActions({
+    activeIdeaOwnerCandidates,
+    activeWorkflowIdea,
+    handoffStatusKey,
+    onApproveProject: handleApproveProject,
+    onAssignIdeaOwner: handleAssignIdeaOwner,
+    onCompleteIdeaResearch: handleCompleteIdeaResearch,
+    onLearningSync: handleLearningSync,
+    onQueueConnectorJob: handleQueueConnectorJob,
+    onRefreshPostLaunchReview: handleRefreshPostLaunchReview,
+    onRetryConnectorJob: handleRetryConnectorJob,
+    onRunConnectorJob: handleRunConnectorJob,
+    onSubmitProject: handleSubmitProject,
+    onWorkOrderTransition: handleWorkOrderTransition,
+    openWorkspaceView,
+    opportunityLifecycleSpine,
+    productionWorkOrders,
+    setActiveChannelSmartLink,
+    workOrderLearningEntries,
+  });
 
   const {
     handleOutboxTransition,
