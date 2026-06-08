@@ -21,6 +21,7 @@ import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
 import { createChannelDerivedArtifactActions } from './app/appChannelDerivedArtifactActions';
+import { createChannelExternalInsightActions } from './app/appChannelExternalInsightActions';
 import { createChannelHuddleActions } from './app/appChannelHuddleActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
 import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
@@ -64,8 +65,6 @@ import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExec
 import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
 import {
   persistActionPromotionResources,
-  persistExternalInformationSourceResources,
-  persistExternalScanJobResources,
   type BackendResourceMutationApi,
 } from './domain/backendResourceMutations';
 import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
@@ -73,11 +72,6 @@ import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import { buildChannelNavigationTree } from './domain/channelNavigation';
 import { findInactiveChannelCandidates } from './domain/channelLifecycle';
-import {
-  createChannelExternalInformationSource,
-  queueExternalScanJob,
-} from './domain/externalSourceGovernance';
-import { createDailyCognitiveDiff } from './domain/dailyCognitiveDiffs';
 import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
@@ -1382,109 +1376,31 @@ function App() {
     setUserChannelPreferences,
   });
 
-  const handleCreateChannelExternalSource = () => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return;
-    }
-
-    const result = createChannelExternalInformationSource({
-      actorName: actor.name,
-      channel: selectedChannel,
-      existingSources: externalInformationSourceRows,
-      now: new Date().toISOString(),
-    });
-
-    setExternalInformationSourceRows((current) =>
-      current.some((source) => source.id === result.source.id) ? current : [...current, result.source],
-    );
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistExternalInformationSourceResources(api, result), {
-      operation: '创建外部信息源',
-      resourceId: result.source.id,
-      resourceTable: 'external_information_sources/audit_events',
-    });
-    setActiveChannelSmartLink('summary');
-  };
-
-  const handleQueueChannelExternalScanJob = (sourceId?: string) => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-    const source =
-      externalInformationSourceRows.find((item) => item.id === sourceId) ??
-      externalInformationSourceRows.find((item) => item.channelId === selectedChannel.id && item.enabled);
-
-    if (!actor || !source) {
-      return;
-    }
-
-    const result = queueExternalScanJob({
-      actorName: actor.name,
-      existingJobs: externalScannerJobRows,
-      now: new Date().toISOString(),
-      source,
-    });
-
-    const queuedJob = result.job;
-    if (queuedJob) {
-      setExternalScannerJobRows((current) =>
-        current.some((job) => job.idempotencyKey === queuedJob.idempotencyKey) ? current : [queuedJob, ...current],
-      );
-    }
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    persistBackendResourceMutation((api) => persistExternalScanJobResources(api, result), {
-      operation: queuedJob ? '派发外部扫描任务' : result.wasLegalReviewRequired ? '暂停外部扫描任务' : '阻止外部扫描任务',
-      resourceId: queuedJob?.id ?? result.auditEvent.targetId,
-      resourceTable: 'external_scanner_jobs/audit_events',
-    });
-    setActiveChannelSmartLink('summary');
-  };
-
-  const handleCreateChannelDailyDiff = () => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return;
-    }
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      void cognitiveOsResourceApi
-        .createDailyCognitiveDiff(selectedChannel.id, {
-          actorId: actor.id,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          const { receipt } = response;
-          if (receipt) {
-            setBackendResourceMutationReceipts((current) =>
-              [receipt, ...current.filter((item) => item.id !== receipt.id)].slice(0, 30),
-            );
-          }
-          setActiveChannelSmartLink('diff');
-          setIsAiEventPanelOpen(false);
-          setIsAiEventPanelDismissed(true);
-        })
-        .catch(() => undefined);
-      return;
-    }
-
-    const result = createDailyCognitiveDiff({
-      actor,
-      channel: selectedChannel,
-      channelMessages: channelMessageRows,
-      cognitiveDiffs: cognitiveDiffRows,
-      externalInformationScanRuns: externalInformationScanRunRows,
-      now: new Date().toISOString(),
-    });
-
-    setCognitiveDiffRows((current) =>
-      current.some((diff) => diff.id === result.diff.id)
-        ? current.map((diff) => (diff.id === result.diff.id ? result.diff : diff))
-        : [result.diff, ...current],
-    );
-    addAuditEvent(result.auditEvent, { openPanel: false });
-    setActiveChannelSmartLink('diff');
-  };
+  const {
+    handleCreateChannelDailyDiff,
+    handleCreateChannelExternalSource,
+    handleQueueChannelExternalScanJob,
+  } = createChannelExternalInsightActions({
+    addAuditEvent,
+    applySnapshotToState,
+    channelMessageRows,
+    channelWorkspace,
+    cognitiveDiffRows,
+    externalInformationScanRunRows,
+    externalInformationSourceRows,
+    externalScannerJobRows,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    persistBackendResourceMutation,
+    resourceApi: cognitiveOsResourceApi,
+    selectedChannel,
+    setActiveChannelSmartLink,
+    setBackendResourceMutationReceipts,
+    setCognitiveDiffRows,
+    setExternalInformationSourceRows,
+    setExternalScannerJobRows,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+  });
 
   const handlePromoteDailyDiffAction = (diffId: string) => {
     const diff = cognitiveDiffRows.find((item) => item.id === diffId);
