@@ -219,6 +219,7 @@ export function ChannelsView({
   const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
+  const [copiedMessageId, setCopiedMessageId] = useState<string | undefined>();
   const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
@@ -335,6 +336,23 @@ export function ChannelsView({
     onCreateThread(message);
   };
 
+  const buildMessagePermalink = (message: ChannelMessage) => {
+    const anchor = `message-${message.id}`;
+
+    if (typeof window === 'undefined') {
+      return `#${anchor}`;
+    }
+
+    return `${window.location.origin}${window.location.pathname}${window.location.search}#${anchor}`;
+  };
+
+  const handleCopyMessageLink = (message: ChannelMessage) => {
+    const permalink = buildMessagePermalink(message);
+
+    void navigator.clipboard?.writeText?.(permalink).catch(() => undefined);
+    setCopiedMessageId(message.id);
+  };
+
   const handleThreadReplySubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -433,6 +451,7 @@ export function ChannelsView({
                 return (
                   <ChannelMessageBubble
                     isExperimentItemCreated={isMessageInAllLists}
+                    isLinkCopied={copiedMessageId === message.id}
                     isMarkedForLater={message.laterByUserIds?.includes(currentActorId) ?? false}
                     isSaved={message.savedByUserIds?.includes(currentActorId) ?? false}
                     isSignalMarked={isSignalLinked}
@@ -449,6 +468,7 @@ export function ChannelsView({
                       activeLists.length > 0 ? () => setListInsertionMessageId(message.id) : undefined
                     }
                     onCreateThread={() => handleOpenThread(message)}
+                    onCopyLink={() => handleCopyMessageLink(message)}
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
                     onPin={() => onPinMessage(message)}

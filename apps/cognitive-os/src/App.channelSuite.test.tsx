@@ -851,6 +851,21 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).getByRole('button', { name: '置顶' })).toBeTruthy();
   });
 
+  it('copies a stable message link from a channel message row', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '复制链接' }));
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`#message-${suiteMessage.id}`));
+    expect(within(messageBubble).getByText('已复制消息链接')).toBeTruthy();
+  });
+
   it('lets users save a message and mark it for later from the message row and inbox', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

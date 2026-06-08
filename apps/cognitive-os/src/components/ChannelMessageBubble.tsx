@@ -36,6 +36,7 @@ function renderChannelMessageContent(content: string, mentionedMembers: ChannelM
 }
 
 export function ChannelMessageBubble({
+  isLinkCopied = false,
   isExperimentItemCreated = false,
   isMarkedForLater = false,
   isSaved = false,
@@ -46,6 +47,7 @@ export function ChannelMessageBubble({
   onCreateCanvasBlock,
   onCreateExperimentListItem,
   onCreateThread,
+  onCopyLink,
   onMarkSignal,
   onOpenSummary,
   onPin,
@@ -54,6 +56,7 @@ export function ChannelMessageBubble({
   onToggleReaction,
   onToggleSaved,
 }: {
+  isLinkCopied?: boolean;
   isExperimentItemCreated?: boolean;
   isMarkedForLater?: boolean;
   isSaved?: boolean;
@@ -64,6 +67,7 @@ export function ChannelMessageBubble({
   onCreateCanvasBlock?: () => void;
   onCreateExperimentListItem?: () => void;
   onCreateThread?: () => void;
+  onCopyLink?: () => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
   onPin?: () => void;
@@ -82,6 +86,7 @@ export function ChannelMessageBubble({
     Boolean(onCreateCanvasBlock) ||
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
+    Boolean(onCopyLink) ||
     Boolean(onMarkSignal) ||
     Boolean(onPin) ||
     Boolean(onReply) ||
@@ -93,6 +98,7 @@ export function ChannelMessageBubble({
     <article
       aria-label={`频道消息：${message.content}`}
       className={message.authorKind === 'ai' ? 'message ai' : 'message'}
+      id={`message-${message.id}`}
       role="article"
     >
       <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
@@ -163,6 +169,18 @@ export function ChannelMessageBubble({
               <button className="message-suite-action" onClick={onPin} type="button">
                 置顶
               </button>
+            )}
+            {onCopyLink && (
+              <>
+                <button className="message-suite-action" onClick={onCopyLink} type="button">
+                  复制链接
+                </button>
+                {isLinkCopied && (
+                  <span className="message-copy-status" role="status">
+                    已复制消息链接
+                  </span>
+                )}
+              </>
             )}
             {onToggleReaction && (
               <button

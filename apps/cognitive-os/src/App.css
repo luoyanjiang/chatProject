@@ -8044,6 +8044,18 @@
   color: #0f766e;
 }
 
+.message-copy-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 760;
+}
+
 .message-actions .ghost-action.extracted {
   color: #0f766e;
   background: #f0fdfa;
