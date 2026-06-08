@@ -212,6 +212,19 @@ export function ChannelsView({
   onListFocusSettled?: (itemId: string) => void;
   showTabbar?: boolean;
 }) {
+  const getLinkedMessageIdFromHash = () => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const messageHashPrefix = '#message-';
+
+    if (!window.location.hash.startsWith(messageHashPrefix)) {
+      return undefined;
+    }
+
+    return window.location.hash.slice(messageHashPrefix.length);
+  };
   const [draftMessage, setDraftMessage] = useState('');
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
@@ -220,6 +233,7 @@ export function ChannelsView({
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [copiedMessageId, setCopiedMessageId] = useState<string | undefined>();
+  const [linkedMessageId, setLinkedMessageId] = useState<string | undefined>(() => getLinkedMessageIdFromHash());
   const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
@@ -302,6 +316,28 @@ export function ChannelsView({
       onReadThread(activeThread.id);
     }
   }, [activeThread?.id, onReadThread]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setLinkedMessageId(getLinkedMessageIdFromHash());
+    };
+
+    handleHashChange();
+    window.addEventListener('hashchange', handleHashChange);
+
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!linkedMessageId) {
+      return;
+    }
+
+    document.getElementById(`message-${linkedMessageId}`)?.scrollIntoView?.({
+      block: 'center',
+      behavior: 'smooth',
+    });
+  }, [linkedMessageId, workspace.messages.length]);
 
   const dailyInsight = buildChannelDailyInsight({
     candidate: ideaCandidate,
@@ -452,6 +488,7 @@ export function ChannelsView({
                   <ChannelMessageBubble
                     isExperimentItemCreated={isMessageInAllLists}
                     isLinkCopied={copiedMessageId === message.id}
+                    isLinkedMessage={linkedMessageId === message.id}
                     isMarkedForLater={message.laterByUserIds?.includes(currentActorId) ?? false}
                     isSaved={message.savedByUserIds?.includes(currentActorId) ?? false}
                     isSignalMarked={isSignalLinked}

@@ -866,6 +866,16 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).getByText('已复制消息链接')).toBeTruthy();
   });
 
+  it('highlights the channel message targeted by a copied message link', async () => {
+    window.history.replaceState(null, '', `/#message-${suiteMessage.id}`);
+
+    const messageBubble = await renderChannelSuiteApp();
+
+    expect(messageBubble.classList.contains('message-linked')).toBe(true);
+    expect(within(messageBubble).getByText('当前链接定位')).toBeTruthy();
+    window.history.replaceState(null, '', '/');
+  });
+
   it('lets users save a message and mark it for later from the message row and inbox', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

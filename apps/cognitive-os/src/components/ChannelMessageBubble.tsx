@@ -37,6 +37,7 @@ function renderChannelMessageContent(content: string, mentionedMembers: ChannelM
 
 export function ChannelMessageBubble({
   isLinkCopied = false,
+  isLinkedMessage = false,
   isExperimentItemCreated = false,
   isMarkedForLater = false,
   isSaved = false,
@@ -57,6 +58,7 @@ export function ChannelMessageBubble({
   onToggleSaved,
 }: {
   isLinkCopied?: boolean;
+  isLinkedMessage?: boolean;
   isExperimentItemCreated?: boolean;
   isMarkedForLater?: boolean;
   isSaved?: boolean;
@@ -97,7 +99,14 @@ export function ChannelMessageBubble({
   return (
     <article
       aria-label={`频道消息：${message.content}`}
-      className={message.authorKind === 'ai' ? 'message ai' : 'message'}
+      aria-current={isLinkedMessage ? 'true' : undefined}
+      className={[
+        'message',
+        message.authorKind === 'ai' ? 'ai' : undefined,
+        isLinkedMessage ? 'message-linked' : undefined,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       id={`message-${message.id}`}
       role="article"
     >
@@ -107,6 +116,7 @@ export function ChannelMessageBubble({
           <strong>{message.authorName}</strong>
           <span>{message.authorRole} · {timeLabel}</span>
           {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
+          {isLinkedMessage && <Badge tone="accent">当前链接定位</Badge>}
         </div>
         {message.replyToMessageId && (
           <div className="message-reply-preview" aria-label="引用消息">
