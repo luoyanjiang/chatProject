@@ -41,6 +41,7 @@ import { createLearningLoopActions } from './app/appLearningLoopActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
+import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
@@ -108,7 +109,6 @@ import {
   applyProjectManagementStatusCallback,
   type ProjectManagementStatusCallback,
 } from './domain/projectManagementStatusCallback';
-import { buildProjectApprovalGrantRequest } from './domain/projectApprovalFlow';
 import { buildProjectHandoffOperationTimeline } from './domain/handoffOperations';
 import {
   buildAgentRoleTemplates,
@@ -149,8 +149,6 @@ import {
 import { buildSignalHubSearchIndex } from './domain/signalHubSearch';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import {
-  applyProjectPackageApproval,
-  applyProjectPackageSubmission,
   applyProductionWorkOrderTransition,
   workflowTemplateRegistry,
   type WorkflowEffect,
@@ -1400,140 +1398,36 @@ function App() {
     );
   };
 
-  const handleSubmitProject = () => {
-    if (
-      runBackendWorkflowCommand({
-        type: 'project_submit',
-        ideaId: activeWorkflowIdea.id,
-        actor: 'project-owner',
-      })
-    ) {
-      return;
-    }
-
-    const result = applyProjectPackageSubmission({
-      actor: 'project-owner',
-      idea: activeWorkflowIdea,
-      ideaRows,
-      projectPackage,
-      projectStatuses,
-      qualityGate,
-    });
-
-    setProjectStatuses(result.patch.projectStatuses);
-    setIdeaRows(result.patch.ideaRows);
-    if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'pending_approval') {
-      setActiveIdeaLifecycleStatus('Project Draft Created');
-    }
-    enqueueOutboxItems(result.outboxItems);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleMintProjectApprovalToken = () => {
-    const grantRequest = buildProjectApprovalGrantRequest({
-      channelMembers: channelMemberRows,
-      idea: activeWorkflowIdea,
-      operation: 'project_approve',
-      ttlMinutes: 30,
-      workspaceId: cognitiveOsApiMode.workspaceId,
-    });
-
-    if (!grantRequest) {
-      setProjectApprovalGrantMessages((current) => ({
-        ...current,
-        [projectApprovalGrantKey]: '当前频道没有可授权的频道管理员。',
-      }));
-      return;
-    }
-
-    if (!cognitiveOsResourceApi) {
-      setProjectApprovalGrantMessages((current) => ({
-        ...current,
-        [projectApprovalGrantKey]: `本地模式使用模拟审批；正式后端会由 ${grantRequest.userId} 签发授权 token。`,
-      }));
-      return;
-    }
-
-    setProjectApprovalGrantMessages((current) => ({
-      ...current,
-      [projectApprovalGrantKey]: '正在请求频道管理员授权...',
-    }));
-    void cognitiveOsResourceApi
-      .mintAdminApprovalToken(grantRequest)
-      .then((grant) => {
-        setProjectApprovalGrants((current) => ({
-          ...current,
-          [projectApprovalGrantKey]: grant,
-        }));
-        setProjectApprovalGrantMessages((current) => ({
-          ...current,
-          [projectApprovalGrantKey]: `${grant.actorId} 已授权 ${grant.operation}，有效至 ${grant.expiresAt}。`,
-        }));
-      })
-      .catch(() => {
-        setProjectApprovalGrantMessages((current) => ({
-          ...current,
-          [projectApprovalGrantKey]: '授权失败：请确认当前用户是频道管理员，或后端 identity 服务可用。',
-        }));
-      });
-  };
-
-  const handleApproveProject = () => {
-    if (cognitiveOsCommandApi && cognitiveOsApiMode.mode === 'backend') {
-      if (!projectApprovalGrant) {
-        setProjectApprovalGrantMessages((current) => ({
-          ...current,
-          [projectApprovalGrantKey]: '请先获取频道管理员授权，再批准立项。',
-        }));
-        return;
-      }
-
-      void cognitiveOsCommandApi
-        .runCommand({
-          type: 'project_approve',
-          ideaId: activeWorkflowIdea.id,
-          actor: projectApprovalGrant.actorId,
-          approvalToken: projectApprovalGrant.token,
-          targetSystem: handoffTargetSystem,
-        })
-        .then((response) => {
-          applySnapshotToState(response.snapshot);
-          applyWorkflowEffects(response.effects);
-          setProjectApprovalGrantMessages((current) => ({
-            ...current,
-            [projectApprovalGrantKey]: '已使用频道管理员授权批准立项。',
-          }));
-          setIsAiEventPanelOpen(true);
-          setIsAiEventPanelDismissed(false);
-        })
-        .catch(() => {
-          setProjectApprovalGrantMessages((current) => ({
-            ...current,
-            [projectApprovalGrantKey]: '审批失败：授权 token 可能过期或权限范围不匹配。',
-          }));
-        });
-      return;
-    }
-
-    const result = applyProjectPackageApproval({
-      actor: 'project-admin',
-      idea: activeWorkflowIdea,
-      ideaRows,
-      projectPackage,
-      projectStatuses,
-      targetSystem: handoffTargetSystem,
-    });
-
-    setProjectStatuses(result.patch.projectStatuses);
-    setIdeaRows(result.patch.ideaRows);
-    if (result.patch.projectStatuses[activeWorkflowIdea.id] === 'approved') {
-      setActiveIdeaLifecycleStatus('Approved Project');
-    }
-    enqueueOutboxItems(result.outboxItems);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent);
-  };
+  const {
+    handleApproveProject,
+    handleMintProjectApprovalToken,
+    handleSubmitProject,
+  } = createProjectPackageActions({
+    activeWorkflowIdea,
+    addAuditEvent,
+    applySnapshotToState,
+    applyWorkflowEffects,
+    channelMemberRows,
+    commandApi: cognitiveOsCommandApi,
+    enqueueOutboxItems,
+    handoffTargetSystem,
+    ideaRows,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    projectApprovalGrant,
+    projectApprovalGrantKey,
+    projectPackage,
+    projectStatuses,
+    qualityGate,
+    resourceApi: cognitiveOsResourceApi,
+    runBackendWorkflowCommand,
+    setIdeaRows,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setProjectApprovalGrantMessages,
+    setProjectApprovalGrants,
+    setProjectStatuses,
+    workspaceId: cognitiveOsApiMode.workspaceId,
+  });
 
   const {
     handleMarkConnectorConfigured,
