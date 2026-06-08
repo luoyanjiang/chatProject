@@ -21,21 +21,24 @@ import {
   Copy,
   Grid2x2X,
   ListFilter,
-  Maximize2,
   PaintBucket,
   PanelLeft,
   PanelTop,
   Rows3,
-  Search,
   Scissors,
   Table2,
   TableCellsMerge,
   TableCellsSplit,
   TableColumnsSplit,
   Trash2,
-  X,
 } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
+import {
+  ChannelCanvasTableFilterBar,
+  ChannelCanvasTableStatusBar,
+  ChannelCanvasTableTrendChart,
+  ChannelCanvasTableViewActions,
+} from './ChannelCanvasTableEditorChrome';
 import { ChannelCanvasTableMaximizedDialog } from './ChannelCanvasTableReadOnlyView';
 import {
   ChannelCanvasTableScopedToolIcon,
@@ -942,7 +945,6 @@ export function ChannelCanvasTableBlockEditor({
 
     return `已选 ${selectedRowCount} 行 x ${selectedColumnCount} 列`;
   })();
-  const maxTrendValue = Math.max(1, ...(trendChartValues ?? [1]));
   const tableEditorClassName = [
     'slack-canvas-table-editor',
     'responsive',
@@ -1107,55 +1109,23 @@ export function ChannelCanvasTableBlockEditor({
           onClearSelectedCellColor={clearSelectedCellColor}
         />
       ) : null}
-      <span className="slack-canvas-table-status" role="status" aria-label="表格复制状态">
-        {tableClipboardStatus}
-      </span>
-      <span className="slack-canvas-table-status" role="status" aria-label="表格筛选状态">
-        {tableFilterStatus}
-      </span>
-      <span className="slack-canvas-table-status" role="status" aria-label="表格选区">
-        {tableSelectionSummary}
-      </span>
+      <ChannelCanvasTableStatusBar
+        clipboardStatus={tableClipboardStatus}
+        filterStatus={tableFilterStatus}
+        selectionSummary={tableSelectionSummary}
+      />
       {isFilterActive && isTableEditing ? (
-        <div className="slack-canvas-table-filter-bar">
-          <Search size={15} aria-hidden="true" />
-          <input
-            aria-label={`筛选表格：${blockTitle}`}
-            className="slack-canvas-table-filter-input"
-            onChange={(event) => setTableFilterQuery(event.target.value)}
-            placeholder="输入关键词筛选行"
-            type="text"
-            value={tableFilterQuery}
-          />
-          <span className="slack-canvas-table-filter-count" role="status" aria-label="表格筛选结果">
-            显示 {filteredBodyRowCount} / {totalBodyRowCount} 行
-          </span>
-          {tableFilterQuery ? (
-            <button
-              aria-label={`清空筛选：${blockTitle}`}
-              className="slack-canvas-table-filter-clear"
-              onClick={() => setTableFilterQuery('')}
-              onMouseDown={(event) => event.preventDefault()}
-              title="清空筛选"
-              type="button"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
+        <ChannelCanvasTableFilterBar
+          blockTitle={blockTitle}
+          filteredBodyRowCount={filteredBodyRowCount}
+          query={tableFilterQuery}
+          totalBodyRowCount={totalBodyRowCount}
+          onClear={() => setTableFilterQuery('')}
+          onQueryChange={setTableFilterQuery}
+        />
       ) : null}
       {!isTableEditing ? (
-        <div className="slack-canvas-table-view-actions">
-          <button
-            aria-label={`最大化表格：${blockTitle}`}
-            onClick={() => setIsTableMaximized(true)}
-            onMouseDown={(event) => event.preventDefault()}
-            title="最大化表格"
-            type="button"
-          >
-            <Maximize2 size={14} aria-hidden="true" />
-          </button>
-        </div>
+        <ChannelCanvasTableViewActions blockTitle={blockTitle} onMaximize={() => setIsTableMaximized(true)} />
       ) : null}
       <div className="slack-canvas-table-viewport">
         <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
@@ -1322,22 +1292,7 @@ export function ChannelCanvasTableBlockEditor({
         role="separator"
         tabIndex={0}
       />
-      {trendChartValues ? (
-        <svg
-          aria-label={`表格趋势图：${blockTitle}`}
-          className="slack-canvas-table-trend-chart"
-          role="img"
-          viewBox="0 0 180 56"
-        >
-          {trendChartValues.map((value, index) => {
-            const barHeight = Math.max(4, (value / maxTrendValue) * 42);
-            const x = 12 + index * 24;
-            const y = 48 - barHeight;
-
-            return <rect height={barHeight} key={`${value}-${index}`} rx="2" width="14" x={x} y={y} />;
-          })}
-        </svg>
-      ) : null}
+      <ChannelCanvasTableTrendChart blockTitle={blockTitle} values={trendChartValues} />
       <ChannelCanvasTableMaximizedDialog
         blockId={block.id}
         blockTitle={blockTitle}
