@@ -1,0 +1,314 @@
+import { ArrowUpDown, ChevronDown, Gauge, Plus, Search, X } from 'lucide-react';
+
+import type { ChannelList } from '../domain/types';
+import { Badge } from './commonUi';
+import {
+  channelListSortDirectionOptions,
+  channelListViewOptions,
+  type ChannelListSortDirection,
+  type ChannelListSortState,
+  type ChannelListViewFilter,
+} from './channelListModel';
+
+const channelListKindLabel: Record<ChannelList['kind'], string> = {
+  custom: '自定义表',
+  decision_tracker: '决策追踪',
+  experiment_tracker: '实验追踪',
+  risk_tracker: '风险追踪',
+  signal_tracker: '信号追踪',
+};
+
+export interface ChannelListSortableField {
+  id: string;
+  label: string;
+}
+
+export function ChannelListHeaderToolbar({
+  activeList,
+  activeListFilterCount,
+  activeListItemCount,
+  activeListSortLabel,
+  activeListSourceCount,
+  activeListTitle,
+  activeListViewLabel,
+  filterableFields,
+  isListFilterOpen,
+  isListSearchOpen,
+  isListSortOpen,
+  isListViewMenuOpen,
+  listFieldFilters,
+  listItemCountsById,
+  listSearchQuery,
+  listSort,
+  listViewFilter,
+  lists,
+  normalizedListSearchQuery,
+  sortableFields,
+  visibleListRowCount,
+  onChangeListSortDirection,
+  onChangeListSortField,
+  onClearFilters,
+  onClearSearch,
+  onClearSort,
+  onCreateList,
+  onSelectList,
+  onSelectListViewFilter,
+  onSearchQueryChange,
+  onSetFieldFilter,
+  onToggleListFilter,
+  onToggleListSearch,
+  onToggleListSort,
+  onToggleListViewMenu,
+  onUpdateTitle,
+}: {
+  activeList: ChannelList;
+  activeListFilterCount: number;
+  activeListItemCount: number;
+  activeListSortLabel: string | undefined;
+  activeListSourceCount: number;
+  activeListTitle: string;
+  activeListViewLabel: string;
+  filterableFields: ChannelList['fields'];
+  isListFilterOpen: boolean;
+  isListSearchOpen: boolean;
+  isListSortOpen: boolean;
+  isListViewMenuOpen: boolean;
+  listFieldFilters: Record<string, string>;
+  listItemCountsById: Map<string, number>;
+  listSearchQuery: string;
+  listSort: ChannelListSortState | undefined;
+  listViewFilter: ChannelListViewFilter;
+  lists: ChannelList[];
+  normalizedListSearchQuery: string;
+  sortableFields: ChannelListSortableField[];
+  visibleListRowCount: number;
+  onChangeListSortDirection: (direction: ChannelListSortDirection) => void;
+  onChangeListSortField: (fieldId: string) => void;
+  onClearFilters: () => void;
+  onClearSearch: () => void;
+  onClearSort: () => void;
+  onCreateList: () => void;
+  onSelectList: (listId: string) => void;
+  onSelectListViewFilter: (filter: ChannelListViewFilter) => void;
+  onSearchQueryChange: (query: string) => void;
+  onSetFieldFilter: (fieldId: string, value: string) => void;
+  onToggleListFilter: () => void;
+  onToggleListSearch: () => void;
+  onToggleListSort: () => void;
+  onToggleListViewMenu: () => void;
+  onUpdateTitle: (title: string) => void;
+}) {
+  return (
+    <>
+      <div className="slack-list-title-header">
+        <div>
+          <span>{channelListKindLabel[activeList.kind]}</span>
+          <h3 aria-label={activeListTitle}>
+            <input
+              aria-label="List 名称"
+              className="slack-list-title-input"
+              onChange={(event) => onUpdateTitle(event.target.value)}
+              value={activeList.title}
+            />
+          </h3>
+          <p>描述你的团队会如何使用这个列表</p>
+        </div>
+        <Badge tone="accent">
+          {activeListItemCount} 项 · {activeListSourceCount} 来源
+        </Badge>
+      </div>
+
+      <div className="slack-list-tabs-row">
+        <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
+          {lists.map((list) => {
+            const listTitle = list.title.trim() || '未命名表格';
+
+            return (
+              <button
+                aria-label={listTitle}
+                aria-selected={list.id === activeList.id}
+                className={list.id === activeList.id ? 'active' : undefined}
+                key={list.id}
+                onClick={() => onSelectList(list.id)}
+                role="tab"
+                type="button"
+              >
+                {listTitle}
+                <span>{listItemCountsById.get(list.id) ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button className="slack-list-create-button" onClick={onCreateList} type="button">
+          <Plus aria-hidden="true" size={14} />
+          新建 List
+        </button>
+      </div>
+
+      <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">
+        <span className="slack-list-view-control">
+          <button
+            aria-expanded={isListViewMenuOpen}
+            aria-haspopup="menu"
+            className="slack-list-view-select"
+            onClick={onToggleListViewMenu}
+            type="button"
+          >
+            {activeListViewLabel}
+            <ChevronDown aria-hidden="true" size={14} />
+          </button>
+          {isListViewMenuOpen && (
+            <div className="slack-list-view-menu" role="menu" aria-label="List 视图">
+              {channelListViewOptions.map((option) => (
+                <button
+                  aria-checked={option.id === listViewFilter}
+                  className={option.id === listViewFilter ? 'active' : undefined}
+                  key={option.id}
+                  onClick={() => onSelectListViewFilter(option.id)}
+                  role="menuitem"
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </span>
+        <div className={`slack-list-search-control${isListSearchOpen ? ' open' : ''}`}>
+          <button
+            aria-expanded={isListSearchOpen}
+            className="slack-list-icon-button"
+            onClick={onToggleListSearch}
+            type="button"
+            aria-label="搜索列表"
+          >
+            <Search aria-hidden="true" size={16} />
+          </button>
+          {isListSearchOpen && (
+            <>
+              <input
+                aria-label="搜索列表内容"
+                autoFocus
+                onChange={(event) => onSearchQueryChange(event.target.value)}
+                placeholder="搜索当前列表"
+                role="searchbox"
+                type="text"
+                value={listSearchQuery}
+              />
+              {listSearchQuery.trim() && (
+                <button
+                  aria-label="清除搜索"
+                  className="slack-list-search-clear"
+                  onClick={onClearSearch}
+                  type="button"
+                >
+                  <X aria-hidden="true" size={14} />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        <button
+          aria-expanded={isListFilterOpen}
+          className={`slack-list-icon-button${activeListFilterCount > 0 ? ' active' : ''}`}
+          onClick={onToggleListFilter}
+          type="button"
+          aria-label="筛选列表"
+        >
+          <Gauge aria-hidden="true" size={16} />
+        </button>
+        <button
+          aria-expanded={isListSortOpen}
+          className={`slack-list-icon-button${listSort ? ' active' : ''}`}
+          onClick={onToggleListSort}
+          type="button"
+          aria-label="排序列表"
+        >
+          <ArrowUpDown aria-hidden="true" size={16} />
+        </button>
+        {activeListFilterCount > 0 && (
+          <span className="slack-list-filter-count" aria-live="polite">
+            {activeListFilterCount} 个筛选
+          </span>
+        )}
+        {activeListSortLabel && (
+          <span className="slack-list-sort-summary" aria-live="polite">
+            {activeListSortLabel}
+          </span>
+        )}
+        {normalizedListSearchQuery && (
+          <span className="slack-list-search-count" aria-live="polite">
+            {visibleListRowCount} 项匹配
+          </span>
+        )}
+      </div>
+
+      {isListFilterOpen && (
+        <div className="slack-list-filter-panel" role="region" aria-label="筛选列表">
+          {filterableFields.length === 0 ? (
+            <p>当前列表还没有可筛选的选择字段。</p>
+          ) : (
+            filterableFields.map((field) => (
+              <label key={field.id}>
+                <span>{field.label}</span>
+                <select
+                  aria-label={`${field.label}筛选`}
+                  onChange={(event) => onSetFieldFilter(field.id, event.target.value)}
+                  value={listFieldFilters[field.id] ?? ''}
+                >
+                  <option value="">全部</option>
+                  {(field.options ?? []).map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))
+          )}
+          <button className="ghost-action compact-action" onClick={onClearFilters} type="button">
+            清除筛选
+          </button>
+        </div>
+      )}
+
+      {isListSortOpen && (
+        <div className="slack-list-sort-panel" role="region" aria-label="排序列表">
+          <label>
+            <span>排序字段</span>
+            <select
+              aria-label="排序字段"
+              onChange={(event) => onChangeListSortField(event.target.value)}
+              value={listSort?.fieldId ?? ''}
+            >
+              <option value="">选择字段</option>
+              {sortableFields.map((field) => (
+                <option key={field.id} value={field.id}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>排序方向</span>
+            <select
+              aria-label="排序方向"
+              disabled={!listSort}
+              onChange={(event) => onChangeListSortDirection(event.target.value as ChannelListSortDirection)}
+              value={listSort?.direction ?? 'asc'}
+            >
+              {channelListSortDirectionOptions.map((option) => (
+                <option key={option.direction} value={option.direction}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="ghost-action compact-action" onClick={onClearSort} type="button">
+            清除排序
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

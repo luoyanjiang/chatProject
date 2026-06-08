@@ -7,15 +7,14 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { ArrowUpDown, ChevronDown, Cog, Gauge, MoreVertical, Plus, Search, X } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, Cog, MoreVertical, Plus, X } from 'lucide-react';
 import type { ChannelList, ChannelListItem, ChannelWorkspace } from '../domain/types';
-import { Badge } from './commonUi';
 import { ChannelListDialogs } from './ChannelListDialogs';
+import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
 import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
   channelListFieldTypeOptions,
-  channelListSortDirectionOptions,
   channelListViewOptions,
   compareChannelListSortValues,
   createChannelListField,
@@ -31,14 +30,6 @@ import {
   type ChannelListSortState,
   type ChannelListViewFilter,
 } from './channelListModel';
-
-const channelListKindLabel: Record<ChannelList['kind'], string> = {
-  custom: '自定义表',
-  decision_tracker: '决策追踪',
-  experiment_tracker: '实验追踪',
-  risk_tracker: '风险追踪',
-  signal_tracker: '信号追踪',
-};
 
 export function ChannelListsSurface({
   focusItemId,
@@ -94,6 +85,7 @@ export function ChannelListsSurface({
     items.push(item);
     itemsByListId.set(item.listId, items);
   }
+  const listItemCountsById = new Map(Array.from(itemsByListId, ([listId, items]) => [listId, items.length]));
   const activeListItems = activeList ? [...(itemsByListId.get(activeList.id) ?? [])].sort((left, right) => left.order - right.order) : [];
   const activeListRows = activeListItems.map((item) => ({
     item,
@@ -283,6 +275,62 @@ export function ChannelListsSurface({
     closeOpenListMenus();
     resetEditColumnState();
   };
+  const handleSelectList = (listId: string) => {
+    setActiveListId(listId);
+    setActiveColumnMenuFieldId(null);
+    setDeleteColumnCandidate(undefined);
+    setActiveRowMenuItemId(null);
+    setDeleteItemCandidate(undefined);
+    resetEditColumnState();
+    setIsColumnFormOpen(false);
+    setColumnFormError(undefined);
+    setListSearchQuery('');
+    setListFieldFilters({});
+    setIsListFilterOpen(false);
+    setListSort(undefined);
+    setIsListSortOpen(false);
+    setIsListViewMenuOpen(false);
+    setListViewFilter('all');
+  };
+  const handleToggleListViewMenu = () => {
+    closeOpenListMenus();
+    setIsListViewMenuOpen((isOpen) => !isOpen);
+  };
+  const handleSelectListViewFilter = (filter: ChannelListViewFilter) => {
+    setListViewFilter(filter);
+    setIsListViewMenuOpen(false);
+  };
+  const handleToggleListSearch = () => {
+    closeOpenListMenus();
+    setIsListSearchOpen((isOpen) => !isOpen);
+  };
+  const handleToggleListFilter = () => {
+    closeOpenListMenus();
+    setIsListFilterOpen((isOpen) => !isOpen);
+  };
+  const handleToggleListSort = () => {
+    closeOpenListMenus();
+    setIsListSortOpen((isOpen) => !isOpen);
+  };
+  const handleSetFieldFilter = (fieldId: string, value: string) => {
+    setListFieldFilters((current) => ({
+      ...current,
+      [fieldId]: value,
+    }));
+  };
+  const handleChangeListSortField = (fieldId: string) => {
+    setListSort(fieldId ? { direction: listSort?.direction ?? 'asc', fieldId } : undefined);
+  };
+  const handleChangeListSortDirection = (direction: ChannelListSortDirection) => {
+    if (!listSort) {
+      return;
+    }
+
+    setListSort({
+      ...listSort,
+      direction,
+    });
+  };
 
   const handleNameInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== 'Enter') {
@@ -407,271 +455,44 @@ export function ChannelListsSurface({
         <div className="slack-list-page">
           {activeList && (
             <>
-              <div className="slack-list-title-header">
-                <div>
-                  <span>{channelListKindLabel[activeList.kind]}</span>
-                  <h3 aria-label={activeListTitle}>
-                    <input
-                      aria-label="List 名称"
-                      className="slack-list-title-input"
-                      onChange={(event) => onUpdateList(activeList.id, { title: event.target.value })}
-                      value={activeList.title}
-                    />
-                  </h3>
-                  <p>描述你的团队会如何使用这个列表</p>
-                </div>
-                <Badge tone="accent">
-                  {activeListItems.length} 项 · {activeListSourceCount} 来源
-                </Badge>
-              </div>
-
-              <div className="slack-list-tabs-row">
-                <div className="slack-list-tabs" role="tablist" aria-label="频道工作表">
-                  {workspace.lists.map((list) => {
-                    const listTitle = list.title.trim() || '未命名表格';
-
-                    return (
-                      <button
-                        aria-label={listTitle}
-                        aria-selected={list.id === activeList.id}
-                        className={list.id === activeList.id ? 'active' : undefined}
-                        key={list.id}
-                        onClick={() => {
-                          setActiveListId(list.id);
-                          setActiveColumnMenuFieldId(null);
-                          setDeleteColumnCandidate(undefined);
-                          setActiveRowMenuItemId(null);
-                          setDeleteItemCandidate(undefined);
-                          resetEditColumnState();
-                          setIsColumnFormOpen(false);
-                          setColumnFormError(undefined);
-                          setListSearchQuery('');
-                          setListFieldFilters({});
-                          setIsListFilterOpen(false);
-                          setListSort(undefined);
-                          setIsListSortOpen(false);
-                          setIsListViewMenuOpen(false);
-                          setListViewFilter('all');
-                        }}
-                        role="tab"
-                        type="button"
-                      >
-                        {listTitle}
-                        <span>{itemsByListId.get(list.id)?.length ?? 0}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <button className="slack-list-create-button" onClick={handleCreateList} type="button">
-                  <Plus aria-hidden="true" size={14} />
-                  新建 List
-                </button>
-              </div>
-
-              <div className="slack-list-toolbar" role="toolbar" aria-label="List 操作">
-                <span className="slack-list-view-control">
-                  <button
-                    aria-expanded={isListViewMenuOpen}
-                    aria-haspopup="menu"
-                    className="slack-list-view-select"
-                    onClick={() => {
-                      closeOpenListMenus();
-                      setIsListViewMenuOpen((isOpen) => !isOpen);
-                    }}
-                    type="button"
-                  >
-                    {activeListViewLabel}
-                    <ChevronDown aria-hidden="true" size={14} />
-                  </button>
-                  {isListViewMenuOpen && (
-                    <div className="slack-list-view-menu" role="menu" aria-label="List 视图">
-                      {channelListViewOptions.map((option) => (
-                        <button
-                          aria-checked={option.id === listViewFilter}
-                          className={option.id === listViewFilter ? 'active' : undefined}
-                          key={option.id}
-                          onClick={() => {
-                            setListViewFilter(option.id);
-                            setIsListViewMenuOpen(false);
-                          }}
-                          role="menuitem"
-                          type="button"
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </span>
-                <div className={`slack-list-search-control${isListSearchOpen ? ' open' : ''}`}>
-                  <button
-                    aria-expanded={isListSearchOpen}
-                    className="slack-list-icon-button"
-                    onClick={() => {
-                      closeOpenListMenus();
-                      setIsListSearchOpen((isOpen) => !isOpen);
-                    }}
-                    type="button"
-                    aria-label="搜索列表"
-                  >
-                    <Search aria-hidden="true" size={16} />
-                  </button>
-                  {isListSearchOpen && (
-                    <>
-                      <input
-                        aria-label="搜索列表内容"
-                        autoFocus
-                        onChange={(event) => setListSearchQuery(event.target.value)}
-                        placeholder="搜索当前列表"
-                        role="searchbox"
-                        type="text"
-                        value={listSearchQuery}
-                      />
-                      {listSearchQuery.trim() && (
-                        <button
-                          aria-label="清除搜索"
-                          className="slack-list-search-clear"
-                          onClick={() => setListSearchQuery('')}
-                          type="button"
-                        >
-                          <X aria-hidden="true" size={14} />
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-                <button
-                  aria-expanded={isListFilterOpen}
-                  className={`slack-list-icon-button${activeListFilterCount > 0 ? ' active' : ''}`}
-                  onClick={() => {
-                    closeOpenListMenus();
-                    setIsListFilterOpen((isOpen) => !isOpen);
-                  }}
-                  type="button"
-                  aria-label="筛选列表"
-                >
-                  <Gauge aria-hidden="true" size={16} />
-                </button>
-                <button
-                  aria-expanded={isListSortOpen}
-                  className={`slack-list-icon-button${listSort ? ' active' : ''}`}
-                  onClick={() => {
-                    closeOpenListMenus();
-                    setIsListSortOpen((isOpen) => !isOpen);
-                  }}
-                  type="button"
-                  aria-label="排序列表"
-                >
-                  <ArrowUpDown aria-hidden="true" size={16} />
-                </button>
-                {activeListFilterCount > 0 && (
-                  <span className="slack-list-filter-count" aria-live="polite">
-                    {activeListFilterCount} 个筛选
-                  </span>
-                )}
-                {activeListSortLabel && (
-                  <span className="slack-list-sort-summary" aria-live="polite">
-                    {activeListSortLabel}
-                  </span>
-                )}
-                {normalizedListSearchQuery && (
-                  <span className="slack-list-search-count" aria-live="polite">
-                    {visibleListRows.length} 项匹配
-                  </span>
-                )}
-              </div>
-
-              {isListFilterOpen && (
-                <div className="slack-list-filter-panel" role="region" aria-label="筛选列表">
-                  {filterableFields.length === 0 ? (
-                    <p>当前列表还没有可筛选的选择字段。</p>
-                  ) : (
-                    filterableFields.map((field) => (
-                      <label key={field.id}>
-                        <span>{field.label}</span>
-                        <select
-                          aria-label={`${field.label}筛选`}
-                          onChange={(event) =>
-                            setListFieldFilters((current) => ({
-                              ...current,
-                              [field.id]: event.target.value,
-                            }))
-                          }
-                          value={listFieldFilters[field.id] ?? ''}
-                        >
-                          <option value="">全部</option>
-                          {(field.options ?? []).map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ))
-                  )}
-                  <button
-                    className="ghost-action compact-action"
-                    onClick={() => setListFieldFilters({})}
-                    type="button"
-                  >
-                    清除筛选
-                  </button>
-                </div>
-              )}
-
-              {isListSortOpen && (
-                <div className="slack-list-sort-panel" role="region" aria-label="排序列表">
-                  <label>
-                    <span>排序字段</span>
-                    <select
-                      aria-label="排序字段"
-                      onChange={(event) => {
-                        const fieldId = event.target.value;
-                        setListSort(fieldId ? { direction: listSort?.direction ?? 'asc', fieldId } : undefined);
-                      }}
-                      value={listSort?.fieldId ?? ''}
-                    >
-                      <option value="">选择字段</option>
-                      {sortableFields.map((field) => (
-                        <option key={field.id} value={field.id}>
-                          {field.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <span>排序方向</span>
-                    <select
-                      aria-label="排序方向"
-                      disabled={!listSort}
-                      onChange={(event) => {
-                        if (!listSort) {
-                          return;
-                        }
-
-                        setListSort({
-                          ...listSort,
-                          direction: event.target.value as ChannelListSortDirection,
-                        });
-                      }}
-                      value={listSort?.direction ?? 'asc'}
-                    >
-                      {channelListSortDirectionOptions.map((option) => (
-                        <option key={option.direction} value={option.direction}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="ghost-action compact-action"
-                    onClick={() => setListSort(undefined)}
-                    type="button"
-                  >
-                    清除排序
-                  </button>
-                </div>
-              )}
+              <ChannelListHeaderToolbar
+                activeList={activeList}
+                activeListFilterCount={activeListFilterCount}
+                activeListItemCount={activeListItems.length}
+                activeListSortLabel={activeListSortLabel}
+                activeListSourceCount={activeListSourceCount}
+                activeListTitle={activeListTitle}
+                activeListViewLabel={activeListViewLabel}
+                filterableFields={filterableFields}
+                isListFilterOpen={isListFilterOpen}
+                isListSearchOpen={isListSearchOpen}
+                isListSortOpen={isListSortOpen}
+                isListViewMenuOpen={isListViewMenuOpen}
+                listFieldFilters={listFieldFilters}
+                listItemCountsById={listItemCountsById}
+                listSearchQuery={listSearchQuery}
+                listSort={listSort}
+                listViewFilter={listViewFilter}
+                lists={workspace.lists}
+                normalizedListSearchQuery={normalizedListSearchQuery}
+                sortableFields={sortableFields}
+                visibleListRowCount={visibleListRows.length}
+                onChangeListSortDirection={handleChangeListSortDirection}
+                onChangeListSortField={handleChangeListSortField}
+                onClearFilters={() => setListFieldFilters({})}
+                onClearSearch={() => setListSearchQuery('')}
+                onClearSort={() => setListSort(undefined)}
+                onCreateList={handleCreateList}
+                onSearchQueryChange={setListSearchQuery}
+                onSelectList={handleSelectList}
+                onSelectListViewFilter={handleSelectListViewFilter}
+                onSetFieldFilter={handleSetFieldFilter}
+                onToggleListFilter={handleToggleListFilter}
+                onToggleListSearch={handleToggleListSearch}
+                onToggleListSort={handleToggleListSort}
+                onToggleListViewMenu={handleToggleListViewMenu}
+                onUpdateTitle={(title) => onUpdateList(activeList.id, { title })}
+              />
 
               <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">
                 <div className="channel-list-table-layout">
