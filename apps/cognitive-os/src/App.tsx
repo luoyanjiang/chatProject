@@ -5,6 +5,7 @@ import {
 } from './app/appRuntime';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
+import { AppProjectRoutes } from './app/AppProjectRoutes';
 import { AppSignalHubRoutes } from './app/AppSignalHubRoutes';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
@@ -18,7 +19,6 @@ import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 import { OperationsAdminViews } from './components/OperationsAdminViews';
-import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import {
   createSourceChannelOrganizationScope,
 } from './domain/workspaceNavigation';
@@ -47,26 +47,20 @@ function App() {
     connectorJobStatusFilter,
     connectorRemediationRecords,
     connectorWorkerRuns,
-    handoffTargetSystem,
     ideaRows,
     jiraValidationResult,
     managedAgents,
     organizationScope,
     planeValidationResult,
-    promotedReviewActionIds,
     roleBindings,
     selectedChannelId,
     serviceCredentials,
     setConnectorJobStatusFilter,
-    setHandoffTargetSystem,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
-    setSelectedIdeaId,
-    setWorkOrderStatusFilter,
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
-    workOrderStatusFilter,
   } = snapshotState;
 
   const models = useAppWorkspaceModels(snapshotState);
@@ -75,48 +69,26 @@ function App() {
     activePrimaryWorkspace,
     activeWorkflowIdea,
     activeWorkspaceLabel,
-    adapterPayload,
     agentRoleTemplates,
     agentTraceProjection,
     aiEventPanelContext,
     aiEventPanelState,
-    backendPostLaunchReviewBundle,
     backendResourceCatalog,
     channelNavigationGroup,
     channelNavigationTree,
-    channelScopedIdeas,
     channelScopedKnowledgeCandidates,
     channelWorkspace,
     connectorDefinitions,
-    connectorJob,
     connectorJobSummary,
-    connectorReadiness,
     connectorReadinessByTarget,
-    connectorReceipt,
-    connectorRequest,
-    effectiveLearningLoopReview,
-    effectivePostLaunchAnalysis,
-    effectivePostLaunchReviewSession,
-    effectiveProductionStatusRecord,
-    effectiveReviewKnowledgeIntakePackage,
     effectiveWorkerOperationsOverview,
     externalScannerOperationsOverview,
-    handoffOperationTimeline,
-    handoffStatusKey,
     isChannelManagementView,
     isChannelPrimaryWorkspace,
     knowledgeInteractionInboxRows,
-    learningLoopImpactMessage,
     opportunityLifecycleSpine,
     organizationScopedKnowledgeCandidates,
     organizationScopeLabel,
-    postLaunchReviewRefreshMessage,
-    productionActivationPlan,
-    productionPipeline,
-    projectApprovalGrant,
-    projectApprovalGrantMessage,
-    projectHandoff,
-    projectPackage,
     qualityGate,
     readiness,
     selectedChannel,
@@ -125,10 +97,8 @@ function App() {
     shouldShowAiEventToast,
     shouldShowOpportunityLifecycleSpine,
     visibleConnectorJobRecords,
-    visibleWorkOrders,
     workOrderLearningEntries,
     workOrderLearningSummary,
-    workOrderSummary,
     workflowOutboxSummary,
   } = models;
 
@@ -181,22 +151,12 @@ function App() {
   });
   const {
     handleAdvanceOpportunityLifecycle,
-    handleApplyLearningLoopImpact,
-    handleApproveProject,
     handleConnectorRemediationAction,
     handleFailConnectorJob,
     handleLearningSync,
-    handleMintProjectApprovalToken,
     handleOpenOpportunityLifecycleView,
-    handlePromoteReviewAction,
-    handleQueueConnectorJob,
-    handleReceiveProjectManagementStatusCallback,
-    handleRefreshPostLaunchReview,
-    handleReviewKnowledgeIntakeSync,
     handleRetryConnectorJob,
     handleRunConnectorJob,
-    handleSubmitProject,
-    handleWorkOrderTransition,
   } = projectDeliveryActions;
 
   const {
@@ -306,57 +266,11 @@ function App() {
             onTogglePinChannel={handleTogglePinChannel}
           />
         )}
-        <ProjectWorkflowViews
-          activeIdea={activeWorkflowIdea}
-          activeView={activeView}
-          adapterPayload={adapterPayload}
-          approvalGrant={projectApprovalGrant}
-          approvalGrantStatus={projectApprovalGrantMessage}
-          channelScopedIdeas={channelScopedIdeas}
-          connectorJob={connectorJob}
-          connectorReadiness={connectorReadiness}
-          connectorReceipt={connectorReceipt}
-          connectorRequest={connectorRequest}
-          handoffOperationTimeline={handoffOperationTimeline}
-          handoffPayload={projectHandoff}
-          handoffStatusKey={handoffStatusKey}
-          handoffTargetSystem={handoffTargetSystem}
-          learningLoopImpactMessage={learningLoopImpactMessage}
-          onApplyLearningLoopImpact={handleApplyLearningLoopImpact}
-          onApproveProject={handleApproveProject}
-          onFailConnectorJob={handleFailConnectorJob}
-          onMintApprovalToken={handleMintProjectApprovalToken}
-          onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
-          onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
-          onPromoteReviewAction={handlePromoteReviewAction}
-          onQueueConnectorJob={handleQueueConnectorJob}
-          onReceiveProjectStatusCallback={handleReceiveProjectManagementStatusCallback}
-          onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
-          onRetryConnectorJob={handleRetryConnectorJob}
-          onRunConnectorJob={handleRunConnectorJob}
-          onSelectIdea={setSelectedIdeaId}
-          onSubmitProject={handleSubmitProject}
-          onSyncKnowledgeIntake={handleReviewKnowledgeIntakeSync}
-          onTargetSystemChange={setHandoffTargetSystem}
-          onWorkOrderStatusFilterChange={setWorkOrderStatusFilter}
-          onWorkOrderTransition={handleWorkOrderTransition}
-          pipeline={productionPipeline}
-          postLaunchAnalysis={effectivePostLaunchAnalysis}
-          postLaunchReviewBundleSource={backendPostLaunchReviewBundle ? 'backend' : 'local'}
-          postLaunchReviewRefreshMessage={postLaunchReviewRefreshMessage}
-          productionActivationPlan={productionActivationPlan}
-          productionStatusRecord={effectiveProductionStatusRecord}
-          projectPackage={projectPackage}
-          promotedReviewActionIds={promotedReviewActionIds}
-          qualityGate={qualityGate}
-          requiresApprovalGrant={cognitiveOsApiMode.mode === 'backend'}
-          review={effectiveLearningLoopReview}
-          reviewKnowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
-          reviewSession={effectivePostLaunchReviewSession}
-          selectedChannel={selectedChannel}
-          visibleWorkOrders={visibleWorkOrders}
-          workOrderStatusFilter={workOrderStatusFilter}
-          workOrderSummary={workOrderSummary}
+        <AppProjectRoutes
+          models={models}
+          projectDeliveryActions={projectDeliveryActions}
+          runtimeActions={runtimeActions}
+          snapshotState={snapshotState}
         />
         <OperationsAdminViews
           activeView={activeView}
