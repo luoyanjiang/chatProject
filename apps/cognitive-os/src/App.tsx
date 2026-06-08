@@ -41,6 +41,7 @@ import { createLearningLoopActions } from './app/appLearningLoopActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
+import { createProjectExecutionActions } from './app/appProjectExecutionActions';
 import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
@@ -105,10 +106,6 @@ import {
   buildOpportunityRadarRows,
   buildOpportunitySignalInboxRows,
 } from './domain/opportunityRadar';
-import {
-  applyProjectManagementStatusCallback,
-  type ProjectManagementStatusCallback,
-} from './domain/projectManagementStatusCallback';
 import { buildProjectHandoffOperationTimeline } from './domain/handoffOperations';
 import {
   buildAgentRoleTemplates,
@@ -149,7 +146,6 @@ import {
 import { buildSignalHubSearchIndex } from './domain/signalHubSearch';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import {
-  applyProductionWorkOrderTransition,
   workflowTemplateRegistry,
   type WorkflowEffect,
 } from './domain/workflowCommands';
@@ -1498,40 +1494,32 @@ function App() {
     setExternalInformationSourceRows,
   });
 
-  const handleWorkOrderTransition = (
-    workOrderId: string,
-    transition: 'approve' | 'start' | 'complete',
-    actor: string,
-  ) => {
-    if (
-      runBackendWorkflowCommand({
-        type: 'work_order_transition',
-        ideaId: activeWorkflowIdea.id,
-        workOrderId,
-        transition,
-        actor,
-      })
-    ) {
-      return;
-    }
-
-    const workOrder = productionWorkOrders.find((item) => item.id === workOrderId);
-    if (!workOrder) {
-      return;
-    }
-
-    const result = applyProductionWorkOrderTransition({
-      actor,
-      transition,
-      workOrder,
-      workOrderOverrides,
-    });
-
-    setWorkOrderOverrides(result.patch.workOrderOverrides);
-    enqueueOutboxItems(result.outboxItems);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent);
-  };
+  const {
+    handleReceiveProjectManagementStatusCallback,
+    handleWorkOrderTransition,
+  } = createProjectExecutionActions({
+    activeWorkflowIdea,
+    addAuditEvent,
+    applyWorkflowEffects,
+    connectorJobs,
+    connectorReceipt,
+    connectorRequest,
+    connectorRequests,
+    enqueueOutboxItems,
+    handoffStatusKey,
+    handoffStatuses,
+    handoffTargetSystem,
+    ideaRows,
+    productionWorkOrders,
+    projectHandoff,
+    projectPackage,
+    runBackendWorkflowCommand,
+    setConnectorJobs,
+    setHandoffStatuses,
+    setIdeaRows,
+    setWorkOrderOverrides,
+    workOrderOverrides,
+  });
 
   const {
     handleConnectorRemediationAction,
@@ -1559,63 +1547,6 @@ function App() {
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
   });
-
-  const handleReceiveProjectManagementStatusCallback = () => {
-    const now = new Date().toISOString();
-    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
-    const callback: ProjectManagementStatusCallback = {
-      id: `pm-status-${projectPackage.packageId}-${handoffTargetSystem}-${compactNow}`,
-      targetSystem: handoffTargetSystem,
-      projectPackageId: projectPackage.packageId,
-      externalProjectId: connectorReceipt?.externalProjectId ?? `${handoffTargetSystem}-${projectPackage.packageId}`,
-      status: 'needs_review',
-      summary: `${handoffTargetSystem} 项目已完成上线任务，等待复盘。`,
-      occurredAt: now,
-      externalItemStatuses: productionWorkOrders.map((workOrder) => ({
-        externalKey: workOrder.taskId,
-        externalId: connectorReceipt?.externalItemIds.find((item) => item.externalKey === workOrder.taskId)?.externalId,
-        status: 'done',
-      })),
-      externalDocumentIds: projectHandoff.documents.map((document) => ({
-        externalKey: document.externalKey,
-        externalId:
-          connectorReceipt?.externalDocumentIds.find((item) => item.externalKey === document.externalKey)?.externalId ??
-          `${handoffTargetSystem}-${document.externalKey}`,
-      })),
-    };
-
-    if (
-      runBackendWorkflowCommand({
-        type: 'project_management_status_callback',
-        actor: 'project-management-webhook',
-        callback,
-      })
-    ) {
-      return;
-    }
-
-    const result = applyProjectManagementStatusCallback({
-      actor: 'project-management-webhook',
-      callback,
-      connectorJobs,
-      connectorRequests: {
-        ...connectorRequests,
-        [handoffStatusKey]: connectorRequest,
-      },
-      handoffStatuses,
-      ideaRows,
-      productionWorkOrders,
-      projectPackage,
-      workOrderOverrides,
-    });
-
-    setConnectorJobs(result.patch.connectorJobs);
-    setHandoffStatuses(result.patch.handoffStatuses);
-    setIdeaRows(result.patch.ideaRows);
-    setWorkOrderOverrides(result.patch.workOrderOverrides);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent);
-  };
 
   const handleOpenOpportunityLifecycleView = (view: OpportunityLifecycleTargetView) => {
     openWorkspaceView(view, {
