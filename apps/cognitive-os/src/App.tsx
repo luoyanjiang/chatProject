@@ -3,23 +3,17 @@ import {
   cognitiveOsApiMode,
   cognitiveOsCommandApi,
   cognitiveOsDemoToolsEnabled,
-  cognitiveOsResourceApi,
   initialSnapshot,
 } from './app/appRuntime';
 import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
-import { createConnectorJobActions } from './app/appConnectorJobActions';
-import { createIdeaResearchActions } from './app/appIdeaResearchActions';
 import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
-import { createLearningLoopActions } from './app/appLearningLoopActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
-import { createOpportunityLifecycleActions } from './app/appOpportunityLifecycleActions';
-import { createProjectExecutionActions } from './app/appProjectExecutionActions';
-import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
 import { useAppOperationsAdminActions } from './app/useAppOperationsAdminActions';
+import { useAppProjectDeliveryActions } from './app/useAppProjectDeliveryActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -46,7 +40,6 @@ import {
   createSourceChannelOrganizationScope,
 } from './domain/workspaceNavigation';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
-import type { IdeaRecord } from './domain/types';
 
 function App() {
   const snapshotState = useAppSnapshotState();
@@ -60,7 +53,6 @@ function App() {
     agentModelProviders,
     agentModelRoutes,
     agentRuntimeRuns,
-    applySnapshotToState,
     auditEvents,
     auditExportStatus,
     backendApiContract,
@@ -78,26 +70,20 @@ function App() {
     cognitiveDiffRows,
     connectorConfigs,
     connectorJobStatusFilter,
-    connectorJobs,
     connectorRemediationRecords,
-    connectorRequests,
     connectorWorkerRuns,
     handledSignalHubInboxItemIds,
-    handoffStatuses,
     handoffTargetSystem,
-    ideaResearchDossierStatuses,
     ideaRows,
     jiraValidationResult,
     knowledgeCandidates,
     knowledgeInteractionRecords,
-    learningEntryOverrides,
     managedAgents,
     opportunityRows,
     organizationScope,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusItemId,
     planeValidationResult,
-    projectStatuses,
     promotedReviewActionIds,
     riskFilter,
     roleBindings,
@@ -108,37 +94,23 @@ function App() {
     setActiveChannelSmartLink,
     setActiveChannelTab,
     setActiveView,
-    setAgentRuntimeRuns,
     setAuditEvents,
-    setBackendPostLaunchReviewBundles,
     setChannelMemberRows,
     setChannelMessageRows,
     setChannelRows,
     setChannelTreeExpansion,
     setConnectorJobStatusFilter,
-    setConnectorJobs,
-    setConnectorRemediationRecords,
-    setConnectorRequests,
     setHandledSignalHubInboxItemIds,
-    setHandoffStatuses,
     setHandoffTargetSystem,
-    setIdeaResearchDossierStatuses,
     setIdeaRows,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
     setKnowledgeCandidates,
     setKnowledgeInteractionRecords,
-    setLearningEntryOverrides,
-    setLearningLoopImpactMessages,
     setOpportunityRows,
     setOrganizationScope,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
-    setPostLaunchReviewRefreshMessages,
-    setProjectApprovalGrantMessages,
-    setProjectApprovalGrants,
-    setProjectStatuses,
-    setPromotedReviewActionIds,
     setRiskFilter,
     setSelectedChannelId,
     setSelectedIdeaId,
@@ -146,14 +118,12 @@ function App() {
     setSignalHubInboxFilter,
     setSignalRows,
     setUserChannelPreferences,
-    setWorkOrderOverrides,
     setWorkOrderStatusFilter,
     signalHubInboxFilter,
     signalRows,
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
-    workOrderOverrides,
     workOrderStatusFilter,
   } = snapshotState;
 
@@ -215,13 +185,10 @@ function App() {
     opportunitySignalInboxRows,
     organizationScopedKnowledgeCandidates,
     organizationScopeLabel,
-    postLaunchReviewBundleKey,
     postLaunchReviewRefreshMessage,
     productionActivationPlan,
     productionPipeline,
-    productionWorkOrders,
     projectApprovalGrant,
-    projectApprovalGrantKey,
     projectApprovalGrantMessage,
     projectHandoff,
     projectPackage,
@@ -437,109 +404,33 @@ function App() {
 
   const {
     handleAcceptAgentResearchArtifact,
+    handleAdvanceOpportunityLifecycle,
+    handleApplyLearningLoopImpact,
+    handleApproveProject,
     handleAssignIdeaOwner,
     handleCompleteIdeaResearch,
+    handleConnectorRemediationAction,
+    handleFailConnectorJob,
+    handleLearningSync,
+    handleMintProjectApprovalToken,
+    handleOpenOpportunityLifecycleView,
+    handlePromoteReviewAction,
     handleQueueAgentArtifactQualityRemediation,
+    handleQueueConnectorJob,
     handleQueueResearchPlaybookTaskAction,
     handleQueueValidationExperimentAction,
-    handleRunIdeaAgentResearch,
-  } = createIdeaResearchActions({
-    actions,
-    activeWorkflowIdea,
-    addAuditEvent,
-    applySnapshotToState,
-    applyWorkflowEffects,
-    channelMemberRows,
-    commandApi: cognitiveOsCommandApi,
-    enqueueOutboxItems,
-    ideaResearchDossier,
-    ideaResearchDossierStatuses,
-    ideaRows,
-    persistBackendResourceMutation,
-    runBackendWorkflowCommand,
-    setActions,
-    setAgentRuntimeRuns,
-    setIdeaResearchDossierStatuses,
-    setIdeaRows,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-  });
-
-  const {
-    handleApplyLearningLoopImpact,
-    handleLearningSync,
-    handlePromoteReviewAction,
+    handleReceiveProjectManagementStatusCallback,
     handleRefreshPostLaunchReview,
     handleReviewKnowledgeIntakeSync,
-  } = createLearningLoopActions({
-    activeWorkflowIdea,
-    activeWorkflowOpportunity,
-    addAuditEvent,
-    applyWorkflowEffects,
-    effectiveLearningLoopReview,
-    effectiveReviewKnowledgeIntakePackage,
-    enqueueOutboxItems,
-    handoffTargetSystem,
-    ideaRows,
-    knowledgeInteractionRecords,
-    learningEntryOverrides,
-    learningLoopReview,
-    opportunityRows,
-    postLaunchReviewBundleKey,
-    promotedReviewActionIds,
-    resourceApi: cognitiveOsResourceApi,
-    runBackendWorkflowCommand,
-    selectedChannel,
-    setActions,
-    setBackendPostLaunchReviewBundles,
-    setIdeaRows,
-    setKnowledgeInteractionRecords,
-    setLearningEntryOverrides,
-    setLearningLoopImpactMessages,
-    setOpportunityRows,
-    setPostLaunchReviewRefreshMessages,
-    setPromotedReviewActionIds,
-    setSelectedOpportunityId,
-    setSignalRows,
-    signalRows,
-    workOrderLearningEntries,
-  });
-
-  const setActiveIdeaLifecycleStatus = (status: IdeaRecord['status']) => {
-    setIdeaRows((current) =>
-      current.map((idea) => (idea.id === activeWorkflowIdea.id ? { ...idea, status } : idea)),
-    );
-  };
-
-  const {
-    handleApproveProject,
-    handleMintProjectApprovalToken,
+    handleRetryConnectorJob,
+    handleRunConnectorJob,
+    handleRunIdeaAgentResearch,
     handleSubmitProject,
-  } = createProjectPackageActions({
-    activeWorkflowIdea,
-    addAuditEvent,
-    applySnapshotToState,
-    applyWorkflowEffects,
-    channelMemberRows,
-    commandApi: cognitiveOsCommandApi,
-    enqueueOutboxItems,
-    handoffTargetSystem,
-    ideaRows,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    projectApprovalGrant,
-    projectApprovalGrantKey,
-    projectPackage,
-    projectStatuses,
-    qualityGate,
-    resourceApi: cognitiveOsResourceApi,
-    runBackendWorkflowCommand,
-    setIdeaRows,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-    setProjectApprovalGrantMessages,
-    setProjectApprovalGrants,
-    setProjectStatuses,
-    workspaceId: cognitiveOsApiMode.workspaceId,
+    handleWorkOrderTransition,
+  } = useAppProjectDeliveryActions({
+    models,
+    runtimeActions,
+    snapshotState,
   });
 
   const {
@@ -568,84 +459,6 @@ function App() {
     models,
     runtimeActions,
     snapshotState,
-  });
-
-  const {
-    handleReceiveProjectManagementStatusCallback,
-    handleWorkOrderTransition,
-  } = createProjectExecutionActions({
-    activeWorkflowIdea,
-    addAuditEvent,
-    applyWorkflowEffects,
-    connectorJobs,
-    connectorReceipt,
-    connectorRequest,
-    connectorRequests,
-    enqueueOutboxItems,
-    handoffStatusKey,
-    handoffStatuses,
-    handoffTargetSystem,
-    ideaRows,
-    productionWorkOrders,
-    projectHandoff,
-    projectPackage,
-    runBackendWorkflowCommand,
-    setConnectorJobs,
-    setHandoffStatuses,
-    setIdeaRows,
-    setWorkOrderOverrides,
-    workOrderOverrides,
-  });
-
-  const {
-    handleConnectorRemediationAction,
-    handleFailConnectorJob,
-    handleQueueConnectorJob,
-    handleRetryConnectorJob,
-    handleRunConnectorJob,
-  } = createConnectorJobActions({
-    addAuditEvent,
-    applySnapshotToState,
-    commandApi: cognitiveOsCommandApi,
-    connectorJobs,
-    connectorReadinessByTarget,
-    connectorRequests,
-    handoffRequest: connectorRequest,
-    handoffStatusKey,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    persistBackendResourceMutation,
-    setActiveIdeaLifecycleStatus,
-    setAuditEvents,
-    setConnectorJobs,
-    setConnectorRequests,
-    setConnectorRemediationRecords,
-    setHandoffStatuses,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-  });
-
-  const {
-    handleAdvanceOpportunityLifecycle,
-    handleOpenOpportunityLifecycleView,
-  } = createOpportunityLifecycleActions({
-    activeIdeaOwnerCandidates,
-    activeWorkflowIdea,
-    handoffStatusKey,
-    onApproveProject: handleApproveProject,
-    onAssignIdeaOwner: handleAssignIdeaOwner,
-    onCompleteIdeaResearch: handleCompleteIdeaResearch,
-    onLearningSync: handleLearningSync,
-    onQueueConnectorJob: handleQueueConnectorJob,
-    onRefreshPostLaunchReview: handleRefreshPostLaunchReview,
-    onRetryConnectorJob: handleRetryConnectorJob,
-    onRunConnectorJob: handleRunConnectorJob,
-    onSubmitProject: handleSubmitProject,
-    onWorkOrderTransition: handleWorkOrderTransition,
-    openWorkspaceView,
-    opportunityLifecycleSpine,
-    productionWorkOrders,
-    setActiveChannelSmartLink,
-    workOrderLearningEntries,
   });
 
   return (
