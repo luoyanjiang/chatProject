@@ -4,9 +4,14 @@ import type {
   ProjectManagementAdapterPayload,
   ProjectManagementConnectorConfig,
   ProjectManagementConnectorDefinition,
+  ProjectManagementConnectorJob,
+  ProjectManagementConnectorJobStatus,
+  ProjectManagementConnectorJobSummary,
   ProjectManagementConnectorReadiness,
+  ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
+  TransitionResult,
 } from './types';
 
 const targetSystemDisplayNames: Record<ProjectManagementTargetSystem, string> = {
@@ -342,4 +347,285 @@ export function buildProjectManagementConnectorRequest(
     attempt: 1,
     body: adapterPayload,
   };
+}
+
+const makeConnectorAuditEvent = (
+  action: TransitionResult<unknown>['auditEvent']['action'],
+  actor: string,
+  targetId: string,
+  targetType: TransitionResult<unknown>['auditEvent']['targetType'],
+  summary: string,
+): TransitionResult<unknown>['auditEvent'] => ({
+  id: `audit-${targetId}-${action}`,
+  action,
+  actor,
+  targetId,
+  targetType,
+  summary,
+  createdAt: new Date(0).toISOString(),
+});
+
+export function submitProjectManagementConnectorRequest(
+  request: ProjectManagementConnectorRequest,
+  actor: string,
+  options: { outcome?: 'success' | 'transient_error' } = {},
+): TransitionResult<ProjectManagementConnectorReceipt> {
+  const payloadReady = request.body.status === 'ready';
+  const transientError = options.outcome === 'transient_error';
+  const status: ProjectManagementConnectorReceipt['status'] = !payloadReady
+    ? 'blocked'
+    : transientError
+      ? 'failed'
+      : 'accepted';
+  const receipt: ProjectManagementConnectorReceipt = {
+    id: `receipt-${request.id}`,
+    requestId: request.id,
+    adapterPayloadId: request.adapterPayloadId,
+    targetSystem: request.targetSystem,
+    status,
+    idempotencyKey: request.idempotencyKey,
+    attempt: request.attempt,
+    submittedAt: new Date(0).toISOString(),
+    externalProjectId: status === 'accepted' ? `${request.targetSystem}-${request.body.project.key}` : undefined,
+    externalItemIds:
+      status === 'accepted'
+        ? request.body.items.map((item, index) => ({
+            externalKey: item.externalKey,
+            externalId: `${request.targetSystem}-item-${index + 1}`,
+          }))
+        : [],
+    externalDocumentIds:
+      status === 'accepted'
+        ? request.body.documents.map((document, index) => ({
+            externalKey: document.externalKey,
+            externalId: `${request.targetSystem}-doc-${index + 1}`,
+          }))
+        : [],
+    errorCode: status === 'blocked' ? 'PAYLOAD_NOT_READY' : status === 'failed' ? 'CONNECTOR_TRANSIENT_ERROR' : undefined,
+    errorMessage:
+      status === 'blocked'
+        ? '交接包尚未处于 ready 状态'
+        : status === 'failed'
+          ? '目标项目系统暂时不可用'
+          : undefined,
+    retryAfterSeconds: status === 'failed' ? 300 : undefined,
+  };
+
+  const action: TransitionResult<ProjectManagementConnectorReceipt>['auditEvent']['action'] =
+    status === 'accepted' ? 'connector.accepted' : status === 'failed' ? 'connector.failed' : 'connector.blocked';
+
+  return {
+    item: receipt,
+    auditEvent: makeConnectorAuditEvent(
+      action,
+      actor,
+      receipt.id,
+      'ProjectManagementConnectorReceipt',
+      status === 'accepted'
+        ? `${actor}通过连接器创建外部项目：${request.body.project.name}`
+        : `${actor}推送外部项目失败：${receipt.errorMessage}`,
+    ),
+  };
+}
+
+export function buildProjectManagementConnectorJob(
+  request: ProjectManagementConnectorRequest,
+): ProjectManagementConnectorJob {
+  return {
+    id: `connector-job-${request.id}`,
+    requestId: request.id,
+    adapterPayloadId: request.adapterPayloadId,
+    targetSystem: request.targetSystem,
+    status: 'queued',
+    attempt: request.attempt,
+    maxAttempts: 3,
+    idempotencyKey: request.idempotencyKey,
+    queuedAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    retryable: false,
+  };
+}
+
+export function runProjectManagementConnectorJob(
+  job: ProjectManagementConnectorJob,
+  request: ProjectManagementConnectorRequest,
+  actor: string,
+  options: { outcome?: 'success' | 'transient_error'; connectorReadiness?: ProjectManagementConnectorReadiness } = {},
+): TransitionResult<ProjectManagementConnectorJob> {
+  if (options.connectorReadiness && !options.connectorReadiness.canRunLive) {
+    const missingSecrets = options.connectorReadiness.missingSecrets.join('、') || '实时连接未启用';
+    const receipt: ProjectManagementConnectorReceipt = {
+      id: `receipt-${request.id}`,
+      requestId: request.id,
+      adapterPayloadId: request.adapterPayloadId,
+      targetSystem: request.targetSystem,
+      status: 'blocked',
+      idempotencyKey: request.idempotencyKey,
+      attempt: job.attempt,
+      submittedAt: new Date(0).toISOString(),
+      externalItemIds: [],
+      externalDocumentIds: [],
+      errorCode: 'CONNECTOR_NOT_CONFIGURED',
+      errorMessage: `${options.connectorReadiness.displayName} 尚未配置实时推送：${missingSecrets}`,
+    };
+    const item: ProjectManagementConnectorJob = {
+      ...job,
+      status: 'blocked',
+      updatedAt: new Date(0).toISOString(),
+      retryable: false,
+      receipt,
+      lastErrorCode: receipt.errorCode,
+      lastErrorMessage: receipt.errorMessage,
+    };
+
+    return {
+      item,
+      auditEvent: makeConnectorAuditEvent(
+        'connector.job_failed',
+        actor,
+        job.id,
+        'ProjectManagementConnectorJob',
+        `${actor}尝试运行连接器作业但配置未就绪：${receipt.errorMessage}`,
+      ),
+    };
+  }
+
+  const result = submitProjectManagementConnectorRequest(
+    {
+      ...request,
+      attempt: job.attempt,
+    },
+    actor,
+    options,
+  );
+  const succeeded = result.item.status === 'accepted';
+  const retryable = result.item.status === 'failed' && job.attempt < job.maxAttempts;
+  const item: ProjectManagementConnectorJob = {
+    ...job,
+    status: succeeded ? 'succeeded' : result.item.status === 'blocked' ? 'blocked' : 'failed',
+    updatedAt: new Date(0).toISOString(),
+    nextRunAt: retryable ? new Date((result.item.retryAfterSeconds ?? 0) * 1000).toISOString() : undefined,
+    retryable,
+    receipt: result.item,
+    lastErrorCode: result.item.errorCode,
+    lastErrorMessage: result.item.errorMessage,
+  };
+
+  return {
+    item,
+    auditEvent: makeConnectorAuditEvent(
+      succeeded ? 'connector.job_succeeded' : 'connector.job_failed',
+      actor,
+      job.id,
+      'ProjectManagementConnectorJob',
+      succeeded
+        ? `${actor}完成连接器作业：${request.body.project.name}`
+        : `${actor}运行连接器作业失败：${result.item.errorMessage ?? '未知错误'}`,
+    ),
+  };
+}
+
+export function retryProjectManagementConnectorJob(
+  job: ProjectManagementConnectorJob,
+  actor: string,
+  options: { now?: string; reason?: string } = {},
+): TransitionResult<ProjectManagementConnectorJob> {
+  if (job.status === 'dead_letter' || job.status === 'blocked') {
+    const now = options.now ?? new Date(0).toISOString();
+    const item: ProjectManagementConnectorJob = {
+      ...job,
+      attempt: 1,
+      blockedReason: undefined,
+      claimedAt: undefined,
+      claimedBy: undefined,
+      deadLetteredAt: undefined,
+      lastErrorCode: undefined,
+      lastErrorMessage: undefined,
+      leaseExpiresAt: undefined,
+      nextRunAt: now,
+      previousStatus: job.status,
+      replayCount: (job.replayCount ?? 0) + 1,
+      replayReason: options.reason ?? 'manual connector replay',
+      replayedAt: now,
+      replayedBy: actor,
+      retryable: false,
+      status: 'queued',
+      updatedAt: now,
+    };
+
+    return {
+      item,
+      auditEvent: makeConnectorAuditEvent(
+        'connector.job_replayed',
+        actor,
+        job.id,
+        'ProjectManagementConnectorJob',
+        `${actor}重放连接器作业：${options.reason ?? job.blockedReason?.message ?? job.lastErrorMessage ?? '人工重放'}`,
+      ),
+    };
+  }
+
+  const canRetry = job.retryable && job.attempt < job.maxAttempts;
+  const item: ProjectManagementConnectorJob = {
+    ...job,
+    status: canRetry ? 'queued' : job.status,
+    attempt: canRetry ? job.attempt + 1 : job.attempt,
+    updatedAt: new Date(0).toISOString(),
+    nextRunAt: canRetry ? undefined : job.nextRunAt,
+    retryable: canRetry ? false : job.retryable,
+  };
+
+  return {
+    item,
+    auditEvent: makeConnectorAuditEvent(
+      'connector.job_retried',
+      actor,
+      job.id,
+      'ProjectManagementConnectorJob',
+      canRetry
+        ? `${actor}重新排队连接器作业，第 ${item.attempt} 次尝试`
+        : `${actor}尝试重试连接器作业但当前不可重试`,
+    ),
+  };
+}
+
+export function summarizeProjectManagementConnectorJobs(
+  jobs: ProjectManagementConnectorJob[],
+): ProjectManagementConnectorJobSummary {
+  const initial: ProjectManagementConnectorJobSummary = {
+    total: jobs.length,
+    queued: 0,
+    running: 0,
+    succeeded: 0,
+    failed: 0,
+    blocked: 0,
+    deadLetter: 0,
+    retryable: 0,
+  };
+
+  return jobs.reduce((summary, job) => {
+    const nextRetryAt =
+      job.nextRunAt && (!summary.nextRetryAt || job.nextRunAt < summary.nextRetryAt)
+        ? job.nextRunAt
+        : summary.nextRetryAt;
+
+    return {
+      ...summary,
+      [job.status === 'dead_letter' ? 'deadLetter' : job.status]:
+        summary[job.status === 'dead_letter' ? 'deadLetter' : job.status] + 1,
+      retryable: summary.retryable + (job.retryable ? 1 : 0),
+      nextRetryAt,
+    };
+  }, initial);
+}
+
+export function getProjectManagementConnectorJobsByStatus(
+  jobs: ProjectManagementConnectorJob[],
+  status?: ProjectManagementConnectorJobStatus,
+) {
+  if (!status) {
+    return jobs;
+  }
+
+  return jobs.filter((job) => job.status === status);
 }
