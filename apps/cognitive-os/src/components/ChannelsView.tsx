@@ -290,6 +290,10 @@ export function ChannelsView({
         .filter((message) => message.replyToMessageId === activeThreadRootMessage.id)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     : [];
+  const threadRootMessageIds = new Set(workspace.threads.map((thread) => thread.rootMessageId));
+  const channelStreamMessages = workspace.messages.filter(
+    (message) => !message.replyToMessageId || !threadRootMessageIds.has(message.replyToMessageId),
+  );
   const threadReplyCountsByRootMessageId = new Map<string, number>();
   for (const message of workspace.messages) {
     if (!message.replyToMessageId) {
@@ -497,7 +501,7 @@ export function ChannelsView({
               onGenerateOpportunityDraft={onGenerateHuddleOpportunityDraft}
             />
             <div className="message-stream im-stream">
-              {workspace.messages.map((message) => {
+              {channelStreamMessages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);
                 const linkedListIds = listIdsByMessageId.get(message.id) ?? new Set<string>();
                 const isMessageInAllLists =
