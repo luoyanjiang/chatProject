@@ -21,6 +21,7 @@ import { createActionQueuePromotionActions } from './app/appActionQueuePromotion
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
+import { createChannelContentReviewActions } from './app/appChannelContentReviewActions';
 import { createChannelDerivedArtifactActions } from './app/appChannelDerivedArtifactActions';
 import { createChannelExternalInsightActions } from './app/appChannelExternalInsightActions';
 import { createChannelHuddleActions } from './app/appChannelHuddleActions';
@@ -78,7 +79,6 @@ import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
   emptyIdeaCandidateFeedbackCounts,
-  type IdeaCandidateFeedbackKind,
 } from './domain/channelInsights';
 import {
   buildWorkerOperationsOverview,
@@ -159,7 +159,6 @@ import {
 } from './domain/channelWorkflowCommandExecutions';
 import { createChannelCanvasBlockFromDiscussion } from './domain/channelWorkArtifacts';
 import {
-  applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
@@ -1500,88 +1499,38 @@ function App() {
     });
   };
 
-  const handleChannelKnowledgePacketReview = (decision: 'approve' | 'reject') => {
-    const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
-    if (
-      runBackendWorkflowCommand({
-        type: 'channel_knowledge_packet_review',
-        channelId: selectedChannel.id,
-        actor,
-        decision,
-      })
-    ) {
-      return;
-    }
-
-    const result = applyChannelKnowledgePacketReview({
-      actor,
-      channelKnowledgePacketStatuses,
-      decision,
-      packet: channelKnowledgePacket,
-    });
-
-    setChannelKnowledgePacketStatuses(result.patch.channelKnowledgePacketStatuses);
-    enqueueOutboxItems(result.outboxItems);
-    if (decision === 'approve') {
+  const {
+    handleChannelIdeaCandidateReview,
+    handleChannelKnowledgePacketReview,
+    handleIdeaCandidateFeedback,
+  } = createChannelContentReviewActions({
+    addAuditEvent,
+    applyWorkflowEffects,
+    channelIdeaCandidate,
+    channelIdeaCandidateStatuses,
+    channelKnowledgePacket,
+    channelKnowledgePacketStatuses,
+    channelWorkspace,
+    enqueueOutboxItems,
+    ideaRows,
+    knowledgeCandidates,
+    openIdeaWorkspace: (ideaId) =>
+      openWorkspaceView('ideas', {
+        focusIdeaId: ideaId,
+        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
+      }),
+    openKnowledgeWorkspace: () =>
       openWorkspaceView('knowledge', {
         organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      });
-    } else {
-      applyWorkflowEffects(result.effects);
-    }
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleChannelIdeaCandidateReview = (decision: 'accept' | 'reject') => {
-    const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
-    if (
-      runBackendWorkflowCommand({
-        type: 'channel_idea_candidate_review',
-        channelId: selectedChannel.id,
-        actor,
-        decision,
-      })
-    ) {
-      return;
-    }
-
-    const result = applyChannelIdeaCandidateReview({
-      actor,
-      candidate: channelIdeaCandidate,
-      channelIdeaCandidateStatuses,
-      decision,
-      ideaRows,
-      knowledgeCandidates,
-    });
-
-    setChannelIdeaCandidateStatuses(result.patch.channelIdeaCandidateStatuses);
-    setIdeaRows(result.patch.ideaRows);
-    setKnowledgeCandidates(result.patch.knowledgeCandidates);
-    enqueueOutboxItems(result.outboxItems);
-    if (decision === 'accept') {
-      openWorkspaceView('ideas', {
-        focusIdeaId: channelIdeaCandidate.idea.id,
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      });
-    } else {
-      applyWorkflowEffects(result.effects);
-    }
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleIdeaCandidateFeedback = (reaction: IdeaCandidateFeedbackKind) => {
-    setChannelIdeaCandidateFeedbackCounts((current) => {
-      const currentCounts = current[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts;
-
-      return {
-        ...current,
-        [channelIdeaCandidate.id]: {
-          ...currentCounts,
-          [reaction]: currentCounts[reaction] + 1,
-        },
-      };
-    });
-  };
+      }),
+    runBackendWorkflowCommand,
+    selectedChannel,
+    setChannelIdeaCandidateFeedbackCounts,
+    setChannelIdeaCandidateStatuses,
+    setChannelKnowledgePacketStatuses,
+    setIdeaRows,
+    setKnowledgeCandidates,
+  });
 
   const handleCompleteIdeaResearch = () => {
     if (
