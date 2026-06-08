@@ -55,21 +55,19 @@ import { ChannelManagementView } from './components/ChannelManagementView';
 import { ChannelsView } from './components/ChannelsView';
 import { ConnectorJobsView } from './components/ConnectorJobsView';
 import { IdeaCenterView } from './components/IdeaCenterView';
-import { KnowledgeSyncView, LearningLoopView } from './components/KnowledgeLearningViews';
+import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 import { SignalHubInboxView } from './components/SignalHubInboxView';
 import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
 import { SettingsView } from './components/SettingsView';
 import {
   ActionQueueView,
-  ChannelIdeaPicker,
   DailyDiffView,
   EmptyChannelIdeaState,
 } from './components/ChannelInsightPanels';
 import { type ConnectorJobRecord } from './components/connectorOperationsModel';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
-import { PackageView } from './components/PackageView';
-import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
+import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import { buildChannelNavigationTree } from './domain/channelNavigation';
@@ -1764,112 +1762,58 @@ function App() {
             onTogglePinChannel={handleTogglePinChannel}
           />
         )}
-        {activeView === 'review' && channelScopedIdeas.length === 0 && (
-          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="复盘学习" />
-        )}
-        {activeView === 'review' && channelScopedIdeas.length > 0 && (
-          <>
-            <ChannelIdeaPicker
-              ideas={channelScopedIdeas}
-              moduleLabel="复盘学习"
-              selectedIdeaId={activeWorkflowIdea.id}
-              onSelectIdea={setSelectedIdeaId}
-            />
-            <LearningLoopView
-              analysisModel={effectivePostLaunchAnalysis}
-              knowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
-              promotedActionIds={promotedReviewActionIds}
-              productionStatusRecord={effectiveProductionStatusRecord}
-              review={effectiveLearningLoopReview}
-              reviewBundleSource={backendPostLaunchReviewBundle ? 'backend' : 'local'}
-              reviewBundleStatus={postLaunchReviewRefreshMessage}
-              reviewImpactStatus={learningLoopImpactMessage}
-              reviewSession={effectivePostLaunchReviewSession}
-              onApplyLearningLoopImpact={handleApplyLearningLoopImpact}
-              onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
-              onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
-              onPromoteAction={handlePromoteReviewAction}
-              onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
-              onSyncKnowledgeIntake={handleReviewKnowledgeIntakeSync}
-            />
-          </>
-        )}
-        {activeView === 'package' && channelScopedIdeas.length === 0 && (
-          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="立项包" />
-        )}
-        {activeView === 'package' && channelScopedIdeas.length > 0 && (
-          <>
-            <ChannelIdeaPicker
-              ideas={channelScopedIdeas}
-              moduleLabel="立项包"
-              selectedIdeaId={activeWorkflowIdea.id}
-              onSelectIdea={setSelectedIdeaId}
-            />
-            <PackageView
-              approvalGrant={projectApprovalGrant}
-              approvalGrantStatus={projectApprovalGrantMessage}
-              projectPackage={projectPackage}
-              qualityGate={qualityGate}
-              requiresApprovalGrant={cognitiveOsApiMode.mode === 'backend'}
-              onApprove={handleApproveProject}
-              onMintApprovalToken={handleMintProjectApprovalToken}
-              onSubmit={handleSubmitProject}
-            />
-          </>
-        )}
-        {activeView === 'pipeline' && channelScopedIdeas.length === 0 && (
-          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="项目交接" />
-        )}
-        {activeView === 'pipeline' && channelScopedIdeas.length > 0 && (
-          <>
-            <ChannelIdeaPicker
-              ideas={channelScopedIdeas}
-              moduleLabel="项目交接"
-              selectedIdeaId={activeWorkflowIdea.id}
-              onSelectIdea={setSelectedIdeaId}
-            />
-            <PipelineView
-              adapterPayload={adapterPayload}
-              activationPlan={productionActivationPlan}
-              connectorJob={connectorJob}
-              connectorReceipt={connectorReceipt}
-              connectorRequest={connectorRequest}
-              connectorReadiness={connectorReadiness}
-              handoffOperationTimeline={handoffOperationTimeline}
-              handoffPayload={projectHandoff}
-              handoffTargetSystem={handoffTargetSystem}
-              onFailConnectorJob={() => handleFailConnectorJob(handoffStatusKey)}
-              onQueueConnectorJob={handleQueueConnectorJob}
-              onReceiveProjectStatusCallback={handleReceiveProjectManagementStatusCallback}
-              onRetryConnectorJob={() => handleRetryConnectorJob(handoffStatusKey)}
-              onRunConnectorJob={() => handleRunConnectorJob(handoffStatusKey)}
-              onTargetSystemChange={setHandoffTargetSystem}
-              pipeline={productionPipeline}
-              projectPackage={projectPackage}
-            />
-          </>
-        )}
-        {activeView === 'workOrders' && channelScopedIdeas.length === 0 && (
-          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="生产工单" />
-        )}
-        {activeView === 'workOrders' && channelScopedIdeas.length > 0 && (
-          <>
-            <ChannelIdeaPicker
-              ideas={channelScopedIdeas}
-              moduleLabel="生产工单"
-              selectedIdeaId={activeWorkflowIdea.id}
-              onSelectIdea={setSelectedIdeaId}
-            />
-            <ProductionWorkOrdersView
-              pipeline={productionPipeline}
-              statusFilter={workOrderStatusFilter}
-              summary={workOrderSummary}
-              workOrders={visibleWorkOrders}
-              onStatusFilterChange={setWorkOrderStatusFilter}
-              onTransition={handleWorkOrderTransition}
-            />
-          </>
-        )}
+        <ProjectWorkflowViews
+          activeIdea={activeWorkflowIdea}
+          activeView={activeView}
+          adapterPayload={adapterPayload}
+          approvalGrant={projectApprovalGrant}
+          approvalGrantStatus={projectApprovalGrantMessage}
+          channelScopedIdeas={channelScopedIdeas}
+          connectorJob={connectorJob}
+          connectorReadiness={connectorReadiness}
+          connectorReceipt={connectorReceipt}
+          connectorRequest={connectorRequest}
+          handoffOperationTimeline={handoffOperationTimeline}
+          handoffPayload={projectHandoff}
+          handoffStatusKey={handoffStatusKey}
+          handoffTargetSystem={handoffTargetSystem}
+          learningLoopImpactMessage={learningLoopImpactMessage}
+          onApplyLearningLoopImpact={handleApplyLearningLoopImpact}
+          onApproveProject={handleApproveProject}
+          onFailConnectorJob={handleFailConnectorJob}
+          onMintApprovalToken={handleMintProjectApprovalToken}
+          onOpenKnowledge={() => openWorkspaceView('knowledge', { preserveOrganizationScope: true })}
+          onOpenWorkOrders={() => openWorkspaceView('workOrders', { preserveOrganizationScope: true })}
+          onPromoteReviewAction={handlePromoteReviewAction}
+          onQueueConnectorJob={handleQueueConnectorJob}
+          onReceiveProjectStatusCallback={handleReceiveProjectManagementStatusCallback}
+          onRefreshPostLaunchReview={handleRefreshPostLaunchReview}
+          onRetryConnectorJob={handleRetryConnectorJob}
+          onRunConnectorJob={handleRunConnectorJob}
+          onSelectIdea={setSelectedIdeaId}
+          onSubmitProject={handleSubmitProject}
+          onSyncKnowledgeIntake={handleReviewKnowledgeIntakeSync}
+          onTargetSystemChange={setHandoffTargetSystem}
+          onWorkOrderStatusFilterChange={setWorkOrderStatusFilter}
+          onWorkOrderTransition={handleWorkOrderTransition}
+          pipeline={productionPipeline}
+          postLaunchAnalysis={effectivePostLaunchAnalysis}
+          postLaunchReviewBundleSource={backendPostLaunchReviewBundle ? 'backend' : 'local'}
+          postLaunchReviewRefreshMessage={postLaunchReviewRefreshMessage}
+          productionActivationPlan={productionActivationPlan}
+          productionStatusRecord={effectiveProductionStatusRecord}
+          projectPackage={projectPackage}
+          promotedReviewActionIds={promotedReviewActionIds}
+          qualityGate={qualityGate}
+          requiresApprovalGrant={cognitiveOsApiMode.mode === 'backend'}
+          review={effectiveLearningLoopReview}
+          reviewKnowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
+          reviewSession={effectivePostLaunchReviewSession}
+          selectedChannel={selectedChannel}
+          visibleWorkOrders={visibleWorkOrders}
+          workOrderStatusFilter={workOrderStatusFilter}
+          workOrderSummary={workOrderSummary}
+        />
         {activeView === 'agents' && (
           <AgentManagementView
             agentModelProviders={agentModelProviders}
