@@ -204,6 +204,91 @@ export type ChannelCanvasTableSelectionRange = {
   start: ChannelCanvasTableCellPosition;
 };
 
+export const normalizeChannelCanvasTableRowsForCommit = (rows: string[][]) => {
+  const columnCount = Math.max(2, ...rows.map((row) => row.length));
+  const normalizedRows = (rows.length > 0 ? rows : [Array.from({ length: columnCount }, () => '')]).map((row) =>
+    Array.from({ length: columnCount }, (_, columnIndex) => row[columnIndex] ?? ''),
+  );
+
+  while (normalizedRows.length < 2) {
+    normalizedRows.push(Array.from({ length: columnCount }, () => ''));
+  }
+
+  return normalizedRows;
+};
+
+export const clampChannelCanvasTableCell = (
+  rows: string[][],
+  cell: ChannelCanvasTableCellPosition,
+): ChannelCanvasTableCellPosition => {
+  const rowIndex = Math.max(0, Math.min(cell.rowIndex, Math.max(rows.length - 1, 0)));
+  const columnIndex = Math.max(0, Math.min(cell.columnIndex, Math.max((rows[rowIndex]?.length ?? 1) - 1, 0)));
+
+  return { columnIndex, rowIndex };
+};
+
+export const getAdjacentChannelCanvasTableCell = (
+  rows: string[][],
+  cell: ChannelCanvasTableCellPosition,
+  direction: 'down' | 'left' | 'right' | 'up',
+) =>
+  clampChannelCanvasTableCell(rows, {
+    columnIndex:
+      direction === 'left' ? cell.columnIndex - 1 : direction === 'right' ? cell.columnIndex + 1 : cell.columnIndex,
+    rowIndex: direction === 'up' ? cell.rowIndex - 1 : direction === 'down' ? cell.rowIndex + 1 : cell.rowIndex,
+  });
+
+export const getChannelCanvasTableTabTargetCell = ({
+  cell,
+  columnCount,
+  reverse = false,
+  rowCount,
+}: {
+  cell: ChannelCanvasTableCellPosition;
+  columnCount: number;
+  reverse?: boolean;
+  rowCount: number;
+}): ChannelCanvasTableCellPosition => {
+  if (reverse) {
+    if (cell.columnIndex > 0) {
+      return { columnIndex: cell.columnIndex - 1, rowIndex: cell.rowIndex };
+    }
+
+    if (cell.rowIndex > 0) {
+      return { columnIndex: columnCount - 1, rowIndex: cell.rowIndex - 1 };
+    }
+
+    return cell;
+  }
+
+  if (cell.columnIndex < columnCount - 1) {
+    return { columnIndex: cell.columnIndex + 1, rowIndex: cell.rowIndex };
+  }
+
+  if (cell.rowIndex < rowCount - 1) {
+    return { columnIndex: 0, rowIndex: cell.rowIndex + 1 };
+  }
+
+  return { columnIndex: 0, rowIndex: rowCount };
+};
+
+export const isChannelCanvasTableCellCoveredByMerge = (
+  mergedCells: Record<string, ChannelCanvasTableMergedCell>,
+  cell: ChannelCanvasTableCellPosition,
+) =>
+  Object.entries(mergedCells).some(([mergedCellKey, span]) => {
+    const [rowIndex, columnIndex] = mergedCellKey.split(':').map(Number);
+    const isRootCell = rowIndex === cell.rowIndex && columnIndex === cell.columnIndex;
+
+    return (
+      !isRootCell &&
+      cell.rowIndex >= rowIndex &&
+      cell.rowIndex < rowIndex + span.rowSpan &&
+      cell.columnIndex >= columnIndex &&
+      cell.columnIndex < columnIndex + span.columnSpan
+    );
+  });
+
 export type ChannelCanvasTableClipboard =
   | { columns: string[][]; kind: 'column' }
   | { kind: 'row'; rows: string[][] }

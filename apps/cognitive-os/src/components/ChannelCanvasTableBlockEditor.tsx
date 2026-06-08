@@ -20,8 +20,13 @@ import { ChannelCanvasTableToolbar } from './ChannelCanvasTableToolbar';
 import { buildChannelCanvasTableToolbarActions } from './channelCanvasTableToolbarActions';
 import {
   formatChannelCanvasTableBody,
+  clampChannelCanvasTableCell,
+  getAdjacentChannelCanvasTableCell,
   getChannelCanvasTableCellKey,
+  getChannelCanvasTableTabTargetCell,
   defaultChannelCanvasTableRowHeight,
+  isChannelCanvasTableCellCoveredByMerge,
+  normalizeChannelCanvasTableRowsForCommit,
   normalizeChannelCanvasTableMetadata,
   parseChannelCanvasTableBody,
   parseChannelCanvasTableMetadata,
@@ -213,62 +218,6 @@ export function ChannelCanvasTableBlockEditor({
     nextRows[rowIndex][columnIndex] = value;
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, getPersistableTableMetadata()) });
   };
-  const normalizeRowsForCommit = (rows: string[][]) => {
-    const columnCount = Math.max(2, ...rows.map((row) => row.length));
-    const normalizedRows = (rows.length > 0 ? rows : [Array.from({ length: columnCount }, () => '')]).map((row) =>
-      Array.from({ length: columnCount }, (_, columnIndex) => row[columnIndex] ?? ''),
-    );
-
-    while (normalizedRows.length < 2) {
-      normalizedRows.push(Array.from({ length: columnCount }, () => ''));
-    }
-
-    return normalizedRows;
-  };
-  const clampTableCell = (rows: string[][], cell: ChannelCanvasTableCellPosition): ChannelCanvasTableCellPosition => {
-    const rowIndex = Math.max(0, Math.min(cell.rowIndex, rows.length - 1));
-    const columnIndex = Math.max(0, Math.min(cell.columnIndex, (rows[rowIndex]?.length ?? 1) - 1));
-
-    return { columnIndex, rowIndex };
-  };
-  const getAdjacentTableCell = (
-    cell: ChannelCanvasTableCellPosition,
-    direction: 'down' | 'left' | 'right' | 'up',
-  ): ChannelCanvasTableCellPosition => {
-    const nextCell = {
-      columnIndex:
-        direction === 'left' ? cell.columnIndex - 1 : direction === 'right' ? cell.columnIndex + 1 : cell.columnIndex,
-      rowIndex: direction === 'up' ? cell.rowIndex - 1 : direction === 'down' ? cell.rowIndex + 1 : cell.rowIndex,
-    };
-
-    return clampTableCell(tableRows, nextCell);
-  };
-  const getTabTargetTableCell = (
-    cell: ChannelCanvasTableCellPosition,
-    reverse = false,
-  ): ChannelCanvasTableCellPosition => {
-    if (reverse) {
-      if (cell.columnIndex > 0) {
-        return { columnIndex: cell.columnIndex - 1, rowIndex: cell.rowIndex };
-      }
-
-      if (cell.rowIndex > 0) {
-        return { columnIndex: tableColumnCount - 1, rowIndex: cell.rowIndex - 1 };
-      }
-
-      return cell;
-    }
-
-    if (cell.columnIndex < tableColumnCount - 1) {
-      return { columnIndex: cell.columnIndex + 1, rowIndex: cell.rowIndex };
-    }
-
-    if (cell.rowIndex < tableRows.length - 1) {
-      return { columnIndex: 0, rowIndex: cell.rowIndex + 1 };
-    }
-
-    return { columnIndex: 0, rowIndex: tableRows.length };
-  };
   const focusTableCellInput = (cell: ChannelCanvasTableCellPosition) => {
     const targetInput = tableInputRefs.current[cell.rowIndex]?.[cell.columnIndex];
     if (targetInput) {
@@ -396,7 +345,12 @@ export function ChannelCanvasTableBlockEditor({
     if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       event.stopPropagation();
-      const targetCell = getTabTargetTableCell(cellPosition, event.shiftKey);
+      const targetCell = getChannelCanvasTableTabTargetCell({
+        cell: cellPosition,
+        columnCount: tableColumnCount,
+        reverse: event.shiftKey,
+        rowCount: tableRows.length,
+      });
       if (targetCell.rowIndex >= tableRows.length) {
         const nextRows = tableRows.map((row) => [...row]);
         nextRows.push(Array.from({ length: tableColumnCount }, () => ''));
@@ -422,7 +376,7 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const targetCell = getAdjacentTableCell(cellPosition, direction);
+    const targetCell = getAdjacentChannelCanvasTableCell(tableRows, cellPosition, direction);
     if (targetCell.rowIndex === cellPosition.rowIndex && targetCell.columnIndex === cellPosition.columnIndex) {
       return;
     }
@@ -475,8 +429,8 @@ export function ChannelCanvasTableBlockEditor({
     focusCell: ChannelCanvasTableCellPosition,
     metadataOverrides: Partial<ChannelCanvasTableMetadata> = { mergedCells: {} },
   ) => {
-    const nextRows = normalizeRowsForCommit(rows);
-    const nextFocus = clampTableCell(nextRows, focusCell);
+    const nextRows = normalizeChannelCanvasTableRowsForCommit(rows);
+    const nextFocus = clampChannelCanvasTableCell(nextRows, focusCell);
     const nextMetadata = getPersistableTableMetadata(metadataOverrides);
     setHasLeftHeaderColumn(nextMetadata.hasLeftHeaderColumn ?? false);
     setHighlightedTableCells(nextMetadata.highlightedCells ?? {});
@@ -510,18 +464,7 @@ export function ChannelCanvasTableBlockEditor({
   const getMergedCellForRender = (cell: ChannelCanvasTableCellPosition) =>
     mergedTableCells[getChannelCanvasTableCellKey(cell)];
   const isCellCoveredByMerge = (cell: ChannelCanvasTableCellPosition) =>
-    Object.entries(mergedTableCells).some(([mergedCellKey, span]) => {
-      const [rowIndex, columnIndex] = mergedCellKey.split(':').map(Number);
-      const isRootCell = rowIndex === cell.rowIndex && columnIndex === cell.columnIndex;
-
-      return (
-        !isRootCell &&
-        cell.rowIndex >= rowIndex &&
-        cell.rowIndex < rowIndex + span.rowSpan &&
-        cell.columnIndex >= columnIndex &&
-        cell.columnIndex < columnIndex + span.columnSpan
-      );
-    });
+    isChannelCanvasTableCellCoveredByMerge(mergedTableCells, cell);
   const insertTableRowAt = (rowIndex: number, focusColumnIndex?: number) => {
     const selectedCell = getSelectedTableCell();
     if (!selectedCell) {
