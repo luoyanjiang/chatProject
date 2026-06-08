@@ -1,10 +1,6 @@
 import { useMemo } from 'react';
 import './App.css';
-import {
-  p0LifecycleViews,
-  primaryNavItems,
-  workspaceFallbackLabelByView,
-} from './app/appNavigationModel';
+import { p0LifecycleViews } from './app/appNavigationModel';
 import {
   cognitiveOsApi,
   cognitiveOsApiMode,
@@ -49,6 +45,7 @@ import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
 import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
+import { useAppWorkspaceSelectionModel } from './app/useAppWorkspaceSelectionModel';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
@@ -69,8 +66,6 @@ import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
-import { buildChannelNavigationTree } from './domain/channelNavigation';
-import { findInactiveChannelCandidates } from './domain/channelLifecycle';
 import {
   buildChannelDailyInsight,
   buildExternalScanDigest,
@@ -81,21 +76,10 @@ import {
   resolveEffectiveWorkerOperationsOverview,
 } from './domain/workerOperations';
 import {
-  channelWorkspaceTabs,
   createSourceChannelOrganizationScope,
-  describeOrganizationScope,
-  filterRowsByOrganizationScope,
-  resolvePrimaryWorkspaceFromView,
-  resolveChannelTabFromView,
-  resolveWorkspaceViewForChannelTab,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import { buildOpportunityLifecycleSpine } from './domain/opportunityLifecycle';
-import { buildKnowledgeInteractionInbox } from './domain/knowledgeInteractionInbox';
-import {
-  buildOpportunityRadarRows,
-  buildOpportunitySignalInboxRows,
-} from './domain/opportunityRadar';
 import {
   buildAgentRoleTemplates,
   buildAgentTraceProjection,
@@ -283,105 +267,51 @@ function App() {
     workOrderStatusFilter,
   } = useAppSnapshotState();
 
-  const selectedChannel =
-    channelRows.find((channel) => channel.id === selectedChannelId) ?? channelRows[0] ?? initialSnapshot.channels[0];
-  const selectedIdea = ideaRows.find((idea) => idea.id === selectedIdeaId) ?? ideaRows[0] ?? initialSnapshot.ideas[0];
-  const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
-  const isChannelPrimaryWorkspace = activePrimaryWorkspace === 'channels';
-  const isChannelManagementView = activeView === 'channelManagement';
-  const activeChannelTabForView =
-    activeView === 'channels'
-      ? activeChannelTab
-      : resolveWorkspaceViewForChannelTab(activeChannelTab) === activeView
-        ? activeChannelTab
-        : resolveChannelTabFromView(activeView, activeChannelTab);
-  const activeChannelModuleLabel =
-    channelWorkspaceTabs.find((tab) => tab.key === activeChannelTabForView)?.label ?? selectedChannel.name;
-  const channelNavigationTree = buildChannelNavigationTree(channelRows);
-  const channelArchiveCandidates = useMemo(
-    () =>
-      findInactiveChannelCandidates({
-        auditEvents,
-        channels: channelRows,
-        messages: channelMessageRows,
-        now: new Date().toISOString(),
-      }),
-    [auditEvents, channelMessageRows, channelRows],
-  );
-  const channelNavigationGroup = isChannelManagementView ? 'management' : activeChannelNavigationGroup;
-  const organizationScopedIdeas = filterRowsByOrganizationScope(ideaRows, organizationScope, userChannelPreferences);
-  const selectedChannelScope = createSourceChannelOrganizationScope(selectedChannel.id);
-  const channelScopedIdeas = filterRowsByOrganizationScope(ideaRows, selectedChannelScope, userChannelPreferences);
-  const selectedChannelIdea =
-    channelScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? channelScopedIdeas[0] ?? selectedIdea;
-  const selectedOrganizationIdea =
-    organizationScopedIdeas.find((idea) => idea.id === selectedIdeaId) ?? organizationScopedIdeas[0] ?? selectedIdea;
-  const activeWorkflowIdea = isChannelPrimaryWorkspace ? selectedChannelIdea : selectedOrganizationIdea;
-  const activeIdeaOwnerCandidates = channelMemberRows.filter(
-    (member) =>
-      member.channelId === activeWorkflowIdea.sourceChannelId &&
-      member.kind === 'human' &&
-      member.invitationStatus !== 'pending' &&
-      member.invitationStatus !== 'rejected',
-  );
-  const organizationScopedKnowledgeCandidates = filterRowsByOrganizationScope(
-    knowledgeCandidates,
-    organizationScope,
-    userChannelPreferences,
-  );
-  const channelScopedKnowledgeCandidates = filterRowsByOrganizationScope(
-    knowledgeCandidates,
+  const {
+    activeChannelTabForView,
+    activeIdeaOwnerCandidates,
+    activePrimaryWorkspace,
+    activeWorkflowIdea,
+    activeWorkflowOpportunity,
+    activeWorkflowSignals,
+    activeWorkspaceLabel,
+    channelArchiveCandidates,
+    channelNavigationGroup,
+    channelNavigationTree,
+    channelScopedIdeas,
+    channelScopedKnowledgeCandidates,
+    isChannelManagementView,
+    isChannelPrimaryWorkspace,
+    knowledgeInteractionInboxRows,
+    opportunityRadarRows,
+    opportunitySignalInboxRows,
+    organizationScopedKnowledgeCandidates,
+    organizationScopeLabel,
+    selectedChannel,
     selectedChannelScope,
-    userChannelPreferences,
-  );
-  const scopedKnowledgeInteractionRecords = isChannelPrimaryWorkspace
-    ? knowledgeInteractionRecords.filter((record) => record.channelId === selectedChannel.id)
-    : knowledgeInteractionRecords;
-  const knowledgeInteractionInboxRows = buildKnowledgeInteractionInbox({
-    channels: channelRows,
-    interactions: scopedKnowledgeInteractionRecords,
-    opportunities: opportunityRows,
-    outboxItems: workflowOutboxItems,
-    signals: signalRows,
-  });
-  const organizationScopeLabel = describeOrganizationScope(organizationScope, channelRows);
-  const opportunityRadarRows = buildOpportunityRadarRows({
-    channels: channelRows,
-    opportunities: opportunityRows,
+    selectedOpportunityRow,
+  } = useAppWorkspaceSelectionModel({
+    activeChannelNavigationGroup,
+    activeChannelTab,
+    activeView,
+    auditEvents,
+    channelMemberRows,
+    channelMessageRows,
+    channelRows,
+    fallbackChannel: initialSnapshot.channels[0],
+    fallbackIdea: initialSnapshot.ideas[0],
+    ideaRows,
+    knowledgeCandidates,
+    knowledgeInteractionRecords,
+    opportunityRows,
     organizationScope,
-    signals: signalRows,
+    selectedChannelId,
+    selectedIdeaId,
+    selectedOpportunityId,
+    signalRows,
     userChannelPreferences,
+    workflowOutboxItems,
   });
-  const opportunitySignalInboxRows = buildOpportunitySignalInboxRows({
-    channels: channelRows,
-    opportunities: opportunityRows,
-    organizationScope,
-    signals: signalRows,
-    userChannelPreferences,
-  });
-  const selectedOpportunityRow = opportunityRadarRows.find((opportunity) => opportunity.id === selectedOpportunityId);
-  const activeWorkflowOpportunity =
-    opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(activeWorkflowIdea.id)) ??
-    opportunityRows.find(
-      (opportunity) =>
-        opportunity.channelIds.includes(activeWorkflowIdea.sourceChannelId) &&
-        !['archived', 'dismissed'].includes(opportunity.status),
-    );
-  const activeWorkflowSignals = signalRows.filter(
-    (signal) =>
-      signal.relatedIdeaIds.includes(activeWorkflowIdea.id) ||
-      Boolean(activeWorkflowOpportunity?.signalIds.includes(signal.id)),
-  );
-  const activeWorkspaceLabel =
-    isChannelManagementView
-      ? '频道管理'
-      : activeView === 'jobs'
-        ? '后台运营'
-        : activePrimaryWorkspace === 'channels'
-          ? activeChannelModuleLabel
-          : primaryNavItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
-            workspaceFallbackLabelByView[activeView] ??
-            '主工作流';
   const {
     backendPostLaunchReviewBundle,
     handoffStatusKey,
