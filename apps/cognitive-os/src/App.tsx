@@ -1,9 +1,7 @@
 import './App.css';
-import {
-  cognitiveOsDemoToolsEnabled,
-} from './app/appRuntime';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
+import { AppKnowledgeRoute } from './app/AppKnowledgeRoute';
 import { AppOperationsRoute } from './app/AppOperationsRoute';
 import { AppProjectRoutes } from './app/AppProjectRoutes';
 import { AppSignalHubRoutes } from './app/AppSignalHubRoutes';
@@ -17,7 +15,6 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
-import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 
 function App() {
   const snapshotState = useAppSnapshotState();
@@ -25,13 +22,10 @@ function App() {
     activeChannelLifecycleStage,
     activeView,
     auditEvents,
-    channelRows,
     channelTreeExpansion,
-    organizationScope,
     selectedChannelId,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
-    userChannelPreferences,
   } = snapshotState;
 
   const models = useAppWorkspaceModels(snapshotState);
@@ -44,23 +38,15 @@ function App() {
     aiEventPanelState,
     channelNavigationGroup,
     channelNavigationTree,
-    channelScopedKnowledgeCandidates,
     channelWorkspace,
     isChannelManagementView,
-    isChannelPrimaryWorkspace,
-    knowledgeInteractionInboxRows,
     opportunityLifecycleSpine,
-    organizationScopedKnowledgeCandidates,
-    organizationScopeLabel,
     qualityGate,
     readiness,
     selectedChannel,
-    selectedChannelScope,
     shouldShowAiEventDrawer,
     shouldShowAiEventToast,
     shouldShowOpportunityLifecycleSpine,
-    workOrderLearningEntries,
-    workOrderLearningSummary,
   } = models;
 
   const runtimeActions = useAppNavigationRuntimeActions({
@@ -71,12 +57,8 @@ function App() {
     handleChannelSelect,
     handleChannelSmartLinkChange,
     handleChannelTabSelect,
-    handleJoinChannel,
-    handleOrganizationScopeChange,
     handlePrimaryWorkspaceSelect,
     handleToggleChannelTreeBranch,
-    handleToggleFollowChannel,
-    handleTogglePinChannel,
     openWorkspaceView,
   } = runtimeActions;
 
@@ -85,10 +67,6 @@ function App() {
     runtimeActions,
     snapshotState,
   });
-  const {
-    handleKnowledgeReview,
-    handleSimulateKnowledgePlatformCallback,
-  } = signalHubActions;
 
   const channelWorkspaceActions = useAppChannelWorkspaceActions({
     models,
@@ -112,7 +90,6 @@ function App() {
   });
   const {
     handleAdvanceOpportunityLifecycle,
-    handleLearningSync,
     handleOpenOpportunityLifecycleView,
   } = projectDeliveryActions;
 
@@ -181,26 +158,13 @@ function App() {
           runtimeActions={runtimeActions}
           snapshotState={snapshotState}
         />
-        {activeView === 'knowledge' && (
-          <KnowledgeSyncView
-            candidates={isChannelPrimaryWorkspace ? channelScopedKnowledgeCandidates : organizationScopedKnowledgeCandidates}
-            channels={channelRows}
-            knowledgeInteractions={knowledgeInteractionInboxRows}
-            learningEntries={workOrderLearningEntries}
-            learningSummary={workOrderLearningSummary}
-            demoToolsEnabled={cognitiveOsDemoToolsEnabled}
-            organizationScope={isChannelPrimaryWorkspace ? selectedChannelScope : organizationScope}
-            organizationScopeLabel={isChannelPrimaryWorkspace ? selectedChannel.name : organizationScopeLabel}
-            userChannelPreferences={userChannelPreferences}
-            onJoinChannel={handleJoinChannel}
-            onLearningSync={handleLearningSync}
-            onOrganizationScopeChange={handleOrganizationScopeChange}
-            onReview={handleKnowledgeReview}
-            onSimulateKnowledgeCallback={handleSimulateKnowledgePlatformCallback}
-            onToggleFollowChannel={handleToggleFollowChannel}
-            onTogglePinChannel={handleTogglePinChannel}
-          />
-        )}
+        <AppKnowledgeRoute
+          models={models}
+          projectDeliveryActions={projectDeliveryActions}
+          runtimeActions={runtimeActions}
+          signalHubActions={signalHubActions}
+          snapshotState={snapshotState}
+        />
         <AppProjectRoutes
           models={models}
           projectDeliveryActions={projectDeliveryActions}
