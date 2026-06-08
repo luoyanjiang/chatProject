@@ -10,6 +10,7 @@ import {
 import { ArrowUpDown, ChevronDown, Cog, Gauge, MoreVertical, Plus, Search, X } from 'lucide-react';
 import type { ChannelList, ChannelListItem, ChannelWorkspace } from '../domain/types';
 import { Badge } from './commonUi';
+import { ChannelListDialogs } from './ChannelListDialogs';
 import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
@@ -969,126 +970,30 @@ export function ChannelListsSurface({
                   </table>
                 </div>
               </div>
-                {editColumnCandidate && (
-                  <div className="slack-list-confirmation-layer">
-                    <form
-                      aria-label={`编辑列：${editColumnCandidate.label}`}
-                      aria-modal="true"
-                      className="slack-list-field-dialog"
-                      onSubmit={handleSaveEditedColumn}
-                      role="dialog"
-                    >
-                      <h4>编辑列</h4>
-                      <label>
-                        <span>列名称</span>
-                        <input
-                          aria-label="列名称"
-                          autoFocus
-                          onChange={(event) => {
-                            setEditColumnLabel(event.target.value);
-                            setEditColumnError(undefined);
-                          }}
-                          value={editColumnLabel}
-                        />
-                      </label>
-                      <label>
-                        <span>列类型</span>
-                        <select
-                          aria-label="列类型"
-                          onChange={(event) => handleEditColumnTypeChange(event.target.value as ChannelListFieldType)}
-                          value={editColumnType}
-                        >
-                          {channelListFieldTypeOptions.map((option) => (
-                            <option key={option.type} value={option.type}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {channelListFieldTypeHasOptions(editColumnType) && (
-                        <label className="slack-list-field-dialog-wide">
-                          <span>选项</span>
-                          <textarea
-                            aria-label="选项"
-                            onChange={(event) => {
-                              setEditColumnOptions(event.target.value);
-                              setEditColumnError(undefined);
-                            }}
-                            rows={4}
-                            value={editColumnOptions}
-                          />
-                        </label>
-                      )}
-                      {editColumnError && <p className="inline-error">{editColumnError}</p>}
-                      <div className="slack-list-confirmation-actions">
-                        <button className="ghost-action compact-action" onClick={resetEditColumnState} type="button">
-                          取消
-                        </button>
-                        <button className="primary-action compact" type="submit">
-                          保存列
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                )}
-                {deleteColumnCandidate && (
-                  <div className="slack-list-confirmation-layer">
-                    <div
-                      aria-label={`确认删除列：${deleteColumnCandidate.label}`}
-                      aria-modal="true"
-                      className="slack-list-confirmation-dialog"
-                      role="dialog"
-                    >
-                      <h4>删除“{deleteColumnCandidate.label}”列？</h4>
-                      <p>删除后，这一列会从当前工作表移除，并清理所有条目里的对应字段值。</p>
-                      <div className="slack-list-confirmation-actions">
-                        <button
-                          className="ghost-action compact-action"
-                          onClick={() => setDeleteColumnCandidate(undefined)}
-                          type="button"
-                        >
-                          取消
-                        </button>
-                        <button
-                          className="slack-list-danger-button"
-                          onClick={() => handleDeleteColumn(deleteColumnCandidate.id)}
-                          type="button"
-                        >
-                          确认删除
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {deleteItemCandidate && (
-                  <div className="slack-list-confirmation-layer">
-                    <div
-                      aria-label={`确认删除项目：${getChannelListItemLabel(deleteItemCandidate)}`}
-                      aria-modal="true"
-                      className="slack-list-confirmation-dialog"
-                      role="dialog"
-                    >
-                      <h4>删除“{getChannelListItemLabel(deleteItemCandidate)}”项目？</h4>
-                      <p>删除后，这条记录会从当前工作表移除。关联讨论和证据引用仍会保留在频道原始记录里。</p>
-                      <div className="slack-list-confirmation-actions">
-                        <button
-                          className="ghost-action compact-action"
-                          onClick={() => setDeleteItemCandidate(undefined)}
-                          type="button"
-                        >
-                          取消
-                        </button>
-                        <button
-                          className="slack-list-danger-button"
-                          onClick={() => handleDeleteItem(deleteItemCandidate.id)}
-                          type="button"
-                        >
-                          确认删除
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                <ChannelListDialogs
+                  deleteColumnCandidate={deleteColumnCandidate}
+                  deleteItemCandidate={deleteItemCandidate}
+                  editColumnCandidate={editColumnCandidate}
+                  editColumnError={editColumnError}
+                  editColumnLabel={editColumnLabel}
+                  editColumnOptions={editColumnOptions}
+                  editColumnType={editColumnType}
+                  onCancelDeleteColumn={() => setDeleteColumnCandidate(undefined)}
+                  onCancelDeleteItem={() => setDeleteItemCandidate(undefined)}
+                  onCancelEditColumn={resetEditColumnState}
+                  onDeleteColumn={handleDeleteColumn}
+                  onDeleteItem={handleDeleteItem}
+                  onEditColumnLabelChange={(label) => {
+                    setEditColumnLabel(label);
+                    setEditColumnError(undefined);
+                  }}
+                  onEditColumnOptionsChange={(options) => {
+                    setEditColumnOptions(options);
+                    setEditColumnError(undefined);
+                  }}
+                  onEditColumnTypeChange={handleEditColumnTypeChange}
+                  onSaveEditedColumn={handleSaveEditedColumn}
+                />
               </div>
             </>
           )}
