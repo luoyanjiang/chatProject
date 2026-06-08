@@ -1,33 +1,24 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Bot, FileText, MessageSquareText, Pin, Plus, RotateCcw, Search, Send, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { Bot, FileText, MessageSquareText, Send, UserPlus, X } from 'lucide-react';
 
+import { ChannelDiscussionGroupCards } from './ChannelDiscussionGroupCards';
 import { ChannelMessageBubble } from './ChannelMessageBubble';
+import { ChannelParticipantsCard } from './ChannelParticipantsCard';
+import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
+import { ChannelThreadDrawer } from './ChannelThreadDrawer';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { Badge } from './commonUi';
-import { MemberGovernanceProfileCard } from './MemberGovernanceProfileCard';
 import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
-import {
-  channelCanvasRoleAgentKeys,
-  channelCanvasRoleAgentProfiles,
-  formatChannelDocumentTitle,
-  type ChannelCanvasRoleAgentKey,
-} from './channelWorkArtifactModel';
+import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import {
   buildChannelDailyInsight,
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
-import {
-  buildChannelAiRoleEditorModel,
-  buildChannelMemberGovernanceProfile,
-  buildChannelMemberRoleEditorModel,
-  filterChannelMembersForPanel,
-  summarizeChannelMemberRoster,
-  type ChannelMemberPanelFilter,
-} from '../domain/channelParticipants';
+import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { isChannelToolTab, type ChannelLifecycleStageKey, type ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
@@ -65,40 +56,6 @@ export interface ChannelAiRoleRequest {
   aiMode?: Channel['aiMode'];
   aiName?: string;
   role?: string;
-}
-
-export type ChannelInvitationDecision = 'accept' | 'reject' | 'revoke';
-
-function formatChannelMemberMeta(member: ChannelMember) {
-  const parts = [];
-  if (member.isAdmin) {
-    parts.push('管理员');
-  }
-  parts.push(member.role);
-
-  if (member.invitationStatus === 'pending') {
-    parts.push('待确认');
-  }
-  if (member.invitationStatus === 'accepted') {
-    parts.push('已加入');
-  }
-  if (member.invitationStatus === 'rejected') {
-    parts.push('已拒绝');
-  }
-  if (member.invitationStatus === 'expired') {
-    parts.push('已撤回');
-  }
-
-  return parts.join(' · ');
-}
-
-function canShowActiveMemberControls(member: ChannelMember) {
-  return (
-    !member.isAdmin &&
-    member.invitationStatus !== 'pending' &&
-    member.invitationStatus !== 'rejected' &&
-    member.invitationStatus !== 'expired'
-  );
 }
 
 export function ChannelsView({
@@ -277,16 +234,6 @@ export function ChannelsView({
   const [aiMode, setAiMode] = useState<Channel['aiMode']>('协作');
   const [aiRoleError, setAiRoleError] = useState<string | undefined>();
   const [isAiRoleSubmitting, setIsAiRoleSubmitting] = useState(false);
-  const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
-  const [memberSearchQuery, setMemberSearchQuery] = useState('');
-  const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
-  const [aiRoleDraft, setAiRoleDraft] = useState('');
-  const [aiModeDraft, setAiModeDraft] = useState<Channel['aiMode']>('协作');
-  const [aiRoleEditorMemberId, setAiRoleEditorMemberId] = useState<string | undefined>();
-  const [roleDraft, setRoleDraft] = useState('');
-  const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
-  const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
-  const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
   const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
@@ -347,12 +294,9 @@ export function ChannelsView({
       .filter((ref) => ref.startsWith('discussion:'))
       .map((ref) => ref.slice('discussion:'.length)),
   );
-  const memberRosterSummary = summarizeChannelMemberRoster(workspace.participants);
-  const visibleParticipants = filterChannelMembersForPanel(workspace.participants, memberFilter, memberSearchQuery);
   const replyToMessage = replyToMessageId
     ? workspace.messages.find((message) => message.id === replyToMessageId)
     : undefined;
-  const participantCount = memberRosterSummary.total;
   const channelAdminNames = workspace.admins.map((member) => member.name).join('、') || '频道管理员';
   const sharedPost = sharedPostTitle.trim()
     ? {
@@ -479,84 +423,6 @@ export function ChannelsView({
       setIsAiRolePanelOpen(false);
     } finally {
       setIsAiRoleSubmitting(false);
-    }
-  };
-
-  const handleMemberAction = async (
-    memberId: string,
-    action: () => string | undefined | Promise<string | undefined>,
-  ) => {
-    if (memberActionTargetId) {
-      return '已有成员操作正在处理中。';
-    }
-
-    setMemberActionTargetId(memberId);
-    setMemberActionError(undefined);
-    try {
-      const error = await action();
-      if (error) {
-        setMemberActionError({ memberId, message: error });
-        return error;
-      }
-
-      return undefined;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '成员操作失败。';
-      setMemberActionError({
-        memberId,
-        message,
-      });
-      return message;
-    } finally {
-      setMemberActionTargetId(undefined);
-    }
-  };
-
-  const openRoleEditor = (member: ChannelMember) => {
-    setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
-    setAiRoleEditorMemberId(undefined);
-    setRoleDraft(member.role);
-    setMemberActionError(undefined);
-  };
-
-  const openAiRoleEditor = (member: ChannelMember) => {
-    setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
-    setRoleEditorMemberId(undefined);
-    setAiRoleDraft(member.role);
-    setAiModeDraft(member.aiMode ?? workspace.channel.aiMode);
-    setMemberActionError(undefined);
-  };
-
-  const submitRoleChange = async (member: ChannelMember) => {
-    const nextRole = roleDraft.trim();
-
-    if (!nextRole) {
-      setMemberActionError({ memberId: member.id, message: '请输入新的频道角色。' });
-      return;
-    }
-
-    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole));
-
-    if (!error) {
-      setRoleEditorMemberId(undefined);
-      setRoleDraft('');
-    }
-  };
-
-  const submitAiRoleChange = async (member: ChannelMember) => {
-    const nextRole = aiRoleDraft.trim();
-
-    if (!nextRole) {
-      setMemberActionError({ memberId: member.id, message: '请输入 AI 角色定位。' });
-      return;
-    }
-
-    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole, aiModeDraft));
-
-    if (!error) {
-      setAiRoleEditorMemberId(undefined);
-      setAiRoleDraft('');
-      setAiModeDraft('协作');
     }
   };
 
@@ -919,67 +785,16 @@ export function ChannelsView({
               </div>
             )}
 
-            {activeThreadRootMessage && (
-              <aside className="channel-thread-drawer" aria-label={`线程：${activeThreadRootMessage.content}`}>
-                <div className="channel-thread-header">
-                  <div>
-                    <span>Thread</span>
-                    <h3>线程</h3>
-                  </div>
-                  <button
-                    aria-label="关闭线程"
-                    className="icon-button"
-                    onClick={() => setActiveThreadRootMessageId(undefined)}
-                    type="button"
-                  >
-                    <X size={16} aria-hidden="true" />
-                  </button>
-                </div>
-                <article className="channel-thread-root">
-                  <div className="thread-message-meta">
-                    <strong>{activeThreadRootMessage.authorName}</strong>
-                    <span>{activeThreadRootMessage.authorRole}</span>
-                  </div>
-                  <p>{activeThreadRootMessage.content}</p>
-                  <div className="channel-thread-source-refs" aria-label="线程来源">
-                    <span>{`message:${activeThreadRootMessage.id}`}</span>
-                    {activeThread && <span>{`thread:${activeThread.id}`}</span>}
-                  </div>
-                </article>
-                <div className="channel-thread-meta" aria-label="线程状态">
-                  <span>{`${activeThread?.replyCount ?? activeThreadReplies.length} 条回复`}</span>
-                  <span>{`${activeThread?.followerIds.length ?? 1} 人关注`}</span>
-                </div>
-                <div className="channel-thread-replies" aria-label="线程回复列表">
-                  {activeThreadReplies.length > 0 ? (
-                    activeThreadReplies.map((reply) => (
-                      <article className="channel-thread-reply" key={reply.id}>
-                        <div className="thread-message-meta">
-                          <strong>{reply.authorName}</strong>
-                          <span>{reply.authorRole}</span>
-                        </div>
-                        <p>{reply.content}</p>
-                      </article>
-                    ))
-                  ) : (
-                    <p className="empty-note">还没有回复，先补充一个上下文。</p>
-                  )}
-                </div>
-                <form className="channel-thread-composer" onSubmit={handleThreadReplySubmit}>
-                  <textarea
-                    aria-label="线程回复输入"
-                    onChange={(event) => setThreadReplyDraft(event.target.value)}
-                    placeholder="在线程里回复..."
-                    rows={2}
-                    value={threadReplyDraft}
-                  />
-                  <button className="primary-action" disabled={!canSendThreadReply} type="submit">
-                    发送线程回复
-                    <Send size={15} aria-hidden="true" />
-                  </button>
-                </form>
-              </aside>
-            )}
+            <ChannelThreadDrawer
+              canSendReply={canSendThreadReply}
+              replies={activeThreadReplies}
+              replyDraft={threadReplyDraft}
+              rootMessage={activeThreadRootMessage}
+              thread={activeThread}
+              onClose={() => setActiveThreadRootMessageId(undefined)}
+              onReplyDraftChange={setThreadReplyDraft}
+              onSubmit={handleThreadReplySubmit}
+            />
 
             <section className="channel-discussion-panel" aria-label="频道讨论">
               <div className="channel-panel-heading">
@@ -1114,379 +929,29 @@ export function ChannelsView({
       {!isToolFullscreenTab && (
       <aside className="channel-context" aria-label="频道上下文">
         {activeTab === 'discussion' && (
-          <>
-            <section className="channel-card channel-discussion-groups-card" aria-label="本频道讨论群">
-              <div className="channel-card-header compact">
-                <MessageSquareText size={17} aria-hidden="true" />
-                <h3>本频道讨论群</h3>
-                <span>{channelDiscussionGroups.length}</span>
-              </div>
-              <div className="discussion-group-list">
-                {channelDiscussionGroups.map((group) => (
-                  <button
-                    aria-label={group.label}
-                    className={activeDiscussionGroupId === group.id ? 'discussion-group-chip active' : 'discussion-group-chip'}
-                    key={group.id}
-                    onClick={() => setActiveDiscussionGroupId(group.id)}
-                    type="button"
-                  >
-                    <MessageSquareText size={14} aria-hidden="true" />
-                    <span>{group.label}</span>
-                    <strong>{group.count}</strong>
-                  </button>
-                ))}
-                <button className="discussion-group-chip add" type="button">
-                  <Plus size={14} aria-hidden="true" />
-                  <span>新建讨论群</span>
-                </button>
-              </div>
-            </section>
-            <section className="channel-card discussion-group-ai-card" aria-label="讨论群 AI 协作">
-              <div className="channel-card-header compact">
-                <Bot size={17} aria-hidden="true" />
-                <h3>讨论群 AI 协作</h3>
-                <span>{discussionGroupAiRoleKeys.length + 1}</span>
-              </div>
-              <div className="discussion-group-ai-current">
-                <span>当前讨论群</span>
-                <strong>{activeDiscussionGroup?.label ?? '默认讨论群'}</strong>
-              </div>
-              <div className="discussion-group-ai-list" aria-label="讨论群内 AI">
-                <span className="discussion-group-ai-chip default-ai">
-                  <Bot size={13} aria-hidden="true" />
-                  通用 AI
-                </span>
-                {discussionGroupAiRoleKeys.map((roleKey) => {
-                  const profile = channelCanvasRoleAgentProfiles[roleKey];
-                  return (
-                    <span className="discussion-group-ai-chip" key={roleKey}>
-                      <Bot size={13} aria-hidden="true" />
-                      {profile.label}
-                    </span>
-                  );
-                })}
-              </div>
-              <div className="discussion-group-ai-actions">
-                <button
-                  aria-expanded={isDiscussionGroupAiPickerOpen}
-                  className="secondary-action compact-action"
-                  onClick={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
-                  type="button"
-                >
-                  <UserPlus size={14} aria-hidden="true" />
-                  拉入角色 AI
-                </button>
-              </div>
-              {isDiscussionGroupAiPickerOpen ? (
-                <div className="discussion-group-ai-menu" role="menu" aria-label="讨论群可加入的 AI">
-                  {channelCanvasRoleAgentKeys.map((roleKey) => {
-                    const profile = channelCanvasRoleAgentProfiles[roleKey];
-                    const isJoined = discussionGroupAiRoleKeys.includes(roleKey);
-                    return (
-                      <button
-                        aria-label={profile.label}
-                        disabled={isJoined}
-                        key={roleKey}
-                        onClick={() => handleAddDiscussionGroupAiRole(roleKey)}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <span>AI</span>
-                        <strong>{profile.label}</strong>
-                        <small>{isJoined ? '已在当前讨论群' : profile.focus}</small>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </section>
-          </>
+          <ChannelDiscussionGroupCards
+            activeGroup={activeDiscussionGroup}
+            activeGroupId={activeDiscussionGroupId}
+            aiRoleKeys={discussionGroupAiRoleKeys}
+            groups={channelDiscussionGroups}
+            isAiPickerOpen={isDiscussionGroupAiPickerOpen}
+            onAddAiRole={handleAddDiscussionGroupAiRole}
+            onGroupChange={setActiveDiscussionGroupId}
+            onToggleAiPicker={() => setIsDiscussionGroupAiPickerOpen((current) => !current)}
+          />
         )}
         {activeTab === 'discussion' && (
-        <section className="channel-card">
-          <div className="channel-card-header">
-            <Users size={17} aria-hidden="true" />
-            <h3>参与人</h3>
-            <span>{participantCount}</span>
-          </div>
-          <label className="member-search-field">
-            <Search size={13} aria-hidden="true" />
-            <input
-              aria-label="搜索参与人"
-              onChange={(event) => setMemberSearchQuery(event.target.value)}
-              placeholder="搜索姓名、角色、状态"
-              type="search"
-              value={memberSearchQuery}
-            />
-          </label>
-          <div className="member-filter-bar" aria-label="参与人筛选">
-            {[
-              { count: memberRosterSummary.total, key: 'all' as const, label: '全部' },
-              { count: memberRosterSummary.humans, key: 'human' as const, label: '人员' },
-              { count: memberRosterSummary.ai, key: 'ai' as const, label: 'AI' },
-              { count: memberRosterSummary.pending, key: 'pending' as const, label: '待确认' },
-            ].map((filter) => (
-              <button
-                className={memberFilter === filter.key ? 'member-filter-button active' : 'member-filter-button'}
-                key={filter.key}
-                onClick={() => setMemberFilter(filter.key)}
-                type="button"
-              >
-                {filter.label}
-                <span>{filter.count}</span>
-              </button>
-            ))}
-          </div>
-          <div className="member-list">
-            {visibleParticipants.length === 0 && (
-              <p className="empty-note">{memberSearchQuery ? '没有匹配的参与人。' : '当前筛选下没有参与人。'}</p>
-            )}
-            {visibleParticipants.map((member) => {
-              const isPendingInvitation = member.invitationStatus === 'pending';
-              const isBusy = memberActionTargetId === member.id;
-              const governanceProfile = buildChannelMemberGovernanceProfile(member, governancePolicy);
-              const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
-              const aiRoleEditorModel = buildChannelAiRoleEditorModel(member);
-              const isAiRoleEditorOpen = aiRoleEditorMemberId === member.id;
-              const roleEditorModel = buildChannelMemberRoleEditorModel(member);
-              const isRoleEditorOpen = roleEditorMemberId === member.id;
-              const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
-
-              return (
-                <div className="member-row" key={member.id}>
-                  <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
-                  <div className="member-detail">
-                    <strong>{member.name}</strong>
-                    <span>{formatChannelMemberMeta(member)}</span>
-                    <div className="member-controls">
-                      <button
-                        className="member-control-button"
-                        onClick={() =>
-                          setExpandedGovernanceMemberId((current) => (current === member.id ? undefined : member.id))
-                        }
-                        title="查看权限说明"
-                        type="button"
-                      >
-                        <ShieldCheck size={13} aria-hidden="true" />
-                        权限
-                      </button>
-                    </div>
-                    {isPendingInvitation && (
-                      <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
-                        <button
-                          className="member-control-button positive"
-                          disabled={Boolean(memberActionTargetId)}
-                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'accept'))}
-                          title="接受频道邀请"
-                          type="button"
-                        >
-                          <UserCheck size={13} aria-hidden="true" />
-                          接受
-                        </button>
-                        <button
-                          className="member-control-button"
-                          disabled={Boolean(memberActionTargetId)}
-                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'reject'))}
-                          title="拒绝频道邀请"
-                          type="button"
-                        >
-                          <X size={13} aria-hidden="true" />
-                          拒绝
-                        </button>
-                        <button
-                          className="member-control-button"
-                          disabled={Boolean(memberActionTargetId)}
-                          onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'revoke'))}
-                          title="撤回频道邀请"
-                          type="button"
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                          撤回
-                        </button>
-                      </div>
-                    )}
-                    {canShowActiveMemberControls(member) && (
-                      <div className="member-controls" aria-label={`${member.name} 成员管理`}>
-                        {roleEditorModel.canEdit && (
-                          <button
-                            className="member-control-button"
-                            disabled={Boolean(memberActionTargetId)}
-                            onClick={() => openRoleEditor(member)}
-                            title="调整频道角色"
-                            type="button"
-                          >
-                            <ShieldCheck size={13} aria-hidden="true" />
-                            角色
-                          </button>
-                        )}
-                        {aiRoleEditorModel.canEdit && (
-                          <button
-                            className="member-control-button"
-                            disabled={Boolean(memberActionTargetId)}
-                            onClick={() => openAiRoleEditor(member)}
-                            title="调整 AI 角色和参与模式"
-                            type="button"
-                          >
-                            <Bot size={13} aria-hidden="true" />
-                            AI 设置
-                          </button>
-                        )}
-                        <button
-                          className="member-control-button danger"
-                          disabled={Boolean(memberActionTargetId)}
-                          onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
-                          title="移出频道"
-                          type="button"
-                        >
-                          <X size={13} aria-hidden="true" />
-                          移出
-                        </button>
-                      </div>
-                    )}
-                    {isAiRoleEditorOpen && (
-                      <form
-                        className="member-role-editor member-ai-role-editor"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void submitAiRoleChange(member);
-                        }}
-                      >
-                        <label>
-                          <span>AI 角色定位</span>
-                          <input
-                            aria-label={`${member.name} AI 角色定位`}
-                            list={`ai-role-options-${member.id}`}
-                            onChange={(event) => {
-                              setAiRoleDraft(event.target.value);
-                              setMemberActionError(undefined);
-                            }}
-                            placeholder="例如：增长分析"
-                            value={aiRoleDraft}
-                          />
-                          <datalist id={`ai-role-options-${member.id}`}>
-                            {aiRoleEditorModel.roleOptions.map((option) => (
-                              <option key={option} value={option} />
-                            ))}
-                          </datalist>
-                        </label>
-                        <label>
-                          <span>参与模式</span>
-                          <select
-                            aria-label={`${member.name} AI 参与模式`}
-                            onChange={(event) => setAiModeDraft(event.target.value as Channel['aiMode'])}
-                            value={aiModeDraft}
-                          >
-                            {aiRoleEditorModel.modeOptions.map((option) => (
-                              <option key={option} value={option}>
-                                {option}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <p>{aiRoleEditorModel.governanceImpact}</p>
-                        <div className="member-role-editor-actions">
-                          <button
-                            className="member-control-button positive"
-                            disabled={Boolean(memberActionTargetId) || !aiRoleDraft.trim()}
-                            type="submit"
-                          >
-                            保存
-                          </button>
-                          <button
-                            className="member-control-button"
-                            onClick={() => {
-                              setAiRoleEditorMemberId(undefined);
-                              setAiRoleDraft('');
-                              setAiModeDraft('协作');
-                              setMemberActionError(undefined);
-                            }}
-                            type="button"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                    {isRoleEditorOpen && (
-                      <form
-                        className="member-role-editor"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void submitRoleChange(member);
-                        }}
-                      >
-                        <label>
-                          <span>频道角色</span>
-                          <input
-                            aria-label={`${member.name} 频道角色`}
-                            list={`role-options-${member.id}`}
-                            onChange={(event) => {
-                              setRoleDraft(event.target.value);
-                              setMemberActionError(undefined);
-                            }}
-                            placeholder={roleEditorModel.placeholder}
-                            value={roleDraft}
-                          />
-                          <datalist id={`role-options-${member.id}`}>
-                            {roleEditorModel.options.map((option) => (
-                              <option key={option} value={option} />
-                            ))}
-                          </datalist>
-                        </label>
-                        <p>{roleEditorModel.governanceImpact}</p>
-                        <div className="member-role-editor-actions">
-                          <button
-                            className="member-control-button positive"
-                            disabled={Boolean(memberActionTargetId) || !roleDraft.trim()}
-                            type="submit"
-                          >
-                            保存
-                          </button>
-                          <button
-                            className="member-control-button"
-                            onClick={() => {
-                              setRoleEditorMemberId(undefined);
-                              setRoleDraft('');
-                              setMemberActionError(undefined);
-                            }}
-                            type="button"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                    {isBusy && <p className="member-action-note">处理中...</p>}
-                    {actionError && <p className="member-action-error">{actionError}</p>}
-                    {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
-                  </div>
-                  <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+          <ChannelParticipantsCard
+            channelAiMode={workspace.channel.aiMode}
+            governancePolicy={governancePolicy}
+            participants={workspace.participants}
+            onDecideInvitation={onDecideInvitation}
+            onRemoveMember={onRemoveMember}
+            onUpdateMemberRole={onUpdateMemberRole}
+          />
         )}
 
-        <section className="channel-card channel-pinned-card" aria-label="频道置顶">
-          <div className="channel-card-header">
-            <Pin size={17} aria-hidden="true" />
-            <h3>置顶</h3>
-            <span>{workspace.pinnedItems.length}</span>
-          </div>
-          {workspace.pinnedItems.length === 0 ? (
-            <p className="empty-note">暂无置顶消息。</p>
-          ) : (
-            <div className="channel-pinned-list">
-              {workspace.pinnedItems.map((item) => (
-                <article className="channel-pinned-item" key={item.id}>
-                  <strong>{item.label}</strong>
-                  <span>{item.kind}</span>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+        <ChannelPinnedItemsCard pinnedItems={workspace.pinnedItems} />
 
         <section className="channel-card">
           <ChannelSmartPanel

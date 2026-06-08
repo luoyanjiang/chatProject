@@ -20,7 +20,7 @@ export interface ChannelInvitationDecisionInput {
   actorId: string;
   actorName: string;
   channel: Channel;
-  decision: 'accept' | 'reject' | 'revoke';
+  decision: ChannelInvitationDecision;
   member: ChannelMember;
   now: string;
 }
@@ -51,6 +51,7 @@ export interface ChannelParticipantMutationResult {
 }
 
 export type ChannelMemberPanelFilter = 'all' | 'human' | 'ai' | 'pending';
+export type ChannelInvitationDecision = 'accept' | 'reject' | 'revoke';
 
 export interface ChannelMemberRosterSummary {
   admins: number;

@@ -7,6 +7,7 @@ import {
   removeChannelMemberFromChannel,
   updateChannelAiRole,
   updateChannelMemberRole,
+  type ChannelInvitationDecision,
   type ChannelParticipantMutationResult,
 } from '../domain/channelParticipants';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
@@ -19,7 +20,6 @@ import type {
 } from '../domain/types';
 import type {
   ChannelAiRoleRequest,
-  ChannelInvitationDecision,
   ChannelInviteRequest,
 } from '../components/ChannelsView';
 

@@ -1,0 +1,427 @@
+import { useState } from 'react';
+import { Bot, RotateCcw, Search, ShieldCheck, UserCheck, Users, X } from 'lucide-react';
+
+import { Badge } from './commonUi';
+import { MemberGovernanceProfileCard } from './MemberGovernanceProfileCard';
+import {
+  buildChannelAiRoleEditorModel,
+  buildChannelMemberGovernanceProfile,
+  buildChannelMemberRoleEditorModel,
+  filterChannelMembersForPanel,
+  summarizeChannelMemberRoster,
+  type ChannelInvitationDecision,
+  type ChannelMemberPanelFilter,
+} from '../domain/channelParticipants';
+import type { Channel, ChannelGovernancePolicy, ChannelMember } from '../domain/types';
+
+function formatChannelMemberMeta(member: ChannelMember) {
+  const parts = [];
+  if (member.isAdmin) {
+    parts.push('管理员');
+  }
+  parts.push(member.role);
+
+  if (member.invitationStatus === 'pending') {
+    parts.push('待确认');
+  }
+  if (member.invitationStatus === 'accepted') {
+    parts.push('已加入');
+  }
+  if (member.invitationStatus === 'rejected') {
+    parts.push('已拒绝');
+  }
+  if (member.invitationStatus === 'expired') {
+    parts.push('已撤回');
+  }
+
+  return parts.join(' · ');
+}
+
+function canShowActiveMemberControls(member: ChannelMember) {
+  return (
+    !member.isAdmin &&
+    member.invitationStatus !== 'pending' &&
+    member.invitationStatus !== 'rejected' &&
+    member.invitationStatus !== 'expired'
+  );
+}
+
+export function ChannelParticipantsCard({
+  channelAiMode,
+  governancePolicy,
+  participants,
+  onDecideInvitation,
+  onRemoveMember,
+  onUpdateMemberRole,
+}: {
+  channelAiMode: Channel['aiMode'];
+  governancePolicy: ChannelGovernancePolicy;
+  participants: ChannelMember[];
+  onDecideInvitation: (
+    memberId: string,
+    decision: ChannelInvitationDecision,
+  ) => string | undefined | Promise<string | undefined>;
+  onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
+  onUpdateMemberRole: (
+    memberId: string,
+    role: string,
+    aiMode?: Channel['aiMode'],
+  ) => string | undefined | Promise<string | undefined>;
+}) {
+  const [memberFilter, setMemberFilter] = useState<ChannelMemberPanelFilter>('all');
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [expandedGovernanceMemberId, setExpandedGovernanceMemberId] = useState<string | undefined>();
+  const [aiRoleDraft, setAiRoleDraft] = useState('');
+  const [aiModeDraft, setAiModeDraft] = useState<Channel['aiMode']>('协作');
+  const [aiRoleEditorMemberId, setAiRoleEditorMemberId] = useState<string | undefined>();
+  const [roleDraft, setRoleDraft] = useState('');
+  const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
+  const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
+  const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
+  const memberRosterSummary = summarizeChannelMemberRoster(participants);
+  const visibleParticipants = filterChannelMembersForPanel(participants, memberFilter, memberSearchQuery);
+
+  const handleMemberAction = async (
+    memberId: string,
+    action: () => string | undefined | Promise<string | undefined>,
+  ) => {
+    if (memberActionTargetId) {
+      return '已有成员操作正在处理中。';
+    }
+
+    setMemberActionTargetId(memberId);
+    setMemberActionError(undefined);
+    try {
+      const error = await action();
+      if (error) {
+        setMemberActionError({ memberId, message: error });
+        return error;
+      }
+
+      return undefined;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '成员操作失败。';
+      setMemberActionError({
+        memberId,
+        message,
+      });
+      return message;
+    } finally {
+      setMemberActionTargetId(undefined);
+    }
+  };
+
+  const openRoleEditor = (member: ChannelMember) => {
+    setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
+    setAiRoleEditorMemberId(undefined);
+    setRoleDraft(member.role);
+    setMemberActionError(undefined);
+  };
+
+  const openAiRoleEditor = (member: ChannelMember) => {
+    setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
+    setRoleEditorMemberId(undefined);
+    setAiRoleDraft(member.role);
+    setAiModeDraft(member.aiMode ?? channelAiMode);
+    setMemberActionError(undefined);
+  };
+
+  const submitRoleChange = async (member: ChannelMember) => {
+    const nextRole = roleDraft.trim();
+
+    if (!nextRole) {
+      setMemberActionError({ memberId: member.id, message: '请输入新的频道角色。' });
+      return;
+    }
+
+    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole));
+
+    if (!error) {
+      setRoleEditorMemberId(undefined);
+      setRoleDraft('');
+    }
+  };
+
+  const submitAiRoleChange = async (member: ChannelMember) => {
+    const nextRole = aiRoleDraft.trim();
+
+    if (!nextRole) {
+      setMemberActionError({ memberId: member.id, message: '请输入 AI 角色定位。' });
+      return;
+    }
+
+    const error = await handleMemberAction(member.id, () => onUpdateMemberRole(member.id, nextRole, aiModeDraft));
+
+    if (!error) {
+      setAiRoleEditorMemberId(undefined);
+      setAiRoleDraft('');
+      setAiModeDraft('协作');
+    }
+  };
+
+  return (
+    <section className="channel-card">
+      <div className="channel-card-header">
+        <Users size={17} aria-hidden="true" />
+        <h3>参与人</h3>
+        <span>{memberRosterSummary.total}</span>
+      </div>
+      <label className="member-search-field">
+        <Search size={13} aria-hidden="true" />
+        <input
+          aria-label="搜索参与人"
+          onChange={(event) => setMemberSearchQuery(event.target.value)}
+          placeholder="搜索姓名、角色、状态"
+          type="search"
+          value={memberSearchQuery}
+        />
+      </label>
+      <div className="member-filter-bar" aria-label="参与人筛选">
+        {[
+          { count: memberRosterSummary.total, key: 'all' as const, label: '全部' },
+          { count: memberRosterSummary.humans, key: 'human' as const, label: '人员' },
+          { count: memberRosterSummary.ai, key: 'ai' as const, label: 'AI' },
+          { count: memberRosterSummary.pending, key: 'pending' as const, label: '待确认' },
+        ].map((filter) => (
+          <button
+            className={memberFilter === filter.key ? 'member-filter-button active' : 'member-filter-button'}
+            key={filter.key}
+            onClick={() => setMemberFilter(filter.key)}
+            type="button"
+          >
+            {filter.label}
+            <span>{filter.count}</span>
+          </button>
+        ))}
+      </div>
+      <div className="member-list">
+        {visibleParticipants.length === 0 && (
+          <p className="empty-note">{memberSearchQuery ? '没有匹配的参与人。' : '当前筛选下没有参与人。'}</p>
+        )}
+        {visibleParticipants.map((member) => {
+          const isPendingInvitation = member.invitationStatus === 'pending';
+          const isBusy = memberActionTargetId === member.id;
+          const governanceProfile = buildChannelMemberGovernanceProfile(member, governancePolicy);
+          const isGovernanceProfileOpen = expandedGovernanceMemberId === member.id;
+          const aiRoleEditorModel = buildChannelAiRoleEditorModel(member);
+          const isAiRoleEditorOpen = aiRoleEditorMemberId === member.id;
+          const roleEditorModel = buildChannelMemberRoleEditorModel(member);
+          const isRoleEditorOpen = roleEditorMemberId === member.id;
+          const actionError = memberActionError?.memberId === member.id ? memberActionError.message : undefined;
+
+          return (
+            <div className="member-row" key={member.id}>
+              <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
+              <div className="member-detail">
+                <strong>{member.name}</strong>
+                <span>{formatChannelMemberMeta(member)}</span>
+                <div className="member-controls">
+                  <button
+                    className="member-control-button"
+                    onClick={() =>
+                      setExpandedGovernanceMemberId((current) => (current === member.id ? undefined : member.id))
+                    }
+                    title="查看权限说明"
+                    type="button"
+                  >
+                    <ShieldCheck size={13} aria-hidden="true" />
+                    权限
+                  </button>
+                </div>
+                {isPendingInvitation && (
+                  <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
+                    <button
+                      className="member-control-button positive"
+                      disabled={Boolean(memberActionTargetId)}
+                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'accept'))}
+                      title="接受频道邀请"
+                      type="button"
+                    >
+                      <UserCheck size={13} aria-hidden="true" />
+                      接受
+                    </button>
+                    <button
+                      className="member-control-button"
+                      disabled={Boolean(memberActionTargetId)}
+                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'reject'))}
+                      title="拒绝频道邀请"
+                      type="button"
+                    >
+                      <X size={13} aria-hidden="true" />
+                      拒绝
+                    </button>
+                    <button
+                      className="member-control-button"
+                      disabled={Boolean(memberActionTargetId)}
+                      onClick={() => handleMemberAction(member.id, () => onDecideInvitation(member.id, 'revoke'))}
+                      title="撤回频道邀请"
+                      type="button"
+                    >
+                      <RotateCcw size={13} aria-hidden="true" />
+                      撤回
+                    </button>
+                  </div>
+                )}
+                {canShowActiveMemberControls(member) && (
+                  <div className="member-controls" aria-label={`${member.name} 成员管理`}>
+                    {roleEditorModel.canEdit && (
+                      <button
+                        className="member-control-button"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => openRoleEditor(member)}
+                        title="调整频道角色"
+                        type="button"
+                      >
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        角色
+                      </button>
+                    )}
+                    {aiRoleEditorModel.canEdit && (
+                      <button
+                        className="member-control-button"
+                        disabled={Boolean(memberActionTargetId)}
+                        onClick={() => openAiRoleEditor(member)}
+                        title="调整 AI 角色和参与模式"
+                        type="button"
+                      >
+                        <Bot size={13} aria-hidden="true" />
+                        AI 设置
+                      </button>
+                    )}
+                    <button
+                      className="member-control-button danger"
+                      disabled={Boolean(memberActionTargetId)}
+                      onClick={() => handleMemberAction(member.id, () => onRemoveMember(member.id))}
+                      title="移出频道"
+                      type="button"
+                    >
+                      <X size={13} aria-hidden="true" />
+                      移出
+                    </button>
+                  </div>
+                )}
+                {isAiRoleEditorOpen && (
+                  <form
+                    className="member-role-editor member-ai-role-editor"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitAiRoleChange(member);
+                    }}
+                  >
+                    <label>
+                      <span>AI 角色定位</span>
+                      <input
+                        aria-label={`${member.name} AI 角色定位`}
+                        list={`ai-role-options-${member.id}`}
+                        onChange={(event) => {
+                          setAiRoleDraft(event.target.value);
+                          setMemberActionError(undefined);
+                        }}
+                        placeholder="例如：增长分析"
+                        value={aiRoleDraft}
+                      />
+                      <datalist id={`ai-role-options-${member.id}`}>
+                        {aiRoleEditorModel.roleOptions.map((option) => (
+                          <option key={option} value={option} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label>
+                      <span>参与模式</span>
+                      <select
+                        aria-label={`${member.name} AI 参与模式`}
+                        onChange={(event) => setAiModeDraft(event.target.value as Channel['aiMode'])}
+                        value={aiModeDraft}
+                      >
+                        {aiRoleEditorModel.modeOptions.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>{aiRoleEditorModel.governanceImpact}</p>
+                    <div className="member-role-editor-actions">
+                      <button
+                        className="member-control-button positive"
+                        disabled={Boolean(memberActionTargetId) || !aiRoleDraft.trim()}
+                        type="submit"
+                      >
+                        保存
+                      </button>
+                      <button
+                        className="member-control-button"
+                        onClick={() => {
+                          setAiRoleEditorMemberId(undefined);
+                          setAiRoleDraft('');
+                          setAiModeDraft('协作');
+                          setMemberActionError(undefined);
+                        }}
+                        type="button"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {isRoleEditorOpen && (
+                  <form
+                    className="member-role-editor"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitRoleChange(member);
+                    }}
+                  >
+                    <label>
+                      <span>频道角色</span>
+                      <input
+                        aria-label={`${member.name} 频道角色`}
+                        list={`role-options-${member.id}`}
+                        onChange={(event) => {
+                          setRoleDraft(event.target.value);
+                          setMemberActionError(undefined);
+                        }}
+                        placeholder={roleEditorModel.placeholder}
+                        value={roleDraft}
+                      />
+                      <datalist id={`role-options-${member.id}`}>
+                        {roleEditorModel.options.map((option) => (
+                          <option key={option} value={option} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <p>{roleEditorModel.governanceImpact}</p>
+                    <div className="member-role-editor-actions">
+                      <button
+                        className="member-control-button positive"
+                        disabled={Boolean(memberActionTargetId) || !roleDraft.trim()}
+                        type="submit"
+                      >
+                        保存
+                      </button>
+                      <button
+                        className="member-control-button"
+                        onClick={() => {
+                          setRoleEditorMemberId(undefined);
+                          setRoleDraft('');
+                          setMemberActionError(undefined);
+                        }}
+                        type="button"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {isBusy && <p className="member-action-note">处理中...</p>}
+                {actionError && <p className="member-action-error">{actionError}</p>}
+                {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
+              </div>
+              <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
