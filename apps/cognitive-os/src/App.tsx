@@ -46,6 +46,8 @@ import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResu
 import { buildSignalHubSearchViewModel } from './app/appSignalHubSearchModel';
 import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
+import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
+import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
@@ -63,7 +65,6 @@ import {
   DailyDiffView,
   EmptyChannelIdeaState,
 } from './components/ChannelInsightPanels';
-import { type ConnectorJobRecord } from './components/connectorOperationsModel';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import { buildBackendResourceCatalog } from './domain/backendResources';
@@ -95,7 +96,6 @@ import {
   buildOpportunityRadarRows,
   buildOpportunitySignalInboxRows,
 } from './domain/opportunityRadar';
-import { buildProjectHandoffOperationTimeline } from './domain/handoffOperations';
 import {
   buildAgentRoleTemplates,
   buildAgentTraceProjection,
@@ -105,45 +105,20 @@ import {
   buildChannelKnowledgePacket,
   buildChannelGovernancePolicy,
   buildChannelSummarySnapshot,
-  buildIdeaResearchDossier,
-  buildProjectManagementConnectorReadiness,
-  buildProjectManagementAdapterPayload,
-  buildProjectManagementConnectorRequest,
   buildPostLaunchAnalysisModel,
   buildPostLaunchReviewSession,
-  buildProductionActivationPlan,
-  buildProductionPipeline,
-  buildProductionWorkOrders,
   buildProductionSystemStatusRecord,
-  buildProjectHandoffPayload,
   buildLearningLoopReview,
-  buildWorkOrderLearningEntries,
-  buildProjectInitiationPackage,
-  calculateReadinessScore,
-  evaluateProjectQualityGate,
   getActionItemsByRisk,
-  getProjectManagementConnectorJobsByStatus,
-  listProjectManagementConnectorDefinitions,
   resolveAiEventPanelState,
-  resolveProjectKnowledgeConflictRefs,
-  summarizeProjectManagementConnectorJobs,
-  summarizeProductionWorkOrders,
-  summarizeWorkOrderLearningEntries,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
-import { summarizeWorkflowOutboxItems } from './domain/workflowOutbox';
 import type {
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   IdeaRecord,
-  IdeaResearchDossier,
-  ProjectManagementConnectorReadiness,
-  ProjectManagementTargetSystem,
-  ProjectHandoffPayload,
-  ProductionWorkOrder,
-  ProjectInitiationPackage,
 } from './domain/types';
 
 function App() {
@@ -407,102 +382,73 @@ function App() {
           : primaryNavItems.find((item) => item.key === activePrimaryWorkspace)?.label ??
             workspaceFallbackLabelByView[activeView] ??
             '主工作流';
-  const readiness = calculateReadinessScore(activeWorkflowIdea);
-  const draftProjectPackage = buildProjectInitiationPackage(activeWorkflowIdea, {
-    opportunity: activeWorkflowOpportunity,
-    signals: activeWorkflowSignals,
-  });
-  const projectPackage: ProjectInitiationPackage = {
-    ...draftProjectPackage,
-    status: projectStatuses[activeWorkflowIdea.id] ?? draftProjectPackage.status,
-  };
-  const activeKnowledgeConflictRefs = resolveProjectKnowledgeConflictRefs({
-    idea: activeWorkflowIdea,
-    interactions: knowledgeInteractionRecords,
-    opportunity: activeWorkflowOpportunity,
-  });
-  const qualityGate = evaluateProjectQualityGate(activeWorkflowIdea, {
-    evidenceGraph: projectPackage.evidenceGraph,
-    knowledgeConflictRefs: activeKnowledgeConflictRefs,
-  });
-  const generatedIdeaResearchDossier = buildIdeaResearchDossier(activeWorkflowIdea, cognitiveDiffRows, knowledgeCandidates);
-  const ideaResearchDossier: IdeaResearchDossier = {
-    ...generatedIdeaResearchDossier,
-    status: ideaResearchDossierStatuses[generatedIdeaResearchDossier.id] ?? generatedIdeaResearchDossier.status,
-  };
-  const productionPipeline = buildProductionPipeline(projectPackage);
-  const baseWorkOrders = buildProductionWorkOrders(productionPipeline);
-  const productionWorkOrders = baseWorkOrders.map((workOrder) => workOrderOverrides[workOrder.id] ?? workOrder);
-  const workspaceProductionWorkOrderMap = new Map<string, ProductionWorkOrder>(
-    Object.values(workOrderOverrides).map((workOrder) => [workOrder.id, workOrder]),
-  );
-  for (const idea of ideaRows) {
-    const ideaOpportunity = opportunityRows.find((opportunity) => opportunity.relatedIdeaIds.includes(idea.id));
-    const ideaSignals = signalRows.filter((signal) => signal.relatedIdeaIds.includes(idea.id));
-    const draftPackage = buildProjectInitiationPackage(idea, {
-      opportunity: ideaOpportunity,
-      signals: ideaSignals,
-    });
-    const workspacePackage: ProjectInitiationPackage = {
-      ...draftPackage,
-      status: projectStatuses[idea.id] ?? draftPackage.status,
-    };
-    const workspacePipeline = buildProductionPipeline(workspacePackage);
-
-    for (const workOrder of buildProductionWorkOrders(workspacePipeline)) {
-      workspaceProductionWorkOrderMap.set(workOrder.id, workOrderOverrides[workOrder.id] ?? workOrder);
-    }
-  }
-  const workspaceProductionWorkOrders = [...workspaceProductionWorkOrderMap.values()];
-  const baseLearningEntries = buildWorkOrderLearningEntries(productionWorkOrders);
-  const workOrderLearningEntries = baseLearningEntries.map((entry) => learningEntryOverrides[entry.id] ?? entry);
-  const workOrderLearningSummary = summarizeWorkOrderLearningEntries(workOrderLearningEntries);
-  const workOrderSummary = summarizeProductionWorkOrders(productionWorkOrders);
-  const visibleWorkOrders = productionWorkOrders.filter((workOrder) =>
-    workOrderStatusFilter === 'all' ? true : workOrder.status === workOrderStatusFilter,
-  );
-  const generatedHandoffPayload = buildProjectHandoffPayload(projectPackage, productionPipeline);
-  const handoffStatusKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
-  const projectApprovalGrantKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
-  const projectApprovalGrant = projectApprovalGrants[projectApprovalGrantKey];
-  const projectApprovalGrantMessage = projectApprovalGrantMessages[projectApprovalGrantKey];
-  const postLaunchReviewBundleKey = `${activeWorkflowIdea.id}:${handoffTargetSystem}`;
-  const backendPostLaunchReviewBundle = backendPostLaunchReviewBundles[postLaunchReviewBundleKey];
-  const postLaunchReviewRefreshMessage = postLaunchReviewRefreshMessages[postLaunchReviewBundleKey];
-  const learningLoopImpactMessage = learningLoopImpactMessages[postLaunchReviewBundleKey];
-  const projectHandoff: ProjectHandoffPayload = {
-    ...generatedHandoffPayload,
-    status: handoffStatuses[handoffStatusKey] ?? generatedHandoffPayload.status,
-    blockedReason:
-      handoffStatuses[handoffStatusKey] === 'sent' ? undefined : generatedHandoffPayload.blockedReason,
-  };
-  const productionActivationPlan = buildProductionActivationPlan(
-    projectPackage,
+  const {
+    backendPostLaunchReviewBundle,
+    handoffStatusKey,
+    ideaResearchDossier,
+    learningLoopImpactMessage,
+    postLaunchReviewBundleKey,
+    postLaunchReviewRefreshMessage,
+    productionActivationPlan,
     productionPipeline,
     productionWorkOrders,
+    projectApprovalGrant,
+    projectApprovalGrantKey,
+    projectApprovalGrantMessage,
     projectHandoff,
-  );
-  const adapterPayload = buildProjectManagementAdapterPayload(projectHandoff, handoffTargetSystem);
-  const connectorRequest = buildProjectManagementConnectorRequest(adapterPayload);
-  const connectorDefinitions = useMemo(() => listProjectManagementConnectorDefinitions(), []);
-  const connectorReadinessByTarget = useMemo(
-    () =>
-      Object.fromEntries(
-        connectorDefinitions.map((definition) => [
-          definition.targetSystem,
-          buildProjectManagementConnectorReadiness(definition, connectorConfigs[definition.targetSystem]),
-        ]),
-      ) as Record<ProjectManagementTargetSystem, ProjectManagementConnectorReadiness>,
-    [connectorConfigs, connectorDefinitions],
-  );
-  const connectorReadiness = connectorReadinessByTarget[handoffTargetSystem];
-  const connectorJob = connectorJobs[handoffStatusKey];
-  const connectorReceipt = connectorJob?.receipt;
-  const handoffOperationTimeline = buildProjectHandoffOperationTimeline({
-    connectorJob,
-    handoffPayload: projectHandoff,
     projectPackage,
-    targetSystem: handoffTargetSystem,
+    qualityGate,
+    readiness,
+    visibleWorkOrders,
+    workOrderLearningEntries,
+    workOrderLearningSummary,
+    workOrderSummary,
+    workspaceProductionWorkOrders,
+  } = useAppProjectDeliveryBaseModel({
+    activeWorkflowIdea,
+    activeWorkflowOpportunity,
+    activeWorkflowSignals,
+    backendPostLaunchReviewBundles,
+    cognitiveDiffRows,
+    handoffStatuses,
+    handoffTargetSystem,
+    ideaResearchDossierStatuses,
+    ideaRows,
+    knowledgeCandidates,
+    knowledgeInteractionRecords,
+    learningEntryOverrides,
+    learningLoopImpactMessages,
+    opportunityRows,
+    postLaunchReviewRefreshMessages,
+    projectApprovalGrantMessages,
+    projectApprovalGrants,
+    projectStatuses,
+    signalRows,
+    workOrderOverrides,
+    workOrderStatusFilter,
+  });
+  const {
+    adapterPayload,
+    connectorDefinitions,
+    connectorJob,
+    connectorJobRecords,
+    connectorJobSummary,
+    connectorReadiness,
+    connectorReadinessByTarget,
+    connectorReceipt,
+    connectorRequest,
+    handoffOperationTimeline,
+    visibleConnectorJobRecords,
+    workflowOutboxSummary,
+  } = useAppConnectorOperationsModel({
+    connectorConfigs,
+    connectorJobs,
+    connectorJobStatusFilter,
+    connectorRequests,
+    handoffStatusKey,
+    handoffTargetSystem,
+    projectHandoff,
+    projectPackage,
     workflowOutboxItems,
   });
   const productionStatusRecord = buildProductionSystemStatusRecord(
@@ -647,13 +593,6 @@ function App() {
   const shouldShowOpportunityLifecycleSpine = p0LifecycleViews.includes(activeView) && channelScopedIdeas.length > 0;
   const channelExternalSources = externalInformationSourceRows.filter((source) => source.channelId === selectedChannel.id);
   const channelExternalScannerJobs = externalScannerJobRows.filter((job) => job.channelId === selectedChannel.id);
-  const connectorJobRecords: ConnectorJobRecord[] = Object.entries(connectorJobs).map(([key, job]) => ({
-    key,
-    job,
-    request: connectorRequests[key] ?? (key === handoffStatusKey ? connectorRequest : undefined),
-  }));
-  const connectorJobSummary = summarizeProjectManagementConnectorJobs(connectorJobRecords.map((record) => record.job));
-  const workflowOutboxSummary = summarizeWorkflowOutboxItems(workflowOutboxItems);
   const agentRoleTemplates = useMemo(() => buildAgentRoleTemplates(), []);
   const agentTraceProjection = useMemo(
     () => buildAgentTraceProjection(agentRuntimeRuns, channelMemberRows),
@@ -742,13 +681,6 @@ function App() {
       productionWorkOrders,
     },
   );
-  const visibleConnectorJobIds = new Set(
-    getProjectManagementConnectorJobsByStatus(
-      connectorJobRecords.map((record) => record.job),
-      connectorJobStatusFilter === 'all' ? undefined : connectorJobStatusFilter,
-    ).map((job) => job.id),
-  );
-  const visibleConnectorJobRecords = connectorJobRecords.filter((record) => visibleConnectorJobIds.has(record.job.id));
   const aiEventPanelState = resolveAiEventPanelState(auditEvents, isAiEventPanelOpen, isAiEventPanelDismissed);
   const aiEventPanelContext = buildAiEventPanelContext(aiEventPanelState.latestEvent);
   const shouldShowAiEventDrawer = aiEventPanelState.isVisible && isAiEventPanelOpen;
