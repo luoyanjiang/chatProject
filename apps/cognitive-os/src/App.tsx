@@ -17,6 +17,7 @@ import {
   isBackendResourceMutationBatchReceipt,
   type BackendResourceMutationRunOptions,
 } from './app/appBackendMutationHelpers';
+import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelArtifactActions } from './app/appChannelArtifactActions';
@@ -159,11 +160,8 @@ import {
 import { createChannelCanvasBlockFromDiscussion } from './domain/channelWorkArtifacts';
 import {
   applyActionDecision,
-  applyApprovedActionIdeaPromotion,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
-  applyCognitiveDiffActionPromotion,
-  applyWorkflowTemplateIntentQueue,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
@@ -179,7 +177,6 @@ import {
   applyWorkOrderLearningSync,
   workflowTemplateRegistry,
   type WorkflowEffect,
-  type WorkflowTemplateId,
 } from './domain/workflowCommands';
 import type { KnowledgePlatformCallback } from './domain/knowledgePlatformContract';
 import {
@@ -1402,121 +1399,26 @@ function App() {
     setIsAiEventPanelOpen,
   });
 
-  const handlePromoteDailyDiffAction = (diffId: string) => {
-    const diff = cognitiveDiffRows.find((item) => item.id === diffId);
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!diff || !actor) {
-      return;
-    }
-
-    const result = applyCognitiveDiffActionPromotion({
-      actions,
-      actor: actor.name,
-      diff,
-    });
-    const promotedAction = result.patch.actions.find((action) => action.id === `action-${diff.id}`);
-
-    setActions(result.patch.actions);
-    enqueueOutboxItems(result.outboxItems);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent, { openPanel: false });
-
-    if (promotedAction && !result.idempotentReplay) {
-      persistBackendResourceMutation(
-        (api) =>
-          persistActionPromotionResources(api, {
-            action: promotedAction,
-            auditEvent: result.auditEvent,
-            outboxItems: result.outboxItems,
-          }),
-        {
-          operation: '推进 Daily Diff 建议到行动队列',
-          resourceId: promotedAction.id,
-          resourceTable: 'actions/audit_events',
-        },
-      );
-    }
-  };
-
-  const handleQueueWorkflowTemplateIntent = (templateId: WorkflowTemplateId) => {
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!actor) {
-      return;
-    }
-
-    const result = applyWorkflowTemplateIntentQueue({
-      actions,
-      actor: actor.name,
-      channelId: selectedChannel.id,
-      now: new Date().toISOString(),
-      templateId,
-    });
-    const queuedAction = result.patch.actions.find(
-      (action) => action.id === `action-workflow-template-${selectedChannel.id}-${templateId}`,
-    );
-
-    setActions(result.patch.actions);
-    enqueueOutboxItems(result.outboxItems);
-    addAuditEvent(result.auditEvent, { openPanel: false });
-
-    if (queuedAction && !result.idempotentReplay) {
-      persistBackendResourceMutation(
-        (api) =>
-          persistActionPromotionResources(api, {
-            action: queuedAction,
-            auditEvent: result.auditEvent,
-            outboxItems: result.outboxItems,
-          }),
-        {
-          operation: '排队频道工作流模板意图',
-          resourceId: queuedAction.id,
-          resourceTable: 'actions/audit_events',
-        },
-      );
-    }
-  };
-
-  const handlePromoteApprovedActionToIdea = (actionId: string) => {
-    const action = actions.find((item) => item.id === actionId);
-    const diffId = actionId.startsWith('action-') ? actionId.replace(/^action-/, '') : undefined;
-    const diff = diffId ? cognitiveDiffRows.find((item) => item.id === diffId) : undefined;
-    const actor = channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-
-    if (!action || !diff || !actor) {
-      return;
-    }
-
-    if (
-      runBackendWorkflowCommand({
-        type: 'approved_action_idea_promotion',
-        actionId,
-        actor: actor.name,
-      })
-    ) {
-      return;
-    }
-
-    try {
-      const result = applyApprovedActionIdeaPromotion({
-        action,
-        actions,
-        actor: actor.name,
-        diff,
-        ideaRows,
-        knowledgeCandidates,
-      });
-
-      setActions(result.patch.actions);
-      setIdeaRows(result.patch.ideaRows);
-      setKnowledgeCandidates(result.patch.knowledgeCandidates);
-      applyWorkflowEffects(result.effects);
-      addAuditEvent(result.auditEvent, { openPanel: false });
-    } catch {
-      return;
-    }
-  };
+  const {
+    handlePromoteApprovedActionToIdea,
+    handlePromoteDailyDiffAction,
+    handleQueueWorkflowTemplateIntent,
+  } = createActionQueuePromotionActions({
+    actions,
+    addAuditEvent,
+    applyWorkflowEffects,
+    channelWorkspace,
+    cognitiveDiffRows,
+    enqueueOutboxItems,
+    ideaRows,
+    knowledgeCandidates,
+    persistBackendResourceMutation,
+    runBackendWorkflowCommand,
+    selectedChannel,
+    setActions,
+    setIdeaRows,
+    setKnowledgeCandidates,
+  });
 
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
