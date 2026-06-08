@@ -35,6 +35,7 @@ import { createConnectorSettingsActions } from './app/appConnectorSettingsAction
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
 import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
 import { createIdeaDiscussionActions } from './app/appIdeaDiscussionActions';
+import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
@@ -157,7 +158,6 @@ import {
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
   applyAgentResearchArtifactRemediationActionQueue,
-  applyKnowledgePlatformCallback,
   applyLearningLoopImpact,
   applyProjectPackageApproval,
   applyProjectPackageSubmission,
@@ -169,7 +169,6 @@ import {
   workflowTemplateRegistry,
   type WorkflowEffect,
 } from './domain/workflowCommands';
-import type { KnowledgePlatformCallback } from './domain/knowledgePlatformContract';
 import {
   enqueueWorkflowOutboxItems,
   summarizeWorkflowOutboxItems,
@@ -1286,62 +1285,27 @@ function App() {
     setKnowledgeCandidates,
   });
 
-  const handleSimulateKnowledgePlatformCallback = () => {
-    const now = new Date().toISOString();
-    const compactNow = now.replace(/[^a-zA-Z0-9_-]/g, '-');
-    const opportunity =
-      activeWorkflowOpportunity ??
-      opportunityRows.find((item) => item.channelIds.includes(selectedChannel.id)) ??
-      opportunityRows[0];
-    const callback: KnowledgePlatformCallback = {
-      id: `callback-demo-${selectedChannel.id}-${compactNow}`,
-      kind: 'ontologyConflictDetected',
-      channelId: selectedChannel.id,
-      opportunityId: opportunity?.id,
-      knowledgeBaseRef: 'knowledge-budget-approval',
-      summary: `知识平台回调：${selectedChannel.name} 的预算审批本体与当前 ROI 证明材料存在定义冲突，需要频道管理员确认。`,
-      ontologyRefs: opportunity?.ontologyRefs.length ? opportunity.ontologyRefs.slice(0, 2) : ['ontology:budget-approval'],
-      sourceRefs: opportunity ? [`opportunity:${opportunity.id}`] : [`channel:${selectedChannel.id}`],
-      occurredAt: now,
-    };
-
-    if (
-      runBackendWorkflowCommand({
-        type: 'knowledge_platform_callback',
-        actor: 'Knowledge OS',
-        callback,
-      })
-    ) {
+  const {
+    handleSimulateKnowledgePlatformCallback,
+  } = createKnowledgePlatformCallbackActions({
+    activeWorkflowOpportunity,
+    addAuditEvent,
+    baseSnapshot: initialSnapshot,
+    channelRows,
+    enqueueOutboxItems,
+    knowledgeInteractionRecords,
+    openKnowledgeWorkspace: () =>
       openWorkspaceView('knowledge', {
         organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      });
-      return;
-    }
-
-    const result = applyKnowledgePlatformCallback({
-      actor: 'Knowledge OS',
-      callback,
-      knowledgeInteractionRecords,
-      opportunityRows,
-      signalRows,
-      snapshot: {
-        ...initialSnapshot,
-        channels: channelRows,
-        knowledgeInteractionRecords,
-        opportunities: opportunityRows,
-        signals: signalRows,
-      },
-    });
-
-    setKnowledgeInteractionRecords(result.patch.knowledgeInteractionRecords);
-    setOpportunityRows(result.patch.opportunityRows);
-    setSignalRows(result.patch.signalRows);
-    enqueueOutboxItems(result.outboxItems);
-    addAuditEvent(result.auditEvent);
-    openWorkspaceView('knowledge', {
-      organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-    });
-  };
+      }),
+    opportunityRows,
+    runBackendWorkflowCommand,
+    selectedChannel,
+    setKnowledgeInteractionRecords,
+    setOpportunityRows,
+    setSignalRows,
+    signalRows,
+  });
 
   const {
     handleChannelIdeaCandidateReview,
