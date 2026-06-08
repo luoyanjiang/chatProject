@@ -21,7 +21,7 @@ import type {
 import type {
   ChannelAiRoleRequest,
   ChannelInviteRequest,
-} from '../components/ChannelsView';
+} from '../components/ChannelHeaderPanel';
 
 interface CreateChannelParticipantActionsOptions {
   addAuditEvent: (event: AuditEvent, options?: { openPanel?: boolean }) => void;
