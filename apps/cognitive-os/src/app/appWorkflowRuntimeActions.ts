@@ -1,0 +1,156 @@
+import {
+  isBackendResourceMutationBatchReceipt,
+  type BackendResourceMutationRunOptions,
+} from './appBackendMutationHelpers';
+import type { CognitiveOsBackendCommandApi, CognitiveOsBackendWorkflowCommand } from '../domain/backendApi';
+import type {
+  BackendResourceMutationApi,
+  BackendResourceMutationBatchReceipt,
+} from '../domain/backendResourceMutations';
+import { createBackendResourceMutationFailureAuditEvent } from '../domain/backendResourceMutationTelemetry';
+import type { CognitiveOsMockApi, CognitiveOsSnapshot } from '../domain/mockApi';
+import { isAiEventPanelTriggerEvent } from '../domain/selectors';
+import type { AuditEvent } from '../domain/types';
+import type { WorkspaceViewKey } from '../domain/workspaceNavigation';
+import type { WorkflowEffect } from '../domain/workflowCommands';
+import {
+  enqueueWorkflowOutboxItems,
+  type WorkflowOutboxItem,
+} from '../domain/workflowOutbox';
+
+type StateSetter<T> = (value: T | ((current: T) => T)) => void;
+
+interface CreateWorkflowRuntimeActionsOptions {
+  api: Pick<CognitiveOsMockApi, 'appendAuditEvent'>;
+  applySnapshotToState: (snapshot: CognitiveOsSnapshot) => void;
+  commandApi?: CognitiveOsBackendCommandApi;
+  isBackendMode: boolean;
+  openWorkspaceView: (view: WorkspaceViewKey, options?: { focusIdeaId?: string }) => void;
+  resourceApi?: BackendResourceMutationApi;
+  setAuditEvents: StateSetter<AuditEvent[]>;
+  setBackendResourceMutationReceipts: StateSetter<BackendResourceMutationBatchReceipt[]>;
+  setIsAiEventPanelDismissed: (value: boolean) => void;
+  setIsAiEventPanelOpen: (value: boolean) => void;
+  setSelectedIdeaId: (ideaId: string) => void;
+  setWorkflowOutboxItems: StateSetter<WorkflowOutboxItem[]>;
+}
+
+export function createWorkflowRuntimeActions({
+  api,
+  applySnapshotToState,
+  commandApi,
+  isBackendMode,
+  openWorkspaceView,
+  resourceApi,
+  setAuditEvents,
+  setBackendResourceMutationReceipts,
+  setIsAiEventPanelDismissed,
+  setIsAiEventPanelOpen,
+  setSelectedIdeaId,
+  setWorkflowOutboxItems,
+}: CreateWorkflowRuntimeActionsOptions) {
+  const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
+    setAuditEvents((current) => [event, ...current].slice(0, 8));
+
+    if (options.openPanel === true) {
+      setIsAiEventPanelOpen(true);
+      setIsAiEventPanelDismissed(false);
+      return;
+    }
+
+    const shouldNotify = isAiEventPanelTriggerEvent(event) && options.openPanel !== false;
+    if (!shouldNotify) {
+      setIsAiEventPanelOpen(false);
+      setIsAiEventPanelDismissed(true);
+      return;
+    }
+
+    setIsAiEventPanelOpen(false);
+    setIsAiEventPanelDismissed(false);
+  };
+
+  const persistBackendResourceMutation = (
+    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
+    options: BackendResourceMutationRunOptions,
+  ) => {
+    if (!resourceApi || !isBackendMode) {
+      return;
+    }
+
+    void mutation(resourceApi)
+      .then((result) => {
+        if (!isBackendResourceMutationBatchReceipt(result)) {
+          return;
+        }
+
+        setBackendResourceMutationReceipts((current) =>
+          [result, ...current.filter((receipt) => receipt.id !== result.id)].slice(0, 30),
+        );
+      })
+      .catch((error: unknown) => {
+        const auditEvent = createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation: options.operation,
+          resourceId: options.resourceId,
+          resourceTable: options.resourceTable,
+        });
+
+        addAuditEvent(auditEvent, { openPanel: true });
+        void api.appendAuditEvent(auditEvent).catch(() => undefined);
+      });
+  };
+
+  const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
+    let focusIdeaId: string | undefined;
+
+    effects.forEach((effect) => {
+      if (effect.type === 'focus_idea') {
+        focusIdeaId = effect.ideaId;
+      }
+
+      if (effect.type === 'open_view') {
+        openWorkspaceView(effect.view, focusIdeaId ? { focusIdeaId } : undefined);
+      }
+    });
+
+    if (focusIdeaId) {
+      setSelectedIdeaId(focusIdeaId);
+    }
+  };
+
+  const runBackendWorkflowCommand = (command: CognitiveOsBackendWorkflowCommand) => {
+    if (!commandApi) {
+      return false;
+    }
+
+    void commandApi
+      .runCommand(command)
+      .then((response) => {
+        applySnapshotToState(response.snapshot);
+        applyWorkflowEffects(response.effects);
+        setIsAiEventPanelOpen(true);
+        setIsAiEventPanelDismissed(false);
+      })
+      .catch(() => undefined);
+
+    return true;
+  };
+
+  const enqueueOutboxItems = (items: WorkflowOutboxItem[]) => {
+    if (items.length === 0) {
+      return;
+    }
+
+    setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
+  };
+
+  return {
+    addAuditEvent,
+    applyWorkflowEffects,
+    enqueueOutboxItems,
+    persistBackendResourceMutation,
+    runBackendWorkflowCommand,
+  };
+}

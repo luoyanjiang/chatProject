@@ -13,10 +13,6 @@ import {
   cognitiveOsResourceApi,
   initialSnapshot,
 } from './app/appRuntime';
-import {
-  isBackendResourceMutationBatchReceipt,
-  type BackendResourceMutationRunOptions,
-} from './app/appBackendMutationHelpers';
 import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
@@ -47,6 +43,7 @@ import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
+import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { AgentManagementView } from './components/AgentManagementView';
@@ -72,9 +69,6 @@ import { type ConnectorJobRecord } from './components/connectorOperationsModel';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { PackageView } from './components/PackageView';
 import { PipelineView, ProductionWorkOrdersView } from './components/ProjectExecutionViews';
-import { type CognitiveOsBackendWorkflowCommand } from './domain/backendApi';
-import { type BackendResourceMutationApi } from './domain/backendResourceMutations';
-import { createBackendResourceMutationFailureAuditEvent } from './domain/backendResourceMutationTelemetry';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import { buildChannelNavigationTree } from './domain/channelNavigation';
@@ -132,7 +126,6 @@ import {
   evaluateProjectQualityGate,
   getActionItemsByRisk,
   getProjectManagementConnectorJobsByStatus,
-  isAiEventPanelTriggerEvent,
   listProjectManagementConnectorDefinitions,
   resolveAiEventPanelState,
   resolveProjectKnowledgeConflictRefs,
@@ -143,17 +136,9 @@ import {
 } from './domain/selectors';
 import { buildSignalHubSearchIndex } from './domain/signalHubSearch';
 import { buildChannelAttentionRail } from './domain/channelAttention';
-import {
-  workflowTemplateRegistry,
-  type WorkflowEffect,
-} from './domain/workflowCommands';
-import {
-  enqueueWorkflowOutboxItems,
-  summarizeWorkflowOutboxItems,
-  type WorkflowOutboxItem,
-} from './domain/workflowOutbox';
+import { workflowTemplateRegistry } from './domain/workflowCommands';
+import { summarizeWorkflowOutboxItems } from './domain/workflowOutbox';
 import type {
-  AuditEvent,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   IdeaRecord,
@@ -821,25 +806,26 @@ function App() {
     setUserChannelPreferences,
   });
 
-  const addAuditEvent = (event: AuditEvent, options: { openPanel?: boolean } = {}) => {
-    setAuditEvents((current) => [event, ...current].slice(0, 8));
-
-    if (options.openPanel === true) {
-      setIsAiEventPanelOpen(true);
-      setIsAiEventPanelDismissed(false);
-      return;
-    }
-
-    const shouldNotify = isAiEventPanelTriggerEvent(event) && options.openPanel !== false;
-    if (!shouldNotify) {
-      setIsAiEventPanelOpen(false);
-      setIsAiEventPanelDismissed(true);
-      return;
-    }
-
-    setIsAiEventPanelOpen(false);
-    setIsAiEventPanelDismissed(false);
-  };
+  const {
+    addAuditEvent,
+    applyWorkflowEffects,
+    enqueueOutboxItems,
+    persistBackendResourceMutation,
+    runBackendWorkflowCommand,
+  } = createWorkflowRuntimeActions({
+    api: cognitiveOsApi,
+    applySnapshotToState,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
+    openWorkspaceView,
+    resourceApi: cognitiveOsResourceApi,
+    setAuditEvents,
+    setBackendResourceMutationReceipts,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setSelectedIdeaId,
+    setWorkflowOutboxItems,
+  });
 
   const {
     handleArchiveOpportunity,
@@ -861,83 +847,6 @@ function App() {
     setSelectedOpportunityId,
     setSignalRows,
   });
-
-  const persistBackendResourceMutation = (
-    mutation: (api: BackendResourceMutationApi) => Promise<unknown>,
-    options: BackendResourceMutationRunOptions,
-  ) => {
-    if (!cognitiveOsResourceApi || cognitiveOsApiMode.mode !== 'backend') {
-      return;
-    }
-
-    void mutation(cognitiveOsResourceApi)
-      .then((result) => {
-        if (!isBackendResourceMutationBatchReceipt(result)) {
-          return;
-        }
-
-        setBackendResourceMutationReceipts((current) =>
-          [result, ...current.filter((receipt) => receipt.id !== result.id)].slice(0, 30),
-        );
-      })
-      .catch((error: unknown) => {
-        const auditEvent = createBackendResourceMutationFailureAuditEvent({
-          actor: 'Cognitive OS Client',
-          createdAt: new Date().toISOString(),
-          error,
-          operation: options.operation,
-          resourceId: options.resourceId,
-          resourceTable: options.resourceTable,
-        });
-
-        addAuditEvent(auditEvent, { openPanel: true });
-        void cognitiveOsApi.appendAuditEvent(auditEvent).catch(() => undefined);
-      });
-  };
-
-  const applyWorkflowEffects = (effects: WorkflowEffect[]) => {
-    let focusIdeaId: string | undefined;
-
-    effects.forEach((effect) => {
-      if (effect.type === 'focus_idea') {
-        focusIdeaId = effect.ideaId;
-      }
-
-      if (effect.type === 'open_view') {
-        openWorkspaceView(effect.view, focusIdeaId ? { focusIdeaId } : undefined);
-      }
-    });
-
-    if (focusIdeaId) {
-      setSelectedIdeaId(focusIdeaId);
-    }
-  };
-
-  const runBackendWorkflowCommand = (command: CognitiveOsBackendWorkflowCommand) => {
-    if (!cognitiveOsCommandApi) {
-      return false;
-    }
-
-    void cognitiveOsCommandApi
-      .runCommand(command)
-      .then((response) => {
-        applySnapshotToState(response.snapshot);
-        applyWorkflowEffects(response.effects);
-        setIsAiEventPanelOpen(true);
-        setIsAiEventPanelDismissed(false);
-      })
-      .catch(() => undefined);
-
-    return true;
-  };
-
-  const enqueueOutboxItems = (items: WorkflowOutboxItem[]) => {
-    if (items.length === 0) {
-      return;
-    }
-
-    setWorkflowOutboxItems((current) => enqueueWorkflowOutboxItems(current, items));
-  };
 
   const {
     handleCopyChannelCanvas,
