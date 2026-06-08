@@ -7,11 +7,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
 } from 'react';
-import {
-  Columns3,
-  Rows3,
-  Table2,
-} from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import {
   ChannelCanvasTableFilterBar,
@@ -19,6 +14,7 @@ import {
   ChannelCanvasTableTrendChart,
   ChannelCanvasTableViewActions,
 } from './ChannelCanvasTableEditorChrome';
+import { ChannelCanvasTableGrid } from './ChannelCanvasTableGrid';
 import { ChannelCanvasTableMaximizedDialog } from './ChannelCanvasTableReadOnlyView';
 import { ChannelCanvasTableToolbar } from './ChannelCanvasTableToolbar';
 import { buildChannelCanvasTableToolbarActions } from './channelCanvasTableToolbarActions';
@@ -895,6 +891,31 @@ export function ChannelCanvasTableBlockEditor({
     onToggleFilter: toggleTableFilter,
     onTransposeTable: transposeTable,
   });
+  const handleTableCellFocus = (cellPosition: ChannelCanvasTableCellPosition) => {
+    if (skipNextFocusSelectionRef.current) {
+      skipNextFocusSelectionRef.current = false;
+      return;
+    }
+
+    onSelect?.();
+    selectTableCell(cellPosition);
+  };
+  const handleTableCellPointerEnter = (cellPosition: ChannelCanvasTableCellPosition) => {
+    if (!isSelectingTableRangeRef.current) {
+      return;
+    }
+
+    selectTableCell(cellPosition, true, tableSelectionAnchorRef.current);
+  };
+  const registerTableCellInput = (
+    rowIndex: number,
+    columnIndex: number,
+    element: HTMLTextAreaElement | null,
+  ) => {
+    tableInputRefs.current[rowIndex] = tableInputRefs.current[rowIndex] ?? [];
+    tableInputRefs.current[rowIndex][columnIndex] = element;
+    resizeTableTextarea(element);
+  };
   return (
     <div
       className={tableEditorClassName}
@@ -930,164 +951,36 @@ export function ChannelCanvasTableBlockEditor({
       {!isTableEditing ? (
         <ChannelCanvasTableViewActions blockTitle={blockTitle} onMaximize={() => setIsTableMaximized(true)} />
       ) : null}
-      <div className="slack-canvas-table-viewport">
-        <table aria-label={`表格：${blockTitle}`} onPointerLeave={stopTableRangeSelection} onPointerUp={stopTableRangeSelection}>
-        <colgroup>
-          {isTableEditing ? <col className="slack-canvas-table-row-number-col" /> : null}
-          {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
-            <col
-              data-table-column-index={columnIndex}
-              key={`${block.id}-table-column-width-${columnIndex}`}
-              style={{ width: `${getTableColumnWidth(columnIndex)}px` }}
-            />
-          ))}
-        </colgroup>
-        {isTableEditing ? (
-          <thead>
-            <tr className="slack-canvas-table-column-selector-row">
-              <th className="slack-canvas-table-selector-cell slack-canvas-table-corner-selector" scope="col">
-                <button
-                  aria-label={`选择整张表格：${blockTitle}`}
-                  onClick={selectEntireTable}
-                  onMouseDown={(event) => event.preventDefault()}
-                  title="选择整张表格"
-                  type="button"
-                >
-                  <Table2 size={14} aria-hidden="true" />
-                </button>
-              </th>
-              {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
-                <th
-                  className={`slack-canvas-table-selector-cell${isTableColumnSelected(columnIndex) ? ' selected' : ''}`}
-                  key={`${block.id}-table-column-selector-${columnIndex}`}
-                  scope="col"
-                >
-                  <button
-                    aria-label={`选择第 ${columnIndex + 1} 列：${blockTitle}`}
-                    onClick={() => selectTableColumn(columnIndex)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    title={`选择第 ${columnIndex + 1} 列`}
-                    type="button"
-                  >
-                    <Columns3 size={12} aria-hidden="true" />
-                    <span>{columnIndex + 1}</span>
-                  </button>
-                  <span
-                    aria-label={`调整第 ${columnIndex + 1} 列宽度：${blockTitle}`}
-                    className="slack-canvas-table-column-resize-handle"
-                    onPointerDown={(event) => startTableColumnResize(columnIndex, event)}
-                    role="separator"
-                    tabIndex={0}
-                  />
-                </th>
-              ))}
-            </tr>
-          </thead>
-        ) : null}
-        <tbody>
-          {visibleTableRowEntries.map(({ row, rowIndex }) => (
-            <tr
-              className={rowIndex === 0 ? 'header-row' : undefined}
-              data-table-row-index={rowIndex}
-              key={`${block.id}-table-row-${rowIndex}`}
-              style={{ height: `${getTableRowHeight(rowIndex)}px` }}
-            >
-              {isTableEditing ? (
-                <th className={`slack-canvas-table-selector-cell${isTableRowSelected(rowIndex) ? ' selected' : ''}`} scope="row">
-                  <button
-                    aria-label={`选择第 ${rowIndex + 1} 行：${blockTitle}`}
-                    onClick={() => selectTableRow(rowIndex)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    title={`选择第 ${rowIndex + 1} 行`}
-                    type="button"
-                  >
-                    <Rows3 size={12} aria-hidden="true" />
-                    <span>{rowIndex + 1}</span>
-                  </button>
-                  <span
-                    aria-label={`调整第 ${rowIndex + 1} 行高度：${blockTitle}`}
-                    className="slack-canvas-table-row-resize-handle"
-                    onPointerDown={(event) => startTableRowResize(rowIndex, event)}
-                    role="separator"
-                    tabIndex={0}
-                  />
-                </th>
-              ) : null}
-              {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
-                const cell = row[columnIndex] ?? '';
-                const cellPosition = { columnIndex, rowIndex };
-                if (isCellCoveredByMerge(cellPosition)) {
-                  return null;
-                }
-                const CellTag = rowIndex === 0 || (hasLeftHeaderColumn && columnIndex === 0) ? 'th' : 'td';
-                const cellKey = getChannelCanvasTableCellKey(cellPosition);
-                const mergedCell = getMergedCellForRender(cellPosition);
-                const highlightColor = highlightedTableCells[cellKey];
-                const cellClassName = [
-                  'slack-canvas-table-data-cell',
-                  rowIndex === 0 ? 'column-header-cell' : '',
-                  hasLeftHeaderColumn && columnIndex === 0 ? 'row-header-cell' : '',
-                  isCellInSelectedRange(cellPosition) ? 'selected' : '',
-                  highlightColor ? `highlight-${highlightColor}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ');
-
-                return (
-                  <CellTag
-                    className={cellClassName}
-                    colSpan={mergedCell?.columnSpan}
-                    data-table-column-index={columnIndex}
-                    data-table-row-index={rowIndex}
-                    key={`${block.id}-table-cell-${rowIndex}-${columnIndex}`}
-                    rowSpan={mergedCell?.rowSpan}
-                  >
-                    <textarea
-                      aria-label={`表格单元格：第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列`}
-                      onChange={(event) => updateTableCell(rowIndex, columnIndex, event.target.value, event.currentTarget)}
-                      onInput={(event) => resizeTableTextarea(event.currentTarget)}
-                      onKeyDown={(event) => handleTableCellKeyDown(event, cellPosition)}
-                      onFocus={() => {
-                        if (skipNextFocusSelectionRef.current) {
-                          skipNextFocusSelectionRef.current = false;
-                          return;
-                        }
-
-                        onSelect?.();
-                        selectTableCell(cellPosition);
-                      }}
-                      onMouseDown={(event) => {
-                        if (isSelectingTableRangeRef.current) {
-                          return;
-                        }
-
-                        startTableRangeSelection(cellPosition, event);
-                      }}
-                      onPointerDown={(event) => startTableRangeSelection(cellPosition, event)}
-                      onPointerEnter={() => {
-                        if (!isSelectingTableRangeRef.current) {
-                          return;
-                        }
-
-                        selectTableCell(cellPosition, true, tableSelectionAnchorRef.current);
-                      }}
-                      onPointerUp={stopTableRangeSelection}
-                      ref={(element) => {
-                        tableInputRefs.current[rowIndex] = tableInputRefs.current[rowIndex] ?? [];
-                        tableInputRefs.current[rowIndex][columnIndex] = element;
-                        resizeTableTextarea(element);
-                      }}
-                      rows={1}
-                      value={cell}
-                    />
-                  </CellTag>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-        </table>
-      </div>
+      <ChannelCanvasTableGrid
+        blockId={block.id}
+        blockTitle={blockTitle}
+        columnCount={tableColumnCount}
+        getColumnWidth={getTableColumnWidth}
+        getMergedCellForRender={getMergedCellForRender}
+        getRowHeight={getTableRowHeight}
+        hasLeftHeaderColumn={hasLeftHeaderColumn}
+        highlightedCells={highlightedTableCells}
+        isCellCoveredByMerge={isCellCoveredByMerge}
+        isCellInSelectedRange={isCellInSelectedRange}
+        isColumnSelected={isTableColumnSelected}
+        isEditing={isTableEditing}
+        isRangeSelecting={() => isSelectingTableRangeRef.current}
+        isRowSelected={isTableRowSelected}
+        onCellChange={updateTableCell}
+        onCellFocus={handleTableCellFocus}
+        onCellInput={resizeTableTextarea}
+        onCellKeyDown={handleTableCellKeyDown}
+        onCellPointerEnter={handleTableCellPointerEnter}
+        onRegisterCellInput={registerTableCellInput}
+        onSelectColumn={selectTableColumn}
+        onSelectEntireTable={selectEntireTable}
+        onSelectRow={selectTableRow}
+        onStartCellRangeSelection={startTableRangeSelection}
+        onStartColumnResize={startTableColumnResize}
+        onStartRowResize={startTableRowResize}
+        onStopRangeSelection={stopTableRangeSelection}
+        rows={visibleTableRowEntries}
+      />
       <span
         aria-label={`调整表格宽度：${blockTitle}`}
         className="slack-canvas-table-width-resize-handle"
