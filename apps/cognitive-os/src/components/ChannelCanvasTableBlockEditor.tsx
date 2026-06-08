@@ -8,29 +8,9 @@ import {
   type PointerEvent,
 } from 'react';
 import {
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
-  ArrowDownFromLine,
-  ArrowUpDown,
-  ArrowUpFromLine,
-  ChartNoAxesCombined,
-  ChevronDown,
-  Clipboard,
   Columns3,
-  Copy,
-  Grid2x2X,
-  ListFilter,
-  PaintBucket,
-  PanelLeft,
-  PanelTop,
   Rows3,
-  Scissors,
   Table2,
-  TableCellsMerge,
-  TableCellsSplit,
-  TableColumnsSplit,
-  Trash2,
 } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
 import {
@@ -40,11 +20,8 @@ import {
   ChannelCanvasTableViewActions,
 } from './ChannelCanvasTableEditorChrome';
 import { ChannelCanvasTableMaximizedDialog } from './ChannelCanvasTableReadOnlyView';
-import {
-  ChannelCanvasTableScopedToolIcon,
-  ChannelCanvasTableToolbar,
-  type ChannelCanvasTableToolbarAction,
-} from './ChannelCanvasTableToolbar';
+import { ChannelCanvasTableToolbar } from './ChannelCanvasTableToolbar';
+import { buildChannelCanvasTableToolbarActions } from './channelCanvasTableToolbarActions';
 import {
   formatChannelCanvasTableBody,
   getChannelCanvasTableCellKey,
@@ -874,142 +851,50 @@ export function ChannelCanvasTableBlockEditor({
   ]
     .filter(Boolean)
     .join(' ');
-  const tableToolbarActions: ChannelCanvasTableToolbarAction[] = [
-    {
-      icon: <ArrowUpFromLine size={17} aria-hidden="true" />,
-      label: '在当前行上方插入行',
-      onClick: () => {
-        const selectedCell = getSelectedTableCell();
-        if (selectedCell) {
-          insertTableRowAt(selectedCell.rowIndex);
-        }
-      },
+  const tableToolbarActions = buildChannelCanvasTableToolbarActions({
+    clipboardKind: tableClipboard?.kind,
+    hasLeftHeaderColumn,
+    isFilterActive,
+    verticalAlign,
+    onCopyColumn: copyCurrentTableColumn,
+    onCopyRow: copyCurrentTableRow,
+    onCopyTable: copyTable,
+    onCreateTrendChart: createTrendChartFromSelection,
+    onCutColumn: cutCurrentTableColumn,
+    onCutRow: cutCurrentTableRow,
+    onDeleteColumn: deleteCurrentTableColumn,
+    onDeleteRow: deleteCurrentTableRow,
+    onDeleteTable: onDeleteBlock ? () => onDeleteBlock(block.id) : undefined,
+    onInsertColumnLeft: () => {
+      const selectedCell = getSelectedTableCell();
+      if (selectedCell) {
+        insertTableColumnAt(selectedCell.columnIndex);
+      }
     },
-    {
-      icon: <ArrowDownFromLine size={17} aria-hidden="true" />,
-      label: '在当前行下方插入行',
-      onClick: () => {
-        const selectedCell = getSelectedTableCell();
-        if (selectedCell) {
-          insertTableRowAfter(selectedCell.rowIndex);
-        }
-      },
+    onInsertColumnRight: insertTableColumnAfter,
+    onInsertRowAbove: () => {
+      const selectedCell = getSelectedTableCell();
+      if (selectedCell) {
+        insertTableRowAt(selectedCell.rowIndex);
+      }
     },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Trash2 size={10} />} scope="row" />,
-      label: '删除当前行',
-      onClick: deleteCurrentTableRow,
-      separatorAfter: true,
+    onInsertRowBelow: () => {
+      const selectedCell = getSelectedTableCell();
+      if (selectedCell) {
+        insertTableRowAfter(selectedCell.rowIndex);
+      }
     },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Scissors size={10} />} scope="row" />,
-      label: '剪切当前行',
-      onClick: cutCurrentTableRow,
-    },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Copy size={10} />} scope="row" />,
-      label: '复制当前行',
-      onClick: copyCurrentTableRow,
-    },
-    {
-      disabled: tableClipboard?.kind !== 'row',
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Clipboard size={10} />} scope="row" />,
-      label: '粘贴行到下方',
-      onClick: pasteTableRowBelow,
-      separatorAfter: true,
-    },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Scissors size={10} />} scope="column" />,
-      label: '剪切当前列',
-      onClick: cutCurrentTableColumn,
-    },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Copy size={10} />} scope="column" />,
-      label: '复制当前列',
-      onClick: copyCurrentTableColumn,
-    },
-    {
-      disabled: tableClipboard?.kind !== 'column',
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Clipboard size={10} />} scope="column" />,
-      label: '粘贴列到右方',
-      onClick: pasteTableColumnRight,
-      separatorAfter: true,
-    },
-    {
-      icon: <TableColumnsSplit size={17} aria-hidden="true" />,
-      label: '在当前列左侧插入列',
-      onClick: () => {
-        const selectedCell = getSelectedTableCell();
-        if (selectedCell) {
-          insertTableColumnAt(selectedCell.columnIndex);
-        }
-      },
-    },
-    { icon: <Columns3 size={17} aria-hidden="true" />, label: '在当前列右侧插入列', onClick: insertTableColumnAfter },
-    {
-      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Trash2 size={10} />} scope="column" />,
-      label: '删除当前列',
-      onClick: deleteCurrentTableColumn,
-      separatorAfter: true,
-    },
-    { icon: <TableCellsMerge size={17} aria-hidden="true" />, label: '合并选中单元格', onClick: mergeSelectedTableCells },
-    { icon: <TableCellsSplit size={17} aria-hidden="true" />, label: '分割当前单元格', onClick: splitCurrentTableCell, separatorAfter: true },
-    {
-      active: verticalAlign === 'top',
-      alignAxis: 'vertical',
-      icon: <AlignVerticalJustifyStart size={17} aria-hidden="true" />,
-      label: '单元格内容靠上',
-      onClick: () => persistTableMetadata({ verticalAlign: 'top' }),
-    },
-    {
-      active: verticalAlign === 'middle',
-      alignAxis: 'vertical',
-      icon: <AlignVerticalJustifyCenter size={17} aria-hidden="true" />,
-      label: '单元格内容垂直居中',
-      onClick: () => persistTableMetadata({ verticalAlign: 'middle' }),
-    },
-    {
-      active: verticalAlign === 'bottom',
-      alignAxis: 'vertical',
-      icon: <AlignVerticalJustifyEnd size={17} aria-hidden="true" />,
-      label: '单元格内容靠下',
-      onClick: () => persistTableMetadata({ verticalAlign: 'bottom' }),
-      separatorAfter: true,
-    },
-    { icon: <PanelTop size={17} aria-hidden="true" />, label: '设置当前行为标题行', onClick: setCurrentRowAsHeader },
-    {
-      active: hasLeftHeaderColumn,
-      icon: <PanelLeft size={17} aria-hidden="true" />,
-      label: '设置最左列为标题列',
-      onClick: () => persistTableMetadata({ hasLeftHeaderColumn: !hasLeftHeaderColumn }),
-      separatorAfter: true,
-    },
-    { active: isFilterActive, icon: <ListFilter size={17} aria-hidden="true" />, label: '筛选', onClick: toggleTableFilter },
-    { icon: <ArrowUpDown size={17} aria-hidden="true" />, label: '转置表格', onClick: transposeTable },
-    {
-      icon: <ChartNoAxesCombined size={17} aria-hidden="true" />,
-      label: '根据选中序列创建趋势图',
-      onClick: createTrendChartFromSelection,
-      separatorAfter: true,
-    },
-    { icon: <Table2 size={17} aria-hidden="true" />, label: '复制表格', onClick: copyTable },
-    {
-      icon: (
-        <>
-          <PaintBucket size={17} aria-hidden="true" />
-          <ChevronDown className="slack-canvas-table-toolbar-chevron" size={11} aria-hidden="true" />
-        </>
-      ),
-      label: '设置选中单元格底色',
-      onClick: () => setIsColorPaletteOpen((current) => !current),
-    },
-    {
-      disabled: !onDeleteBlock,
-      icon: <Grid2x2X size={17} aria-hidden="true" />,
-      label: '删除表格',
-      onClick: () => onDeleteBlock?.(block.id),
-    },
-  ];
+    onMergeCells: mergeSelectedTableCells,
+    onPasteColumnRight: pasteTableColumnRight,
+    onPasteRowBelow: pasteTableRowBelow,
+    onSetCurrentRowAsHeader: setCurrentRowAsHeader,
+    onSetLeftHeaderColumn: () => persistTableMetadata({ hasLeftHeaderColumn: !hasLeftHeaderColumn }),
+    onSetVerticalAlign: (align) => persistTableMetadata({ verticalAlign: align }),
+    onSplitCell: splitCurrentTableCell,
+    onToggleColorPalette: () => setIsColorPaletteOpen((current) => !current),
+    onToggleFilter: toggleTableFilter,
+    onTransposeTable: transposeTable,
+  });
   return (
     <div
       className={tableEditorClassName}
