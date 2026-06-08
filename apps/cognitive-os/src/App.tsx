@@ -29,7 +29,6 @@ import { createIdeaResearchActions } from './app/appIdeaResearchActions';
 import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
 import { createLearningLoopActions } from './app/appLearningLoopActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
-import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
 import { createOpportunityLifecycleActions } from './app/appOpportunityLifecycleActions';
 import { createProjectExecutionActions } from './app/appProjectExecutionActions';
@@ -37,8 +36,8 @@ import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
-import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
+import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -130,10 +129,8 @@ function App() {
     riskFilter,
     roleBindings,
     selectedChannelId,
-    selectedIdeaId,
     serviceCredentials,
     setActions,
-    setActiveChannelLifecycleStage,
     setActiveChannelNavigationGroup,
     setActiveChannelSmartLink,
     setActiveChannelTab,
@@ -304,6 +301,9 @@ function App() {
   } = useAppWorkspaceModels(snapshotState);
 
   const {
+    addAuditEvent,
+    applyWorkflowEffects,
+    enqueueOutboxItems,
     handleChannelSelect,
     handleChannelSmartLinkChange,
     handleChannelTabSelect,
@@ -314,47 +314,11 @@ function App() {
     handleToggleFollowChannel,
     handleTogglePinChannel,
     openWorkspaceView,
-  } = createAppNavigationActions({
-    activeChannelTab,
-    channelRows,
-    ideaRows,
-    organizationScope,
-    selectedChannel,
-    selectedIdeaId,
-    userChannelPreferences,
-    setActiveChannelLifecycleStage,
-    setActiveChannelNavigationGroup,
-    setActiveChannelSmartLink,
-    setActiveChannelTab,
-    setActiveView,
-    setChannelTreeExpansion,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-    setOrganizationScope,
-    setSelectedChannelId,
-    setSelectedIdeaId,
-    setUserChannelPreferences,
-  });
-
-  const {
-    addAuditEvent,
-    applyWorkflowEffects,
-    enqueueOutboxItems,
     persistBackendResourceMutation,
     runBackendWorkflowCommand,
-  } = createWorkflowRuntimeActions({
-    api: cognitiveOsApi,
-    applySnapshotToState,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    openWorkspaceView,
-    resourceApi: cognitiveOsResourceApi,
-    setAuditEvents,
-    setBackendResourceMutationReceipts,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-    setSelectedIdeaId,
-    setWorkflowOutboxItems,
+  } = useAppNavigationRuntimeActions({
+    selectedChannel,
+    snapshotState,
   });
 
   const {
