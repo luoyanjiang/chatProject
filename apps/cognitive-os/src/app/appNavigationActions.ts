@@ -151,7 +151,14 @@ export function createAppNavigationActions({
       preserveOrganizationScope?: boolean;
     } = {},
   ) => {
-    if (view === 'agents' || view === 'inbox' || view === 'jobs' || view === 'search' || view === 'settings') {
+    if (
+      view === 'agents' ||
+      view === 'dms' ||
+      view === 'inbox' ||
+      view === 'jobs' ||
+      view === 'search' ||
+      view === 'settings'
+    ) {
       setIsAiEventPanelOpen(false);
       setIsAiEventPanelDismissed(true);
       setActiveView(view);
@@ -276,6 +283,11 @@ export function createAppNavigationActions({
 
     if (workspace === 'inbox') {
       openWorkspaceView('inbox');
+      return;
+    }
+
+    if (workspace === 'dms') {
+      openWorkspaceView('dms');
       return;
     }
 

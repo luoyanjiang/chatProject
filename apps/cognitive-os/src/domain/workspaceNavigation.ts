@@ -3,6 +3,7 @@ import type { ChannelSmartLinkKey } from './types';
 export type WorkspaceViewKey =
   | 'channels'
   | 'channelManagement'
+  | 'dms'
   | 'inbox'
   | 'search'
   | 'diff'
@@ -39,7 +40,7 @@ export type ChannelLifecycleStageKey = Exclude<
 >;
 export type ChannelGovernanceEntryKey = Extract<ChannelWorkspaceTabKey, 'governance'>;
 
-export type PrimaryWorkspaceKey = 'channels' | 'inbox' | 'search' | 'opportunities' | 'agents' | 'settings';
+export type PrimaryWorkspaceKey = 'channels' | 'dms' | 'inbox' | 'search' | 'opportunities' | 'agents' | 'settings';
 
 export type ChannelModuleViewKey = 'ideas' | 'package' | 'pipeline' | 'workOrders' | 'review' | 'knowledge';
 export type OrganizationScope =
@@ -228,6 +229,11 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '选择业务、产品或技术频道，在频道内完成机会孵化闭环。',
   },
   {
+    key: 'dms',
+    label: '私信',
+    description: '点对点和小组私聊，先对齐上下文，再把结论回流到频道。',
+  },
+  {
     key: 'inbox',
     label: '收件箱',
     description: '聚合提及、线程、文档批注、List 分配、Agent 请求、机会待处理和系统审批。',
@@ -319,6 +325,10 @@ export function resolveWorkspaceViewForChannelTab(tab: ChannelWorkspaceTabKey): 
 export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): PrimaryWorkspaceKey {
   if (view === 'inbox') {
     return 'inbox';
+  }
+
+  if (view === 'dms') {
+    return 'dms';
   }
 
   if (view === 'search') {

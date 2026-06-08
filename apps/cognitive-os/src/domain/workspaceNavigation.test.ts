@@ -21,9 +21,10 @@ import {
 } from './workspaceNavigation';
 
 describe('workspace navigation model', () => {
-  it('keeps primary navigation focused on channels, inbox, search, opportunities, agents, and bottom settings', () => {
+  it('keeps primary navigation focused on channels, direct messages, inbox, search, opportunities, agents, and bottom settings', () => {
     expect(primaryWorkspaceItems.map((item) => item.label)).toEqual([
       '频道',
+      '私信',
       '收件箱',
       '搜索',
       '机会雷达',
@@ -32,6 +33,7 @@ describe('workspace navigation model', () => {
     ]);
     expect(primaryWorkspaceItems.map((item) => item.key)).toEqual([
       'channels',
+      'dms',
       'inbox',
       'search',
       'opportunities',
@@ -39,6 +41,7 @@ describe('workspace navigation model', () => {
       'settings',
     ]);
     expect(resolvePrimaryWorkspaceFromView('channels')).toBe('channels');
+    expect(resolvePrimaryWorkspaceFromView('dms')).toBe('dms');
     expect(resolvePrimaryWorkspaceFromView('inbox')).toBe('inbox');
     expect(resolvePrimaryWorkspaceFromView('search')).toBe('search');
     expect(resolvePrimaryWorkspaceFromView('radar')).toBe('opportunities');

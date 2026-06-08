@@ -3,6 +3,7 @@ import {
   Cog,
   Gauge,
   Inbox,
+  MessagesSquare,
   MessageSquareText,
   Network,
   Search,
@@ -21,6 +22,7 @@ export type ViewKey = WorkspaceViewKey;
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   agents: Bot,
   channels: MessageSquareText,
+  dms: MessagesSquare,
   inbox: Inbox,
   opportunities: Gauge,
   search: Search,
@@ -46,6 +48,7 @@ export const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   agents: 'Agent',
   channelManagement: '频道管理',
   channels: '频道',
+  dms: '私信',
   diff: 'Daily Diff',
   inbox: '收件箱',
   knowledge: '知识素材',

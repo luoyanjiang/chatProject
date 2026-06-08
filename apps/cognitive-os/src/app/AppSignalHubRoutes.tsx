@@ -4,8 +4,13 @@ import {
 } from '../components/ChannelInsightPanels';
 import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
+import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
 import { SignalHubInboxView } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import type {
+  AuditEvent,
+  ChannelMessage,
+} from '../domain/types';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
 import type { useAppSignalHubActions } from './useAppSignalHubActions';
@@ -35,6 +40,9 @@ export function AppSignalHubRoutes({
     handledSignalHubInboxItemIds,
     organizationScope,
     riskFilter,
+    selectedChannelId,
+    setAuditEvents,
+    setChannelMessageRows,
     setHandledSignalHubInboxItemIds,
     setRiskFilter,
     setSignalHubInboxFilter,
@@ -78,8 +86,44 @@ export function AppSignalHubRoutes({
     handleInsertSearchResultToDocument,
   } = channelWorkspaceActions;
 
+  const handleForwardDirectMessageToChannel = (content: string) => {
+    const now = new Date().toISOString();
+    const messageId = `message-dm-forward-${Date.now()}`;
+    const message: ChannelMessage = {
+      id: messageId,
+      channelId: selectedChannelId,
+      authorId: 'member-current-user',
+      authorKind: 'human',
+      authorName: '我',
+      authorRole: '频道成员',
+      content,
+      createdAt: now,
+      kind: 'message',
+    };
+    const auditEvent: AuditEvent = {
+      id: `audit-dm-forward-${messageId}`,
+      action: 'channel.message_sent',
+      actor: '我',
+      targetId: messageId,
+      targetType: 'ChannelMessage',
+      summary: '我将私信结论转发到当前频道',
+      createdAt: now,
+    };
+
+    setChannelMessageRows((current) => [...current, message]);
+    setAuditEvents((current) => [auditEvent, ...current]);
+  };
+
   return (
     <>
+      {activeView === 'dms' && (
+        <SignalHubDirectMessagesView
+          channels={channelRows}
+          members={channelMemberRows}
+          selectedChannelId={selectedChannelId}
+          onForwardToChannel={handleForwardDirectMessageToChannel}
+        />
+      )}
       {activeView === 'inbox' && (
         <SignalHubInboxView
           activeFilter={signalHubInboxFilter}

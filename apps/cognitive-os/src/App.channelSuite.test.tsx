@@ -116,6 +116,7 @@ describe('App channel collaboration suite', () => {
     expect(screen.getByText('SignalHub')).toBeTruthy();
     expect(screen.getByText('NexaOS')).toBeTruthy();
     expect(screen.getByRole('button', { name: '收件箱' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '私信' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '搜索' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Agent' })).toBeTruthy();
 
@@ -212,6 +213,41 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(inbox).getByRole('button', { name: /标记已处理/ }));
     expect(within(inbox).getAllByText('已清理 1').length).toBeGreaterThan(0);
+  });
+
+  it('opens SignalHub direct messages with AI and group conversations that can be forwarded to the current channel', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '私信' }));
+
+    const directMessages = await screen.findByRole('region', { name: 'SignalHub 私信' });
+    expect(within(directMessages).getByRole('heading', { name: '私信' })).toBeTruthy();
+    expect(within(directMessages).getByRole('button', { name: /通用 AI/ })).toBeTruthy();
+    expect(within(directMessages).getByRole('button', { name: /产品协作小组/ })).toBeTruthy();
+    expect(within(directMessages).getByText('把私聊结论转发到当前频道')).toBeTruthy();
+
+    await userEvent.click(within(directMessages).getByRole('button', { name: /产品协作小组/ }));
+    await userEvent.type(within(directMessages).getByRole('textbox', { name: '私信输入' }), '请先帮我整理 ROI 私聊结论');
+    await userEvent.click(within(directMessages).getByRole('button', { name: '发送私信' }));
+    expect(within(directMessages).getByText('请先帮我整理 ROI 私聊结论')).toBeTruthy();
+
+    await userEvent.click(within(directMessages).getByRole('button', { name: '转发到当前频道' }));
+    expect(within(directMessages).getByText(/已转发到当前频道/)).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: ChannelMessage[];
+      };
+
+      expect(
+        saved.channelMessages?.some(
+          (message) =>
+            message.channelId === 'channel-sales' &&
+            message.content.includes('来自私信「产品协作小组」') &&
+            message.content.includes('请先帮我整理 ROI 私聊结论'),
+        ),
+      ).toBe(true);
+    });
   });
 
   it('opens an Agent management workspace for creating, configuring, and importing agents', async () => {
