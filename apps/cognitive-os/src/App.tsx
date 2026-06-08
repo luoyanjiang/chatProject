@@ -10,21 +10,11 @@ import {
 import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
 import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
 import { createAuditExportActions } from './app/appAuditExportActions';
-import { createChannelArtifactActions } from './app/appChannelArtifactActions';
-import { createChannelContentReviewActions } from './app/appChannelContentReviewActions';
-import { createChannelDerivedArtifactActions } from './app/appChannelDerivedArtifactActions';
-import { createChannelExternalInsightActions } from './app/appChannelExternalInsightActions';
-import { createChannelHuddleActions } from './app/appChannelHuddleActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
-import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
-import { createChannelMessageSendActions } from './app/appChannelMessageSendActions';
-import { createChannelParticipantActions } from './app/appChannelParticipantActions';
-import { createChannelWorkflowCommandActions } from './app/appChannelWorkflowCommandActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
 import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
-import { createIdeaDiscussionActions } from './app/appIdeaDiscussionActions';
 import { createIdeaResearchActions } from './app/appIdeaResearchActions';
 import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
 import { createLearningLoopActions } from './app/appLearningLoopActions';
@@ -35,8 +25,8 @@ import { createProjectExecutionActions } from './app/appProjectExecutionActions'
 import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
-import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
+import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
@@ -87,13 +77,8 @@ function App() {
     backendReadiness,
     backendWorkerCycles,
     buildCurrentSnapshot,
-    channelCanvasBlocks,
     channelCanvases,
-    channelHuddleNotes,
     channelIdeaCandidateFeedbackCounts,
-    channelIdeaCandidateStatuses,
-    channelKnowledgePacketStatuses,
-    channelListItems,
     channelLists,
     channelMemberRows,
     channelMessageRows,
@@ -106,9 +91,7 @@ function App() {
     connectorRemediationRecords,
     connectorRequests,
     connectorWorkerRuns,
-    externalInformationScanRunRows,
     externalInformationSourceRows,
-    externalScannerJobRows,
     handledSignalHubInboxItemIds,
     handoffStatuses,
     handoffTargetSystem,
@@ -142,32 +125,18 @@ function App() {
     setAuditExportStatus,
     setBackendInnovationOperations,
     setBackendPostLaunchReviewBundles,
-    setBackendResourceMutationReceipts,
     setBackendWorkerCycles,
     setBackendWorkerOperationsOverview,
-    setChannelCanvasBlocks,
-    setChannelCanvases,
-    setChannelDiscussions,
-    setChannelHuddleNotes,
-    setChannelIdeaCandidateFeedbackCounts,
-    setChannelIdeaCandidateStatuses,
-    setChannelKnowledgePacketStatuses,
-    setChannelListItems,
-    setChannelLists,
     setChannelMemberRows,
     setChannelMessageRows,
-    setChannelPinnedItems,
     setChannelRows,
-    setChannelThreads,
     setChannelTreeExpansion,
-    setCognitiveDiffRows,
     setConnectorConfigs,
     setConnectorJobStatusFilter,
     setConnectorJobs,
     setConnectorRemediationRecords,
     setConnectorRequests,
     setExternalInformationSourceRows,
-    setExternalScannerJobRows,
     setHandledSignalHubInboxItemIds,
     setHandoffStatuses,
     setHandoffTargetSystem,
@@ -205,7 +174,6 @@ function App() {
     setWorkOrderStatusFilter,
     signalHubInboxFilter,
     signalRows,
-    topicRows,
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -213,6 +181,7 @@ function App() {
     workOrderStatusFilter,
   } = snapshotState;
 
+  const models = useAppWorkspaceModels(snapshotState);
   const {
     activeChannelTabForView,
     activeIdeaOwnerCandidates,
@@ -298,8 +267,12 @@ function App() {
     workOrderLearningSummary,
     workOrderSummary,
     workflowOutboxSummary,
-  } = useAppWorkspaceModels(snapshotState);
+  } = models;
 
+  const runtimeActions = useAppNavigationRuntimeActions({
+    selectedChannel,
+    snapshotState,
+  });
   const {
     addAuditEvent,
     applyWorkflowEffects,
@@ -316,10 +289,7 @@ function App() {
     openWorkspaceView,
     persistBackendResourceMutation,
     runBackendWorkflowCommand,
-  } = useAppNavigationRuntimeActions({
-    selectedChannel,
-    snapshotState,
-  });
+  } = runtimeActions;
 
   const {
     handleArchiveOpportunity,
@@ -343,224 +313,53 @@ function App() {
   });
 
   const {
+    handleAddChannelAiRole,
+    handleChannelIdeaCandidateReview,
+    handleChannelKnowledgePacketReview,
+    handleChannelMessageSend,
     handleCopyChannelCanvas,
+    handleCreateCanvasBlockFromDiscussion,
+    handleCreateCanvasBlockFromMessage,
     handleCreateChannelCanvas,
     handleCreateChannelCanvasBlock,
+    handleCreateChannelDailyDiff,
+    handleCreateChannelDiscussion,
+    handleCreateChannelExternalSource,
     handleCreateChannelList,
     handleCreateChannelListItem,
+    handleCreateChannelThread,
+    handleCreateExperimentListItemFromMessage,
+    handleCreateHuddleNote,
+    handleCreateListItemFromSearchResult,
+    handleCreateOpportunityFromSearchResult,
+    handleDecideChannelInvitation,
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
+    handleExecuteChannelWorkflowCommand,
+    handleGenerateHuddleListItems,
+    handleGenerateHuddleOpportunityDraft,
+    handleIdeaCandidateFeedback,
+    handleIdeaDiscussionMessageExtraction,
+    handleIdeaDiscussionMessageSend,
+    handleInsertSearchResultToDocument,
+    handleInviteChannelMember,
+    handleMarkChannelMessageAsSignal,
+    handleMarkChannelThreadRead,
+    handlePinChannelMessage,
+    handleQueueChannelExternalScanJob,
+    handleRemoveChannelMember,
+    handleToggleChannelMessageReaction,
+    handleToggleChannelMessageUserFlag,
     handleUpdateChannelCanvas,
     handleUpdateChannelCanvasBlock,
     handleUpdateChannelList,
     handleUpdateChannelListItem,
-  } = createChannelArtifactActions({
-    channelActor,
-    channelCanvasBlocks,
-    channelListItems,
-    channelLists,
-    channelWorkspace,
-    persistBackendResourceMutation,
-    selectedChannel,
-    setActiveChannelTab,
-    setChannelCanvasBlocks,
-    setChannelCanvases,
-    setChannelListItems,
-    setChannelLists,
-  });
-
-  const humanChannelActor =
-    channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-  const aiChannelActor = channelWorkspace.aiParticipants[0];
-
-  const {
-    createLocalChannelCommandMessage,
-    handleChannelMessageSend,
-  } = createChannelMessageSendActions({
-    addAuditEvent,
-    aiActor: aiChannelActor,
-    applySnapshotToState,
-    channelMemberRows,
-    channelMessageRows,
-    commandApi: cognitiveOsCommandApi,
-    humanActor: humanChannelActor,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    resourceApi: cognitiveOsResourceApi,
-    selectedChannel,
-    setChannelMessageRows,
-    setChannelThreads,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-  });
-
-  const {
-    handleCreateChannelDiscussion,
-    handleCreateChannelThread,
-    handleMarkChannelMessageAsSignal,
-    handleMarkChannelThreadRead,
-    handlePinChannelMessage,
-    handleToggleChannelMessageReaction,
-    handleToggleChannelMessageUserFlag,
-    markChannelMessageAsSignal,
-  } = createChannelMessageQuickActions({
-    addAuditEvent,
-    applySnapshotToState,
-    channelActor,
-    channelRows,
-    channelWorkspaceAdmins: channelWorkspace.admins,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    selectedChannel,
-    setChannelDiscussions,
-    setChannelMessageRows,
-    setChannelPinnedItems,
-    setChannelThreads,
-    setSignalRows,
-    signalLinkedChannelMessageIds,
-    topicRows,
-  });
-
-  const {
-    handleCreateCanvasBlockFromDiscussion,
-    handleCreateCanvasBlockFromMessage,
-    handleCreateExperimentListItemFromMessage,
-  } = createChannelDerivedArtifactActions({
-    addAuditEvent,
-    applySnapshotToState,
-    channelActor,
-    channelCanvasBlocks,
-    channelListItems,
-    channelWorkspace,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    persistBackendResourceMutation,
-    selectedChannel,
-    setActiveChannelTab,
-    setChannelCanvasBlocks,
-    setChannelCanvases,
-    setChannelListItems,
-    setPendingChannelCanvasFocusCanvasId,
-    setPendingChannelListFocusItemId,
-    signalRows,
-  });
-
-  const {
-    handleExecuteChannelWorkflowCommand,
-  } = createChannelWorkflowCommandActions({
-    actions,
-    activeWorkflowIdea,
-    addAuditEvent,
-    applySnapshotToState,
-    applyWorkflowEffects,
-    canUseBackendCommand: Boolean(cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend'),
-    channelActor,
-    channelCanvasBlocks,
-    channelIdeaCandidateStatuses,
-    channelWorkspace,
-    commandApi: cognitiveOsCommandApi,
-    createLocalChannelCommandMessage,
-    enqueueOutboxItems,
-    handleChannelMessageSend,
-    handleCreateExperimentListItemFromMessage,
-    ideaResearchDossier,
-    ideaRows,
-    knowledgeCandidates,
-    markChannelMessageAsSignal,
-    openIdeaWorkspace: (ideaId, organizationChannelId) =>
-      openWorkspaceView('ideas', {
-        focusIdeaId: ideaId,
-        organizationScope: createSourceChannelOrganizationScope(organizationChannelId),
-      }),
-    persistBackendResourceMutation,
-    selectedChannel,
-    setActions,
-    setActiveChannelTab,
-    setChannelCanvasBlocks,
-    setChannelDiscussions,
-    setChannelIdeaCandidateStatuses,
-    setIdeaRows,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-    setKnowledgeCandidates,
-    setSelectedIdeaId,
-  });
-
-  const {
-    handleCreateHuddleNote,
-    handleGenerateHuddleListItems,
-    handleGenerateHuddleOpportunityDraft,
-  } = createChannelHuddleActions({
-    addAuditEvent,
-    channelActor,
-    channelHuddleNotes,
-    channelListItems,
-    channelWorkspace,
-    opportunityRows,
-    selectedChannel,
-    setChannelHuddleNotes,
-    setChannelListItems,
-    setOpportunityRows,
-  });
-
-  const {
-    handleCreateListItemFromSearchResult,
-    handleCreateOpportunityFromSearchResult,
-    handleInsertSearchResultToDocument,
-  } = createSignalHubSearchResultActions({
-    addAuditEvent,
-    channelActor,
-    channelCanvasBlocks,
-    channelCanvases,
-    channelListItems,
-    channelLists,
-    channelMemberRows,
-    channelRows,
-    opportunityRows,
-    persistBackendResourceMutation,
-    selectedChannel,
-    setChannelCanvasBlocks,
-    setChannelListItems,
-    setOpportunityRows,
-  });
-
-  const {
-    handleIdeaDiscussionMessageExtraction,
-    handleIdeaDiscussionMessageSend,
-  } = createIdeaDiscussionActions({
-    activeWorkflowIdea,
-    addAuditEvent,
-    applySnapshotToState,
-    channelMemberRows,
-    channelMessageRows,
-    channelRows,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    resourceApi: cognitiveOsResourceApi,
-    selectedChannel,
-    setChannelMessageRows,
-    setIdeaRows,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-  });
-
-  const {
-    handleAddChannelAiRole,
-    handleDecideChannelInvitation,
-    handleInviteChannelMember,
-    handleRemoveChannelMember,
     handleUpdateChannelMemberRole,
-  } = createChannelParticipantActions({
-    addAuditEvent,
-    applySnapshotToState,
-    channelMemberRows,
-    channelWorkspace,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    selectedChannel,
-    setChannelMemberRows,
-    setChannelMessageRows,
-    setChannelRows,
+  } = useAppChannelWorkspaceActions({
+    models,
+    runtimeActions,
+    snapshotState,
   });
 
   const {
@@ -591,32 +390,6 @@ function App() {
     setOrganizationScope,
     setSelectedChannelId,
     setUserChannelPreferences,
-  });
-
-  const {
-    handleCreateChannelDailyDiff,
-    handleCreateChannelExternalSource,
-    handleQueueChannelExternalScanJob,
-  } = createChannelExternalInsightActions({
-    addAuditEvent,
-    applySnapshotToState,
-    channelMessageRows,
-    channelWorkspace,
-    cognitiveDiffRows,
-    externalInformationScanRunRows,
-    externalInformationSourceRows,
-    externalScannerJobRows,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    persistBackendResourceMutation,
-    resourceApi: cognitiveOsResourceApi,
-    selectedChannel,
-    setActiveChannelSmartLink,
-    setBackendResourceMutationReceipts,
-    setCognitiveDiffRows,
-    setExternalInformationSourceRows,
-    setExternalScannerJobRows,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
   });
 
   const {
@@ -684,39 +457,6 @@ function App() {
     setOpportunityRows,
     setSignalRows,
     signalRows,
-  });
-
-  const {
-    handleChannelIdeaCandidateReview,
-    handleChannelKnowledgePacketReview,
-    handleIdeaCandidateFeedback,
-  } = createChannelContentReviewActions({
-    addAuditEvent,
-    applyWorkflowEffects,
-    channelIdeaCandidate,
-    channelIdeaCandidateStatuses,
-    channelKnowledgePacket,
-    channelKnowledgePacketStatuses,
-    channelWorkspace,
-    enqueueOutboxItems,
-    ideaRows,
-    knowledgeCandidates,
-    openIdeaWorkspace: (ideaId) =>
-      openWorkspaceView('ideas', {
-        focusIdeaId: ideaId,
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      }),
-    openKnowledgeWorkspace: () =>
-      openWorkspaceView('knowledge', {
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      }),
-    runBackendWorkflowCommand,
-    selectedChannel,
-    setChannelIdeaCandidateFeedbackCounts,
-    setChannelIdeaCandidateStatuses,
-    setChannelKnowledgePacketStatuses,
-    setIdeaRows,
-    setKnowledgeCandidates,
   });
 
   const {
