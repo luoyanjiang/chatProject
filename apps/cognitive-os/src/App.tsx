@@ -29,6 +29,7 @@ import { createChannelManagementActions } from './app/appChannelManagementAction
 import { createChannelMessageQuickActions } from './app/appChannelMessageQuickActions';
 import { createChannelMessageSendActions } from './app/appChannelMessageSendActions';
 import { createChannelParticipantActions } from './app/appChannelParticipantActions';
+import { createChannelWorkflowCommandActions } from './app/appChannelWorkflowCommandActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
 import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
 import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
@@ -151,15 +152,7 @@ import {
 } from './domain/selectors';
 import { buildSignalHubSearchIndex } from './domain/signalHubSearch';
 import { buildChannelAttentionRail } from './domain/channelAttention';
-import { buildChannelDiscussion } from './domain/channelDiscussions';
-import { type ChannelWorkflowCommandPreview } from './domain/channelWorkflowCommands';
 import {
-  buildChannelCommandIdeaCandidate,
-  buildChannelCommandResearchTask,
-} from './domain/channelWorkflowCommandExecutions';
-import { createChannelCanvasBlockFromDiscussion } from './domain/channelWorkArtifacts';
-import {
-  applyChannelIdeaCandidateReview,
   applyIdeaOwnerAssignment,
   applyIdeaResearchCompletion,
   applyAgentResearchArtifactAcceptance,
@@ -186,9 +179,7 @@ import type {
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AuditEvent,
-  ChannelDiscussion,
   ChannelIdeaCandidate,
-  ChannelMessage,
   ChannelKnowledgePacket,
   IdeaRecord,
   IdeaResearchDossier,
@@ -1052,194 +1043,6 @@ function App() {
     topicRows,
   });
 
-  const handleExecuteChannelWorkflowCommand = (
-    preview: ChannelWorkflowCommandPreview,
-    replyToMessageId?: string,
-    sharedPost?: ChannelMessage['sharedPost'],
-  ) => {
-    if (
-      preview.commandId !== 'signal' &&
-      preview.commandId !== 'idea' &&
-      preview.commandId !== 'research' &&
-      preview.commandId !== 'decision' &&
-      preview.commandId !== 'experiment'
-    ) {
-      return handleChannelMessageSend(preview.payload, replyToMessageId, sharedPost);
-    }
-
-    const trimmedContent = preview.payload.trim();
-    if (!trimmedContent) {
-      return undefined;
-    }
-
-    if (cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend') {
-      const humanActor =
-        channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-      if (cognitiveOsCommandApi && humanActor) {
-        void cognitiveOsCommandApi
-          .executeChannelWorkflowCommand(selectedChannel.id, {
-            actorId: humanActor.id,
-            commandId: preview.commandId,
-            ...(preview.commandId === 'research' ? { ideaId: activeWorkflowIdea.id } : {}),
-            payload: trimmedContent,
-            replyToMessageId,
-            sharedPost,
-          })
-          .then((response) => {
-            applySnapshotToState(response.snapshot);
-            applyWorkflowEffects(response.effects);
-            setIsAiEventPanelOpen(false);
-            setIsAiEventPanelDismissed(true);
-          })
-          .catch(() => undefined);
-        return undefined;
-      }
-
-      return handleChannelMessageSend(trimmedContent, replyToMessageId, sharedPost);
-    }
-
-    const commandMessage = createLocalChannelCommandMessage(trimmedContent, replyToMessageId, sharedPost);
-    if (!commandMessage?.humanMessage) {
-      return undefined;
-    }
-
-    if (preview.commandId === 'idea') {
-      const actor = channelWorkspace.admins[0]?.name ?? '频道管理员';
-      const candidate = buildChannelCommandIdeaCandidate({
-        channel: selectedChannel,
-        message: commandMessage.humanMessage,
-        now: commandMessage.now,
-      });
-      const result = applyChannelIdeaCandidateReview({
-        actor,
-        candidate,
-        channelIdeaCandidateStatuses,
-        decision: 'accept',
-        ideaRows,
-        knowledgeCandidates,
-      });
-
-      setChannelIdeaCandidateStatuses(result.patch.channelIdeaCandidateStatuses);
-      setIdeaRows(result.patch.ideaRows);
-      setKnowledgeCandidates(result.patch.knowledgeCandidates);
-      enqueueOutboxItems(result.outboxItems);
-      openWorkspaceView('ideas', {
-        focusIdeaId: candidate.idea.id,
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      });
-      setSelectedIdeaId(candidate.idea.id);
-      addAuditEvent(result.auditEvent, { openPanel: false });
-
-      return commandMessage.openSmartLink;
-    }
-
-    if (preview.commandId === 'research') {
-      const task = buildChannelCommandResearchTask({
-        dossier: ideaResearchDossier,
-        idea: activeWorkflowIdea,
-        message: commandMessage.humanMessage,
-        now: commandMessage.now,
-      });
-      const result = applyResearchPlaybookTaskActionQueue({
-        actions,
-        actor: task.ownerRole,
-        idea: activeWorkflowIdea,
-        now: commandMessage.now,
-        task,
-      });
-      const action = result.patch.actions.find((item) => item.id === `action-${task.id}`);
-
-      if (action && !result.idempotentReplay) {
-        setActions(result.patch.actions);
-        enqueueOutboxItems(result.outboxItems);
-        addAuditEvent(result.auditEvent, { openPanel: false });
-        persistBackendResourceMutation(
-          (api) =>
-            persistActionPromotionResources(api, {
-              action,
-              auditEvent: result.auditEvent,
-              outboxItems: result.outboxItems,
-            }),
-          {
-            operation: '频道命令发起 Playbook 调研',
-            resourceId: action.id,
-            resourceTable: 'actions/audit_events',
-          },
-        );
-      }
-
-      openWorkspaceView('ideas', {
-        focusIdeaId: activeWorkflowIdea.id,
-        organizationScope: createSourceChannelOrganizationScope(activeWorkflowIdea.sourceChannelId),
-      });
-      setSelectedIdeaId(activeWorkflowIdea.id);
-
-      return commandMessage.openSmartLink;
-    }
-
-    if (preview.commandId === 'signal') {
-      markChannelMessageAsSignal(commandMessage.humanMessage, commandMessage.now);
-      return commandMessage.openSmartLink;
-    }
-
-    if (preview.commandId === 'experiment') {
-      handleCreateExperimentListItemFromMessage(commandMessage.humanMessage);
-      return commandMessage.openSmartLink;
-    }
-
-    if (!channelActor) {
-      return commandMessage.openSmartLink;
-    }
-
-    const sourceRefs = [`message:${commandMessage.humanMessage.id}`];
-    const title = commandMessage.humanMessage.content.slice(0, 48);
-    const discussion: ChannelDiscussion = {
-      ...buildChannelDiscussion({
-        actorId: channelActor.id,
-        channelId: commandMessage.humanMessage.channelId,
-        now: commandMessage.now,
-        participantIds: [commandMessage.humanMessage.authorId],
-        sourceRefs,
-        title,
-        topic: title,
-      }),
-      outcome: 'decision_record',
-      status: 'decision_pending',
-    };
-    setChannelDiscussions((current) =>
-      current.some((item) => item.id === discussion.id) ? current : [...current, discussion],
-    );
-
-    const canvas =
-      channelWorkspace.canvases.find((candidate) => candidate.purpose === 'idea_validation' && candidate.status === 'active') ??
-      channelWorkspace.canvases.find((candidate) => candidate.status === 'active') ??
-      channelWorkspace.canvases[0];
-    if (!canvas) {
-      setActiveChannelTab('discussion');
-      return commandMessage.openSmartLink;
-    }
-
-    const blockResult = createChannelCanvasBlockFromDiscussion({
-      actorId: channelActor.id,
-      actorName: channelActor.name,
-      canvas,
-      discussion,
-      existingBlocks: channelCanvasBlocks,
-      now: commandMessage.now,
-    });
-    if (blockResult.created) {
-      setChannelCanvasBlocks((current) =>
-        current.some((block) => block.id === blockResult.block.id) ? current : [...current, blockResult.block],
-      );
-      if (blockResult.auditEvent) {
-        addAuditEvent(blockResult.auditEvent, { openPanel: false });
-      }
-    }
-    setActiveChannelTab('canvas');
-
-    return commandMessage.openSmartLink;
-  };
-
   const {
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
@@ -1262,6 +1065,47 @@ function App() {
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
     signalRows,
+  });
+
+  const {
+    handleExecuteChannelWorkflowCommand,
+  } = createChannelWorkflowCommandActions({
+    actions,
+    activeWorkflowIdea,
+    addAuditEvent,
+    applySnapshotToState,
+    applyWorkflowEffects,
+    canUseBackendCommand: Boolean(cognitiveOsResourceApi && cognitiveOsApiMode.mode === 'backend'),
+    channelActor,
+    channelCanvasBlocks,
+    channelIdeaCandidateStatuses,
+    channelWorkspace,
+    commandApi: cognitiveOsCommandApi,
+    createLocalChannelCommandMessage,
+    enqueueOutboxItems,
+    handleChannelMessageSend,
+    handleCreateExperimentListItemFromMessage,
+    ideaResearchDossier,
+    ideaRows,
+    knowledgeCandidates,
+    markChannelMessageAsSignal,
+    openIdeaWorkspace: (ideaId, organizationChannelId) =>
+      openWorkspaceView('ideas', {
+        focusIdeaId: ideaId,
+        organizationScope: createSourceChannelOrganizationScope(organizationChannelId),
+      }),
+    persistBackendResourceMutation,
+    selectedChannel,
+    setActions,
+    setActiveChannelTab,
+    setChannelCanvasBlocks,
+    setChannelDiscussions,
+    setChannelIdeaCandidateStatuses,
+    setIdeaRows,
+    setIsAiEventPanelDismissed,
+    setIsAiEventPanelOpen,
+    setKnowledgeCandidates,
+    setSelectedIdeaId,
   });
 
   const {
