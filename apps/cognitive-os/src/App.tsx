@@ -3,17 +3,12 @@ import {
   cognitiveOsApiMode,
   cognitiveOsCommandApi,
   cognitiveOsDemoToolsEnabled,
-  initialSnapshot,
 } from './app/appRuntime';
-import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
-import { createChannelManagementActions } from './app/appChannelManagementActions';
-import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
-import { createOpportunityActions } from './app/appOpportunityActions';
-import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
 import { useAppOperationsAdminActions } from './app/useAppOperationsAdminActions';
 import { useAppProjectDeliveryActions } from './app/useAppProjectDeliveryActions';
+import { useAppSignalHubActions } from './app/useAppSignalHubActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -64,7 +59,6 @@ function App() {
     channelIdeaCandidateFeedbackCounts,
     channelLists,
     channelMemberRows,
-    channelMessageRows,
     channelRows,
     channelTreeExpansion,
     cognitiveDiffRows,
@@ -77,9 +71,7 @@ function App() {
     ideaRows,
     jiraValidationResult,
     knowledgeCandidates,
-    knowledgeInteractionRecords,
     managedAgents,
-    opportunityRows,
     organizationScope,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusItemId,
@@ -89,38 +81,19 @@ function App() {
     roleBindings,
     selectedChannelId,
     serviceCredentials,
-    setActions,
-    setActiveChannelNavigationGroup,
-    setActiveChannelSmartLink,
-    setActiveChannelTab,
-    setActiveView,
-    setAuditEvents,
-    setChannelMemberRows,
-    setChannelMessageRows,
-    setChannelRows,
-    setChannelTreeExpansion,
     setConnectorJobStatusFilter,
     setHandledSignalHubInboxItemIds,
     setHandoffTargetSystem,
-    setIdeaRows,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
-    setKnowledgeCandidates,
-    setKnowledgeInteractionRecords,
-    setOpportunityRows,
-    setOrganizationScope,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
     setRiskFilter,
-    setSelectedChannelId,
     setSelectedIdeaId,
     setSelectedOpportunityId,
     setSignalHubInboxFilter,
-    setSignalRows,
-    setUserChannelPreferences,
     setWorkOrderStatusFilter,
     signalHubInboxFilter,
-    signalRows,
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -133,7 +106,6 @@ function App() {
     activeIdeaOwnerCandidates,
     activePrimaryWorkspace,
     activeWorkflowIdea,
-    activeWorkflowOpportunity,
     activeWorkspaceLabel,
     adapterPayload,
     agentRoleTemplates,
@@ -217,9 +189,6 @@ function App() {
     snapshotState,
   });
   const {
-    addAuditEvent,
-    applyWorkflowEffects,
-    enqueueOutboxItems,
     handleChannelSelect,
     handleChannelSmartLinkChange,
     handleChannelTabSelect,
@@ -230,29 +199,29 @@ function App() {
     handleToggleFollowChannel,
     handleTogglePinChannel,
     openWorkspaceView,
-    persistBackendResourceMutation,
-    runBackendWorkflowCommand,
   } = runtimeActions;
 
   const {
+    handleActionDecision,
+    handleArchiveInactiveManagedChannels,
+    handleArchiveManagedChannel,
     handleArchiveOpportunity,
     handleAssignOpportunityOwner,
     handleCreateIdeaFromOpportunity,
+    handleCreateManagedChannel,
     handleCreateOpportunityFromSignal,
     handleDismissOpportunity,
+    handleKnowledgeReview,
+    handlePromoteApprovedActionToIdea,
+    handlePromoteDailyDiffAction,
+    handleQueueWorkflowTemplateIntent,
     handleRequestOpportunityResearch,
-  } = createOpportunityActions({
-    addAuditEvent,
-    ideaRows,
-    openWorkspaceView,
-    opportunityRows,
-    signalRows,
-    setIdeaRows,
-    setOpportunityRows,
-    setOrganizationScope,
-    setSelectedIdeaId,
-    setSelectedOpportunityId,
-    setSignalRows,
+    handleRestoreManagedChannel,
+    handleSimulateKnowledgePlatformCallback,
+  } = useAppSignalHubActions({
+    models,
+    runtimeActions,
+    snapshotState,
   });
 
   const {
@@ -305,57 +274,6 @@ function App() {
     snapshotState,
   });
 
-  const {
-    handleArchiveInactiveManagedChannels,
-    handleArchiveManagedChannel,
-    handleCreateManagedChannel,
-    handleRestoreManagedChannel,
-  } = createChannelManagementActions({
-    addAuditEvent,
-    auditEvents,
-    channelMemberRows,
-    channelMessageRows,
-    channelRows,
-    channelWorkspaceAdmins: channelWorkspace.admins,
-    persistBackendResourceMutation,
-    selectedChannelId,
-    setActiveChannelNavigationGroup,
-    setActiveChannelSmartLink,
-    setActiveChannelTab,
-    setActiveView,
-    setAuditEvents,
-    setChannelMemberRows,
-    setChannelMessageRows,
-    setChannelRows,
-    setChannelTreeExpansion,
-    setIsAiEventPanelDismissed,
-    setIsAiEventPanelOpen,
-    setOrganizationScope,
-    setSelectedChannelId,
-    setUserChannelPreferences,
-  });
-
-  const {
-    handlePromoteApprovedActionToIdea,
-    handlePromoteDailyDiffAction,
-    handleQueueWorkflowTemplateIntent,
-  } = createActionQueuePromotionActions({
-    actions,
-    addAuditEvent,
-    applyWorkflowEffects,
-    channelWorkspace,
-    cognitiveDiffRows,
-    enqueueOutboxItems,
-    ideaRows,
-    knowledgeCandidates,
-    persistBackendResourceMutation,
-    runBackendWorkflowCommand,
-    selectedChannel,
-    setActions,
-    setIdeaRows,
-    setKnowledgeCandidates,
-  });
-
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
     if (aiEventPanelContext.primarySmartLink) {
@@ -364,43 +282,6 @@ function App() {
     setIsAiEventPanelOpen(false);
     setIsAiEventPanelDismissed(true);
   };
-
-  const {
-    handleActionDecision,
-    handleKnowledgeReview,
-  } = createReviewDecisionActions({
-    actions,
-    addAuditEvent,
-    applyWorkflowEffects,
-    enqueueOutboxItems,
-    knowledgeCandidates,
-    runBackendWorkflowCommand,
-    selectedChannel,
-    setActions,
-    setKnowledgeCandidates,
-  });
-
-  const {
-    handleSimulateKnowledgePlatformCallback,
-  } = createKnowledgePlatformCallbackActions({
-    activeWorkflowOpportunity,
-    addAuditEvent,
-    baseSnapshot: initialSnapshot,
-    channelRows,
-    enqueueOutboxItems,
-    knowledgeInteractionRecords,
-    openKnowledgeWorkspace: () =>
-      openWorkspaceView('knowledge', {
-        organizationScope: createSourceChannelOrganizationScope(selectedChannel.id),
-      }),
-    opportunityRows,
-    runBackendWorkflowCommand,
-    selectedChannel,
-    setKnowledgeInteractionRecords,
-    setOpportunityRows,
-    setSignalRows,
-    signalRows,
-  });
 
   const {
     handleAcceptAgentResearchArtifact,
