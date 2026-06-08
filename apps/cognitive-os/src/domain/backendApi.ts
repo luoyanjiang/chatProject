@@ -74,6 +74,42 @@ import type {
   WorkOrderLearningEntry,
   ProductionWorkOrderTransition,
 } from './types';
+import {
+  adminApprovalTokenPath,
+  agentModelRouteDryRunPath,
+  agentRuntimeRunPath,
+  apiContractPath,
+  backendHealthPath,
+  backendReadinessPath,
+  backendWorkerRunCyclePath,
+  channelAiRolePath,
+  channelCanvasBlockFromDiscussionPath,
+  channelDiscussionPath,
+  channelInvitationDecisionPath,
+  channelInvitationPath,
+  channelListItemFromMessagePath,
+  channelMemberPath,
+  channelMessagePath,
+  channelPinPath,
+  channelThreadPath,
+  channelWorkflowCommandPath,
+  commandPath,
+  connectorJobRunPath,
+  connectorRemediationPath,
+  dailyCognitiveDiffPath,
+  defaultWorkspaceId,
+  documentAgentDraftPath,
+  genericResourcePath,
+  governanceApprovalDecisionPath,
+  jiraConnectorValidatePath,
+  knowledgeIntegrationQueryPath,
+  planeConnectorValidatePath,
+  postLaunchReviewPath,
+  resourceMutationBatchPath,
+  snapshotPath,
+  trimTrailingSlash,
+  workspaceResourcePath,
+} from './backendApiPaths';
 
 export interface CognitiveOsBackendApiOptions {
   baseUrl: string;
@@ -885,177 +921,6 @@ export type CognitiveOsApiMode =
       mode: 'local';
       workspaceId: string;
     };
-
-const defaultWorkspaceId = 'default';
-
-const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
-
-const snapshotPath = (baseUrl: string, workspaceId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/snapshot`;
-
-const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsBackendWorkflowCommand) => {
-  const endpointByType: Record<CognitiveOsBackendWorkflowCommand['type'], string> = {
-    approved_action_idea_promotion: 'approved-action-idea-promotion',
-    idea_owner_assignment: 'idea-owner-assignment',
-    action_decision: 'action-decision',
-    channel_knowledge_packet_review: 'channel-knowledge-packet-review',
-    channel_idea_candidate_review: 'channel-idea-candidate-review',
-    validation_experiment_action_queue: 'validation-experiment-action-queue',
-    research_playbook_task_action_queue: 'research-playbook-task-action-queue',
-    agent_research_artifact_acceptance: 'agent-research-artifact-acceptance',
-    idea_research_complete: 'idea-research-complete',
-    project_submit: 'project-submit',
-    project_approve: 'project-approve',
-    work_order_transition: 'work-order-transition',
-    learning_sync: 'learning-sync',
-    learning_impact: 'learning-impact',
-    review_knowledge_intake_sync: 'review-knowledge-intake-sync',
-    knowledge_platform_callback: 'knowledge-platform-callback',
-    project_management_status_callback: 'project-management-status-callback',
-  };
-
-  return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
-    endpointByType[command.type]
-  }`;
-};
-
-const connectorJobRunPath = (baseUrl: string, jobId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/connector-jobs/${encodeURIComponent(jobId)}/run`;
-
-const connectorRemediationPath = (baseUrl: string, workspaceId: string, jobId: string) =>
-  workspaceResourcePath(baseUrl, workspaceId, `/connector-jobs/${encodeURIComponent(jobId)}/remediation`);
-
-const backendWorkerRunCyclePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/backend-worker/run-cycle`;
-
-const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
-
-const genericResourcePath = (
-  baseUrl: string,
-  workspaceId: string,
-  tableName: CognitiveOsBackendResourceTableName,
-  resourceId?: string,
-) =>
-  workspaceResourcePath(
-    baseUrl,
-    workspaceId,
-    `/resources/${encodeURIComponent(tableName)}${resourceId ? `/${encodeURIComponent(resourceId)}` : ''}`,
-  );
-
-const resourceMutationBatchPath = (baseUrl: string, workspaceId: string) =>
-  workspaceResourcePath(baseUrl, workspaceId, '/resource-mutations/run-batch');
-
-const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
-
-const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
-
-const backendReadinessPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/readiness`;
-
-const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
-
-const knowledgeIntegrationQueryPath = (baseUrl: string, workspaceId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/knowledge-integration/query`;
-
-const planeConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
-
-const jiraConnectorValidatePath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/connectors/jira/validate`;
-
-const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
-
-const documentAgentDraftPath = (baseUrl: string, workspaceId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
-    workspaceId,
-  )}/agent-chatgpt/document-draft`;
-
-const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
-    workspaceId,
-  )}/agent-model-routes/${encodeURIComponent(routeId)}/dry-run`;
-
-const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/invitations`;
-
-const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/messages`;
-
-const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/commands`;
-
-const channelThreadPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/threads`;
-
-const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/discussions`;
-
-const channelPinPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/pins`;
-
-const channelListItemFromMessagePath = (baseUrl: string, workspaceId: string, channelId: string, listId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/lists/${encodeURIComponent(listId)}/items/from-message`;
-
-const channelCanvasBlockFromDiscussionPath = (
-  baseUrl: string,
-  workspaceId: string,
-  channelId: string,
-  canvasId: string,
-) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/canvases/${encodeURIComponent(canvasId)}/blocks/from-discussion`;
-
-const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/daily-diffs`;
-
-const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/ai-roles`;
-
-const channelInvitationDecisionPath = (
-  baseUrl: string,
-  workspaceId: string,
-  channelId: string,
-  memberId: string,
-) =>
-  `${channelInvitationPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(memberId)}/decision`;
-
-const channelMemberPath = (baseUrl: string, workspaceId: string, channelId: string, memberId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
-    channelId,
-  )}/members/${encodeURIComponent(memberId)}`;
-
-const governanceApprovalDecisionPath = (baseUrl: string, workspaceId: string, outboxItemId: string) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
-    workspaceId,
-  )}/governance-approvals/${encodeURIComponent(outboxItemId)}/decision`;
-
-const postLaunchReviewPath = (
-  baseUrl: string,
-  workspaceId: string,
-  ideaId: string,
-  targetSystem: ProjectManagementTargetSystem,
-) =>
-  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/post-launch-reviews/${encodeURIComponent(
-    ideaId,
-  )}?targetSystem=${encodeURIComponent(targetSystem)}`;
 
 const commandBody = (command: CognitiveOsBackendWorkflowCommand) => {
   if (command.type === 'approved_action_idea_promotion') {

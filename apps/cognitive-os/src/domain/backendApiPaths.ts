@@ -1,0 +1,183 @@
+import type { ProjectManagementTargetSystem } from './types';
+import type {
+  CognitiveOsBackendResourceTableName,
+  CognitiveOsBackendWorkflowCommand,
+} from './backendApi';
+
+export const defaultWorkspaceId = 'default';
+
+export const trimTrailingSlash = (value: string) => value.replace(/\/+$/, '');
+
+export const snapshotPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/snapshot`;
+
+export const commandPath = (baseUrl: string, workspaceId: string, command: CognitiveOsBackendWorkflowCommand) => {
+  const endpointByType: Record<CognitiveOsBackendWorkflowCommand['type'], string> = {
+    approved_action_idea_promotion: 'approved-action-idea-promotion',
+    idea_owner_assignment: 'idea-owner-assignment',
+    action_decision: 'action-decision',
+    channel_knowledge_packet_review: 'channel-knowledge-packet-review',
+    channel_idea_candidate_review: 'channel-idea-candidate-review',
+    validation_experiment_action_queue: 'validation-experiment-action-queue',
+    research_playbook_task_action_queue: 'research-playbook-task-action-queue',
+    agent_research_artifact_acceptance: 'agent-research-artifact-acceptance',
+    idea_research_complete: 'idea-research-complete',
+    project_submit: 'project-submit',
+    project_approve: 'project-approve',
+    work_order_transition: 'work-order-transition',
+    learning_sync: 'learning-sync',
+    learning_impact: 'learning-impact',
+    review_knowledge_intake_sync: 'review-knowledge-intake-sync',
+    knowledge_platform_callback: 'knowledge-platform-callback',
+    project_management_status_callback: 'project-management-status-callback',
+  };
+
+  return `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/commands/${
+    endpointByType[command.type]
+  }`;
+};
+
+export const connectorJobRunPath = (baseUrl: string, jobId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/connector-jobs/${encodeURIComponent(jobId)}/run`;
+
+export const workspaceResourcePath = (baseUrl: string, workspaceId: string, resourcePath: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}${resourcePath}`;
+
+export const connectorRemediationPath = (baseUrl: string, workspaceId: string, jobId: string) =>
+  workspaceResourcePath(baseUrl, workspaceId, `/connector-jobs/${encodeURIComponent(jobId)}/remediation`);
+
+export const backendWorkerRunCyclePath = (baseUrl: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/backend-worker/run-cycle`;
+
+export const genericResourcePath = (
+  baseUrl: string,
+  workspaceId: string,
+  tableName: CognitiveOsBackendResourceTableName,
+  resourceId?: string,
+) =>
+  workspaceResourcePath(
+    baseUrl,
+    workspaceId,
+    `/resources/${encodeURIComponent(tableName)}${resourceId ? `/${encodeURIComponent(resourceId)}` : ''}`,
+  );
+
+export const resourceMutationBatchPath = (baseUrl: string, workspaceId: string) =>
+  workspaceResourcePath(baseUrl, workspaceId, '/resource-mutations/run-batch');
+
+export const adminApprovalTokenPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/approvals/admin-token`;
+
+export const backendHealthPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/health`;
+
+export const backendReadinessPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/readiness`;
+
+export const apiContractPath = (baseUrl: string) => `${trimTrailingSlash(baseUrl)}/api/contracts/cognitive-os`;
+
+export const knowledgeIntegrationQueryPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/knowledge-integration/query`;
+
+export const planeConnectorValidatePath = (baseUrl: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/connectors/plane/validate`;
+
+export const jiraConnectorValidatePath = (baseUrl: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/connectors/jira/validate`;
+
+export const agentRuntimeRunPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/agent-runtime/run`;
+
+export const documentAgentDraftPath = (baseUrl: string, workspaceId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-chatgpt/document-draft`;
+
+export const agentModelRouteDryRunPath = (baseUrl: string, workspaceId: string, routeId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/agent-model-routes/${encodeURIComponent(routeId)}/dry-run`;
+
+export const channelInvitationPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/invitations`;
+
+export const channelMessagePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages`;
+
+export const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/commands`;
+
+export const channelThreadPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads`;
+
+export const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/discussions`;
+
+export const channelPinPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/pins`;
+
+export const channelListItemFromMessagePath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  listId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/lists/${encodeURIComponent(listId)}/items/from-message`;
+
+export const channelCanvasBlockFromDiscussionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  canvasId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/canvases/${encodeURIComponent(canvasId)}/blocks/from-discussion`;
+
+export const dailyCognitiveDiffPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/daily-diffs`;
+
+export const channelAiRolePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/ai-roles`;
+
+export const channelInvitationDecisionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  memberId: string,
+) => `${channelInvitationPath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(memberId)}/decision`;
+
+export const channelMemberPath = (baseUrl: string, workspaceId: string, channelId: string, memberId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/members/${encodeURIComponent(memberId)}`;
+
+export const governanceApprovalDecisionPath = (baseUrl: string, workspaceId: string, outboxItemId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(
+    workspaceId,
+  )}/governance-approvals/${encodeURIComponent(outboxItemId)}/decision`;
+
+export const postLaunchReviewPath = (
+  baseUrl: string,
+  workspaceId: string,
+  ideaId: string,
+  targetSystem: ProjectManagementTargetSystem,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/post-launch-reviews/${encodeURIComponent(
+    ideaId,
+  )}?targetSystem=${encodeURIComponent(targetSystem)}`;
