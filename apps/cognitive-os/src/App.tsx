@@ -44,6 +44,7 @@ import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppAiEventInboxModel } from './app/useAppAiEventInboxModel';
 import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
 import { useAppChannelOperatingModel } from './app/useAppChannelOperatingModel';
+import { useAppOperationsOverviewModel } from './app/useAppOperationsOverviewModel';
 import { useAppPostLaunchReviewModel } from './app/useAppPostLaunchReviewModel';
 import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
@@ -65,22 +66,14 @@ import {
 } from './components/ChannelInsightPanels';
 import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
-import { buildBackendResourceCatalog } from './domain/backendResources';
-import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import {
   emptyIdeaCandidateFeedbackCounts,
 } from './domain/channelInsights';
-import {
-  buildWorkerOperationsOverview,
-  resolveEffectiveWorkerOperationsOverview,
-} from './domain/workerOperations';
 import {
   createSourceChannelOrganizationScope,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import {
-  buildAgentRoleTemplates,
-  buildAgentTraceProjection,
   getActionItemsByRisk,
 } from './domain/selectors';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
@@ -106,7 +99,6 @@ function App() {
     backendInnovationOperations,
     backendPostLaunchReviewBundles,
     backendReadiness,
-    backendResourceMutationReceipts,
     backendWorkerCycles,
     backendWorkerOperationsOverview,
     buildCurrentSnapshot,
@@ -442,94 +434,22 @@ function App() {
     userChannelPreferences,
     workOrderLearningEntries,
   });
-  const agentRoleTemplates = useMemo(() => buildAgentRoleTemplates(), []);
-  const agentTraceProjection = useMemo(
-    () => buildAgentTraceProjection(agentRuntimeRuns, channelMemberRows),
-    [agentRuntimeRuns, channelMemberRows],
-  );
-  const workerOperationsOverview = buildWorkerOperationsOverview({
-    actions,
-    auditEvents,
+  const currentSnapshot = buildCurrentSnapshot();
+  const {
+    agentRoleTemplates,
     agentTraceProjection,
-    agentRuntimeRuns,
-    backendResourceMutationReceipts,
-    backendWorkerCycles,
-    connectorJobs: connectorJobRecords.map((record) => record.job),
-    connectorRemediationRecords,
-    connectorWorkerRuns,
-    knowledgeInteractions: knowledgeInteractionRecords,
-    now: new Date().toISOString(),
-    opportunities: opportunityRows,
-    productionWorkOrders: workspaceProductionWorkOrders,
-    signals: signalRows,
-    workflowOutboxItems,
-    workflowOutboxWorkerRuns,
-  });
-  const effectiveWorkerOperationsOverview = resolveEffectiveWorkerOperationsOverview({
+    backendResourceCatalog,
+    effectiveWorkerOperationsOverview,
+    externalScannerOperationsOverview,
+  } = useAppOperationsOverviewModel({
     backendInnovationOperations,
     backendWorkerOperationsOverview,
-    localOverview: workerOperationsOverview,
+    channelKnowledgePacket,
+    connectorJobRecords,
+    productionWorkOrders,
+    snapshot: currentSnapshot,
+    workspaceProductionWorkOrders,
   });
-  const externalScannerOperationsOverview = buildExternalScannerOperationsOverview({
-    jobs: externalScannerJobRows,
-    now: new Date().toISOString(),
-    runs: externalInformationScanRunRows,
-    sources: externalInformationSourceRows,
-  });
-  const backendResourceCatalog = buildBackendResourceCatalog(
-    {
-      ...initialSnapshot,
-      uiState: {
-        activeView,
-        selectedChannelId,
-        selectedIdeaId,
-        activeChannelTab,
-        activeChannelLifecycleStage,
-        activeChannelSmartLink,
-        handoffTargetSystem,
-      },
-      channels: channelRows,
-      channelMembers: channelMemberRows,
-      channelMessages: channelMessageRows,
-      topics: topicRows,
-      cognitiveDiffs: cognitiveDiffRows,
-      externalInformationSources: externalInformationSourceRows,
-      externalScannerJobs: externalScannerJobRows,
-      externalInformationScanRuns: externalInformationScanRunRows,
-      actions,
-      signals: signalRows,
-      opportunities: opportunityRows,
-      ideas: ideaRows,
-      knowledgeInteractionRecords,
-      knowledgeCandidates,
-      projectStatuses,
-      handoffStatuses,
-      workOrderOverrides,
-      learningEntryOverrides,
-      promotedReviewActionIds,
-      channelKnowledgePacketStatuses,
-      channelIdeaCandidateStatuses,
-      ideaResearchDossierStatuses,
-      connectorConfigs,
-      connectorJobs,
-      connectorRequests,
-      connectorRemediationRecords,
-      agentModelProviders,
-      agentModelRoutes,
-      managedAgents,
-      serviceCredentials,
-      backendWorkerCycles,
-      backendResourceMutationReceipts,
-      agentRuntimeRuns,
-      workflowOutboxItems,
-      workflowOutboxWorkerRuns,
-      auditEvents,
-    },
-    {
-      channelKnowledgePackets: [channelKnowledgePacket],
-      productionWorkOrders,
-    },
-  );
   const {
     aiEventPanelContext,
     aiEventPanelState,
@@ -1281,7 +1201,7 @@ function App() {
   const { signalHubSearchIndex } = buildSignalHubSearchViewModel({
     channelRows,
     selectedChannelId: selectedChannel.id,
-    snapshot: buildCurrentSnapshot(),
+    snapshot: currentSnapshot,
     userChannelPreferences,
   });
 
