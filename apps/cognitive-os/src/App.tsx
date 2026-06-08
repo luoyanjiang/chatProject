@@ -44,6 +44,7 @@ import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppAiEventInboxModel } from './app/useAppAiEventInboxModel';
 import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
 import { useAppChannelOperatingModel } from './app/useAppChannelOperatingModel';
+import { useAppPostLaunchReviewModel } from './app/useAppPostLaunchReviewModel';
 import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceSelectionModel } from './app/useAppWorkspaceSelectionModel';
@@ -80,12 +81,7 @@ import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
 import {
   buildAgentRoleTemplates,
   buildAgentTraceProjection,
-  buildPostLaunchAnalysisModel,
-  buildPostLaunchReviewSession,
-  buildProductionSystemStatusRecord,
-  buildLearningLoopReview,
   getActionItemsByRisk,
-  buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
 import type { IdeaRecord } from './domain/types';
@@ -366,38 +362,21 @@ function App() {
     projectPackage,
     workflowOutboxItems,
   });
-  const productionStatusRecord = buildProductionSystemStatusRecord(
-    projectPackage,
-    productionPipeline,
+  const {
+    effectiveLearningLoopReview,
+    effectivePostLaunchAnalysis,
+    effectivePostLaunchReviewSession,
+    effectiveProductionStatusRecord,
+    effectiveReviewKnowledgeIntakePackage,
+    learningLoopReview,
+  } = useAppPostLaunchReviewModel({
+    backendPostLaunchReviewBundle,
     connectorReceipt,
-    productionWorkOrders,
-  );
-  const postLaunchAnalysis = buildPostLaunchAnalysisModel(projectPackage, productionPipeline, productionStatusRecord);
-  const learningLoopReview = buildLearningLoopReview(
-    projectPackage,
     productionPipeline,
+    productionWorkOrders,
+    projectPackage,
     workOrderLearningEntries,
-    postLaunchAnalysis,
-  );
-  const postLaunchReviewSession = buildPostLaunchReviewSession(projectPackage, postLaunchAnalysis, learningLoopReview);
-  const reviewKnowledgeIntakePackage = buildReviewKnowledgeIntakePackage(
-    postLaunchReviewSession,
-    postLaunchAnalysis,
-    workOrderLearningEntries,
-  );
-  const effectivePostLaunchAnalysis = backendPostLaunchReviewBundle?.analysis ?? postLaunchAnalysis;
-  const effectivePostLaunchReviewSession = backendPostLaunchReviewBundle?.reviewSession ?? postLaunchReviewSession;
-  const effectiveReviewKnowledgeIntakePackage =
-    backendPostLaunchReviewBundle?.knowledgeIntakePackage ?? reviewKnowledgeIntakePackage;
-  const effectiveProductionStatusRecord = backendPostLaunchReviewBundle?.productionStatus ?? productionStatusRecord;
-  const effectiveLearningLoopReview = backendPostLaunchReviewBundle
-    ? buildLearningLoopReview(
-        backendPostLaunchReviewBundle.projectPackage,
-        backendPostLaunchReviewBundle.pipeline ?? productionPipeline,
-        backendPostLaunchReviewBundle.learningEntries ?? workOrderLearningEntries,
-        backendPostLaunchReviewBundle.analysis,
-      )
-    : learningLoopReview;
+  });
   const ideaDetailView = buildIdeaDetailViewModel({
     analysis: effectivePostLaunchAnalysis,
     channel: selectedChannel,
