@@ -1,0 +1,165 @@
+import { Gauge, RefreshCw } from 'lucide-react';
+
+import { PanelHeader } from './commonUi';
+import type { CognitiveOsApiMode } from '../domain/backendApi';
+import type { WorkerOperationsOverview } from '../domain/workerOperations';
+
+export function WorkerOperationsOverviewPanel({
+  apiMode,
+  operationsOverview,
+  onRunBackendWorkerCycle,
+}: {
+  apiMode: CognitiveOsApiMode;
+  operationsOverview: WorkerOperationsOverview;
+  onRunBackendWorkerCycle: () => void;
+}) {
+  return (
+    <div className="panel wide">
+      <PanelHeader
+        icon={Gauge}
+        title="后台运营总览"
+        detail={apiMode.mode === 'backend' ? `后端 workspace ${apiMode.workspaceId}` : '本地模拟 workspace'}
+      />
+      <div className="worker-command-bar">
+        <div className={`worker-health ${operationsOverview.health}`}>
+          <strong>
+            {operationsOverview.health === 'healthy'
+              ? 'Healthy'
+              : operationsOverview.health === 'attention'
+                ? 'Attention'
+                : 'Critical'}
+          </strong>
+          <span>
+            待执行 {operationsOverview.pendingAutomationCount} · 到期重试 {operationsOverview.dueRetryCount} · 死信 {operationsOverview.deadLetterCount}
+          </span>
+        </div>
+        <button className="primary-action" onClick={onRunBackendWorkerCycle} type="button">
+          运行 Backend Cycle
+          <RefreshCw size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="connector-job-summary worker-summary">
+        <div>
+          <span>待执行</span>
+          <strong>{operationsOverview.pendingAutomationCount}</strong>
+        </div>
+        <div>
+          <span>到期重试</span>
+          <strong>{operationsOverview.dueRetryCount}</strong>
+        </div>
+        <div>
+          <span>死信</span>
+          <strong>{operationsOverview.deadLetterCount}</strong>
+        </div>
+        <div>
+          <span>人工介入</span>
+          <strong>{operationsOverview.manualInterventionCount}</strong>
+        </div>
+        <div>
+          <span>下次重试</span>
+          <strong>{operationsOverview.nextRetryAt ?? '无'}</strong>
+        </div>
+        <div>
+          <span>最近 Cycle</span>
+          <strong>{operationsOverview.latestBackendCycle?.outboxProcessedCount ?? 0}+{operationsOverview.latestBackendCycle?.connectorProcessedCount ?? 0}</strong>
+        </div>
+        <div>
+          <span>Outbox 队列深度</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.queueDepth}</strong>
+        </div>
+        <div>
+          <span>最新 Worker</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.latestWorkerId ?? '无'}</strong>
+        </div>
+        <div>
+          <span>Worker 心跳</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.latestHeartbeatAt ?? '无'}</strong>
+        </div>
+        <div>
+          <span>过期 Worker</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.staleWorkerCount}</strong>
+        </div>
+        <div>
+          <span>活跃 Lease</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.activeLeaseCount}</strong>
+        </div>
+        <div>
+          <span>Outbox 异常批次</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.failedRunCount}</strong>
+        </div>
+        <div>
+          <span>本轮重试安排</span>
+          <strong>{operationsOverview.workflowWorkerDeployment.retryScheduledCount}</strong>
+        </div>
+        <div>
+          <span>Connector Worker</span>
+          <strong>{operationsOverview.connectorWorkerDeployment.latestWorkerId ?? '无'}</strong>
+        </div>
+        <div>
+          <span>Connector Lease</span>
+          <strong>{operationsOverview.connectorWorkerDeployment.activeLeaseCount}</strong>
+        </div>
+        <div>
+          <span>Connector 异常批次</span>
+          <strong>{operationsOverview.connectorWorkerDeployment.failedRunCount}</strong>
+        </div>
+        <div>
+          <span>Connector 重试安排</span>
+          <strong>{operationsOverview.connectorWorkerDeployment.retryScheduledCount}</strong>
+        </div>
+      </div>
+      <div className="connector-job-summary worker-summary validation-action-summary">
+        <div>
+          <span>验证实验行动</span>
+          <strong>总数 {operationsOverview.validationExperimentSummary.total}</strong>
+        </div>
+        <div>
+          <span>待处理</span>
+          <strong>待处理 {operationsOverview.validationExperimentSummary.suggested}</strong>
+        </div>
+        <div>
+          <span>待审批</span>
+          <strong>{operationsOverview.validationExperimentSummary.needsHuman}</strong>
+        </div>
+        <div>
+          <span>运行中</span>
+          <strong>{operationsOverview.validationExperimentSummary.running}</strong>
+        </div>
+        <div>
+          <span>阻塞</span>
+          <strong>阻塞 {operationsOverview.validationExperimentSummary.blocked}</strong>
+        </div>
+        <div>
+          <span>完成</span>
+          <strong>{operationsOverview.validationExperimentSummary.completed}</strong>
+        </div>
+      </div>
+      <div className="connector-job-summary worker-summary validation-action-summary">
+        <div>
+          <span>Playbook 调研行动</span>
+          <strong>调研总数 {operationsOverview.researchPlaybookTaskSummary.total}</strong>
+        </div>
+        <div>
+          <span>调研待处理</span>
+          <strong>调研待处理 {operationsOverview.researchPlaybookTaskSummary.suggested}</strong>
+        </div>
+        <div>
+          <span>待审批</span>
+          <strong>{operationsOverview.researchPlaybookTaskSummary.needsHuman}</strong>
+        </div>
+        <div>
+          <span>运行中</span>
+          <strong>{operationsOverview.researchPlaybookTaskSummary.running}</strong>
+        </div>
+        <div>
+          <span>阻塞</span>
+          <strong>阻塞 {operationsOverview.researchPlaybookTaskSummary.blocked}</strong>
+        </div>
+        <div>
+          <span>完成</span>
+          <strong>调研完成 {operationsOverview.researchPlaybookTaskSummary.completed}</strong>
+        </div>
+      </div>
+    </div>
+  );
+}
