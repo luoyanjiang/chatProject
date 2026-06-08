@@ -43,6 +43,7 @@ import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
+import { buildSignalHubSearchViewModel } from './app/appSignalHubSearchModel';
 import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
@@ -134,7 +135,6 @@ import {
   summarizeWorkOrderLearningEntries,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
-import { buildSignalHubSearchIndex } from './domain/signalHubSearch';
 import { buildChannelAttentionRail } from './domain/channelAttention';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
 import { summarizeWorkflowOutboxItems } from './domain/workflowOutbox';
@@ -1497,19 +1497,11 @@ function App() {
     workflowOutboxItems,
   });
 
-  const signalHubSearchVisibleChannelIds = Array.from(
-    new Set(
-      channelRows
-        .filter((channel) => {
-          const preference = userChannelPreferences[channel.id];
-
-          return channel.id === selectedChannel.id || preference?.isJoined || preference?.isFollowed;
-        })
-        .map((channel) => channel.id),
-    ),
-  );
-  const signalHubSearchIndex = buildSignalHubSearchIndex(buildCurrentSnapshot(), {
-    visibleChannelIds: signalHubSearchVisibleChannelIds,
+  const { signalHubSearchIndex } = buildSignalHubSearchViewModel({
+    channelRows,
+    selectedChannelId: selectedChannel.id,
+    snapshot: buildCurrentSnapshot(),
+    userChannelPreferences,
   });
 
   const { handleGovernanceApprovalDecision } = createGovernanceApprovalActions({
