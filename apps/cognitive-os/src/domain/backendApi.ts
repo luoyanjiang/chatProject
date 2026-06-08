@@ -74,35 +74,17 @@ import type {
   WorkOrderLearningEntry,
   ProductionWorkOrderTransition,
 } from './types';
-import { commandBody } from './backendApiCommandBody';
 import { readJson, writeJson } from './backendHttp';
 import {
   adminApprovalTokenPath,
   agentModelRouteDryRunPath,
-  agentRuntimeRunPath,
   apiContractPath,
   backendHealthPath,
   backendReadinessPath,
-  backendWorkerRunCyclePath,
-  channelAiRolePath,
-  channelCanvasBlockFromDiscussionPath,
-  channelDiscussionPath,
-  channelInvitationDecisionPath,
-  channelInvitationPath,
-  channelListItemFromMessagePath,
-  channelMemberPath,
   channelMessagePath,
-  channelPinPath,
-  channelThreadPath,
-  channelWorkflowCommandPath,
-  commandPath,
-  connectorJobRunPath,
-  connectorRemediationPath,
   dailyCognitiveDiffPath,
   defaultWorkspaceId,
-  documentAgentDraftPath,
   genericResourcePath,
-  governanceApprovalDecisionPath,
   jiraConnectorValidatePath,
   knowledgeIntegrationQueryPath,
   planeConnectorValidatePath,
@@ -112,6 +94,8 @@ import {
   trimTrailingSlash,
   workspaceResourcePath,
 } from './backendApiPaths';
+
+export { createCognitiveOsBackendCommandApi } from './backendCommandApiClient';
 
 export interface CognitiveOsBackendApiOptions {
   baseUrl: string;
@@ -981,254 +965,6 @@ export function createCognitiveOsBackendApi(options: CognitiveOsBackendApiOption
       });
     },
     clearSnapshot: async () => saveSnapshot(createInitialCognitiveOsSnapshot()),
-  };
-}
-
-export function createCognitiveOsBackendCommandApi(
-  options: CognitiveOsBackendApiOptions,
-): CognitiveOsBackendCommandApi {
-  const fetchFn = options.fetchFn ?? fetch;
-  const workspaceId = options.workspaceId ?? defaultWorkspaceId;
-
-  return {
-    runCommand: async (command) => {
-      const payload = await readJson<Omit<CognitiveOsBackendWorkflowCommandResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(commandPath(options.baseUrl, workspaceId, command), {
-          method: 'POST',
-          ...writeJson(commandBody(command)),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    runConnectorJob: async (jobId, commandOptions = {}) => {
-      const payload = await readJson<
-        Omit<CognitiveOsBackendConnectorJobRunResponse, 'snapshot'> & { snapshot: unknown }
-      >(
-        await fetchFn(connectorJobRunPath(options.baseUrl, jobId), {
-          method: 'POST',
-          ...writeJson({
-            workspaceId,
-            actor: commandOptions.actor,
-          }),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    applyConnectorRemediation: async (jobId, input) => {
-      const payload = await readJson<
-        Omit<CognitiveOsBackendConnectorRemediationResponse, 'snapshot'> & { snapshot: unknown }
-      >(
-        await fetchFn(connectorRemediationPath(options.baseUrl, workspaceId, jobId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    runBackendWorkerCycle: async (cycleOptions = {}) =>
-      readJson<BackendWorkerCycleRun>(
-        await fetchFn(backendWorkerRunCyclePath(options.baseUrl), {
-          method: 'POST',
-          ...writeJson({
-            triggeredBy: cycleOptions.triggeredBy,
-            workspaceIds: cycleOptions.workspaceIds,
-          }),
-        }),
-      ),
-    runAgentRuntimeTask: async (task) => {
-      const payload = await readJson<Omit<CognitiveOsBackendAgentRuntimeRunResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(agentRuntimeRunPath(options.baseUrl, workspaceId), {
-          method: 'POST',
-          ...writeJson(task),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    generateDocumentAgentDraft: async (request) =>
-      readJson<CognitiveOsBackendDocumentAgentDraftResponse>(
-        await fetchFn(documentAgentDraftPath(options.baseUrl, workspaceId), {
-          method: 'POST',
-          ...writeJson(request),
-        }),
-      ),
-    executeChannelWorkflowCommand: async (channelId, input) => {
-      const payload = await readJson<
-        Omit<CognitiveOsBackendChannelWorkflowCommandResponse, 'snapshot'> & { snapshot: unknown }
-      >(
-        await fetchFn(channelWorkflowCommandPath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    createChannelThread: async (channelId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelThreadPath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    createChannelDiscussion: async (channelId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelDiscussionResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelDiscussionPath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    pinChannelItem: async (channelId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelPinnedItemResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelPinPath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    createChannelListItemFromMessage: async (channelId, listId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelListItemResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelListItemFromMessagePath(options.baseUrl, workspaceId, channelId, listId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    createChannelCanvasBlockFromDiscussion: async (channelId, canvasId, input) => {
-      const payload = await readJson<
-        Omit<CognitiveOsBackendChannelCanvasBlockResponse, 'snapshot'> & { snapshot: unknown }
-      >(
-        await fetchFn(channelCanvasBlockFromDiscussionPath(options.baseUrl, workspaceId, channelId, canvasId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    inviteChannelMember: async (channelId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelInvitationPath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    addChannelAiRole: async (channelId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelAiRolePath(options.baseUrl, workspaceId, channelId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    decideChannelInvitation: async (channelId, memberId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelInvitationDecisionPath(options.baseUrl, workspaceId, channelId, memberId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    updateChannelMemberRole: async (channelId, memberId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelMemberPath(options.baseUrl, workspaceId, channelId, memberId), {
-          method: 'PATCH',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    removeChannelMember: async (channelId, memberId, input) => {
-      const payload = await readJson<Omit<CognitiveOsBackendChannelInvitationResponse, 'snapshot'> & { snapshot: unknown }>(
-        await fetchFn(channelMemberPath(options.baseUrl, workspaceId, channelId, memberId), {
-          method: 'DELETE',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
-    decideGovernanceApproval: async (outboxItemId, input) => {
-      const payload = await readJson<
-        Omit<CognitiveOsBackendGovernanceApprovalDecisionResponse, 'snapshot'> & { snapshot: unknown }
-      >(
-        await fetchFn(governanceApprovalDecisionPath(options.baseUrl, workspaceId, outboxItemId), {
-          method: 'POST',
-          ...writeJson(input),
-        }),
-      );
-
-      return {
-        ...payload,
-        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
-      };
-    },
   };
 }
 
