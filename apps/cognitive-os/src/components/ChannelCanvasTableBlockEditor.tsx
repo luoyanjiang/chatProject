@@ -46,14 +46,9 @@ import {
   type ChannelCanvasTableToolbarAction,
 } from './ChannelCanvasTableToolbar';
 import {
-  defaultChannelCanvasTableColumnWidth,
-  defaultChannelCanvasTableRowHeight,
-  defaultChannelCanvasTableWidth,
   formatChannelCanvasTableBody,
   getChannelCanvasTableCellKey,
-  minimumChannelCanvasTableColumnWidth,
-  minimumChannelCanvasTableRowHeight,
-  minimumChannelCanvasTableWidth,
+  defaultChannelCanvasTableRowHeight,
   normalizeChannelCanvasTableMetadata,
   normalizeChannelCanvasTableRange,
   parseChannelCanvasTableBody,
@@ -67,6 +62,7 @@ import {
   type ChannelCanvasTableSelectionRange,
   type ChannelCanvasTableVerticalAlign,
 } from './channelCanvasTableModel';
+import { useChannelCanvasTableResize } from './useChannelCanvasTableResize';
 
 export function ChannelCanvasTableBlockEditor({
   block,
@@ -122,9 +118,6 @@ export function ChannelCanvasTableBlockEditor({
   const tableRangeSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
 
-  const getTableColumnWidth = (columnIndex: number) =>
-    tableColumnWidths[columnIndex] ?? defaultChannelCanvasTableColumnWidth;
-  const getTableRowHeight = (rowIndex: number) => tableRowHeights[rowIndex] ?? defaultChannelCanvasTableRowHeight;
   const getPersistableTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata> = {}) =>
     normalizeChannelCanvasTableMetadata({
       columnWidths: overrides.columnWidths ?? tableColumnWidths,
@@ -146,6 +139,38 @@ export function ChannelCanvasTableBlockEditor({
     setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
   };
+  const {
+    getTableColumnWidth,
+    getTableRowHeight,
+    startTableColumnResize,
+    startTableRowResize,
+    startTableWidthResize,
+  } = useChannelCanvasTableResize({
+    columnWidths: tableColumnWidths,
+    rowHeights: tableRowHeights,
+    tableWidth,
+    setColumnWidths: setTableColumnWidths,
+    setRowHeights: setTableRowHeights,
+    setTableWidth,
+    onCommitColumnWidths: (columnWidths) => {
+      onUpdateBlock(block.id, {
+        body: formatChannelCanvasTableBody(
+          tableRows,
+          getPersistableTableMetadata({ columnWidths }),
+        ),
+      });
+    },
+    onCommitRowHeights: (rowHeights) => {
+      onUpdateBlock(block.id, {
+        body: formatChannelCanvasTableBody(tableRows, getPersistableTableMetadata({ rowHeights })),
+      });
+    },
+    onCommitTableWidth: (nextTableWidth) => {
+      const nextMetadata = getPersistableTableMetadata({ tableWidth: nextTableWidth });
+      setTableWidth(nextMetadata.tableWidth);
+      onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
+    },
+  });
   const resizeTableTextarea = (element: HTMLTextAreaElement | null) => {
     if (!element) {
       return;
@@ -527,73 +552,6 @@ export function ChannelCanvasTableBlockEditor({
         cell.columnIndex < columnIndex + span.columnSpan
       );
     });
-  const startTableColumnResize = (columnIndex: number, event: PointerEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const startX = event.clientX;
-    const startWidth = getTableColumnWidth(columnIndex);
-    let nextWidth = startWidth;
-    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
-      nextWidth = Math.max(minimumChannelCanvasTableColumnWidth, startWidth + moveEvent.clientX - startX);
-      setTableColumnWidths((current) => ({ ...current, [columnIndex]: nextWidth }));
-    };
-    const handlePointerUp = () => {
-      document.removeEventListener('pointermove', handlePointerMove);
-      const nextColumnWidths = { ...tableColumnWidths, [columnIndex]: nextWidth };
-      setTableColumnWidths(nextColumnWidths);
-      onUpdateBlock(block.id, {
-        body: formatChannelCanvasTableBody(
-          tableRows,
-          getPersistableTableMetadata({ columnWidths: nextColumnWidths }),
-        ),
-      });
-    };
-
-    document.addEventListener('pointermove', handlePointerMove);
-    document.addEventListener('pointerup', handlePointerUp, { once: true });
-  };
-  const startTableRowResize = (rowIndex: number, event: PointerEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const startY = event.clientY;
-    const startHeight = getTableRowHeight(rowIndex);
-    let nextHeight = startHeight;
-    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
-      nextHeight = Math.max(minimumChannelCanvasTableRowHeight, startHeight + moveEvent.clientY - startY);
-      setTableRowHeights((current) => ({ ...current, [rowIndex]: nextHeight }));
-    };
-    const handlePointerUp = () => {
-      document.removeEventListener('pointermove', handlePointerMove);
-      const nextRowHeights = { ...tableRowHeights, [rowIndex]: nextHeight };
-      setTableRowHeights(nextRowHeights);
-      onUpdateBlock(block.id, {
-        body: formatChannelCanvasTableBody(tableRows, getPersistableTableMetadata({ rowHeights: nextRowHeights })),
-      });
-    };
-
-    document.addEventListener('pointermove', handlePointerMove);
-    document.addEventListener('pointerup', handlePointerUp, { once: true });
-  };
-  const startTableWidthResize = (event: PointerEvent<HTMLElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const startX = event.clientX;
-    const startWidth = tableWidth ?? defaultChannelCanvasTableWidth;
-    let nextWidth = startWidth;
-    const handlePointerMove = (moveEvent: globalThis.PointerEvent) => {
-      nextWidth = Math.max(minimumChannelCanvasTableWidth, startWidth + moveEvent.clientX - startX);
-      setTableWidth(nextWidth);
-    };
-    const handlePointerUp = () => {
-      document.removeEventListener('pointermove', handlePointerMove);
-      const nextMetadata = getPersistableTableMetadata({ tableWidth: nextWidth });
-      setTableWidth(nextMetadata.tableWidth);
-      onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
-    };
-
-    document.addEventListener('pointermove', handlePointerMove);
-    document.addEventListener('pointerup', handlePointerUp, { once: true });
-  };
   const insertTableRowAt = (rowIndex: number, focusColumnIndex?: number) => {
     const selectedCell = getSelectedTableCell();
     if (!selectedCell) {
