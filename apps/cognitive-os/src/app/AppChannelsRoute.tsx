@@ -1,0 +1,182 @@
+import { ChannelsView } from '../components/ChannelsView';
+import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
+import { workflowTemplateRegistry } from '../domain/workflowCommands';
+import { cognitiveOsCommandApi } from './appRuntime';
+import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
+import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
+import type { useAppSignalHubActions } from './useAppSignalHubActions';
+import type { useAppSnapshotState } from './useAppSnapshotState';
+import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
+
+interface AppChannelsRouteProps {
+  channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
+  models: ReturnType<typeof useAppWorkspaceModels>;
+  runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
+  signalHubActions: ReturnType<typeof useAppSignalHubActions>;
+  snapshotState: ReturnType<typeof useAppSnapshotState>;
+}
+
+export function AppChannelsRoute({
+  channelWorkspaceActions,
+  models,
+  runtimeActions,
+  signalHubActions,
+  snapshotState,
+}: AppChannelsRouteProps) {
+  const {
+    actions,
+    activeChannelLifecycleStage,
+    activeChannelSmartLink,
+    activeChannelTab,
+    channelIdeaCandidateFeedbackCounts,
+    knowledgeCandidates,
+    managedAgents,
+    pendingChannelCanvasFocusCanvasId,
+    pendingChannelListFocusItemId,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusItemId,
+  } = snapshotState;
+  const {
+    channelActor,
+    channelAttentionRail,
+    channelExternalScanDigest,
+    channelExternalScannerJobs,
+    channelExternalSources,
+    channelGovernancePolicy,
+    channelIdeaCandidate,
+    channelKnowledgePacket,
+    channelSummary,
+    channelWorkspace,
+    learningLoopReview,
+    signalLinkedChannelMessageIds,
+  } = models;
+  const { handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
+  const {
+    handlePromoteApprovedActionToIdea,
+    handlePromoteDailyDiffAction,
+    handleQueueWorkflowTemplateIntent,
+  } = signalHubActions;
+  const {
+    handleAddChannelAiRole,
+    handleChannelIdeaCandidateReview,
+    handleChannelKnowledgePacketReview,
+    handleChannelMessageSend,
+    handleCopyChannelCanvas,
+    handleCreateCanvasBlockFromDiscussion,
+    handleCreateCanvasBlockFromMessage,
+    handleCreateChannelCanvas,
+    handleCreateChannelCanvasBlock,
+    handleCreateChannelDailyDiff,
+    handleCreateChannelDiscussion,
+    handleCreateChannelExternalSource,
+    handleCreateChannelList,
+    handleCreateChannelListItem,
+    handleCreateChannelThread,
+    handleCreateExperimentListItemFromMessage,
+    handleCreateHuddleNote,
+    handleDecideChannelInvitation,
+    handleDeleteChannelCanvas,
+    handleDeleteChannelCanvasBlock,
+    handleDeleteChannelListItem,
+    handleExecuteChannelWorkflowCommand,
+    handleGenerateHuddleListItems,
+    handleGenerateHuddleOpportunityDraft,
+    handleIdeaCandidateFeedback,
+    handleInviteChannelMember,
+    handleMarkChannelMessageAsSignal,
+    handleMarkChannelThreadRead,
+    handlePinChannelMessage,
+    handleQueueChannelExternalScanJob,
+    handleRemoveChannelMember,
+    handleToggleChannelMessageReaction,
+    handleToggleChannelMessageUserFlag,
+    handleUpdateChannelCanvas,
+    handleUpdateChannelCanvasBlock,
+    handleUpdateChannelList,
+    handleUpdateChannelListItem,
+    handleUpdateChannelMemberRole,
+  } = channelWorkspaceActions;
+
+  return (
+    <ChannelsView
+      activeTab={activeChannelTab}
+      activeLifecycleStage={activeChannelLifecycleStage}
+      activeSmartLink={activeChannelSmartLink}
+      actions={actions}
+      documentAgentApi={cognitiveOsCommandApi}
+      ideaCandidate={channelIdeaCandidate}
+      knowledgeCandidates={knowledgeCandidates}
+      knowledgePacket={channelKnowledgePacket}
+      externalScanDigest={channelExternalScanDigest}
+      externalScannerJobs={channelExternalScannerJobs}
+      externalSources={channelExternalSources}
+      governancePolicy={channelGovernancePolicy}
+      huddleNotes={channelWorkspace.huddleNotes}
+      ideaCandidateFeedbackCounts={
+        channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
+      }
+      learningReview={learningLoopReview}
+      attentionItems={channelAttentionRail}
+      managedAgents={managedAgents}
+      signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
+      key={channelWorkspace.channel.id}
+      currentActorId={channelActor?.id ?? ''}
+      setActiveSmartLink={handleChannelSmartLinkChange}
+      summary={channelSummary}
+      workspace={channelWorkspace}
+      onAddAiRole={handleAddChannelAiRole}
+      onCreateCanvas={handleCreateChannelCanvas}
+      onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
+      onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
+      onCreateDailyDiff={handleCreateChannelDailyDiff}
+      onCreateDiscussion={handleCreateChannelDiscussion}
+      onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
+      onCreateExternalSource={handleCreateChannelExternalSource}
+      onCreateHuddleNote={handleCreateHuddleNote}
+      onCreateCanvasBlock={handleCreateChannelCanvasBlock}
+      onCreateList={handleCreateChannelList}
+      onCreateListItem={handleCreateChannelListItem}
+      onCopyCanvas={handleCopyChannelCanvas}
+      onDeleteCanvas={handleDeleteChannelCanvas}
+      onDeleteCanvasBlock={handleDeleteChannelCanvasBlock}
+      onDeleteListItem={handleDeleteChannelListItem}
+      onCreateThread={handleCreateChannelThread}
+      onDecideInvitation={handleDecideChannelInvitation}
+      onExecuteWorkflowCommand={handleExecuteChannelWorkflowCommand}
+      onInviteMember={handleInviteChannelMember}
+      onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
+      onPinMessage={handlePinChannelMessage}
+      onQueueExternalScanJob={handleQueueChannelExternalScanJob}
+      onReadThread={handleMarkChannelThreadRead}
+      onGenerateHuddleListItems={handleGenerateHuddleListItems}
+      onGenerateHuddleOpportunityDraft={handleGenerateHuddleOpportunityDraft}
+      onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
+      onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
+      onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
+      onRemoveMember={handleRemoveChannelMember}
+      onSelectTab={handleChannelTabSelect}
+      onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
+      onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
+      onSendMessage={handleChannelMessageSend}
+      onRecordIdeaCandidateFeedback={handleIdeaCandidateFeedback}
+      onToggleMessageReaction={handleToggleChannelMessageReaction}
+      onToggleMessageLater={(message) => handleToggleChannelMessageUserFlag(message, 'laterByUserIds')}
+      onToggleMessageSaved={(message) => handleToggleChannelMessageUserFlag(message, 'savedByUserIds')}
+      onUpdateCanvas={handleUpdateChannelCanvas}
+      onUpdateCanvasBlock={handleUpdateChannelCanvasBlock}
+      onUpdateList={handleUpdateChannelList}
+      onUpdateListItem={handleUpdateChannelListItem}
+      onUpdateMemberRole={handleUpdateChannelMemberRole}
+      pendingCanvasFocusCanvasId={pendingChannelCanvasFocusCanvasId}
+      pendingListFocusItemId={pendingChannelListFocusItemId}
+      workflowTemplates={workflowTemplateRegistry}
+      onCanvasFocusSettled={(canvasId) => {
+        setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
+      }}
+      onListFocusSettled={(itemId) => {
+        setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));
+      }}
+      showTabbar={false}
+    />
+  );
+}
