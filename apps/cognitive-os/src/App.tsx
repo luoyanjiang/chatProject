@@ -36,6 +36,7 @@ import { createIdeaDiscussionActions } from './app/appIdeaDiscussionActions';
 import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createAppNavigationActions } from './app/appNavigationActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
+import { createReviewDecisionActions } from './app/appReviewDecisionActions';
 import { createRoleBindingActions } from './app/appRoleBindingActions';
 import { createSignalHubSearchResultActions } from './app/appSignalHubSearchResultActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
@@ -140,7 +141,6 @@ import {
   getProjectManagementConnectorJobsByStatus,
   isAiEventPanelTriggerEvent,
   listProjectManagementConnectorDefinitions,
-  reviewKnowledgeCandidate,
   resolveAiEventPanelState,
   resolveProjectKnowledgeConflictRefs,
   summarizeProjectManagementConnectorJobs,
@@ -159,7 +159,6 @@ import {
 } from './domain/channelWorkflowCommandExecutions';
 import { createChannelCanvasBlockFromDiscussion } from './domain/channelWorkArtifacts';
 import {
-  applyActionDecision,
   applyChannelKnowledgePacketReview,
   applyChannelIdeaCandidateReview,
   applyIdeaOwnerAssignment,
@@ -1429,48 +1428,20 @@ function App() {
     setIsAiEventPanelDismissed(true);
   };
 
-  const handleActionDecision = (actionId: string, decision: 'approve' | 'reject') => {
-    if (
-      runBackendWorkflowCommand({
-        type: 'action_decision',
-        actionId,
-        actor: 'channel-admin',
-        channelId: selectedChannel.id,
-        decision,
-      })
-    ) {
-      return;
-    }
-
-    const action = actions.find((item) => item.id === actionId);
-    if (!action) {
-      return;
-    }
-
-    const result = applyActionDecision({
-      action,
-      actions,
-      actor: 'channel-admin',
-      channelId: selectedChannel.id,
-      decision,
-    });
-
-    setActions(result.patch.actions);
-    enqueueOutboxItems(result.outboxItems);
-    applyWorkflowEffects(result.effects);
-    addAuditEvent(result.auditEvent);
-  };
-
-  const handleKnowledgeReview = (candidateId: string, decision: 'approve' | 'reject') => {
-    const candidate = knowledgeCandidates.find((item) => item.id === candidateId);
-    if (!candidate) {
-      return;
-    }
-
-    const result = reviewKnowledgeCandidate(candidate, decision, 'knowledge-admin');
-    setKnowledgeCandidates((current) => current.map((item) => (item.id === candidateId ? result.item : item)));
-    addAuditEvent(result.auditEvent);
-  };
+  const {
+    handleActionDecision,
+    handleKnowledgeReview,
+  } = createReviewDecisionActions({
+    actions,
+    addAuditEvent,
+    applyWorkflowEffects,
+    enqueueOutboxItems,
+    knowledgeCandidates,
+    runBackendWorkflowCommand,
+    selectedChannel,
+    setActions,
+    setKnowledgeCandidates,
+  });
 
   const handleSimulateKnowledgePlatformCallback = () => {
     const now = new Date().toISOString();
