@@ -4,6 +4,7 @@ import {
   cognitiveOsDemoToolsEnabled,
 } from './app/appRuntime';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
+import { AppIdeaRoute } from './app/AppIdeaRoute';
 import { AppSignalHubRoutes } from './app/AppSignalHubRoutes';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
@@ -15,12 +16,8 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
-import { IdeaCenterView } from './components/IdeaCenterView';
 import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 import { OperationsAdminViews } from './components/OperationsAdminViews';
-import {
-  EmptyChannelIdeaState,
-} from './components/ChannelInsightPanels';
 import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import {
   createSourceChannelOrganizationScope,
@@ -75,7 +72,6 @@ function App() {
   const models = useAppWorkspaceModels(snapshotState);
   const {
     activeChannelTabForView,
-    activeIdeaOwnerCandidates,
     activePrimaryWorkspace,
     activeWorkflowIdea,
     activeWorkspaceLabel,
@@ -107,8 +103,6 @@ function App() {
     externalScannerOperationsOverview,
     handoffOperationTimeline,
     handoffStatusKey,
-    ideaDetailView,
-    ideaResearchDossier,
     isChannelManagementView,
     isChannelPrimaryWorkspace,
     knowledgeInteractionInboxRows,
@@ -170,10 +164,6 @@ function App() {
     runtimeActions,
     snapshotState,
   });
-  const {
-    handleIdeaDiscussionMessageExtraction,
-    handleIdeaDiscussionMessageSend,
-  } = channelWorkspaceActions;
 
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
@@ -184,36 +174,30 @@ function App() {
     setIsAiEventPanelDismissed(true);
   };
 
+  const projectDeliveryActions = useAppProjectDeliveryActions({
+    models,
+    runtimeActions,
+    snapshotState,
+  });
   const {
-    handleAcceptAgentResearchArtifact,
     handleAdvanceOpportunityLifecycle,
     handleApplyLearningLoopImpact,
     handleApproveProject,
-    handleAssignIdeaOwner,
-    handleCompleteIdeaResearch,
     handleConnectorRemediationAction,
     handleFailConnectorJob,
     handleLearningSync,
     handleMintProjectApprovalToken,
     handleOpenOpportunityLifecycleView,
     handlePromoteReviewAction,
-    handleQueueAgentArtifactQualityRemediation,
     handleQueueConnectorJob,
-    handleQueueResearchPlaybookTaskAction,
-    handleQueueValidationExperimentAction,
     handleReceiveProjectManagementStatusCallback,
     handleRefreshPostLaunchReview,
     handleReviewKnowledgeIntakeSync,
     handleRetryConnectorJob,
     handleRunConnectorJob,
-    handleRunIdeaAgentResearch,
     handleSubmitProject,
     handleWorkOrderTransition,
-  } = useAppProjectDeliveryActions({
-    models,
-    runtimeActions,
-    snapshotState,
-  });
+  } = projectDeliveryActions;
 
   const {
     handleAddExternalScannerRoleBinding,
@@ -295,49 +279,13 @@ function App() {
             snapshotState={snapshotState}
           />
         )}
-        {activeView === 'ideas' && channelScopedIdeas.length === 0 && (
-          <EmptyChannelIdeaState channel={selectedChannel} moduleLabel="Idea 池" />
-        )}
-        {activeView === 'ideas' && channelScopedIdeas.length > 0 && (
-          <IdeaCenterView
-            channels={channelRows}
-            ideas={channelScopedIdeas}
-            agentRuntimeRuns={agentRuntimeRuns}
-            organizationScope={selectedChannelScope}
-            organizationScopeLabel={selectedChannel.name}
-            connectorReceipt={connectorReceipt}
-            handoffOperationTimeline={handoffOperationTimeline}
-            handoffPayload={projectHandoff}
-            handoffTargetSystem={handoffTargetSystem}
-            ideaDetail={ideaDetailView}
-            postLaunchAnalysis={effectivePostLaunchAnalysis}
-            productionStatusRecord={effectiveProductionStatusRecord}
-            researchDossier={ideaResearchDossier}
-            readiness={readiness}
-            reviewKnowledgeIntakePackage={effectiveReviewKnowledgeIntakePackage}
-            reviewSession={effectivePostLaunchReviewSession}
-            selectedIdea={activeWorkflowIdea}
-            selectedIdeaId={activeWorkflowIdea.id}
-            userChannelPreferences={userChannelPreferences}
-            ownerCandidates={activeIdeaOwnerCandidates}
-            onAssignOwner={handleAssignIdeaOwner}
-            onAcceptResearchArtifact={handleAcceptAgentResearchArtifact}
-            onCompleteResearch={handleCompleteIdeaResearch}
-            onExtractIdeaMessage={handleIdeaDiscussionMessageExtraction}
-            onJoinChannel={handleJoinChannel}
-            onOpenPackage={() => openWorkspaceView('package', { preserveOrganizationScope: true })}
-            onOrganizationScopeChange={handleOrganizationScopeChange}
-            onQueueArtifactQualityRemediation={handleQueueAgentArtifactQualityRemediation}
-            onQueueExperimentAction={handleQueueValidationExperimentAction}
-            onQueueResearchTaskAction={handleQueueResearchPlaybookTaskAction}
-            onRunAiResearch={handleRunIdeaAgentResearch}
-            onSendIdeaMessage={handleIdeaDiscussionMessageSend}
-            onToggleFollowChannel={handleToggleFollowChannel}
-            onTogglePinChannel={handleTogglePinChannel}
-            setSelectedIdeaId={setSelectedIdeaId}
-            showScopeBar={false}
-          />
-        )}
+        <AppIdeaRoute
+          channelWorkspaceActions={channelWorkspaceActions}
+          models={models}
+          projectDeliveryActions={projectDeliveryActions}
+          runtimeActions={runtimeActions}
+          snapshotState={snapshotState}
+        />
         {activeView === 'knowledge' && (
           <KnowledgeSyncView
             candidates={isChannelPrimaryWorkspace ? channelScopedKnowledgeCandidates : organizationScopedKnowledgeCandidates}
