@@ -7987,6 +7987,37 @@
   overflow-wrap: anywhere;
 }
 
+.message-edit-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.message-edit-panel textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: var(--text-strong);
+  background: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: 0;
+}
+
+.message-edit-panel textarea:focus {
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.message-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .message-mention {
   display: inline;
   padding: 1px 4px;

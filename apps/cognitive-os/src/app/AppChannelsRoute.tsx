@@ -75,6 +75,7 @@ export function AppChannelsRoute({
     handleCreateExperimentListItemFromMessage,
     handleCreateHuddleNote,
     handleDecideChannelInvitation,
+    handleEditChannelMessage,
     handleDeleteChannelCanvas,
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
@@ -142,6 +143,7 @@ export function AppChannelsRoute({
       onDeleteListItem={handleDeleteChannelListItem}
       onCreateThread={handleCreateChannelThread}
       onDecideInvitation={handleDecideChannelInvitation}
+      onEditMessage={handleEditChannelMessage}
       onExecuteWorkflowCommand={handleExecuteChannelWorkflowCommand}
       onInviteMember={handleInviteChannelMember}
       onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}

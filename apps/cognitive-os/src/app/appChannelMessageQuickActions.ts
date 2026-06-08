@@ -288,9 +288,48 @@ export function createChannelMessageQuickActions({
     );
   };
 
+  const handleEditChannelMessage = (message: ChannelMessage, content: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const trimmedContent = content.trim();
+
+    if (!trimmedContent || trimmedContent === message.content) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    setChannelMessageRows((current) =>
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? {
+              ...candidate,
+              content: trimmedContent,
+              editedAt: now,
+              editedById: channelActor.id,
+            }
+          : candidate,
+      ),
+    );
+    addAuditEvent(
+      {
+        id: `audit-channel-message-edited-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action: 'channel.message_edited',
+        actor: channelActor.name,
+        targetId: message.id,
+        targetType: 'ChannelMessage',
+        summary: `${channelActor.name} 编辑了频道消息：${trimmedContent.slice(0, 48)}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
   return {
     handleCreateChannelDiscussion,
     handleCreateChannelThread,
+    handleEditChannelMessage,
     handleMarkChannelMessageAsSignal,
     handleMarkChannelThreadRead,
     handlePinChannelMessage,

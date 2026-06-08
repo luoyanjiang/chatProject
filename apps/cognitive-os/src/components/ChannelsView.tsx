@@ -93,6 +93,7 @@ export function ChannelsView({
   onDeleteListItem,
   onCreateThread,
   onDecideInvitation,
+  onEditMessage,
   onExecuteWorkflowCommand,
   onInviteMember,
   onMarkMessageAsSignal,
@@ -168,6 +169,7 @@ export function ChannelsView({
     memberId: string,
     decision: ChannelInvitationDecision,
   ) => string | undefined | Promise<string | undefined>;
+  onEditMessage: (message: ChannelMessage, content: string) => void;
   onExecuteWorkflowCommand: (
     preview: ChannelWorkflowCommandPreview,
     replyToMessageId?: string,
@@ -506,6 +508,9 @@ export function ChannelsView({
                     }
                     onCreateThread={() => handleOpenThread(message)}
                     onCopyLink={() => handleCopyMessageLink(message)}
+                    onEdit={
+                      message.authorId === currentActorId ? (content) => onEditMessage(message, content) : undefined
+                    }
                     onMarkSignal={() => onMarkMessageAsSignal(message)}
                     onOpenSummary={() => setActiveSmartLink('summary')}
                     onPin={() => onPinMessage(message)}

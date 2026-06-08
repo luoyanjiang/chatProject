@@ -311,6 +311,8 @@ export interface ChannelMessage {
   authorRole: string;
   content: string;
   createdAt: string;
+  editedAt?: string;
+  editedById?: string;
   kind: ChannelMessageKind;
   replyToMessageId?: string;
   replyToAuthorName?: string;
@@ -1259,6 +1261,7 @@ export interface AuditEvent {
     | 'channel.member_invitation_revoked'
     | 'channel.member_role_updated'
     | 'channel.member_removed'
+    | 'channel.message_edited'
     | 'huddle.notes_created'
     | 'huddle.list_item_generated'
     | 'huddle.opportunity_draft_created'

@@ -876,6 +876,31 @@ describe('App channel collaboration suite', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  it('lets users edit their own channel message inline and marks it as edited', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+    const updatedContent = '预算委员会需要一页可转述 ROI 材料，并补充审批链路。';
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '编辑' }));
+    const editor = within(messageBubble).getByRole('textbox', {
+      name: `编辑消息：${suiteMessage.content}`,
+    });
+    await userEvent.clear(editor);
+    await userEvent.type(editor, updatedContent);
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '保存编辑' }));
+
+    expect(within(messageBubble).getByText(updatedContent)).toBeTruthy();
+    expect(within(messageBubble).getByText('已编辑')).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ content: string; editedAt?: string; id: string }>;
+      };
+      const savedMessage = saved.channelMessages?.find((message) => message.id === suiteMessage.id);
+      expect(savedMessage?.content).toBe(updatedContent);
+      expect(savedMessage?.editedAt).toBeTruthy();
+    });
+  });
+
   it('lets users save a message and mark it for later from the message row and inbox', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

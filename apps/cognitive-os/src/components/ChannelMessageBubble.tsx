@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import {
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { Badge } from './commonUi';
 import type { ChannelMember, ChannelMessage } from '../domain/types';
@@ -49,6 +52,7 @@ export function ChannelMessageBubble({
   onCreateExperimentListItem,
   onCreateThread,
   onCopyLink,
+  onEdit,
   onMarkSignal,
   onOpenSummary,
   onPin,
@@ -70,6 +74,7 @@ export function ChannelMessageBubble({
   onCreateExperimentListItem?: () => void;
   onCreateThread?: () => void;
   onCopyLink?: () => void;
+  onEdit?: (content: string) => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
   onPin?: () => void;
@@ -78,10 +83,13 @@ export function ChannelMessageBubble({
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
 }) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(message.content);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
   const likeReactionCount = message.reactionSummary?.find((reaction) => reaction.key === 'like')?.userIds.length ?? 0;
+  const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
   const hasActions =
     canOpenSummary ||
     Boolean(onCreateDiscussion) ||
@@ -89,6 +97,7 @@ export function ChannelMessageBubble({
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
     Boolean(onCopyLink) ||
+    Boolean(onEdit) ||
     Boolean(onMarkSignal) ||
     Boolean(onPin) ||
     Boolean(onReply) ||
@@ -116,6 +125,7 @@ export function ChannelMessageBubble({
           <strong>{message.authorName}</strong>
           <span>{message.authorRole} · {timeLabel}</span>
           {message.kind !== 'message' && <Badge tone={message.authorKind === 'ai' ? 'accent' : 'neutral'}>{message.kind}</Badge>}
+          {message.editedAt && <Badge tone="neutral">已编辑</Badge>}
           {isLinkedMessage && <Badge tone="accent">当前链接定位</Badge>}
         </div>
         {message.replyToMessageId && (
@@ -137,7 +147,45 @@ export function ChannelMessageBubble({
             )}
           </div>
         )}
-        <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+        {isEditing ? (
+          <div className="message-edit-panel">
+            <textarea
+              aria-label={`编辑消息：${message.content}`}
+              onChange={(event) => setEditDraft(event.target.value)}
+              rows={3}
+              value={editDraft}
+            />
+            <div className="message-edit-actions">
+              <button
+                className="primary-action compact-action"
+                disabled={!canSaveEdit}
+                onClick={() => {
+                  if (!canSaveEdit) {
+                    return;
+                  }
+
+                  onEdit?.(editDraft);
+                  setIsEditing(false);
+                }}
+                type="button"
+              >
+                保存编辑
+              </button>
+              <button
+                className="ghost-action compact-action"
+                onClick={() => {
+                  setEditDraft(message.content);
+                  setIsEditing(false);
+                }}
+                type="button"
+              >
+                取消编辑
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+        )}
         {hasActions && (
           <div className="message-actions">
             {canOpenSummary && (
@@ -191,6 +239,18 @@ export function ChannelMessageBubble({
                   </span>
                 )}
               </>
+            )}
+            {onEdit && !isEditing && (
+              <button
+                className="message-suite-action"
+                onClick={() => {
+                  setEditDraft(message.content);
+                  setIsEditing(true);
+                }}
+                type="button"
+              >
+                编辑
+              </button>
             )}
             {onToggleReaction && (
               <button
