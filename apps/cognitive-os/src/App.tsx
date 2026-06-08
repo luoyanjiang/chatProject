@@ -47,19 +47,17 @@ import { buildSignalHubSearchViewModel } from './app/appSignalHubSearchModel';
 import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
-import { AgentManagementView } from './components/AgentManagementView';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
 import { ChannelManagementView } from './components/ChannelManagementView';
 import { ChannelsView } from './components/ChannelsView';
-import { ConnectorJobsView } from './components/ConnectorJobsView';
 import { IdeaCenterView } from './components/IdeaCenterView';
 import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
+import { OperationsAdminViews } from './components/OperationsAdminViews';
 import { SignalHubInboxView } from './components/SignalHubInboxView';
 import { buildSignalHubInboxItems } from './components/signalHubInboxModel';
 import { SignalHubSearchView } from './components/SignalHubSearchView';
-import { SettingsView } from './components/SettingsView';
 import {
   ActionQueueView,
   DailyDiffView,
@@ -1814,99 +1812,82 @@ function App() {
           workOrderStatusFilter={workOrderStatusFilter}
           workOrderSummary={workOrderSummary}
         />
-        {activeView === 'agents' && (
-          <AgentManagementView
-            agentModelProviders={agentModelProviders}
-            agentModelRoutes={agentModelRoutes}
-            agentRoleTemplates={agentRoleTemplates}
-            managedAgents={managedAgents}
-            serviceCredentials={serviceCredentials}
-            onCreateManagedAgent={handleCreateManagedAgent}
-            onRemoveManagedAgent={handleRemoveManagedAgent}
-            onToggleManagedAgentStatus={handleToggleManagedAgentStatus}
-          />
-        )}
-        {activeView === 'jobs' && (
-          <ConnectorJobsView
-            apiMode={cognitiveOsApiMode}
-            agentRoleTemplates={agentRoleTemplates}
-            agentRuntimeRuns={agentRuntimeRuns}
-            agentTraceProjection={agentTraceProjection}
-            auditEvents={auditEvents}
-            backendWorkerCycles={backendWorkerCycles}
-            configs={connectorConfigs}
-            connectorRemediationRecords={connectorRemediationRecords}
-            definitions={connectorDefinitions}
-            operationsOverview={effectiveWorkerOperationsOverview}
-            externalScannerOperations={externalScannerOperationsOverview}
-            innovationOperationsSource={backendInnovationOperations ? 'backend' : 'local'}
-            readinessByTarget={connectorReadinessByTarget}
-            records={visibleConnectorJobRecords}
-            statusFilter={connectorJobStatusFilter}
-            summary={connectorJobSummary}
-            workflowOutboxItems={workflowOutboxItems}
-            workflowOutboxSummary={workflowOutboxSummary}
-            workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
-            connectorWorkerRuns={connectorWorkerRuns}
-            backendResourceCatalog={backendResourceCatalog}
-            onDecideGovernanceApproval={handleGovernanceApprovalDecision}
-            onConnectorRemediationAction={handleConnectorRemediationAction}
-            onFailJob={handleFailConnectorJob}
-            onMarkConfigured={handleMarkConnectorConfigured}
-            onOpenProjectReview={(ideaId) => {
-              const idea = ideaRows.find((item) => item.id === ideaId);
-              openWorkspaceView('review', {
-                focusIdeaId: ideaId,
-                organizationScope: createSourceChannelOrganizationScope(idea?.sourceChannelId ?? selectedChannel.id),
-                preserveOrganizationScope: true,
-              });
-            }}
-            onOpenPipeline={() => openWorkspaceView('pipeline')}
-            onOutboxTransition={handleOutboxTransition}
-            onRetryJob={handleRetryConnectorJob}
-            onRunBackendWorkerCycle={handleRunBackendWorkerCycle}
-            onRunJob={handleRunConnectorJob}
-            onRunOutboxWorkerBatch={handleRunOutboxWorkerBatch}
-            onResolveExternalSourcePolicy={handleResolveExternalSourcePolicy}
-            onSetMode={handleSetConnectorMode}
-            onStatusFilterChange={setConnectorJobStatusFilter}
-            onToggleEnabled={handleToggleConnectorEnabled}
-          />
-        )}
-        {activeView === 'settings' && (
-          <SettingsView
-            apiMode={cognitiveOsApiMode}
-            auditEvents={auditEvents}
-            auditExportStatus={auditExportStatus}
-            backendApiContract={backendApiContract}
-            backendHealth={backendHealth}
-            backendReadiness={backendReadiness}
-            agentModelDryRunResults={agentModelDryRunResults}
-            agentModelProviders={agentModelProviders}
-            agentModelRoutes={agentModelRoutes}
-            connectorConfigs={connectorConfigs}
-            connectorDefinitions={connectorDefinitions}
-            channelCanvases={channelCanvases}
-            channelLists={channelLists}
-            channels={channelRows}
-            jiraValidationResult={jiraValidationResult}
-            planeValidationResult={planeValidationResult}
-            roleBindings={roleBindings}
-            serviceCredentials={serviceCredentials}
-            userChannelPreferences={userChannelPreferences}
-            onAddExternalScannerRoleBinding={handleAddExternalScannerRoleBinding}
-            onAgentModelRouteChange={handleAgentModelRouteChange}
-            onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
-            onAuditExport={handleAuditExport}
-            onCreateRoleBinding={handleCreateRoleBinding}
-            onDeleteRoleBinding={handleDeleteRoleBinding}
-            onOpenOperations={() => openWorkspaceView('jobs')}
-            onToggleRoleBindingStatus={handleToggleRoleBindingStatus}
-            onUpdateJiraConnectorSettings={handleUpdateJiraConnectorSettings}
-            onValidateJiraConnector={handleValidateJiraConnector}
-            onValidatePlaneConnector={handleValidatePlaneConnector}
-          />
-        )}
+        <OperationsAdminViews
+          activeView={activeView}
+          agentModelDryRunResults={agentModelDryRunResults}
+          agentModelProviders={agentModelProviders}
+          agentModelRoutes={agentModelRoutes}
+          agentRoleTemplates={agentRoleTemplates}
+          agentRuntimeRuns={agentRuntimeRuns}
+          agentTraceProjection={agentTraceProjection}
+          apiMode={cognitiveOsApiMode}
+          auditEvents={auditEvents}
+          auditExportStatus={auditExportStatus}
+          backendApiContract={backendApiContract}
+          backendHealth={backendHealth}
+          backendReadiness={backendReadiness}
+          backendResourceCatalog={backendResourceCatalog}
+          backendWorkerCycles={backendWorkerCycles}
+          channelCanvases={channelCanvases}
+          channelLists={channelLists}
+          channels={channelRows}
+          configs={connectorConfigs}
+          connectorDefinitions={connectorDefinitions}
+          connectorRemediationRecords={connectorRemediationRecords}
+          connectorWorkerRuns={connectorWorkerRuns}
+          externalScannerOperations={externalScannerOperationsOverview}
+          innovationOperationsSource={backendInnovationOperations ? 'backend' : 'local'}
+          jiraValidationResult={jiraValidationResult}
+          managedAgents={managedAgents}
+          operationsOverview={effectiveWorkerOperationsOverview}
+          planeValidationResult={planeValidationResult}
+          readinessByTarget={connectorReadinessByTarget}
+          records={visibleConnectorJobRecords}
+          roleBindings={roleBindings}
+          serviceCredentials={serviceCredentials}
+          statusFilter={connectorJobStatusFilter}
+          summary={connectorJobSummary}
+          userChannelPreferences={userChannelPreferences}
+          workflowOutboxItems={workflowOutboxItems}
+          workflowOutboxSummary={workflowOutboxSummary}
+          workflowOutboxWorkerRuns={workflowOutboxWorkerRuns}
+          onAddExternalScannerRoleBinding={handleAddExternalScannerRoleBinding}
+          onAgentModelRouteChange={handleAgentModelRouteChange}
+          onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
+          onAuditExport={handleAuditExport}
+          onConnectorRemediationAction={handleConnectorRemediationAction}
+          onCreateManagedAgent={handleCreateManagedAgent}
+          onCreateRoleBinding={handleCreateRoleBinding}
+          onDecideGovernanceApproval={handleGovernanceApprovalDecision}
+          onDeleteRoleBinding={handleDeleteRoleBinding}
+          onFailJob={handleFailConnectorJob}
+          onMarkConfigured={handleMarkConnectorConfigured}
+          onOpenOperations={() => openWorkspaceView('jobs')}
+          onOpenPipeline={() => openWorkspaceView('pipeline')}
+          onOpenProjectReview={(ideaId) => {
+            const idea = ideaRows.find((item) => item.id === ideaId);
+            openWorkspaceView('review', {
+              focusIdeaId: ideaId,
+              organizationScope: createSourceChannelOrganizationScope(idea?.sourceChannelId ?? selectedChannel.id),
+              preserveOrganizationScope: true,
+            });
+          }}
+          onOutboxTransition={handleOutboxTransition}
+          onRemoveManagedAgent={handleRemoveManagedAgent}
+          onResolveExternalSourcePolicy={handleResolveExternalSourcePolicy}
+          onRetryJob={handleRetryConnectorJob}
+          onRunBackendWorkerCycle={handleRunBackendWorkerCycle}
+          onRunJob={handleRunConnectorJob}
+          onRunOutboxWorkerBatch={handleRunOutboxWorkerBatch}
+          onSetMode={handleSetConnectorMode}
+          onStatusFilterChange={setConnectorJobStatusFilter}
+          onToggleEnabled={handleToggleConnectorEnabled}
+          onToggleManagedAgentStatus={handleToggleManagedAgentStatus}
+          onToggleRoleBindingStatus={handleToggleRoleBindingStatus}
+          onUpdateJiraConnectorSettings={handleUpdateJiraConnectorSettings}
+          onValidateJiraConnector={handleValidateJiraConnector}
+          onValidatePlaneConnector={handleValidatePlaneConnector}
+        />
       </main>
 
       <AiEventLayer
