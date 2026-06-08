@@ -40,6 +40,22 @@ import {
   type ChannelCanvasTableVerticalAlign,
 } from './channelCanvasTableModel';
 import {
+  clearChannelCanvasTableRangeHighlight,
+  copyChannelCanvasTableColumns,
+  copyChannelCanvasTableRows,
+  deleteChannelCanvasTableColumns,
+  deleteChannelCanvasTableRows,
+  getChannelCanvasTableTrendValues,
+  insertChannelCanvasTableColumnAt,
+  insertChannelCanvasTableRowAt,
+  mergeChannelCanvasTableCells,
+  moveChannelCanvasTableRowToHeader,
+  pasteChannelCanvasTableColumnsRight,
+  pasteChannelCanvasTableRowsBelow,
+  setChannelCanvasTableRangeHighlight,
+  splitChannelCanvasTableCell,
+} from './channelCanvasTableOperations';
+import {
   formatChannelCanvasTableSelectionSummary,
   getChannelCanvasTableSelectedColumnIndexes,
   getChannelCanvasTableSelectedRowIndexes,
@@ -471,8 +487,11 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextRows = tableRows.map((row) => [...row]);
-    nextRows.splice(rowIndex, 0, Array.from({ length: tableColumnCount }, () => ''));
+    const nextRows = insertChannelCanvasTableRowAt({
+      columnCount: tableColumnCount,
+      rowIndex,
+      rows: tableRows,
+    });
     commitTableRows(nextRows, { columnIndex: focusColumnIndex ?? selectedCell.columnIndex, rowIndex });
   };
   const insertTableRowAfter = (rowIndex: number, focusColumnIndex?: number) => {
@@ -485,9 +504,11 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const deletedRowIndexes = new Set(selectedRowIndexes);
     const firstDeletedRowIndex = Math.min(...selectedRowIndexes);
-    const nextRows = tableRows.filter((_, rowIndex) => !deletedRowIndexes.has(rowIndex));
+    const nextRows = deleteChannelCanvasTableRows({
+      rowIndexes: selectedRowIndexes,
+      rows: tableRows,
+    });
     commitTableRows(nextRows, {
       columnIndex: selectedCell.columnIndex,
       rowIndex: Math.min(firstDeletedRowIndex, Math.max(nextRows.length - 1, 0)),
@@ -501,9 +522,11 @@ export function ChannelCanvasTableBlockEditor({
 
     setTableClipboard({
       kind: 'row',
-      rows: selectedRowIndexes.map((rowIndex) =>
-        Array.from({ length: tableColumnCount }, (_, columnIndex) => tableRows[rowIndex]?.[columnIndex] ?? ''),
-      ),
+      rows: copyChannelCanvasTableRows({
+        columnCount: tableColumnCount,
+        rowIndexes: selectedRowIndexes,
+        rows: tableRows,
+      }),
     });
     setTableClipboardStatus(selectedRowIndexes.length > 1 ? '已复制多行' : '已复制行');
   };
@@ -518,12 +541,13 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextRows = tableRows.map((row) => [...row]);
     const nextRowIndex = selectedCell.rowIndex + 1;
-    const pastedRows = clipboard.rows.map((row) =>
-      Array.from({ length: tableColumnCount }, (_, columnIndex) => row[columnIndex] ?? ''),
-    );
-    nextRows.splice(nextRowIndex, 0, ...pastedRows);
+    const nextRows = pasteChannelCanvasTableRowsBelow({
+      columnCount: tableColumnCount,
+      insertAfterRowIndex: selectedCell.rowIndex,
+      pastedRows: clipboard.rows,
+      rows: tableRows,
+    });
     commitTableRows(nextRows, { columnIndex: selectedCell.columnIndex, rowIndex: nextRowIndex });
   };
   const insertTableColumnAt = (columnIndex: number) => {
@@ -532,10 +556,9 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextRows = tableRows.map((row) => {
-      const nextRow = [...row];
-      nextRow.splice(columnIndex, 0, '');
-      return nextRow;
+    const nextRows = insertChannelCanvasTableColumnAt({
+      columnIndex,
+      rows: tableRows,
     });
     commitTableRows(nextRows, { columnIndex, rowIndex: selectedCell.rowIndex });
   };
@@ -554,9 +577,11 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const deletedColumnIndexes = new Set(selectedColumnIndexes);
     const firstDeletedColumnIndex = Math.min(...selectedColumnIndexes);
-    const nextRows = tableRows.map((row) => row.filter((_, columnIndex) => !deletedColumnIndexes.has(columnIndex)));
+    const nextRows = deleteChannelCanvasTableColumns({
+      columnIndexes: selectedColumnIndexes,
+      rows: tableRows,
+    });
     const nextColumnCount = Math.max(1, ...nextRows.map((row) => row.length));
     commitTableRows(nextRows, {
       columnIndex: Math.min(firstDeletedColumnIndex, Math.max(nextColumnCount - 1, 0)),
@@ -570,7 +595,10 @@ export function ChannelCanvasTableBlockEditor({
     }
 
     setTableClipboard({
-      columns: selectedColumnIndexes.map((columnIndex) => tableRows.map((row) => row[columnIndex] ?? '')),
+      columns: copyChannelCanvasTableColumns({
+        columnIndexes: selectedColumnIndexes,
+        rows: tableRows,
+      }),
       kind: 'column',
     });
     setTableClipboardStatus(selectedColumnIndexes.length > 1 ? '已复制多列' : '已复制列');
@@ -587,12 +615,10 @@ export function ChannelCanvasTableBlockEditor({
     }
 
     const nextColumnIndex = selectedCell.columnIndex + 1;
-    const nextRows = tableRows.map((row, rowIndex) => {
-      const nextRow = [...row];
-      clipboard.columns.forEach((column, columnOffset) => {
-        nextRow.splice(nextColumnIndex + columnOffset, 0, column[rowIndex] ?? '');
-      });
-      return nextRow;
+    const nextRows = pasteChannelCanvasTableColumnsRight({
+      columns: clipboard.columns,
+      insertAfterColumnIndex: selectedCell.columnIndex,
+      rows: tableRows,
     });
     commitTableRows(nextRows, { columnIndex: nextColumnIndex, rowIndex: selectedCell.rowIndex });
   };
@@ -608,36 +634,17 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextRows = tableRows.map((row) => [...row]);
-    const mergedValue = nextRows
-      .slice(normalizedRange.startRowIndex, normalizedRange.endRowIndex + 1)
-      .flatMap((row) => row.slice(normalizedRange.startColumnIndex, normalizedRange.endColumnIndex + 1))
-      .map((cell) => cell.trim())
-      .filter(Boolean)
-      .join(' ');
-
-    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-        nextRows[rowIndex][columnIndex] =
-          rowIndex === normalizedRange.startRowIndex && columnIndex === normalizedRange.startColumnIndex ? mergedValue : '';
-      }
-    }
-    const nextMergedCells = {
-      [getChannelCanvasTableCellKey({
-        columnIndex: normalizedRange.startColumnIndex,
-        rowIndex: normalizedRange.startRowIndex,
-      })]: {
-        columnSpan,
-        rowSpan,
-      },
-    };
+    const nextTable = mergeChannelCanvasTableCells({
+      range: normalizedRange,
+      rows: tableRows,
+    });
     commitTableRows(
-      nextRows,
+      nextTable.rows,
       {
         columnIndex: normalizedRange.startColumnIndex,
         rowIndex: normalizedRange.startRowIndex,
       },
-      { mergedCells: nextMergedCells },
+      { mergedCells: nextTable.mergedCells },
     );
   };
   const splitCurrentTableCell = () => {
@@ -646,22 +653,12 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const cellValue = tableRows[selectedCell.rowIndex]?.[selectedCell.columnIndex] ?? '';
-    const parts = cellValue.split(/\s+/).filter(Boolean);
-    const nextRows = tableRows.map((row) => [...row]);
-    const nextMergedCells = { ...mergedTableCells };
-    delete nextMergedCells[getChannelCanvasTableCellKey(selectedCell)];
-    if (parts.length <= 1) {
-      nextRows.forEach((row) => row.splice(selectedCell.columnIndex + 1, 0, ''));
-    } else {
-      while ((nextRows[selectedCell.rowIndex]?.length ?? 0) < selectedCell.columnIndex + parts.length) {
-        nextRows.forEach((row) => row.push(''));
-      }
-      parts.forEach((part, partIndex) => {
-        nextRows[selectedCell.rowIndex][selectedCell.columnIndex + partIndex] = part;
-      });
-    }
-    commitTableRows(nextRows, selectedCell, { mergedCells: nextMergedCells });
+    const nextTable = splitChannelCanvasTableCell({
+      cell: selectedCell,
+      mergedCells: mergedTableCells,
+      rows: tableRows,
+    });
+    commitTableRows(nextTable.rows, selectedCell, { mergedCells: nextTable.mergedCells });
   };
   const setCurrentRowAsHeader = () => {
     const selectedCell = getSelectedTableCell();
@@ -669,9 +666,10 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextRows = tableRows.map((row) => [...row]);
-    const [headerRow] = nextRows.splice(selectedCell.rowIndex, 1);
-    nextRows.unshift(headerRow);
+    const nextRows = moveChannelCanvasTableRowToHeader({
+      rowIndex: selectedCell.rowIndex,
+      rows: tableRows,
+    });
     commitTableRows(nextRows, { columnIndex: selectedCell.columnIndex, rowIndex: 0 });
   };
   const transposeTable = () => {
@@ -688,15 +686,10 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const values: number[] = [];
-    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-        const numericValue = Number.parseFloat(tableRows[rowIndex]?.[columnIndex] ?? '');
-        if (Number.isFinite(numericValue)) {
-          values.push(numericValue);
-        }
-      }
-    }
+    const values = getChannelCanvasTableTrendValues({
+      range: normalizedRange,
+      rows: tableRows,
+    });
     setTrendChartValues(values.length > 0 ? values : [0]);
   };
   const copyTable = () => {
@@ -709,12 +702,11 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextHighlightedCells = { ...highlightedTableCells };
-    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-        nextHighlightedCells[getChannelCanvasTableCellKey({ columnIndex, rowIndex })] = color;
-      }
-    }
+    const nextHighlightedCells = setChannelCanvasTableRangeHighlight({
+      color,
+      highlightedCells: highlightedTableCells,
+      range: normalizedRange,
+    });
     persistTableMetadata({ highlightedCells: nextHighlightedCells });
     setIsColorPaletteOpen(false);
   };
@@ -724,12 +716,10 @@ export function ChannelCanvasTableBlockEditor({
       return;
     }
 
-    const nextHighlightedCells = { ...highlightedTableCells };
-    for (let rowIndex = normalizedRange.startRowIndex; rowIndex <= normalizedRange.endRowIndex; rowIndex += 1) {
-      for (let columnIndex = normalizedRange.startColumnIndex; columnIndex <= normalizedRange.endColumnIndex; columnIndex += 1) {
-        delete nextHighlightedCells[getChannelCanvasTableCellKey({ columnIndex, rowIndex })];
-      }
-    }
+    const nextHighlightedCells = clearChannelCanvasTableRangeHighlight({
+      highlightedCells: highlightedTableCells,
+      range: normalizedRange,
+    });
     persistTableMetadata({ highlightedCells: nextHighlightedCells });
     setIsColorPaletteOpen(false);
   };
