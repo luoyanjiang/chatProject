@@ -4,6 +4,7 @@ import {
   cognitiveOsDemoToolsEnabled,
 } from './app/appRuntime';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
+import { AppSignalHubRoutes } from './app/AppSignalHubRoutes';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
 import { useAppOperationsAdminActions } from './app/useAppOperationsAdminActions';
@@ -14,18 +15,12 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
-import { ChannelManagementView } from './components/ChannelManagementView';
 import { IdeaCenterView } from './components/IdeaCenterView';
 import { KnowledgeSyncView } from './components/KnowledgeLearningViews';
 import { OperationsAdminViews } from './components/OperationsAdminViews';
-import { SignalHubInboxView } from './components/SignalHubInboxView';
-import { SignalHubSearchView } from './components/SignalHubSearchView';
 import {
-  ActionQueueView,
-  DailyDiffView,
   EmptyChannelIdeaState,
 } from './components/ChannelInsightPanels';
-import { OpportunityRadarView } from './components/OpportunityRadarView';
 import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import {
   createSourceChannelOrganizationScope,
@@ -49,15 +44,12 @@ function App() {
     backendWorkerCycles,
     channelCanvases,
     channelLists,
-    channelMemberRows,
     channelRows,
     channelTreeExpansion,
-    cognitiveDiffRows,
     connectorConfigs,
     connectorJobStatusFilter,
     connectorRemediationRecords,
     connectorWorkerRuns,
-    handledSignalHubInboxItemIds,
     handoffTargetSystem,
     ideaRows,
     jiraValidationResult,
@@ -65,21 +57,15 @@ function App() {
     organizationScope,
     planeValidationResult,
     promotedReviewActionIds,
-    riskFilter,
     roleBindings,
     selectedChannelId,
     serviceCredentials,
     setConnectorJobStatusFilter,
-    setHandledSignalHubInboxItemIds,
     setHandoffTargetSystem,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
-    setRiskFilter,
     setSelectedIdeaId,
-    setSelectedOpportunityId,
-    setSignalHubInboxFilter,
     setWorkOrderStatusFilter,
-    signalHubInboxFilter,
     userChannelPreferences,
     workflowOutboxItems,
     workflowOutboxWorkerRuns,
@@ -100,7 +86,6 @@ function App() {
     aiEventPanelState,
     backendPostLaunchReviewBundle,
     backendResourceCatalog,
-    channelArchiveCandidates,
     channelNavigationGroup,
     channelNavigationTree,
     channelScopedIdeas,
@@ -129,8 +114,6 @@ function App() {
     knowledgeInteractionInboxRows,
     learningLoopImpactMessage,
     opportunityLifecycleSpine,
-    opportunityRadarRows,
-    opportunitySignalInboxRows,
     organizationScopedKnowledgeCandidates,
     organizationScopeLabel,
     postLaunchReviewRefreshMessage,
@@ -144,13 +127,9 @@ function App() {
     readiness,
     selectedChannel,
     selectedChannelScope,
-    selectedOpportunityRow,
     shouldShowAiEventDrawer,
     shouldShowAiEventToast,
     shouldShowOpportunityLifecycleSpine,
-    signalHubInboxItems,
-    signalHubSearchIndex,
-    visibleActions,
     visibleConnectorJobRecords,
     visibleWorkOrders,
     workOrderLearningEntries,
@@ -182,19 +161,7 @@ function App() {
     snapshotState,
   });
   const {
-    handleActionDecision,
-    handleArchiveInactiveManagedChannels,
-    handleArchiveManagedChannel,
-    handleArchiveOpportunity,
-    handleAssignOpportunityOwner,
-    handleCreateIdeaFromOpportunity,
-    handleCreateManagedChannel,
-    handleCreateOpportunityFromSignal,
-    handleDismissOpportunity,
     handleKnowledgeReview,
-    handlePromoteApprovedActionToIdea,
-    handleRequestOpportunityResearch,
-    handleRestoreManagedChannel,
     handleSimulateKnowledgePlatformCallback,
   } = signalHubActions;
 
@@ -204,11 +171,8 @@ function App() {
     snapshotState,
   });
   const {
-    handleCreateListItemFromSearchResult,
-    handleCreateOpportunityFromSearchResult,
     handleIdeaDiscussionMessageExtraction,
     handleIdeaDiscussionMessageSend,
-    handleInsertSearchResultToDocument,
   } = channelWorkspaceActions;
 
   const openAiEventContext = () => {
@@ -315,42 +279,13 @@ function App() {
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
           onSelectChannelTab={handleChannelTabSelect}
         />
-        {activeView === 'inbox' && (
-          <SignalHubInboxView
-            activeFilter={signalHubInboxFilter}
-            handledItemIds={handledSignalHubInboxItemIds}
-            items={signalHubInboxItems}
-            onFilterChange={setSignalHubInboxFilter}
-            onMarkHandled={(itemId) => {
-              setHandledSignalHubInboxItemIds((current) =>
-                current.includes(itemId) ? current : [...current, itemId],
-              );
-            }}
-          />
-        )}
-        {activeView === 'search' && (
-          <SignalHubSearchView
-            index={signalHubSearchIndex}
-            onCreateListItemFromResult={handleCreateListItemFromSearchResult}
-            onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
-            onInsertResultToDocument={handleInsertSearchResultToDocument}
-          />
-        )}
-        {activeView === 'channelManagement' && (
-          <ChannelManagementView
-            archiveCandidates={channelArchiveCandidates}
-            channels={channelRows}
-            members={channelMemberRows}
-            userChannelPreferences={userChannelPreferences}
-            onArchiveChannel={handleArchiveManagedChannel}
-            onArchiveInactiveChannels={handleArchiveInactiveManagedChannels}
-            onCreateChannel={handleCreateManagedChannel}
-            onJoinChannel={handleJoinChannel}
-            onOpenChannel={handleChannelSelect}
-            onRestoreChannel={handleRestoreManagedChannel}
-            onToggleFollowChannel={handleToggleFollowChannel}
-          />
-        )}
+        <AppSignalHubRoutes
+          channelWorkspaceActions={channelWorkspaceActions}
+          models={models}
+          runtimeActions={runtimeActions}
+          signalHubActions={signalHubActions}
+          snapshotState={snapshotState}
+        />
         {activeView === 'channels' && (
           <AppChannelsRoute
             channelWorkspaceActions={channelWorkspaceActions}
@@ -358,39 +293,6 @@ function App() {
             runtimeActions={runtimeActions}
             signalHubActions={signalHubActions}
             snapshotState={snapshotState}
-          />
-        )}
-        {activeView === 'diff' && <DailyDiffView diffs={cognitiveDiffRows} />}
-        {activeView === 'radar' && (
-          <OpportunityRadarView
-            channels={channelRows}
-            organizationScope={organizationScope}
-            organizationScopeLabel={organizationScopeLabel}
-            rows={opportunityRadarRows}
-            selectedRow={selectedOpportunityRow}
-            signalInboxRows={opportunitySignalInboxRows}
-            userChannelPreferences={userChannelPreferences}
-            onArchive={handleArchiveOpportunity}
-            onAssignOwner={handleAssignOpportunityOwner}
-            onCreateOpportunityFromSignal={handleCreateOpportunityFromSignal}
-            onCreateIdea={handleCreateIdeaFromOpportunity}
-            onDismiss={handleDismissOpportunity}
-            onJoinChannel={handleJoinChannel}
-            onOrganizationScopeChange={handleOrganizationScopeChange}
-            onRequestResearch={handleRequestOpportunityResearch}
-            onSelectOpportunity={setSelectedOpportunityId}
-            onToggleFollowChannel={handleToggleFollowChannel}
-            onTogglePinChannel={handleTogglePinChannel}
-          />
-        )}
-        {activeView === 'actions' && (
-          <ActionQueueView
-            actions={visibleActions}
-            cognitiveDiffs={cognitiveDiffRows}
-            riskFilter={riskFilter}
-            setRiskFilter={setRiskFilter}
-            onDecision={handleActionDecision}
-            onPromoteToIdea={handlePromoteApprovedActionToIdea}
           />
         )}
         {activeView === 'ideas' && channelScopedIdeas.length === 0 && (

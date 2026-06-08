@@ -1,0 +1,154 @@
+import {
+  ActionQueueView,
+  DailyDiffView,
+} from '../components/ChannelInsightPanels';
+import { ChannelManagementView } from '../components/ChannelManagementView';
+import { OpportunityRadarView } from '../components/OpportunityRadarView';
+import { SignalHubInboxView } from '../components/SignalHubInboxView';
+import { SignalHubSearchView } from '../components/SignalHubSearchView';
+import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
+import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
+import type { useAppSignalHubActions } from './useAppSignalHubActions';
+import type { useAppSnapshotState } from './useAppSnapshotState';
+import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
+
+interface AppSignalHubRoutesProps {
+  channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
+  models: ReturnType<typeof useAppWorkspaceModels>;
+  runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
+  signalHubActions: ReturnType<typeof useAppSignalHubActions>;
+  snapshotState: ReturnType<typeof useAppSnapshotState>;
+}
+
+export function AppSignalHubRoutes({
+  channelWorkspaceActions,
+  models,
+  runtimeActions,
+  signalHubActions,
+  snapshotState,
+}: AppSignalHubRoutesProps) {
+  const {
+    activeView,
+    channelMemberRows,
+    channelRows,
+    cognitiveDiffRows,
+    handledSignalHubInboxItemIds,
+    organizationScope,
+    riskFilter,
+    setHandledSignalHubInboxItemIds,
+    setRiskFilter,
+    setSignalHubInboxFilter,
+    signalHubInboxFilter,
+    userChannelPreferences,
+  } = snapshotState;
+  const {
+    channelArchiveCandidates,
+    opportunityRadarRows,
+    opportunitySignalInboxRows,
+    organizationScopeLabel,
+    selectedOpportunityRow,
+    signalHubInboxItems,
+    signalHubSearchIndex,
+    visibleActions,
+  } = models;
+  const {
+    handleChannelSelect,
+    handleJoinChannel,
+    handleOrganizationScopeChange,
+    handleToggleFollowChannel,
+    handleTogglePinChannel,
+  } = runtimeActions;
+  const {
+    handleActionDecision,
+    handleArchiveInactiveManagedChannels,
+    handleArchiveManagedChannel,
+    handleArchiveOpportunity,
+    handleAssignOpportunityOwner,
+    handleCreateIdeaFromOpportunity,
+    handleCreateManagedChannel,
+    handleCreateOpportunityFromSignal,
+    handleDismissOpportunity,
+    handlePromoteApprovedActionToIdea,
+    handleRequestOpportunityResearch,
+    handleRestoreManagedChannel,
+  } = signalHubActions;
+  const {
+    handleCreateListItemFromSearchResult,
+    handleCreateOpportunityFromSearchResult,
+    handleInsertSearchResultToDocument,
+  } = channelWorkspaceActions;
+
+  return (
+    <>
+      {activeView === 'inbox' && (
+        <SignalHubInboxView
+          activeFilter={signalHubInboxFilter}
+          handledItemIds={handledSignalHubInboxItemIds}
+          items={signalHubInboxItems}
+          onFilterChange={setSignalHubInboxFilter}
+          onMarkHandled={(itemId) => {
+            setHandledSignalHubInboxItemIds((current) =>
+              current.includes(itemId) ? current : [...current, itemId],
+            );
+          }}
+        />
+      )}
+      {activeView === 'search' && (
+        <SignalHubSearchView
+          index={signalHubSearchIndex}
+          onCreateListItemFromResult={handleCreateListItemFromSearchResult}
+          onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
+          onInsertResultToDocument={handleInsertSearchResultToDocument}
+        />
+      )}
+      {activeView === 'channelManagement' && (
+        <ChannelManagementView
+          archiveCandidates={channelArchiveCandidates}
+          channels={channelRows}
+          members={channelMemberRows}
+          userChannelPreferences={userChannelPreferences}
+          onArchiveChannel={handleArchiveManagedChannel}
+          onArchiveInactiveChannels={handleArchiveInactiveManagedChannels}
+          onCreateChannel={handleCreateManagedChannel}
+          onJoinChannel={handleJoinChannel}
+          onOpenChannel={handleChannelSelect}
+          onRestoreChannel={handleRestoreManagedChannel}
+          onToggleFollowChannel={handleToggleFollowChannel}
+        />
+      )}
+      {activeView === 'diff' && <DailyDiffView diffs={cognitiveDiffRows} />}
+      {activeView === 'radar' && (
+        <OpportunityRadarView
+          channels={channelRows}
+          organizationScope={organizationScope}
+          organizationScopeLabel={organizationScopeLabel}
+          rows={opportunityRadarRows}
+          selectedRow={selectedOpportunityRow}
+          signalInboxRows={opportunitySignalInboxRows}
+          userChannelPreferences={userChannelPreferences}
+          onArchive={handleArchiveOpportunity}
+          onAssignOwner={handleAssignOpportunityOwner}
+          onCreateOpportunityFromSignal={handleCreateOpportunityFromSignal}
+          onCreateIdea={handleCreateIdeaFromOpportunity}
+          onDismiss={handleDismissOpportunity}
+          onJoinChannel={handleJoinChannel}
+          onOrganizationScopeChange={handleOrganizationScopeChange}
+          onRequestResearch={handleRequestOpportunityResearch}
+          onSelectOpportunity={snapshotState.setSelectedOpportunityId}
+          onToggleFollowChannel={handleToggleFollowChannel}
+          onTogglePinChannel={handleTogglePinChannel}
+        />
+      )}
+      {activeView === 'actions' && (
+        <ActionQueueView
+          actions={visibleActions}
+          cognitiveDiffs={cognitiveDiffRows}
+          riskFilter={riskFilter}
+          setRiskFilter={setRiskFilter}
+          onDecision={handleActionDecision}
+          onPromoteToIdea={handlePromoteApprovedActionToIdea}
+        />
+      )}
+    </>
+  );
+}
