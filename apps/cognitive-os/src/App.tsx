@@ -1,6 +1,5 @@
 import './App.css';
 import {
-  cognitiveOsApi,
   cognitiveOsApiMode,
   cognitiveOsCommandApi,
   cognitiveOsDemoToolsEnabled,
@@ -8,26 +7,19 @@ import {
   initialSnapshot,
 } from './app/appRuntime';
 import { createActionQueuePromotionActions } from './app/appActionQueuePromotionActions';
-import { createAgentModelRouteActions } from './app/appAgentModelRouteActions';
-import { createAuditExportActions } from './app/appAuditExportActions';
 import { createChannelManagementActions } from './app/appChannelManagementActions';
 import { createConnectorJobActions } from './app/appConnectorJobActions';
-import { createConnectorSettingsActions } from './app/appConnectorSettingsActions';
-import { createExternalSourcePolicyActions } from './app/appExternalSourcePolicyActions';
-import { createGovernanceApprovalActions } from './app/appGovernanceApprovalActions';
 import { createIdeaResearchActions } from './app/appIdeaResearchActions';
 import { createKnowledgePlatformCallbackActions } from './app/appKnowledgePlatformCallbackActions';
 import { createLearningLoopActions } from './app/appLearningLoopActions';
-import { createManagedAgentActions } from './app/appManagedAgentActions';
 import { createOpportunityActions } from './app/appOpportunityActions';
 import { createOpportunityLifecycleActions } from './app/appOpportunityLifecycleActions';
 import { createProjectExecutionActions } from './app/appProjectExecutionActions';
 import { createProjectPackageActions } from './app/appProjectPackageActions';
 import { createReviewDecisionActions } from './app/appReviewDecisionActions';
-import { createRoleBindingActions } from './app/appRoleBindingActions';
-import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppChannelWorkspaceActions } from './app/useAppChannelWorkspaceActions';
 import { useAppNavigationRuntimeActions } from './app/useAppNavigationRuntimeActions';
+import { useAppOperationsAdminActions } from './app/useAppOperationsAdminActions';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
@@ -76,7 +68,6 @@ function App() {
     backendInnovationOperations,
     backendReadiness,
     backendWorkerCycles,
-    buildCurrentSnapshot,
     channelCanvases,
     channelIdeaCandidateFeedbackCounts,
     channelLists,
@@ -91,7 +82,6 @@ function App() {
     connectorRemediationRecords,
     connectorRequests,
     connectorWorkerRuns,
-    externalInformationSourceRows,
     handledSignalHubInboxItemIds,
     handoffStatuses,
     handoffTargetSystem,
@@ -118,25 +108,17 @@ function App() {
     setActiveChannelSmartLink,
     setActiveChannelTab,
     setActiveView,
-    setAgentModelDryRunResults,
-    setAgentModelRoutes,
     setAgentRuntimeRuns,
     setAuditEvents,
-    setAuditExportStatus,
-    setBackendInnovationOperations,
     setBackendPostLaunchReviewBundles,
-    setBackendWorkerCycles,
-    setBackendWorkerOperationsOverview,
     setChannelMemberRows,
     setChannelMessageRows,
     setChannelRows,
     setChannelTreeExpansion,
-    setConnectorConfigs,
     setConnectorJobStatusFilter,
     setConnectorJobs,
     setConnectorRemediationRecords,
     setConnectorRequests,
-    setExternalInformationSourceRows,
     setHandledSignalHubInboxItemIds,
     setHandoffStatuses,
     setHandoffTargetSystem,
@@ -144,32 +126,26 @@ function App() {
     setIdeaRows,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
-    setJiraValidationResult,
     setKnowledgeCandidates,
     setKnowledgeInteractionRecords,
     setLearningEntryOverrides,
     setLearningLoopImpactMessages,
-    setManagedAgents,
     setOpportunityRows,
     setOrganizationScope,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
-    setPlaneValidationResult,
     setPostLaunchReviewRefreshMessages,
     setProjectApprovalGrantMessages,
     setProjectApprovalGrants,
     setProjectStatuses,
     setPromotedReviewActionIds,
     setRiskFilter,
-    setRoleBindings,
     setSelectedChannelId,
     setSelectedIdeaId,
     setSelectedOpportunityId,
     setSignalHubInboxFilter,
     setSignalRows,
     setUserChannelPreferences,
-    setWorkflowOutboxItems,
-    setWorkflowOutboxWorkerRuns,
     setWorkOrderOverrides,
     setWorkOrderStatusFilter,
     signalHubInboxFilter,
@@ -567,72 +543,31 @@ function App() {
   });
 
   const {
+    handleAddExternalScannerRoleBinding,
+    handleAgentModelRouteChange,
+    handleAgentModelRouteDryRun,
+    handleAuditExport,
+    handleCreateManagedAgent,
+    handleCreateRoleBinding,
+    handleDeleteRoleBinding,
+    handleGovernanceApprovalDecision,
     handleMarkConnectorConfigured,
+    handleOutboxTransition,
+    handleRemoveManagedAgent,
+    handleResolveExternalSourcePolicy,
+    handleRunBackendWorkerCycle,
+    handleRunOutboxWorkerBatch,
     handleSetConnectorMode,
     handleToggleConnectorEnabled,
+    handleToggleManagedAgentStatus,
+    handleToggleRoleBindingStatus,
     handleUpdateJiraConnectorSettings,
     handleValidateJiraConnector,
     handleValidatePlaneConnector,
-  } = createConnectorSettingsActions({
-    connectorConfigs,
-    connectorDefinitions,
-    persistBackendResourceMutation,
-    resourceApi: cognitiveOsResourceApi,
-    setConnectorConfigs,
-    setJiraValidationResult,
-    setPlaneValidationResult,
-  });
-
-  const {
-    handleAgentModelRouteChange,
-    handleAgentModelRouteDryRun,
-  } = createAgentModelRouteActions({
-    addAuditEvent,
-    agentModelProviders,
-    agentModelRoutes,
-    resourceApi: cognitiveOsResourceApi,
-    serviceCredentials,
-    setAgentModelDryRunResults,
-    setAgentModelRoutes,
-  });
-
-  const {
-    handleCreateManagedAgent,
-    handleRemoveManagedAgent,
-    handleToggleManagedAgentStatus,
-  } = createManagedAgentActions({
-    addAuditEvent,
-    apiMode: cognitiveOsApiMode,
-    managedAgents,
-    resourceApi: cognitiveOsResourceApi,
-    setManagedAgents,
-  });
-
-  const { handleAuditExport } = createAuditExportActions({
-    apiMode: cognitiveOsApiMode,
-    auditEvents,
-    setAuditExportStatus,
-  });
-
-  const {
-    handleAddExternalScannerRoleBinding,
-    handleCreateRoleBinding,
-    handleDeleteRoleBinding,
-    handleToggleRoleBindingStatus,
-  } = createRoleBindingActions({
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    resourceApi: cognitiveOsResourceApi,
-    roleBindings,
-    setRoleBindings,
-    workspaceId: cognitiveOsApiMode.workspaceId,
-  });
-
-  const { handleResolveExternalSourcePolicy } = createExternalSourcePolicyActions({
-    addAuditEvent,
-    externalInformationSourceRows,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    resourceApi: cognitiveOsResourceApi,
-    setExternalInformationSourceRows,
+  } = useAppOperationsAdminActions({
+    models,
+    runtimeActions,
+    snapshotState,
   });
 
   const {
@@ -711,35 +646,6 @@ function App() {
     productionWorkOrders,
     setActiveChannelSmartLink,
     workOrderLearningEntries,
-  });
-
-  const {
-    handleOutboxTransition,
-    handleRunBackendWorkerCycle,
-    handleRunOutboxWorkerBatch,
-  } = createWorkerCycleActions({
-    api: cognitiveOsApi,
-    apiMode: cognitiveOsApiMode,
-    applySnapshotToState,
-    commandApi: cognitiveOsCommandApi,
-    resourceApi: cognitiveOsResourceApi,
-    setBackendInnovationOperations,
-    setBackendWorkerCycles,
-    setBackendWorkerOperationsOverview,
-    setWorkflowOutboxItems,
-    setWorkflowOutboxWorkerRuns,
-    workflowOutboxItems,
-  });
-
-
-  const { handleGovernanceApprovalDecision } = createGovernanceApprovalActions({
-    applySnapshotToState,
-    buildCurrentSnapshot,
-    channelMemberRows,
-    commandApi: cognitiveOsCommandApi,
-    isBackendMode: cognitiveOsApiMode.mode === 'backend',
-    selectedChannelId: selectedChannel.id,
-    workflowOutboxItems,
   });
 
   return (
