@@ -8128,6 +8128,54 @@
   color: #0f766e;
 }
 
+.message-reaction-action.active {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.message-reaction-picker {
+  position: relative;
+  display: inline-flex;
+}
+
+.message-reaction-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 12;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(70px, 1fr));
+  gap: 6px;
+  min-width: 168px;
+  padding: 8px;
+  border: 1px solid #dbe5e0;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+}
+
+.message-reaction-menu button {
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.message-reaction-menu button:hover,
+.message-reaction-menu button:focus-visible,
+.message-reaction-menu button.active {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+  color: #0f766e;
+  outline: none;
+}
+
 .message-copy-status {
   display: inline-flex;
   align-items: center;

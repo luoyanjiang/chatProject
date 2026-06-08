@@ -6,6 +6,15 @@ import {
 import { Badge } from './commonUi';
 import type { ChannelMember, ChannelMessage } from '../domain/types';
 
+const channelMessageReactionOptions = [
+  { key: 'like', label: '赞' },
+  { key: 'eyes', label: '已看' },
+  { key: 'agree', label: '同意' },
+  { key: 'question', label: '疑问' },
+  { key: 'idea', label: '好点子' },
+  { key: 'risk', label: '风险' },
+];
+
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
@@ -88,10 +97,19 @@ export function ChannelMessageBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
-  const likeReactionCount = message.reactionSummary?.find((reaction) => reaction.key === 'like')?.userIds.length ?? 0;
+  const reactionsByKey = new Map((message.reactionSummary ?? []).map((reaction) => [reaction.key, reaction]));
+  const likeReactionCount = reactionsByKey.get('like')?.userIds.length ?? 0;
+  const visibleNonLikeReactions = channelMessageReactionOptions
+    .filter((option) => option.key !== 'like')
+    .map((option) => ({
+      ...option,
+      count: reactionsByKey.get(option.key)?.userIds.length ?? 0,
+    }))
+    .filter((option) => option.count > 0);
   const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
   const hasActions =
     canOpenSummary ||
@@ -287,14 +305,55 @@ export function ChannelMessageBubble({
               </button>
             )}
             {onToggleReaction && (
-              <button
-                aria-label={`消息点赞，当前 ${likeReactionCount}`}
-                className="message-reaction-action"
-                onClick={() => onToggleReaction('like')}
-                type="button"
-              >
-                {`赞 ${likeReactionCount}`}
-              </button>
+              <>
+                <button
+                  aria-label={`消息点赞，当前 ${likeReactionCount}`}
+                  className="message-reaction-action"
+                  onClick={() => onToggleReaction('like')}
+                  type="button"
+                >
+                  {`赞 ${likeReactionCount}`}
+                </button>
+                {visibleNonLikeReactions.map((reaction) => (
+                  <button
+                    aria-label={`消息反应 ${reaction.label}，当前 ${reaction.count}`}
+                    className="message-reaction-action active"
+                    key={reaction.key}
+                    onClick={() => onToggleReaction(reaction.key)}
+                    type="button"
+                  >
+                    {`${reaction.label} ${reaction.count}`}
+                  </button>
+                ))}
+                <span className="message-reaction-picker">
+                  <button
+                    aria-expanded={isReactionPickerOpen}
+                    className="message-suite-action"
+                    onClick={() => setIsReactionPickerOpen((current) => !current)}
+                    type="button"
+                  >
+                    添加反应
+                  </button>
+                  {isReactionPickerOpen && (
+                    <span className="message-reaction-menu" role="menu" aria-label={`消息反应：${message.content}`}>
+                      {channelMessageReactionOptions.map((reaction) => (
+                        <button
+                          className={reactionsByKey.has(reaction.key) ? 'active' : undefined}
+                          key={reaction.key}
+                          onClick={() => {
+                            onToggleReaction(reaction.key);
+                            setIsReactionPickerOpen(false);
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          {reaction.label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </span>
+              </>
             )}
             {onToggleSaved && (
               <button

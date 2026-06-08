@@ -250,7 +250,12 @@ export function createChannelMessageQuickActions({
 
     const actorId = channelActor.id;
     const reactionLabelByKey: Record<string, string> = {
+      agree: '同意',
+      eyes: '已看',
+      idea: '好点子',
       like: '赞',
+      question: '疑问',
+      risk: '风险',
     };
     const reactionLabel = reactionLabelByKey[reactionKey] ?? reactionKey;
 

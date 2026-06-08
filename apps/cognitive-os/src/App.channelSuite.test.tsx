@@ -972,6 +972,29 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).getByRole('button', { name: '消息点赞，当前 0' })).toBeTruthy();
   });
 
+  it('opens a message reaction picker and persists non-like reactions', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '添加反应' }));
+    const reactionMenu = await within(messageBubble).findByRole('menu', { name: `消息反应：${suiteMessage.content}` });
+    await userEvent.click(within(reactionMenu).getByRole('menuitem', { name: '疑问' }));
+
+    expect(within(messageBubble).getByRole('button', { name: '消息反应 疑问，当前 1' })).toBeTruthy();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{
+          id: string;
+          reactionSummary?: Array<{ key: string; label: string; userIds: string[] }>;
+        }>;
+      };
+      const savedMessage = saved.channelMessages?.find((message) => message.id === suiteMessage.id);
+      expect(savedMessage?.reactionSummary?.find((reaction) => reaction.key === 'question')?.userIds).toContain(
+        'member-sales-owner',
+      );
+    });
+  });
+
   it('resolves member mentions from channel messages and routes them to the inbox', async () => {
     await renderChannelSuiteApp();
 
