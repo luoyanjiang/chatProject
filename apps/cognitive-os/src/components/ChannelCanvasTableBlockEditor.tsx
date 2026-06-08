@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useEffect,
   useRef,
   useState,
@@ -7,9 +6,7 @@ import {
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
-  type ReactNode,
 } from 'react';
-import { createPortal } from 'react-dom';
 import {
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
@@ -39,8 +36,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ChannelCanvasBlock } from '../domain/types';
+import { ChannelCanvasTableMaximizedDialog } from './ChannelCanvasTableReadOnlyView';
 import {
-  channelCanvasTableHighlightColorOptions,
+  ChannelCanvasTableScopedToolIcon,
+  ChannelCanvasTableToolbar,
+  type ChannelCanvasTableToolbarAction,
+} from './ChannelCanvasTableToolbar';
+import {
   defaultChannelCanvasTableColumnWidth,
   defaultChannelCanvasTableRowHeight,
   defaultChannelCanvasTableWidth,
@@ -952,21 +954,7 @@ export function ChannelCanvasTableBlockEditor({
   ]
     .filter(Boolean)
     .join(' ');
-  const renderScopedTableToolIcon = (scope: 'column' | 'row', actionIcon: ReactNode) => (
-    <span className={`slack-canvas-table-tool-glyph ${scope}`} aria-hidden="true">
-      {scope === 'row' ? <Rows3 className="slack-canvas-table-tool-scope" size={18} /> : <Columns3 className="slack-canvas-table-tool-scope" size={18} />}
-      <span className="slack-canvas-table-tool-badge">{actionIcon}</span>
-    </span>
-  );
-  const tableToolbarActions: Array<{
-    active?: boolean;
-    alignAxis?: 'vertical';
-    disabled?: boolean;
-    icon: ReactNode;
-    label: string;
-    onClick: () => void;
-    separatorAfter?: boolean;
-  }> = [
+  const tableToolbarActions: ChannelCanvasTableToolbarAction[] = [
     {
       icon: <ArrowUpFromLine size={17} aria-hidden="true" />,
       label: '在当前行上方插入行',
@@ -988,25 +976,41 @@ export function ChannelCanvasTableBlockEditor({
       },
     },
     {
-      icon: renderScopedTableToolIcon('row', <Trash2 size={10} />),
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Trash2 size={10} />} scope="row" />,
       label: '删除当前行',
       onClick: deleteCurrentTableRow,
       separatorAfter: true,
     },
-    { icon: renderScopedTableToolIcon('row', <Scissors size={10} />), label: '剪切当前行', onClick: cutCurrentTableRow },
-    { icon: renderScopedTableToolIcon('row', <Copy size={10} />), label: '复制当前行', onClick: copyCurrentTableRow },
+    {
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Scissors size={10} />} scope="row" />,
+      label: '剪切当前行',
+      onClick: cutCurrentTableRow,
+    },
+    {
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Copy size={10} />} scope="row" />,
+      label: '复制当前行',
+      onClick: copyCurrentTableRow,
+    },
     {
       disabled: tableClipboard?.kind !== 'row',
-      icon: renderScopedTableToolIcon('row', <Clipboard size={10} />),
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Clipboard size={10} />} scope="row" />,
       label: '粘贴行到下方',
       onClick: pasteTableRowBelow,
       separatorAfter: true,
     },
-    { icon: renderScopedTableToolIcon('column', <Scissors size={10} />), label: '剪切当前列', onClick: cutCurrentTableColumn },
-    { icon: renderScopedTableToolIcon('column', <Copy size={10} />), label: '复制当前列', onClick: copyCurrentTableColumn },
+    {
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Scissors size={10} />} scope="column" />,
+      label: '剪切当前列',
+      onClick: cutCurrentTableColumn,
+    },
+    {
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Copy size={10} />} scope="column" />,
+      label: '复制当前列',
+      onClick: copyCurrentTableColumn,
+    },
     {
       disabled: tableClipboard?.kind !== 'column',
-      icon: renderScopedTableToolIcon('column', <Clipboard size={10} />),
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Clipboard size={10} />} scope="column" />,
       label: '粘贴列到右方',
       onClick: pasteTableColumnRight,
       separatorAfter: true,
@@ -1023,7 +1027,7 @@ export function ChannelCanvasTableBlockEditor({
     },
     { icon: <Columns3 size={17} aria-hidden="true" />, label: '在当前列右侧插入列', onClick: insertTableColumnAfter },
     {
-      icon: renderScopedTableToolIcon('column', <Trash2 size={10} />),
+      icon: <ChannelCanvasTableScopedToolIcon actionIcon={<Trash2 size={10} />} scope="column" />,
       label: '删除当前列',
       onClick: deleteCurrentTableColumn,
       separatorAfter: true,
@@ -1086,61 +1090,6 @@ export function ChannelCanvasTableBlockEditor({
       onClick: () => onDeleteBlock?.(block.id),
     },
   ];
-  const renderReadOnlyTable = (variant: string) => (
-    <table aria-label={`表格：${blockTitle}`} className={`slack-canvas-table-readonly ${variant}`}>
-      <colgroup>
-        {Array.from({ length: tableColumnCount }, (_, columnIndex) => (
-          <col
-            data-table-column-index={columnIndex}
-            key={`${block.id}-${variant}-table-column-width-${columnIndex}`}
-            style={{ width: `${getTableColumnWidth(columnIndex)}px` }}
-          />
-        ))}
-      </colgroup>
-      <tbody>
-        {visibleTableRowEntries.map(({ row, rowIndex }) => (
-          <tr
-            className={rowIndex === 0 ? 'header-row' : undefined}
-            data-table-row-index={rowIndex}
-            key={`${block.id}-${variant}-table-row-${rowIndex}`}
-            style={{ height: `${getTableRowHeight(rowIndex)}px` }}
-          >
-            {Array.from({ length: tableColumnCount }, (_, columnIndex) => {
-              const cell = row[columnIndex] ?? '';
-              const cellPosition = { columnIndex, rowIndex };
-              if (isCellCoveredByMerge(cellPosition)) {
-                return null;
-              }
-              const CellTag = rowIndex === 0 || (hasLeftHeaderColumn && columnIndex === 0) ? 'th' : 'td';
-              const cellKey = getChannelCanvasTableCellKey(cellPosition);
-              const mergedCell = getMergedCellForRender(cellPosition);
-              const highlightColor = highlightedTableCells[cellKey];
-              const cellClassName = [
-                'slack-canvas-table-data-cell',
-                rowIndex === 0 ? 'column-header-cell' : '',
-                hasLeftHeaderColumn && columnIndex === 0 ? 'row-header-cell' : '',
-                highlightColor ? `highlight-${highlightColor}` : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
-
-              return (
-                <CellTag
-                  className={cellClassName}
-                  colSpan={mergedCell?.columnSpan}
-                  key={`${block.id}-${variant}-table-cell-${rowIndex}-${columnIndex}`}
-                  rowSpan={mergedCell?.rowSpan}
-                >
-                  <div className="slack-canvas-table-readonly-cell">{cell || '\u00a0'}</div>
-                </CellTag>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-
   return (
     <div
       className={tableEditorClassName}
@@ -1150,52 +1099,13 @@ export function ChannelCanvasTableBlockEditor({
       style={tableWidth ? ({ '--slack-canvas-table-width': `${tableWidth}px` } as CSSProperties) : undefined}
     >
       {isTableEditing ? (
-        <div className="slack-canvas-table-toolbar responsive" role="toolbar" aria-label={`表格工具：${blockTitle}`}>
-          {tableToolbarActions.map((action) => (
-            <Fragment key={action.label}>
-              <button
-                aria-label={`${action.label}：${blockTitle}`}
-                aria-pressed={action.active}
-                data-align-axis={action.alignAxis}
-                disabled={action.disabled}
-                onClick={action.onClick}
-                onMouseDown={(event) => event.preventDefault()}
-                title={action.label}
-                type="button"
-              >
-                {action.icon}
-              </button>
-              {action.separatorAfter ? <span className="slack-canvas-table-toolbar-separator" aria-hidden="true" /> : null}
-            </Fragment>
-          ))}
-        </div>
-      ) : null}
-      {isColorPaletteOpen ? (
-        <div className="slack-canvas-table-color-palette" role="menu" aria-label={`表格底色：${blockTitle}`}>
-          <button
-            aria-label={`清除底色：${blockTitle}`}
-            className="slack-canvas-table-color-swatch clear"
-            onClick={clearSelectedCellColor}
-            onMouseDown={(event) => event.preventDefault()}
-            title="清除底色"
-            type="button"
-          >
-            <span>清除</span>
-          </button>
-          {channelCanvasTableHighlightColorOptions.map((option) => (
-            <button
-              aria-label={`设置底色为${option.label}：${blockTitle}`}
-              className={`slack-canvas-table-color-swatch ${option.color}`}
-              key={option.color}
-              onClick={() => applySelectedCellColor(option.color)}
-              onMouseDown={(event) => event.preventDefault()}
-              title={option.label}
-              type="button"
-            >
-              <span>{option.label}</span>
-            </button>
-          ))}
-        </div>
+        <ChannelCanvasTableToolbar
+          actions={tableToolbarActions}
+          blockTitle={blockTitle}
+          isColorPaletteOpen={isColorPaletteOpen}
+          onApplySelectedCellColor={applySelectedCellColor}
+          onClearSelectedCellColor={clearSelectedCellColor}
+        />
       ) : null}
       <span className="slack-canvas-table-status" role="status" aria-label="表格复制状态">
         {tableClipboardStatus}
@@ -1428,33 +1338,21 @@ export function ChannelCanvasTableBlockEditor({
           })}
         </svg>
       ) : null}
-      {isTableMaximized && typeof document !== 'undefined'
-        ? createPortal(
-        <div
-          aria-label={`表格最大化：${blockTitle}`}
-          aria-modal="true"
-          className="slack-canvas-table-maximized-layer"
-          role="dialog"
-          style={tableWidth ? ({ '--slack-canvas-table-width': `${tableWidth}px` } as CSSProperties) : undefined}
-        >
-          <header className="slack-canvas-table-maximized-header">
-            <div>
-              <span>表格预览</span>
-              <strong>{blockTitle}</strong>
-            </div>
-            <button
-              aria-label={`退出表格最大化：${blockTitle}`}
-              onClick={() => setIsTableMaximized(false)}
-              type="button"
-            >
-              <X size={15} aria-hidden="true" />
-            </button>
-          </header>
-          <div className="slack-canvas-table-maximized-viewport">{renderReadOnlyTable('maximized')}</div>
-        </div>,
-          document.body,
-        )
-        : null}
+      <ChannelCanvasTableMaximizedDialog
+        blockId={block.id}
+        blockTitle={blockTitle}
+        columnCount={tableColumnCount}
+        getColumnWidth={getTableColumnWidth}
+        getMergedCellForRender={getMergedCellForRender}
+        getRowHeight={getTableRowHeight}
+        hasLeftHeaderColumn={hasLeftHeaderColumn}
+        highlightedCells={highlightedTableCells}
+        isCellCoveredByMerge={isCellCoveredByMerge}
+        isOpen={isTableMaximized}
+        onClose={() => setIsTableMaximized(false)}
+        rows={visibleTableRowEntries}
+        tableWidth={tableWidth}
+      />
     </div>
   );
 }
