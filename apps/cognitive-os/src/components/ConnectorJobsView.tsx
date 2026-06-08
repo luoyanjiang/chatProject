@@ -9,7 +9,6 @@ import {
   Gauge,
   ListChecks,
   Network,
-  PackageCheck,
   RefreshCw,
   ShieldCheck,
   UserCheck,
@@ -19,12 +18,12 @@ import {
 import { Badge, PanelHeader, StructuredList } from './commonUi';
 import { BackendWorkerCyclePanel } from './BackendWorkerCyclePanel';
 import { ExternalScannerOperationsPanel } from './ExternalScannerOperationsPanel';
+import { ProjectStatusCallbackPanel } from './ProjectStatusCallbackPanel';
 import { WorkerOperationsOverviewPanel } from './WorkerOperationsOverviewPanel';
 import {
   connectorJobStatusOptions,
   connectorJobTone,
   findRelatedActionAgentRun,
-  projectStatusReadinessTone,
   resourceMutationReceiptTone,
   workflowPayloadString,
   type ConnectorJobRecord,
@@ -235,107 +234,11 @@ export function ConnectorJobsView({
 
       <BackendWorkerCyclePanel backendWorkerCycles={backendWorkerCycles} />
 
-      <div className="panel wide">
-        <PanelHeader
-          icon={PackageCheck}
-          title="项目状态回写"
-          detail={`${operationsOverview.projectStatusSummary.callbacksReceived} 次回写`}
-        />
-        <div className="connector-job-summary">
-          <div>
-            <span>已同步项目</span>
-            <strong>{operationsOverview.projectStatusSummary.syncedProjects}</strong>
-          </div>
-          <div>
-            <span>复盘就绪</span>
-            <strong>{operationsOverview.projectStatusSummary.readyForReview}</strong>
-          </div>
-          <div>
-            <span>阻塞/失败</span>
-            <strong>{operationsOverview.projectStatusSummary.blockedOrFailed}</strong>
-          </div>
-          <div>
-            <span>等待回写</span>
-            <strong>{operationsOverview.projectStatusSummary.waitingForCallback}</strong>
-          </div>
-          <div>
-            <span>回写超时</span>
-            <strong>{operationsOverview.projectStatusSummary.callbackOverdue}</strong>
-          </div>
-          <div>
-            <span>工单完成</span>
-            <strong>
-              {operationsOverview.projectStatusSummary.completedWorkOrders}/
-              {operationsOverview.projectStatusSummary.totalWorkOrders}
-            </strong>
-          </div>
-          <div>
-            <span>文档同步</span>
-            <strong>{operationsOverview.projectStatusSummary.documentSyncRate}%</strong>
-          </div>
-          <div>
-            <span>最近回写</span>
-            <strong>{operationsOverview.projectStatusSummary.latestCallbackAt ?? '暂无'}</strong>
-          </div>
-          <div>
-            <span>轮询运行</span>
-            <strong>{operationsOverview.projectStatusSummary.pollingRuns}</strong>
-          </div>
-          <div>
-            <span>轮询失败</span>
-            <strong>{operationsOverview.projectStatusSummary.pollingFailures}</strong>
-          </div>
-          <div>
-            <span>最近轮询</span>
-            <strong>{operationsOverview.projectStatusSummary.latestPollingRunAt ?? '暂无'}</strong>
-          </div>
-        </div>
-        <div className="connector-job-meta">
-          <span>来源 Plane / Jira / 飞书 callback / Jira polling</span>
-          <span>就绪口径 外部项目 + 工单 + 文档</span>
-          <span>处理角色 项目交接管理员</span>
-        </div>
-        {operationsOverview.projectStatusProjects.length === 0 ? (
-          <p className="body-copy">暂无项目状态明细。外部项目完成同步或收到 callback 后会显示项目、工单、文档和下一步动作。</p>
-        ) : (
-          <div className="worker-cycle-list">
-            {operationsOverview.projectStatusProjects.map((project) => (
-              <article className="connector-job-row" key={project.id}>
-                <div className="connector-job-main">
-                  <div className="connector-job-heading">
-                    <div>
-                      <h3>{project.externalProjectId ?? project.id}</h3>
-                      <p>
-                        {project.targetSystem} · {project.latestCallbackAt ?? '等待回写'}
-                      </p>
-                    </div>
-                    <Badge tone={projectStatusReadinessTone[project.readiness]}>{project.readiness}</Badge>
-                  </div>
-                  <div className="connector-job-meta">
-                    <span>状态 {project.status}</span>
-                    <span>
-                      工单 {project.completedWorkOrders}/{project.totalWorkOrders}
-                    </span>
-                    <span>文档 {project.documentSyncRate}%</span>
-                    <span>{project.nextAction}</span>
-                    {project.blockedReason && <span>原因 {project.blockedReason}</span>}
-                  </div>
-                </div>
-                <div className="workflow-actions connector-job-actions">
-                  <button
-                    className="secondary-action"
-                    disabled={!project.ideaId}
-                    onClick={() => project.ideaId && onOpenProjectReview(project.ideaId)}
-                    type="button"
-                  >
-                    打开复盘
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
+      <ProjectStatusCallbackPanel
+        projects={operationsOverview.projectStatusProjects}
+        summary={operationsOverview.projectStatusSummary}
+        onOpenProjectReview={onOpenProjectReview}
+      />
 
       <div className="panel wide">
         <PanelHeader icon={Gauge} title="创新运营总览" detail={operationsOverview.health} />
