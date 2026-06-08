@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import './App.css';
-import { p0LifecycleViews } from './app/appNavigationModel';
 import {
   cognitiveOsApi,
   cognitiveOsApiMode,
@@ -43,6 +42,7 @@ import { buildSignalHubSearchViewModel } from './app/appSignalHubSearchModel';
 import { createWorkflowRuntimeActions } from './app/appWorkflowRuntimeActions';
 import { createWorkerCycleActions } from './app/appWorkerCycleActions';
 import { useAppConnectorOperationsModel } from './app/useAppConnectorOperationsModel';
+import { useAppChannelOperatingModel } from './app/useAppChannelOperatingModel';
 import { useAppProjectDeliveryBaseModel } from './app/useAppProjectDeliveryBaseModel';
 import { useAppSnapshotState } from './app/useAppSnapshotState';
 import { useAppWorkspaceSelectionModel } from './app/useAppWorkspaceSelectionModel';
@@ -67,8 +67,6 @@ import { ProjectWorkflowViews } from './components/ProjectWorkflowViews';
 import { buildBackendResourceCatalog } from './domain/backendResources';
 import { buildExternalScannerOperationsOverview } from './domain/externalScannerOperations';
 import {
-  buildChannelDailyInsight,
-  buildExternalScanDigest,
   emptyIdeaCandidateFeedbackCounts,
 } from './domain/channelInsights';
 import {
@@ -79,16 +77,10 @@ import {
   createSourceChannelOrganizationScope,
 } from './domain/workspaceNavigation';
 import { buildIdeaDetailViewModel } from './domain/ideaDetailView';
-import { buildOpportunityLifecycleSpine } from './domain/opportunityLifecycle';
 import {
   buildAgentRoleTemplates,
   buildAgentTraceProjection,
   buildAiEventPanelContext,
-  buildChannelIdeaCandidate,
-  buildChannelWorkspace,
-  buildChannelKnowledgePacket,
-  buildChannelGovernancePolicy,
-  buildChannelSummarySnapshot,
   buildPostLaunchAnalysisModel,
   buildPostLaunchReviewSession,
   buildProductionSystemStatusRecord,
@@ -97,13 +89,8 @@ import {
   resolveAiEventPanelState,
   buildReviewKnowledgeIntakePackage,
 } from './domain/selectors';
-import { buildChannelAttentionRail } from './domain/channelAttention';
 import { workflowTemplateRegistry } from './domain/workflowCommands';
-import type {
-  ChannelIdeaCandidate,
-  ChannelKnowledgePacket,
-  IdeaRecord,
-} from './domain/types';
+import type { IdeaRecord } from './domain/types';
 
 function App() {
   const {
@@ -424,105 +411,60 @@ function App() {
     reviewSession: effectivePostLaunchReviewSession,
   });
   const visibleActions = useMemo(() => getActionItemsByRisk(actions, riskFilter), [actions, riskFilter]);
-  const signalLinkedChannelMessageIds = useMemo(
-    () =>
-      new Set(
-        signalRows
-          .filter((signal) => signal.sourceRef.type === 'channel_message')
-          .map((signal) => signal.sourceRef.id),
-      ),
-    [signalRows],
-  );
-  const channelWorkspace = buildChannelWorkspace(
-    selectedChannel,
+  const {
+    channelActor,
+    channelAttentionRail,
+    channelExternalScanDigest,
+    channelExternalScannerJobs,
+    channelExternalSources,
+    channelGovernancePolicy,
+    channelIdeaCandidate,
+    channelKnowledgePacket,
+    channelSummary,
+    channelWorkspace,
+    opportunityLifecycleSpine,
+    shouldShowOpportunityLifecycleSpine,
+    signalLinkedChannelMessageIds,
+  } = useAppChannelOperatingModel({
+    actions,
+    activeView,
+    activeWorkflowIdea,
+    channelCanvasBlocks,
+    channelCanvases,
+    channelDiscussions,
+    channelHuddleNotes,
+    channelIdeaCandidateStatuses,
+    channelKnowledgePacketStatuses,
+    channelListItems,
+    channelLists,
     channelMemberRows,
     channelMessageRows,
-    topicRows,
-    cognitiveDiffRows,
-    actions,
-    channelThreads,
-    channelDiscussions,
     channelPinnedItems,
-    channelCanvases,
-    channelCanvasBlocks,
-    channelLists,
-    channelListItems,
-    channelHuddleNotes,
-  );
-  const channelActor =
-    channelWorkspace.admins[0] ?? channelWorkspace.participants.find((member) => member.kind === 'human');
-  const channelAttentionRail = buildChannelAttentionRail({
-    actions,
-    actorId: channelActor?.id ?? '',
-    channels: channelRows,
-    discussions: channelDiscussions,
-    preferences: userChannelPreferences,
-    threads: channelThreads,
-  });
-  const channelSummary = buildChannelSummarySnapshot(channelWorkspace, ideaRows, knowledgeCandidates);
-  const generatedChannelKnowledgePacket = buildChannelKnowledgePacket(
-    channelWorkspace,
-    channelSummary,
-    ideaRows,
-    knowledgeCandidates,
-  );
-  const channelKnowledgePacket: ChannelKnowledgePacket = {
-    ...generatedChannelKnowledgePacket,
-    reviewStatus:
-      channelKnowledgePacketStatuses[generatedChannelKnowledgePacket.id] ?? generatedChannelKnowledgePacket.reviewStatus,
-  };
-  const generatedChannelIdeaCandidate = buildChannelIdeaCandidate(
-    channelWorkspace,
-    channelSummary,
-    channelKnowledgePacket,
-  );
-  const channelIdeaCandidateStatus =
-    channelIdeaCandidateStatuses[generatedChannelIdeaCandidate.id] ?? generatedChannelIdeaCandidate.reviewStatus;
-  const channelIdeaCandidate: ChannelIdeaCandidate = {
-    ...generatedChannelIdeaCandidate,
-    reviewStatus: channelIdeaCandidateStatus,
-    idea: {
-      ...generatedChannelIdeaCandidate.idea,
-      status:
-        channelIdeaCandidateStatus === 'accepted_for_research'
-          ? 'Researching'
-          : channelIdeaCandidateStatus === 'rejected'
-            ? 'Rejected'
-            : generatedChannelIdeaCandidate.idea.status,
-    },
-  };
-  const channelGovernancePolicy = buildChannelGovernancePolicy(channelWorkspace, channelKnowledgePacket);
-  const channelExternalScanDigest = buildExternalScanDigest({
-    channelId: selectedChannel.id,
-    sources: externalInformationSourceRows,
-    scanRuns: externalInformationScanRunRows,
-  });
-  const channelDailyInsightForSpine = buildChannelDailyInsight({
-    candidate: channelIdeaCandidate,
-    externalDigest: channelExternalScanDigest,
-    externalSignals: channelExternalScanDigest.signals,
-    now: channelSummary.updatedAt,
-    summary: channelSummary,
-    workspace: channelWorkspace,
-  });
-  const opportunityLifecycleSpine = buildOpportunityLifecycleSpine({
+    channelRows,
+    channelScopedIdeas,
+    channelThreads,
+    cognitiveDiffRows,
     connectorJob,
     connectorReceipt,
-    dailyInsight: channelDailyInsightForSpine,
-    handoff: projectHandoff,
-    idea: activeWorkflowIdea,
-    learningEntries: workOrderLearningEntries,
-    postLaunchAnalysis: effectivePostLaunchAnalysis,
-    productionStatusRecord: effectiveProductionStatusRecord,
+    effectivePostLaunchAnalysis,
+    effectivePostLaunchReviewSession,
+    effectiveProductionStatusRecord,
+    effectiveReviewKnowledgeIntakePackage,
+    externalInformationScanRunRows,
+    externalInformationSourceRows,
+    externalScannerJobRows,
+    ideaResearchDossier,
+    ideaRows,
+    knowledgeCandidates,
+    projectHandoff,
     projectPackage,
-    researchDossier: ideaResearchDossier,
-    reviewKnowledgeIntakePackage: effectiveReviewKnowledgeIntakePackage,
-    reviewSession: effectivePostLaunchReviewSession,
-    workOrders: productionWorkOrders,
+    productionWorkOrders,
+    selectedChannel,
+    signalRows,
+    topicRows,
+    userChannelPreferences,
+    workOrderLearningEntries,
   });
-  const shouldShowOpportunityLifecycleSpine = p0LifecycleViews.includes(activeView) && channelScopedIdeas.length > 0;
-  const channelExternalSources = externalInformationSourceRows.filter((source) => source.channelId === selectedChannel.id);
-  const channelExternalScannerJobs = externalScannerJobRows.filter((job) => job.channelId === selectedChannel.id);
   const agentRoleTemplates = useMemo(() => buildAgentRoleTemplates(), []);
   const agentTraceProjection = useMemo(
     () => buildAgentTraceProjection(agentRuntimeRuns, channelMemberRows),
