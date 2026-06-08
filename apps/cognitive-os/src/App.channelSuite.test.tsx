@@ -901,6 +901,28 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('deletes a user-owned channel message only after confirmation', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '删除' }));
+    const cancelDialog = await screen.findByRole('dialog', { name: `确认删除消息：${suiteMessage.content}` });
+    await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
+    expect(screen.getByRole('article', { name: `频道消息：${suiteMessage.content}` })).toBeTruthy();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '删除' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: `确认删除消息：${suiteMessage.content}` });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
+
+    expect(screen.queryByRole('article', { name: `频道消息：${suiteMessage.content}` })).toBeNull();
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ id: string }>;
+      };
+      expect(saved.channelMessages?.some((message) => message.id === suiteMessage.id)).toBe(false);
+    });
+  });
+
   it('lets users save a message and mark it for later from the message row and inbox', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

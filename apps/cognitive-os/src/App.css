@@ -8018,6 +8018,28 @@
   gap: 8px;
 }
 
+.message-delete-confirm {
+  display: grid;
+  gap: 8px;
+  width: min(430px, 100%);
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fff7f7;
+  color: #7f1d1d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.message-delete-confirm strong {
+  color: #7f1d1d;
+}
+
+.message-delete-confirm span {
+  color: #991b1b;
+}
+
 .message-mention {
   display: inline;
   padding: 1px 4px;
@@ -8058,6 +8080,32 @@
   border-color: #bde8df;
   color: #0f766e;
   background: #edf8f6;
+}
+
+.message-suite-action.danger {
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.message-suite-action.danger:hover,
+.message-suite-action.danger:focus-visible {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #7f1d1d;
+  outline: none;
+}
+
+.danger-action {
+  border: 1px solid #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.danger-action:hover,
+.danger-action:focus-visible {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  outline: none;
 }
 
 .message-reaction-action {

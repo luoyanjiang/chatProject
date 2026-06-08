@@ -52,6 +52,7 @@ export function ChannelMessageBubble({
   onCreateExperimentListItem,
   onCreateThread,
   onCopyLink,
+  onDelete,
   onEdit,
   onMarkSignal,
   onOpenSummary,
@@ -74,6 +75,7 @@ export function ChannelMessageBubble({
   onCreateExperimentListItem?: () => void;
   onCreateThread?: () => void;
   onCopyLink?: () => void;
+  onDelete?: () => void;
   onEdit?: (content: string) => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
@@ -85,6 +87,7 @@ export function ChannelMessageBubble({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
@@ -97,6 +100,7 @@ export function ChannelMessageBubble({
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
     Boolean(onCopyLink) ||
+    Boolean(onDelete) ||
     Boolean(onEdit) ||
     Boolean(onMarkSignal) ||
     Boolean(onPin) ||
@@ -186,6 +190,31 @@ export function ChannelMessageBubble({
         ) : (
           <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
         )}
+        {isDeleteConfirmOpen && (
+          <div className="message-delete-confirm" role="dialog" aria-label={`确认删除消息：${message.content}`}>
+            <strong>删除这条消息？</strong>
+            <span>删除后会从当前频道消息流中移除，审计记录仍会保留。</span>
+            <div className="message-edit-actions">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setIsDeleteConfirmOpen(false)}
+                type="button"
+              >
+                取消
+              </button>
+              <button
+                className="danger-action compact-action"
+                onClick={() => {
+                  onDelete?.();
+                  setIsDeleteConfirmOpen(false);
+                }}
+                type="button"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        )}
         {hasActions && (
           <div className="message-actions">
             {canOpenSummary && (
@@ -250,6 +279,11 @@ export function ChannelMessageBubble({
                 type="button"
               >
                 编辑
+              </button>
+            )}
+            {onDelete && !isEditing && (
+              <button className="message-suite-action danger" onClick={() => setIsDeleteConfirmOpen(true)} type="button">
+                删除
               </button>
             )}
             {onToggleReaction && (

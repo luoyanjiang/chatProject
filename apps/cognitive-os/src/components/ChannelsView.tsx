@@ -91,6 +91,7 @@ export function ChannelsView({
   onDeleteCanvas,
   onDeleteCanvasBlock,
   onDeleteListItem,
+  onDeleteMessage,
   onCreateThread,
   onDecideInvitation,
   onEditMessage,
@@ -164,6 +165,7 @@ export function ChannelsView({
   onDeleteCanvas: (canvasId: string) => void;
   onDeleteCanvasBlock: (blockId: string) => void;
   onDeleteListItem: (itemId: string) => void;
+  onDeleteMessage: (message: ChannelMessage) => void;
   onCreateThread: (message: ChannelMessage) => void;
   onDecideInvitation: (
     memberId: string,
@@ -508,6 +510,9 @@ export function ChannelsView({
                     }
                     onCreateThread={() => handleOpenThread(message)}
                     onCopyLink={() => handleCopyMessageLink(message)}
+                    onDelete={
+                      message.authorId === currentActorId ? () => onDeleteMessage(message) : undefined
+                    }
                     onEdit={
                       message.authorId === currentActorId ? (content) => onEditMessage(message, content) : undefined
                     }

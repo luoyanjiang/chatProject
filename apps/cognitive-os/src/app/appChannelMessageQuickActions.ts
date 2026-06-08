@@ -326,9 +326,31 @@ export function createChannelMessageQuickActions({
     );
   };
 
+  const handleDeleteChannelMessage = (message: ChannelMessage) => {
+    if (!channelActor || message.authorId !== channelActor.id) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    setChannelMessageRows((current) => current.filter((candidate) => candidate.id !== message.id));
+    addAuditEvent(
+      {
+        id: `audit-channel-message-deleted-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action: 'channel.message_deleted',
+        actor: channelActor.name,
+        targetId: message.id,
+        targetType: 'ChannelMessage',
+        summary: `${channelActor.name} 删除了频道消息：${message.content.slice(0, 48)}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
   return {
     handleCreateChannelDiscussion,
     handleCreateChannelThread,
+    handleDeleteChannelMessage,
     handleEditChannelMessage,
     handleMarkChannelMessageAsSignal,
     handleMarkChannelThreadRead,
