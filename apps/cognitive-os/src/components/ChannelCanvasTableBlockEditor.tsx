@@ -27,17 +27,14 @@ import {
   defaultChannelCanvasTableRowHeight,
   isChannelCanvasTableCellCoveredByMerge,
   normalizeChannelCanvasTableRowsForCommit,
-  normalizeChannelCanvasTableMetadata,
   parseChannelCanvasTableBody,
   parseChannelCanvasTableMetadata,
   transposeChannelCanvasTableRows,
   type ChannelCanvasTableCellPosition,
   type ChannelCanvasTableClipboard,
   type ChannelCanvasTableHighlightColor,
-  type ChannelCanvasTableMergedCell,
   type ChannelCanvasTableMetadata,
   type ChannelCanvasTableSelectionRange,
-  type ChannelCanvasTableVerticalAlign,
 } from './channelCanvasTableModel';
 import {
   clearChannelCanvasTableRangeHighlight,
@@ -65,6 +62,7 @@ import {
   isChannelCanvasTableRowSelected,
   type ChannelCanvasTableSelectionMode,
 } from './channelCanvasTableSelectionModel';
+import { useChannelCanvasTableMetadata } from './useChannelCanvasTableMetadata';
 import { useChannelCanvasTableResize } from './useChannelCanvasTableResize';
 
 export function ChannelCanvasTableBlockEditor({
@@ -87,25 +85,8 @@ export function ChannelCanvasTableBlockEditor({
   const [tableClipboard, setTableClipboard] = useState<ChannelCanvasTableClipboard | undefined>();
   const [tableClipboardStatus, setTableClipboardStatus] = useState('');
   const [tableFilterStatus, setTableFilterStatus] = useState('');
-  const [verticalAlign, setVerticalAlign] = useState<ChannelCanvasTableVerticalAlign>(
-    () => initialTableMetadata.verticalAlign ?? 'top',
-  );
-  const [hasLeftHeaderColumn, setHasLeftHeaderColumn] = useState(() => initialTableMetadata.hasLeftHeaderColumn ?? false);
   const [isFilterActive, setIsFilterActive] = useState(false);
   const [tableFilterQuery, setTableFilterQuery] = useState('');
-  const [highlightedTableCells, setHighlightedTableCells] = useState<Record<string, ChannelCanvasTableHighlightColor>>(
-    () => initialTableMetadata.highlightedCells ?? {},
-  );
-  const [mergedTableCells, setMergedTableCells] = useState<Record<string, ChannelCanvasTableMergedCell>>(
-    () => initialTableMetadata.mergedCells ?? {},
-  );
-  const [tableColumnWidths, setTableColumnWidths] = useState<Record<number, number>>(
-    () => initialTableMetadata.columnWidths ?? {},
-  );
-  const [tableRowHeights, setTableRowHeights] = useState<Record<number, number>>(
-    () => initialTableMetadata.rowHeights ?? {},
-  );
-  const [tableWidth, setTableWidth] = useState<number | undefined>(() => initialTableMetadata.tableWidth);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const [isTableMaximized, setIsTableMaximized] = useState(false);
   const [isSelectingTableRange, setIsSelectingTableRange] = useState(false);
@@ -121,27 +102,25 @@ export function ChannelCanvasTableBlockEditor({
   const tableRangeSelectionCleanupRef = useRef<(() => void) | undefined>(undefined);
   const tableColumnCount = Math.max(2, tableRows[0]?.length ?? 2);
 
-  const getPersistableTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata> = {}) =>
-    normalizeChannelCanvasTableMetadata({
-      columnWidths: overrides.columnWidths ?? tableColumnWidths,
-      hasLeftHeaderColumn: overrides.hasLeftHeaderColumn ?? hasLeftHeaderColumn,
-      highlightedCells: overrides.highlightedCells ?? highlightedTableCells,
-      mergedCells: overrides.mergedCells ?? mergedTableCells,
-      rowHeights: overrides.rowHeights ?? tableRowHeights,
-      tableWidth: overrides.tableWidth ?? tableWidth,
-      verticalAlign: overrides.verticalAlign ?? verticalAlign,
-    });
-  const persistTableMetadata = (overrides: Partial<ChannelCanvasTableMetadata>) => {
-    const nextMetadata = getPersistableTableMetadata(overrides);
-    setHasLeftHeaderColumn(nextMetadata.hasLeftHeaderColumn ?? false);
-    setHighlightedTableCells(nextMetadata.highlightedCells ?? {});
-    setMergedTableCells(nextMetadata.mergedCells ?? {});
-    setTableColumnWidths(nextMetadata.columnWidths ?? {});
-    setTableRowHeights(nextMetadata.rowHeights ?? {});
-    setTableWidth(nextMetadata.tableWidth);
-    setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
-    onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(tableRows, nextMetadata) });
-  };
+  const {
+    applyTableMetadataState,
+    getPersistableTableMetadata,
+    hasLeftHeaderColumn,
+    highlightedTableCells,
+    mergedTableCells,
+    persistTableMetadata,
+    setTableColumnWidths,
+    setTableRowHeights,
+    setTableWidth,
+    tableColumnWidths,
+    tableRowHeights,
+    tableWidth,
+    verticalAlign,
+  } = useChannelCanvasTableMetadata({
+    initialMetadata: initialTableMetadata,
+    onUpdateBody: (body) => onUpdateBlock(block.id, { body }),
+    tableRows,
+  });
   const {
     getTableColumnWidth,
     getTableRowHeight,
@@ -448,12 +427,7 @@ export function ChannelCanvasTableBlockEditor({
     const nextRows = normalizeChannelCanvasTableRowsForCommit(rows);
     const nextFocus = clampChannelCanvasTableCell(nextRows, focusCell);
     const nextMetadata = getPersistableTableMetadata(metadataOverrides);
-    setHasLeftHeaderColumn(nextMetadata.hasLeftHeaderColumn ?? false);
-    setHighlightedTableCells(nextMetadata.highlightedCells ?? {});
-    setMergedTableCells(nextMetadata.mergedCells ?? {});
-    setTableColumnWidths(nextMetadata.columnWidths ?? {});
-    setTableRowHeights(nextMetadata.rowHeights ?? {});
-    setVerticalAlign(nextMetadata.verticalAlign ?? 'top');
+    applyTableMetadataState(nextMetadata);
     setPendingTableFocus(nextFocus);
     selectTableCell(nextFocus);
     onUpdateBlock(block.id, { body: formatChannelCanvasTableBody(nextRows, nextMetadata) });
