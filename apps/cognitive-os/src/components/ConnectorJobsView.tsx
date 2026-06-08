@@ -2,11 +2,8 @@ import { useState } from 'react';
 import {
   Activity,
   ArrowRight,
-  Bot,
-  CircleAlert,
   Clock,
   DatabaseZap,
-  Gauge,
   ListChecks,
   Network,
   RefreshCw,
@@ -16,15 +13,18 @@ import {
 } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
+import { AgentRuntimeRunsPanel } from './AgentRuntimeRunsPanel';
 import { BackendWorkerCyclePanel } from './BackendWorkerCyclePanel';
 import { ExternalScannerOperationsPanel } from './ExternalScannerOperationsPanel';
+import { FailureRemediationPanel } from './FailureRemediationPanel';
+import { InnovationOperationsOverviewPanel } from './InnovationOperationsOverviewPanel';
 import { ProjectStatusCallbackPanel } from './ProjectStatusCallbackPanel';
+import { ResourceMutationAuditPanel } from './ResourceMutationAuditPanel';
 import { WorkerOperationsOverviewPanel } from './WorkerOperationsOverviewPanel';
 import {
   connectorJobStatusOptions,
   connectorJobTone,
   findRelatedActionAgentRun,
-  resourceMutationReceiptTone,
   workflowPayloadString,
   type ConnectorJobRecord,
 } from './connectorOperationsModel';
@@ -181,7 +181,6 @@ export function ConnectorJobsView({
       ].includes(event.action),
     )
     .slice(0, 6);
-  const recentConnectorRemediationRecords = connectorRemediationRecords.slice(0, 5);
 
   const openApprovalDetail = (approvalId: string, mode: 'inspect' | 'reject' = 'inspect') => {
     setSelectedApprovalId(approvalId);
@@ -240,344 +239,23 @@ export function ConnectorJobsView({
         onOpenProjectReview={onOpenProjectReview}
       />
 
-      <div className="panel wide">
-        <PanelHeader icon={Gauge} title="创新运营总览" detail={operationsOverview.health} />
-        <div className="connector-job-summary">
-          <div>
-            <span>Signals</span>
-            <strong>{operationsOverview.innovationSummary.signals.total}</strong>
-          </div>
-          <div>
-            <span>高热受限</span>
-            <strong>{operationsOverview.innovationSummary.signals.restricted}</strong>
-          </div>
-          <div>
-            <span>Opportunities</span>
-            <strong>{operationsOverview.innovationSummary.opportunities.total}</strong>
-          </div>
-          <div>
-            <span>知识交互失败</span>
-            <strong>{operationsOverview.innovationSummary.knowledgeInteractions.failed}</strong>
-          </div>
-          <div>
-            <span>AgentTrace</span>
-            <strong>{operationsOverview.innovationSummary.agentTraces.total}</strong>
-          </div>
-        </div>
-        <div className="connector-job-meta">
-          <span>创新数据源 {innovationOperationsSource === 'backend' ? '后端 read model' : '本地投影'}</span>
-          <span>待人审 Signal {operationsOverview.innovationSummary.signals.pendingHumanReview}</span>
-          <span>可立项机会 {operationsOverview.innovationSummary.opportunities.readyForProject}</span>
-          <span>项目中 {operationsOverview.innovationSummary.opportunities.inProject}</span>
-          <span>复盘中 {operationsOverview.innovationSummary.opportunities.reviewing}</span>
-          <span>知识待处理 {operationsOverview.innovationSummary.knowledgeInteractions.pending}</span>
-          <span>Agent 高风险 {operationsOverview.innovationSummary.agentTraces.highRisk}</span>
-          <span>Agent 需审批 {operationsOverview.innovationSummary.agentTraces.approvalRequired}</span>
-        </div>
-      </div>
+      <InnovationOperationsOverviewPanel operationsOverview={operationsOverview} source={innovationOperationsSource} />
 
-      <div className="panel wide">
-        <PanelHeader
-          icon={Bot}
-          title="Agent Runtime Runs"
-          detail={`${operationsOverview.agentRuntimeSummary.total} 次运行`}
-        />
-        <div className="connector-job-summary">
-          <div>
-            <span>成功</span>
-            <strong>{operationsOverview.agentRuntimeSummary.succeeded}</strong>
-          </div>
-          <div>
-            <span>失败</span>
-            <strong>{operationsOverview.agentRuntimeSummary.failed}</strong>
-          </div>
-          <div>
-            <span>阻塞</span>
-            <strong>{operationsOverview.agentRuntimeSummary.blocked}</strong>
-          </div>
-          <div>
-            <span>运行中</span>
-            <strong>{operationsOverview.agentRuntimeSummary.running}</strong>
-          </div>
-        </div>
-        <div className="connector-job-meta">
-          <span>AgentTrace {agentTraceProjection.total}</span>
-          <span>高风险 {agentTraceProjection.highRiskCount}</span>
-          <span>需审批 {agentTraceProjection.approvalRequiredCount}</span>
-          <span>角色模板 {agentRoleTemplates.length}</span>
-          <span>最新 {agentTraceProjection.latestTraceId ?? '无'}</span>
-        </div>
-        <div className="connector-config-meta">
-          {agentRoleTemplates.slice(0, 7).map((template) => (
-            <span key={template.id}>
-              {template.name} · {template.defaultMode} · ≤{template.maxRiskLevel}
-            </span>
-          ))}
-        </div>
-        {agentRuntimeRuns.length === 0 ? (
-          <p className="body-copy">暂无 Agent Runtime 记录。AI 摘要、讨论介入和 Idea 调研会在这里形成可回放流水。</p>
-        ) : (
-          <div className="worker-cycle-list">
-            {agentRuntimeRuns.slice(0, 4).map((run) => {
-              const trace = agentTraceProjection.traces.find((item) => item.runId === run.id);
+      <AgentRuntimeRunsPanel
+        agentRoleTemplates={agentRoleTemplates}
+        agentRuntimeRuns={agentRuntimeRuns}
+        agentTraceProjection={agentTraceProjection}
+        operationsOverview={operationsOverview}
+      />
 
-              return (
-                <article className="connector-job-row" key={run.id}>
-                  <div className="connector-job-main">
-                    <div className="connector-job-heading">
-                      <div>
-                        <h3>{trace?.agentRole ?? run.taskKind}</h3>
-                        <p>{run.actor} · {run.startedAt}</p>
-                      </div>
-                      <Badge tone={run.status === 'succeeded' ? 'positive' : run.status === 'failed' ? 'warn' : 'accent'}>
-                        {run.status}
-                      </Badge>
-                    </div>
-                    <div className="connector-job-meta">
-                      <span>{run.channelId ?? run.ideaId ?? 'workspace'}</span>
-                      <span>输入 {run.inputRefs.length}</span>
-                      <span>输出 {run.outputRefs.length}</span>
-                      {(run.researchArtifacts?.length ?? 0) > 0 && <span>产物 {run.researchArtifacts?.length}</span>}
-                      <span>工具 {trace?.toolCalls.length ?? 0}</span>
-                      <span>风险 {run.riskLevel}</span>
-                      <span>审批 {trace?.policy.requiresApproval ? '需要' : run.approvalStatus}</span>
-                      <span>{trace?.handoffMetadata.nextAction ?? '等待下一步'}</span>
-                    </div>
-                    {run.outputSummary && <p className="body-copy compact">{run.outputSummary}</p>}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <ResourceMutationAuditPanel operationsOverview={operationsOverview} />
 
-      <div className="panel wide">
-        <PanelHeader
-          icon={DatabaseZap}
-          title="资源写入批次"
-          detail={`${operationsOverview.resourceMutationSummary.total} 个批次`}
-        />
-        <div className="connector-job-summary">
-          <div>
-            <span>成功</span>
-            <strong>{operationsOverview.resourceMutationSummary.succeeded}</strong>
-          </div>
-          <div>
-            <span>部分成功</span>
-            <strong>{operationsOverview.resourceMutationSummary.partial}</strong>
-          </div>
-          <div>
-            <span>失败</span>
-            <strong>{operationsOverview.resourceMutationSummary.failed}</strong>
-          </div>
-          <div>
-            <span>重复命中</span>
-            <strong>{operationsOverview.resourceMutationSummary.idempotentReplays}</strong>
-          </div>
-          <div>
-            <span>最近回执</span>
-            <strong>{operationsOverview.resourceMutationSummary.latestReceiptId ?? '无'}</strong>
-          </div>
-        </div>
-        {operationsOverview.resourceMutationAuditTrail.length === 0 ? (
-          <p className="body-copy">暂无资源写入批次回执。频道、成员、信息源和 connector 的资源化写入会在这里留下批次审计。</p>
-        ) : (
-          <div className="worker-cycle-list">
-            {operationsOverview.resourceMutationAuditTrail.map((entry) => (
-              <article className="connector-job-row" key={entry.id}>
-                <div className="connector-job-main">
-                  <div className="connector-job-heading">
-                    <div>
-                      <h3>{entry.operation}</h3>
-                      <p>{entry.id} · {entry.completedAt}</p>
-                    </div>
-                    <Badge tone={resourceMutationReceiptTone[entry.status]}>{entry.status}</Badge>
-                  </div>
-                  <div className="connector-job-meta">
-                    <span>成功 {entry.succeededCount}</span>
-                    <span>失败 {entry.failedCount}</span>
-                    <span>跳过 {entry.skippedCount}</span>
-                    <span>对象 {entry.affectedResourceCount}</span>
-                    <span>表 {entry.affectedTables.join(' / ') || '无'}</span>
-                    <span>{entry.replayLabel}</span>
-                    {entry.failedStepLabel ? (
-                      <span>首错 {entry.failedStepLabel}</span>
-                    ) : entry.skippedStepIds.length > 0 ? (
-                      <span>跳过 {entry.skippedStepIds.join(' / ')}</span>
-                    ) : (
-                      <span>{entry.idempotencyKey}</span>
-                    )}
-                  </div>
-                  {entry.affectedResources.length > 0 && (
-                    <div className="resource-ref-list" aria-label="受影响资源">
-                      {entry.affectedResources.map((resourceRef) => (
-                        <span className="source-ref-chip" key={resourceRef}>
-                          {resourceRef}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="panel wide">
-        <PanelHeader
-          icon={CircleAlert}
-          title="失败、重试与 Dead-letter"
-          detail={`${operationsOverview.failureSignals.length} 个风险信号`}
-        />
-        {operationsOverview.failureSignals.length === 0 ? (
-          <p className="body-copy">当前没有失败、阻塞或死信项。运营视图会在这里聚合 outbox 和 connector 的可处置信号。</p>
-        ) : (
-          <div className="failure-signal-list">
-            {operationsOverview.failureSignals.map((signal) => (
-              <article className="artifact-row" key={signal.id}>
-                <div>
-                  <div className="candidate-meta">
-                    <Badge tone={signal.severity === 'critical' ? 'warn' : 'accent'}>{signal.severity}</Badge>
-                    <Badge>{signal.source}</Badge>
-                    <Badge tone={signal.retryable ? 'positive' : 'neutral'}>
-                      {signal.retryable ? '可重试' : '需人工'}
-                    </Badge>
-                    {signal.errorClassLabel && <Badge tone="accent">{signal.errorClassLabel}</Badge>}
-                    {signal.remediationLabel && <Badge tone="positive">{signal.remediationLabel}</Badge>}
-                  </div>
-                  <h3>{signal.label}</h3>
-                  <p>{signal.reason}</p>
-                  {signal.remediationDetail && <p>{signal.remediationDetail}</p>}
-                  <span>
-                    Owner {signal.ownerRole} · 对象 {signal.affectedObjectLabel}
-                    {signal.errorCode ? ` · 错误码 ${signal.errorCode}` : ''}
-                    {signal.nextRetryAt ? ` · 下次 ${signal.nextRetryAt}` : ''}
-                  </span>
-                </div>
-                {signal.source === 'connector_job' && (
-                  <div className="workflow-actions connector-job-actions">
-                    <button
-                      className="ghost-action"
-                      onClick={() =>
-                        onConnectorRemediationAction(signal.id, 'start', signal.remediationDetail ?? signal.reason)
-                      }
-                      type="button"
-                    >
-                      记录处置 {signal.id}
-                    </button>
-                    <button
-                      className="ghost-action"
-                      onClick={() =>
-                        onConnectorRemediationAction(signal.id, 'resolve', signal.remediationDetail ?? signal.reason)
-                      }
-                      type="button"
-                    >
-                      标记已解决 {signal.id}
-                    </button>
-                    <button
-                      className="secondary-action"
-                      onClick={() =>
-                        onConnectorRemediationAction(
-                          signal.id,
-                          'resolve_and_replay',
-                          signal.remediationDetail ?? signal.reason,
-                        )
-                      }
-                      type="button"
-                    >
-                      处置并重放 {signal.id}
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
-        )}
-        {operationsOverview.connectorRemediationSummary.total > 0 && (
-          <div className="scanner-governance-audit">
-            <div className="subsection-heading">
-              <h3>连接器处置概览</h3>
-              <span>按状态、系统和处置类型聚合，帮助运营人员盯住未完成处置。</span>
-            </div>
-            <div className="connector-job-summary">
-              <div>
-                <span>处置总数</span>
-                <strong>{operationsOverview.connectorRemediationSummary.total}</strong>
-              </div>
-              <div>
-                <span>未解决</span>
-                <strong>{operationsOverview.connectorRemediationSummary.unresolvedCount}</strong>
-              </div>
-              <div>
-                <span>已解决</span>
-                <strong>{operationsOverview.connectorRemediationSummary.byStatus.resolved}</strong>
-              </div>
-              <div>
-                <span>已重放</span>
-                <strong>{operationsOverview.connectorRemediationSummary.byStatus.replayed}</strong>
-              </div>
-              <div>
-                <span>触发重放</span>
-                <strong>{operationsOverview.connectorRemediationSummary.replayTriggeredCount}</strong>
-              </div>
-              <div>
-                <span>重放排队</span>
-                <strong>{operationsOverview.connectorRemediationSummary.replayQueuedCount}</strong>
-              </div>
-            </div>
-            {operationsOverview.connectorRemediationSummary.unresolvedRecords.length > 0 && (
-              <div className="connector-config-meta">
-                {operationsOverview.connectorRemediationSummary.unresolvedRecords.map((record) => (
-                  <span key={record.id}>
-                    {record.jobId} · {record.remediationLabel} · {record.actor}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {recentConnectorRemediationRecords.length > 0 && (
-          <div className="scanner-governance-audit">
-            <div className="subsection-heading">
-              <h3>最近处置记录</h3>
-              <span>连接器故障处置、重放和审计事件会保留在这里。</span>
-            </div>
-            <div className="failure-signal-list">
-              {recentConnectorRemediationRecords.map((record) => {
-                const recordAuditActions = auditEvents
-                  .filter((event) => record.auditEventIds.includes(event.id))
-                  .map((event) => event.action);
-
-                return (
-                  <article className="artifact-row" key={record.id}>
-                    <div>
-                      <strong>
-                        {record.jobId} · {record.status}
-                      </strong>
-                      <span>
-                        {record.remediationLabel} · {record.errorClassLabel} · {record.actor}
-                      </span>
-                      <small>{record.reason}</small>
-                    </div>
-                    <div className="candidate-meta">
-                      <Badge tone={record.status === 'replayed' ? 'positive' : 'accent'}>
-                        {record.remediationKind}
-                      </Badge>
-                      {recordAuditActions.map((action) => (
-                        <Badge key={action} tone="neutral">
-                          {action}
-                        </Badge>
-                      ))}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
+      <FailureRemediationPanel
+        auditEvents={auditEvents}
+        connectorRemediationRecords={connectorRemediationRecords}
+        operationsOverview={operationsOverview}
+        onConnectorRemediationAction={onConnectorRemediationAction}
+      />
 
       <div className="panel wide">
         <PanelHeader icon={ShieldCheck} title="治理与审计追踪" detail={`${operationsOverview.governanceSummary.auditTraceCount} 条审计`} />
