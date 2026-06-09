@@ -43,3 +43,6 @@
 - [x] Add Slack-style channel-header more menu for details, notifications, links, files, tab management, move, and leave intents.
 - [x] Wire safe channel-header menu actions to existing SignalHub detail, notification, files, Canvas, and Lists state.
 - [x] Add UI regression tests for channel-header more menu actions and safe intent statuses.
+- [x] Add Slack-style sidebar channel and group context menus.
+- [x] Wire safe sidebar menu actions to existing channel selection, tree expansion, and governance status behavior.
+- [x] Add UI regression tests for sidebar context menu actions.

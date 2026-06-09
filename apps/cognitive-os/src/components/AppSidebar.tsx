@@ -1,4 +1,21 @@
-import { BrainCircuit, ChevronDown, Cog } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Bell,
+  BrainCircuit,
+  ChevronDown,
+  Cog,
+  Copy,
+  FolderInput,
+  Hash,
+  MoreHorizontal,
+  MoveRight,
+  PanelRightOpen,
+  PencilLine,
+  Rows3,
+  Settings,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   channelNavigationIconByKey,
   settingsNavItem,
@@ -14,32 +31,88 @@ import {
 } from '../domain/channelNavigation';
 import type { PrimaryWorkspaceKey } from '../domain/workspaceNavigation';
 
+type SidebarContextMenu =
+  | {
+      channelId: string;
+      title: string;
+      type: 'channel';
+    }
+  | {
+      groupKey: CollapsibleChannelNavigationGroupKey;
+      isExpanded: boolean;
+      title: string;
+      type: 'group';
+    }
+  | {
+      title: string;
+      type: 'management';
+    };
+
+interface SidebarMenuAction {
+  description: string;
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+}
+
 function ChannelNavigationTreeNode({
   depth = 0,
   node,
   selectedChannelId,
   onChannelSelect,
+  onOpenSidebarMenu,
 }: {
   depth?: number;
   node: ChannelNavigationNode;
   selectedChannelId: string;
   onChannelSelect: (channelId: string) => void;
+  onOpenSidebarMenu: (menu: SidebarContextMenu) => void;
 }) {
+  const openChannelMenu = () => {
+    if (!node.channelId) {
+      return;
+    }
+
+    onOpenSidebarMenu({
+      channelId: node.channelId,
+      title: node.label,
+      type: 'channel',
+    });
+  };
+
   return (
     <div className="channel-tree-node" key={node.id}>
-      <button
-        className={[
-          selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
-          depth > 0 ? 'child' : undefined,
-          `depth-${Math.min(depth, 2)}`,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onClick={() => node.channelId && onChannelSelect(node.channelId)}
-        type="button"
-      >
-        <span>{node.label}</span>
-      </button>
+      <div className="channel-tree-row">
+        <button
+          className={[
+            selectedChannelId === node.channelId ? 'channel-tree-leaf selected' : 'channel-tree-leaf',
+            depth > 0 ? 'child' : undefined,
+            `depth-${Math.min(depth, 2)}`,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          onClick={() => node.channelId && onChannelSelect(node.channelId)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            openChannelMenu();
+          }}
+          type="button"
+        >
+          <Hash size={13} aria-hidden="true" />
+          <span>{node.label}</span>
+        </button>
+        {node.channelId && (
+          <button
+            aria-label={`${node.label} 侧栏更多操作`}
+            className="channel-tree-more-button"
+            onClick={openChannelMenu}
+            title="更多操作"
+            type="button"
+          >
+            <MoreHorizontal size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       {node.children && node.children.length > 0 && (
         <div className="channel-tree-children nested">
           {node.children.map((childNode) => (
@@ -49,6 +122,7 @@ function ChannelNavigationTreeNode({
               node={childNode}
               selectedChannelId={selectedChannelId}
               onChannelSelect={onChannelSelect}
+              onOpenSidebarMenu={onOpenSidebarMenu}
             />
           ))}
         </div>
@@ -78,6 +152,131 @@ export function AppSidebar({
   onOpenChannelManagement: () => void;
   onPrimaryWorkspaceSelect: (workspace: PrimaryWorkspaceKey) => void;
 }) {
+  const [sidebarMenu, setSidebarMenu] = useState<SidebarContextMenu | null>(null);
+  const [sidebarMenuStatus, setSidebarMenuStatus] = useState('');
+
+  const closeSidebarMenu = () => setSidebarMenu(null);
+
+  const runSidebarAction = (status: string, action?: () => void) => {
+    action?.();
+    setSidebarMenuStatus(status);
+    closeSidebarMenu();
+  };
+
+  const renderSidebarAction = ({ description, icon: Icon, label, onClick }: SidebarMenuAction) => (
+    <button className="sidebar-slack-menu-item" key={label} onClick={onClick} role="menuitem" type="button">
+      <Icon size={15} aria-hidden="true" />
+      <span>
+        <strong>{label}</strong>
+        <small>{description}</small>
+      </span>
+    </button>
+  );
+
+  const getSidebarMenuActions = (): SidebarMenuAction[] => {
+    if (!sidebarMenu) {
+      return [];
+    }
+
+    if (sidebarMenu.type === 'channel') {
+      const channelLink = `signalhub://channels/${sidebarMenu.channelId}`;
+
+      return [
+        {
+          description: '选中频道并回到主讨论流。',
+          icon: Hash,
+          label: '打开频道',
+          onClick: () =>
+            runSidebarAction(`已打开频道：${sidebarMenu.title}`, () => onChannelSelect(sidebarMenu.channelId)),
+        },
+        {
+          description: '保持频道选中，详情仍复用频道头部面板。',
+          icon: PanelRightOpen,
+          label: '频道详情',
+          onClick: () =>
+            runSidebarAction(`已选中 ${sidebarMenu.title}；频道详情可在频道头部打开。`, () =>
+              onChannelSelect(sidebarMenu.channelId),
+            ),
+        },
+        {
+          description: '记录通知设置意图，后续由频道治理确认。',
+          icon: Bell,
+          label: '通知设置',
+          onClick: () => runSidebarAction(`已准备调整 ${sidebarMenu.title} 的频道通知。`),
+        },
+        {
+          description: channelLink,
+          icon: Copy,
+          label: '复制链接',
+          onClick: () => runSidebarAction(`已复制频道链接：${channelLink}`),
+        },
+        {
+          description: '移动频道目录需要频道管理员确认。',
+          icon: MoveRight,
+          label: '移动到分组',
+          onClick: () => runSidebarAction(`移动 ${sidebarMenu.title} 到分组需要频道管理员确认。`),
+        },
+      ];
+    }
+
+    if (sidebarMenu.type === 'group') {
+      const toggleLabel = sidebarMenu.isExpanded ? '折叠分组' : '展开分组';
+
+      return [
+        {
+          description: '复用当前频道树的展开状态。',
+          icon: Rows3,
+          label: toggleLabel,
+          onClick: () =>
+            runSidebarAction(`已${sidebarMenu.isExpanded ? '折叠' : '展开'}${sidebarMenu.title}。`, () =>
+              onChannelTreeBranchToggle(sidebarMenu.groupKey),
+            ),
+        },
+        {
+          description: '进入现有频道管理，不改写频道归属真相。',
+          icon: PencilLine,
+          label: '编辑分组',
+          onClick: () =>
+            runSidebarAction(`已打开频道管理，可调整 ${sidebarMenu.title} 的目录治理。`, onOpenChannelManagement),
+        },
+        {
+          description: '排序属于目录治理意图，先保留审计提示。',
+          icon: Settings,
+          label: '排序项目',
+          onClick: () => runSidebarAction(`${sidebarMenu.title} 的排序调整需要目录管理员确认。`),
+        },
+        {
+          description: '隐藏分组等同于折叠当前分组。',
+          icon: FolderInput,
+          label: '隐藏分组',
+          onClick: () =>
+            runSidebarAction(
+              `已${sidebarMenu.isExpanded ? '隐藏' : '保持隐藏'}${sidebarMenu.title}。`,
+              sidebarMenu.isExpanded ? () => onChannelTreeBranchToggle(sidebarMenu.groupKey) : undefined,
+            ),
+        },
+      ];
+    }
+
+    return [
+      {
+        description: '打开现有频道管理工作区。',
+        icon: Cog,
+        label: '打开频道管理',
+        onClick: () => runSidebarAction('已打开频道管理。', onOpenChannelManagement),
+      },
+      {
+        description: '维护目录、成员和默认治理策略。',
+        icon: Settings,
+        label: '治理设置',
+        onClick: () => runSidebarAction('频道治理设置仍由管理工作区确认。', onOpenChannelManagement),
+      },
+    ];
+  };
+
+  const sidebarMenuKindLabel =
+    sidebarMenu?.type === 'channel' ? '频道菜单' : sidebarMenu?.type === 'group' ? '分组菜单' : '管理菜单';
+
   return (
     <>
       <aside className="product-rail" aria-label="NexaOS 应用切换">
@@ -144,26 +343,48 @@ export function AppSidebar({
 
                 const Icon = channelNavigationIconByKey[group.key];
                 const isExpanded = channelTreeExpansion[groupKey];
+                const openGroupMenu = () =>
+                  setSidebarMenu({
+                    groupKey,
+                    isExpanded,
+                    title: group.label,
+                    type: 'group',
+                  });
 
                 return (
                   <div className="channel-tree-group" key={group.key}>
-                    <button
-                      aria-expanded={isExpanded}
-                      className={
-                        channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
-                      }
-                      onClick={() => onChannelTreeBranchToggle(groupKey)}
-                      title={group.description}
-                      type="button"
-                    >
-                      <ChevronDown
-                        className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
-                        size={14}
-                        aria-hidden="true"
-                      />
-                      <Icon size={15} aria-hidden="true" />
-                      <span>{group.label}</span>
-                    </button>
+                    <div className="channel-tree-row branch">
+                      <button
+                        aria-expanded={isExpanded}
+                        className={
+                          channelNavigationGroup === group.key ? 'channel-tree-branch active' : 'channel-tree-branch'
+                        }
+                        onClick={() => onChannelTreeBranchToggle(groupKey)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          openGroupMenu();
+                        }}
+                        title={group.description}
+                        type="button"
+                      >
+                        <ChevronDown
+                          className={isExpanded ? 'tree-chevron expanded' : 'tree-chevron'}
+                          size={14}
+                          aria-hidden="true"
+                        />
+                        <Icon size={15} aria-hidden="true" />
+                        <span>{group.label}</span>
+                      </button>
+                      <button
+                        aria-label={`${groupKey === 'domain' ? '领域' : '部门'}分组更多操作`}
+                        className="channel-tree-more-button"
+                        onClick={openGroupMenu}
+                        title={`${group.label}更多操作`}
+                        type="button"
+                      >
+                        <MoreHorizontal size={14} aria-hidden="true" />
+                      </button>
+                    </div>
                     {isExpanded && (
                       <div className="channel-tree-children">
                         {nodes.map((node) => (
@@ -172,6 +393,7 @@ export function AppSidebar({
                             node={node}
                             selectedChannelId={selectedChannelId}
                             onChannelSelect={onChannelSelect}
+                            onOpenSidebarMenu={setSidebarMenu}
                           />
                         ))}
                       </div>
@@ -179,17 +401,61 @@ export function AppSidebar({
                   </div>
                 );
               })}
-              <button
-                className={
-                  channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'
-                }
-                onClick={onOpenChannelManagement}
-                type="button"
-              >
-                <Cog size={15} aria-hidden="true" />
-                <span>频道管理</span>
-              </button>
+              <div className="channel-tree-row branch">
+                <button
+                  className={
+                    channelNavigationGroup === 'management' ? 'channel-tree-branch active' : 'channel-tree-branch'
+                  }
+                  onClick={onOpenChannelManagement}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setSidebarMenu({
+                      title: '频道管理',
+                      type: 'management',
+                    });
+                  }}
+                  type="button"
+                >
+                  <Cog size={15} aria-hidden="true" />
+                  <span>频道管理</span>
+                </button>
+                <button
+                  aria-label="频道管理更多操作"
+                  className="channel-tree-more-button"
+                  onClick={() =>
+                    setSidebarMenu({
+                      title: '频道管理',
+                      type: 'management',
+                    })
+                  }
+                  title="频道管理更多操作"
+                  type="button"
+                >
+                  <MoreHorizontal size={14} aria-hidden="true" />
+                </button>
+              </div>
             </nav>
+            {sidebarMenu && (
+              <section className="sidebar-slack-menu" aria-label="Slack 式侧栏菜单">
+                <div className="sidebar-slack-menu-heading">
+                  <span>
+                    <strong>{sidebarMenu.title}</strong>
+                    <small>{sidebarMenuKindLabel}</small>
+                  </span>
+                  <button aria-label="关闭侧栏菜单" className="icon-button" onClick={closeSidebarMenu} type="button">
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="sidebar-slack-menu-list" role="menu">
+                  {getSidebarMenuActions().map(renderSidebarAction)}
+                </div>
+              </section>
+            )}
+            {sidebarMenuStatus && (
+              <p className="sidebar-slack-menu-status" role="status" aria-label="侧栏操作状态">
+                {sidebarMenuStatus}
+              </p>
+            )}
           </section>
         )}
         {settingsNavItem &&
