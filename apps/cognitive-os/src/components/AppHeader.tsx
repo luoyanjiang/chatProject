@@ -13,6 +13,7 @@ import {
   MessageSquareText,
   Search,
   Send,
+  Sparkles,
   X,
   type LucideProps,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { Channel, IdeaRecord } from '../domain/types';
 import { searchSignalHub, type SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type { SlackWorkspaceHistoryEntry } from '../domain/workspaceHistory';
+import { SlackAssistantPopover } from './SlackAssistantPopover';
 import {
   resolvePrimaryWorkspaceFromView,
   type ChannelWorkspaceTabKey,
@@ -81,6 +83,7 @@ export function Header({
   const commandInputRef = useRef<HTMLInputElement | null>(null);
   const [isCommandSearchOpen, setIsCommandSearchOpen] = useState(false);
   const [commandSearchQuery, setCommandSearchQuery] = useState('');
+  const [isAssistantPopoverOpen, setIsAssistantPopoverOpen] = useState(false);
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
@@ -140,10 +143,27 @@ export function Header({
   const openCommandSearch = () => {
     setCommandSearchQuery('');
     setIsCommandSearchOpen(true);
+    setIsAssistantPopoverOpen(false);
     setIsHistoryMenuOpen(false);
   };
   const closeCommandSearch = () => {
     setIsCommandSearchOpen(false);
+  };
+  const closeAssistantPopover = () => {
+    setIsAssistantPopoverOpen(false);
+  };
+  const handleOpenAiEvents = () => {
+    closeAssistantPopover();
+    onOpenAiEvents();
+  };
+  const handleSummarizeChannelWithAssistant = () => {
+    closeAssistantPopover();
+    onOpenPrimaryWorkspace('channels');
+    onSelectChannelTab('summary');
+  };
+  const handleOpenInboxWithAssistant = () => {
+    closeAssistantPopover();
+    onOpenPrimaryWorkspace('inbox');
   };
   const handleCommandSelect = (onSelect: () => void) => {
     closeCommandSearch();
@@ -252,11 +272,14 @@ export function Header({
       if (event.key === '/' && !isTyping) {
         event.preventDefault();
         setCommandSearchQuery('');
+        setIsAssistantPopoverOpen(false);
         setIsCommandSearchOpen(true);
+        setIsHistoryMenuOpen(false);
       }
 
       if (event.key === 'Escape') {
         setIsCommandSearchOpen(false);
+        setIsAssistantPopoverOpen(false);
         setIsHistoryMenuOpen(false);
       }
     };
@@ -324,6 +347,7 @@ export function Header({
             disabled={workspaceHistoryEntries.length === 0}
             onClick={() => {
               setIsHistoryMenuOpen((current) => !current);
+              setIsAssistantPopoverOpen(false);
               setIsCommandSearchOpen(false);
             }}
             title="打开最近位置"
@@ -368,7 +392,32 @@ export function Header({
           <span>搜索 SignalHub</span>
           <kbd>/</kbd>
         </button>
-        <button className="event-action" onClick={onOpenAiEvents} type="button" aria-label="打开 AI 事件">
+        <div className="slack-assistant-anchor">
+          <button
+            aria-expanded={isAssistantPopoverOpen}
+            aria-label="打开 AI 助手"
+            className="slack-assistant-trigger"
+            onClick={() => {
+              setIsAssistantPopoverOpen((current) => !current);
+              setIsCommandSearchOpen(false);
+              setIsHistoryMenuOpen(false);
+            }}
+            title="打开 Slackbot AI 助手"
+            type="button"
+          >
+            <Sparkles size={16} aria-hidden="true" />
+          </button>
+          {isAssistantPopoverOpen && (
+            <SlackAssistantPopover
+              selectedChannelLabel={selectedChannelLabel}
+              onClose={closeAssistantPopover}
+              onOpenAiEvents={handleOpenAiEvents}
+              onOpenInbox={handleOpenInboxWithAssistant}
+              onSummarizeChannel={handleSummarizeChannelWithAssistant}
+            />
+          )}
+        </div>
+        <button className="event-action" onClick={handleOpenAiEvents} type="button" aria-label="打开 AI 事件">
           <Bot size={17} aria-hidden="true" />
           <span>AI 事件</span>
           {aiEventCount > 0 && <strong>{aiEventCount}</strong>}

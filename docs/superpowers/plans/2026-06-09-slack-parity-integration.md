@@ -64,3 +64,6 @@
 - [x] Add Slack-style workspace history controls for back, forward, and recent locations.
 - [x] Reuse existing SignalHub workspace and channel-tab navigation state when restoring history entries.
 - [x] Add UI regression tests for workspace back/forward and recent-location navigation.
+- [x] Add Slackbot-style AI assistant popover in the top rail.
+- [x] Wire assistant prompt suggestions to existing channel summary, inbox, and AI event surfaces.
+- [x] Add UI regression tests for assistant prompt actions while preserving the existing AI event drawer.
