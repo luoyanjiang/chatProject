@@ -261,6 +261,94 @@ describe('SignalHub global search', () => {
     expect(results.some((result) => result.sourceRef === 'opportunity:opp-budget-roi')).toBe(false);
   });
 
+  it('guards external collaboration search and answers from internal private channel leakage', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    snapshot.channels = [
+      ...snapshot.channels,
+      {
+        id: 'channel-external-acme',
+        name: 'ACME 共创',
+        type: '议题型',
+        status: 'Active',
+        aiMode: '协作',
+        members: 2,
+        summary: '与 ACME 客户进行外部协作和受限证据确认。',
+        visibility: 'external',
+        roomMode: 'encrypted_metadata_only',
+        externalOrgRefs: ['customer:acme'],
+        retentionPolicyId: 'retention-external-metadata-only',
+        aiMemoryMode: 'metadata_only',
+      },
+      {
+        id: 'channel-private-margin',
+        name: '内部折扣底线',
+        type: '部门型',
+        status: 'Active',
+        aiMode: '观察',
+        members: 3,
+        summary: '内部私有频道，讨论 secretMargin 价格底线。',
+        visibility: 'private',
+      },
+    ];
+    snapshot.channelMessages = [
+      ...snapshot.channelMessages,
+      {
+        id: 'message-external-acme-request',
+        authorId: 'member-external-owner',
+        authorKind: 'human',
+        authorName: '客户负责人',
+        authorRole: '频道管理员',
+        channelId: 'channel-external-acme',
+        content: 'ACME 需要确认交付范围和客户可见材料。',
+        createdAt: '2026-05-24T09:00:00.000Z',
+        kind: 'message',
+      },
+      {
+        id: 'message-private-secret-margin',
+        authorId: 'member-finance',
+        authorKind: 'human',
+        authorName: '财务负责人',
+        authorRole: '内部审批',
+        channelId: 'channel-private-margin',
+        content: 'secretMargin 只能在内部私有频道讨论，不能给外部客户。',
+        createdAt: '2026-05-24T09:05:00.000Z',
+        kind: 'message',
+      },
+    ];
+    snapshot.auditEvents = [
+      {
+        id: 'audit-private-secret-margin',
+        action: 'channel.message_sent',
+        actor: '财务负责人',
+        targetId: 'message-private-secret-margin',
+        targetType: 'ChannelMessage',
+        summary: '内部私有频道记录 secretMargin 折扣底线。',
+        createdAt: '2026-05-24T09:06:00.000Z',
+      },
+      ...snapshot.auditEvents,
+    ];
+
+    const index = buildSignalHubSearchIndex(snapshot, {
+      selectedChannelId: 'channel-external-acme',
+      visibleChannelIds: ['channel-external-acme'],
+    });
+
+    expect(searchSignalHub(index, 'secretMargin')).toEqual([]);
+
+    const results = searchSignalHub(index, 'ACME');
+    expect(results.some((result) => result.sourceRef === 'message:message-external-acme-request')).toBe(true);
+    expect(results.every((result) => result.sourceRef !== 'audit:audit-private-secret-margin')).toBe(true);
+
+    const answer = buildSignalHubSearchAnswer({
+      query: 'ACME',
+      results,
+    });
+
+    expect(answer.summary).toContain('外部协作范围');
+    expect(answer.summary).toContain('不引用内部私有频道内容');
+    expect(answer.citations.map((citation) => citation.sourceRef)).not.toContain('message:message-private-secret-margin');
+  });
+
   it('generates an AI-style answer with explicit citations from search results', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const index = buildSignalHubSearchIndex(snapshot, {

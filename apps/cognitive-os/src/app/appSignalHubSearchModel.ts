@@ -28,6 +28,7 @@ export function buildSignalHubSearchViewModel({
 
   return {
     signalHubSearchIndex: buildSignalHubSearchIndex(snapshot, {
+      selectedChannelId,
       visibleChannelIds,
     }),
   };
