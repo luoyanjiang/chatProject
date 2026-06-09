@@ -408,11 +408,30 @@ git diff --check: passed
 Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> related artifacts -> search project task list -> thread result
 ```
 
+## 17. Thread Artifact Inbox Activity Slice Update
+
+Completed in the next continuation:
+
+- Added a `thread_artifact` SignalHub Inbox/Activity kind for threads that have already been沉淀 into work artifacts.
+- Aggregates related channel document titles, List titles, and `channel_thread` opportunity signal titles through existing `thread:*` source refs.
+- Shows thread artifact activity under the `线程` Inbox filter without marking it as a blocking action.
+- Routed `signalRows` into the Inbox model so manually marked thread opportunity signals appear alongside docs and Lists.
+- Kept the implementation at the SignalHub collaboration surface: it improves operational visibility without claiming OntoCore official knowledge or DeliveryHub execution truth.
+
+Verification from this slice:
+
+```text
+npm test -- signalHubInboxModel.test.ts: passed, 2 tests
+npm test: passed, 119 files, 858 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+```
+
 Remaining next Slack-gap slice:
 
-- Continue Slack-gap polish from the product plan: decide whether thread-related artifact visibility should also appear in Inbox/Activity, and keep Scanner/OntoCore/DeliveryHub boundaries explicit.
+- Continue Slack-gap polish from the product plan: external collaboration and governance visibility, especially permission-visible external member/channel states and explicit sharing surfaces for docs and Lists.
 
-## 17. Suggested Prompt For The Next Session
+## 18. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -420,7 +439,8 @@ Remaining next Slack-gap slice:
 docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
-线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航，以及搜索中通过相关沉淀反查线程。
+线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
+以及 Inbox/Activity 中的线程沉淀提示。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先判断 thread-related artifact 是否需要进入收件箱/Activity 提示，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先推进外部协作和治理可见性，例如外部成员/频道状态、文档和 List 的显式共享入口，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```

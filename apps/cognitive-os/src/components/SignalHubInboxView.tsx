@@ -12,6 +12,7 @@ import {
 export type SignalHubInboxItemKind =
   | 'mention'
   | 'thread_reply'
+  | 'thread_artifact'
   | 'document_comment'
   | 'list_assignment'
   | 'agent_request'
@@ -47,6 +48,7 @@ const inboxKindLabelByKind: Record<SignalHubInboxItemKind, string> = {
   document_comment: '文档批注',
   list_assignment: 'List 分配',
   mention: '提及我',
+  thread_artifact: '线程沉淀',
   thread_reply: '线程回复',
   opportunity: '机会待处理',
   system: '系统审批',
@@ -57,6 +59,7 @@ const inboxKindIconByKind: Record<SignalHubInboxItemKind, typeof MessageCircle> 
   document_comment: FileText,
   list_assignment: ListChecks,
   mention: MessageCircle,
+  thread_artifact: FileText,
   thread_reply: MessageCircle,
   opportunity: Sparkles,
   system: ShieldCheck,
@@ -103,7 +106,7 @@ function filterInboxItems(
     }
 
     if (activeFilter === 'threads') {
-      return item.kind === 'thread_reply';
+      return item.kind === 'thread_reply' || item.kind === 'thread_artifact';
     }
 
     if (activeFilter === 'comments') {
