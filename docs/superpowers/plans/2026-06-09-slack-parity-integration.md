@@ -61,3 +61,6 @@
 - [x] Add Slack-style composer Add menu for upload, Canvas, Workflow, and code snippet entry points.
 - [x] Reuse existing SignalHub attachment, Canvas, and Workflow draft paths instead of introducing a parallel Slack store.
 - [x] Add UI regression tests for the composer Add menu and snippet/Canvas draft insertion.
+- [x] Add Slack-style workspace history controls for back, forward, and recent locations.
+- [x] Reuse existing SignalHub workspace and channel-tab navigation state when restoring history entries.
+- [x] Add UI regression tests for workspace back/forward and recent-location navigation.

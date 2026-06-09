@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
@@ -16,12 +16,23 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
+import { getChannelNavigationLabel } from './domain/channelNavigation';
+import {
+  createEmptySlackWorkspaceHistory,
+  type SlackWorkspaceHistoryEntry,
+  type SlackWorkspaceHistoryState,
+} from './domain/workspaceHistory';
 import type { ChannelToolDraftKey, ChannelWorkspaceTabKey, PrimaryWorkspaceKey } from './domain/workspaceNavigation';
+import { resolvePrimaryWorkspaceFromView } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [workspaceHistory, setWorkspaceHistory] = useState<SlackWorkspaceHistoryState>(
+    createEmptySlackWorkspaceHistory,
+  );
+  const isRestoringWorkspaceHistoryRef = useRef(false);
   const {
     activeChannelLifecycleStage,
     activeView,
@@ -54,6 +65,23 @@ function App() {
     shouldShowAiEventToast,
     shouldShowOpportunityLifecycleSpine,
   } = models;
+  const activeWorkspaceHistoryEntry = useMemo<SlackWorkspaceHistoryEntry>(() => {
+    const primaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
+    const label =
+      primaryWorkspace === 'channels' && !isChannelManagementView
+        ? `${getChannelNavigationLabel(selectedChannel)} / ${activeWorkspaceLabel}`
+        : activeWorkspaceLabel;
+
+    return {
+      channelTab: activeChannelTabForView,
+      id:
+        primaryWorkspace === 'channels'
+          ? `${selectedChannel.id}:${activeView}:${activeChannelTabForView}`
+          : activeView,
+      label,
+      view: activeView,
+    };
+  }, [activeChannelTabForView, activeView, activeWorkspaceLabel, isChannelManagementView, selectedChannel]);
 
   const runtimeActions = useAppNavigationRuntimeActions({
     selectedChannel,
@@ -71,6 +99,33 @@ function App() {
     setActiveChannelToolDraft(undefined);
     handleChannelTabSelect(tab);
   };
+  const openWorkspaceHistoryEntry = (entry: SlackWorkspaceHistoryEntry) => {
+    setActiveChannelToolDraft(undefined);
+
+    if (entry.view === 'channels') {
+      handleChannelTabSelect(entry.channelTab);
+      return;
+    }
+
+    openWorkspaceView(entry.view, {
+      channelTab: entry.channelTab,
+      preserveOrganizationScope: true,
+    });
+  };
+  const handleNavigateWorkspaceHistory = (targetIndex: number) => {
+    const targetEntry = workspaceHistory.entries[targetIndex];
+
+    if (!targetEntry || targetIndex === workspaceHistory.currentIndex) {
+      return;
+    }
+
+    isRestoringWorkspaceHistoryRef.current = true;
+    setWorkspaceHistory((current) => ({
+      ...current,
+      currentIndex: targetIndex,
+    }));
+    openWorkspaceHistoryEntry(targetEntry);
+  };
   const handleOpenChannelToolDraft = (draft: ChannelToolDraftKey) => {
     setActiveChannelToolDraft(draft);
     handleChannelTabSelect('discussion');
@@ -83,6 +138,37 @@ function App() {
     setGlobalSearchQuery(query);
     handleOpenPrimaryWorkspaceFromCommand('search');
   };
+
+  useEffect(() => {
+    setWorkspaceHistory((current) => {
+      const isRestoring = isRestoringWorkspaceHistoryRef.current;
+      isRestoringWorkspaceHistoryRef.current = false;
+      const currentEntry = current.entries[current.currentIndex];
+
+      if (currentEntry?.id === activeWorkspaceHistoryEntry.id) {
+        return current;
+      }
+
+      if (isRestoring) {
+        const restoredIndex = current.entries.findIndex((entry) => entry.id === activeWorkspaceHistoryEntry.id);
+
+        if (restoredIndex >= 0) {
+          return {
+            ...current,
+            currentIndex: restoredIndex,
+          };
+        }
+      }
+
+      const preservedEntries = current.entries.slice(0, current.currentIndex + 1);
+      const nextEntries = [...preservedEntries, activeWorkspaceHistoryEntry].slice(-8);
+
+      return {
+        currentIndex: nextEntries.length - 1,
+        entries: nextEntries,
+      };
+    });
+  }, [activeWorkspaceHistoryEntry]);
 
   const signalHubActions = useAppSignalHubActions({
     models,
@@ -177,11 +263,14 @@ function App() {
           onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
           onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
+          onNavigateWorkspaceHistory={handleNavigateWorkspaceHistory}
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
           onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
           onCreateChannelList={handleCreateChannelListFromTabs}
           onOpenChannelToolDraft={handleOpenChannelToolDraft}
           onSelectChannelTab={handleChannelTabSelectFromChrome}
+          workspaceHistoryEntries={workspaceHistory.entries}
+          workspaceHistoryIndex={workspaceHistory.currentIndex}
         />
         <AppSignalHubRoutes
           channelWorkspaceActions={channelWorkspaceActions}

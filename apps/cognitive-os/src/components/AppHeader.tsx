@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import {
   ArrowRight,
   Bot,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
   Command,
   FileText,
   Hash,
@@ -16,6 +19,7 @@ import {
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { Channel, IdeaRecord } from '../domain/types';
 import { searchSignalHub, type SignalHubSearchRecord } from '../domain/signalHubSearch';
+import type { SlackWorkspaceHistoryEntry } from '../domain/workspaceHistory';
 import {
   resolvePrimaryWorkspaceFromView,
   type ChannelWorkspaceTabKey,
@@ -53,8 +57,11 @@ export function Header({
   onOpenAiEvents,
   onOpenGlobalSearch,
   onOpenPrimaryWorkspace,
+  onNavigateWorkspaceHistory,
   onPrepareProject,
   onSelectChannelTab,
+  workspaceHistoryEntries,
+  workspaceHistoryIndex,
 }: {
   activeView: WorkspaceViewKey;
   activeWorkspaceLabel: string;
@@ -65,12 +72,16 @@ export function Header({
   onOpenAiEvents: () => void;
   onOpenGlobalSearch: (query?: string) => void;
   onOpenPrimaryWorkspace: (workspace: PrimaryWorkspaceKey) => void;
+  onNavigateWorkspaceHistory: (targetIndex: number) => void;
   onPrepareProject: () => void;
   onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
+  workspaceHistoryEntries: SlackWorkspaceHistoryEntry[];
+  workspaceHistoryIndex: number;
 }) {
   const commandInputRef = useRef<HTMLInputElement | null>(null);
   const [isCommandSearchOpen, setIsCommandSearchOpen] = useState(false);
   const [commandSearchQuery, setCommandSearchQuery] = useState('');
+  const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
   const isInboxWorkspace = activePrimaryWorkspace === 'inbox';
@@ -129,6 +140,7 @@ export function Header({
   const openCommandSearch = () => {
     setCommandSearchQuery('');
     setIsCommandSearchOpen(true);
+    setIsHistoryMenuOpen(false);
   };
   const closeCommandSearch = () => {
     setIsCommandSearchOpen(false);
@@ -212,6 +224,13 @@ export function Header({
       `${action.label} ${action.description}`.toLowerCase().includes(normalizedQuery),
     );
   }, [commandSearchActions, commandSearchQuery]);
+  const canNavigateBack = workspaceHistoryIndex > 0;
+  const canNavigateForward =
+    workspaceHistoryIndex >= 0 && workspaceHistoryIndex < workspaceHistoryEntries.length - 1;
+  const visibleWorkspaceHistoryEntries = workspaceHistoryEntries
+    .map((entry, index) => ({ entry, index }))
+    .slice()
+    .reverse();
 
   useEffect(() => {
     if (!isCommandSearchOpen) {
@@ -238,6 +257,7 @@ export function Header({
 
       if (event.key === 'Escape') {
         setIsCommandSearchOpen(false);
+        setIsHistoryMenuOpen(false);
       }
     };
 
@@ -279,6 +299,65 @@ export function Header({
         </p>
       </div>
       <div className="topbar-actions">
+        <div className="slack-history-nav" aria-label="Slack 式历史导航">
+          <button
+            aria-label="后退"
+            disabled={!canNavigateBack}
+            onClick={() => onNavigateWorkspaceHistory(workspaceHistoryIndex - 1)}
+            title="后退"
+            type="button"
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <button
+            aria-label="前进"
+            disabled={!canNavigateForward}
+            onClick={() => onNavigateWorkspaceHistory(workspaceHistoryIndex + 1)}
+            title="前进"
+            type="button"
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+          <button
+            aria-expanded={isHistoryMenuOpen}
+            aria-label="打开最近位置"
+            disabled={workspaceHistoryEntries.length === 0}
+            onClick={() => {
+              setIsHistoryMenuOpen((current) => !current);
+              setIsCommandSearchOpen(false);
+            }}
+            title="打开最近位置"
+            type="button"
+          >
+            <Clock3 size={16} aria-hidden="true" />
+          </button>
+          {isHistoryMenuOpen && (
+            <section className="slack-history-menu" aria-label="Slack 式最近位置">
+              <div className="slack-history-menu-heading">
+                <strong>最近位置</strong>
+                <span>{workspaceHistoryEntries[workspaceHistoryIndex]?.label ?? '当前工作区'}</span>
+              </div>
+              <div className="slack-history-menu-list">
+                {visibleWorkspaceHistoryEntries.map(({ entry, index }) => (
+                  <button
+                    aria-current={index === workspaceHistoryIndex ? 'page' : undefined}
+                    aria-label={`打开最近位置：${entry.label}`}
+                    className={index === workspaceHistoryIndex ? 'active' : undefined}
+                    key={`${entry.id}-${index}`}
+                    onClick={() => {
+                      setIsHistoryMenuOpen(false);
+                      onNavigateWorkspaceHistory(index);
+                    }}
+                    type="button"
+                  >
+                    <strong>{entry.label}</strong>
+                    <small>{index === workspaceHistoryIndex ? '当前' : '最近访问'}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
         <button
           aria-label="打开 Slack 式全局搜索"
           className="slack-command-trigger"
