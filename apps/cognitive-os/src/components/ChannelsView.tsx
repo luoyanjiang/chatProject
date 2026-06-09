@@ -38,7 +38,12 @@ import {
 import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
-import { isChannelToolTab, type ChannelLifecycleStageKey, type ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
+import {
+  isChannelToolTab,
+  type ChannelLifecycleStageKey,
+  type ChannelToolDraftKey,
+  type ChannelWorkspaceTabKey,
+} from '../domain/workspaceNavigation';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelWorkflowCommandPreview, type ChannelWorkflowCommandPreview } from '../domain/channelWorkflowCommands';
 import type { WorkflowTemplateDefinition, WorkflowTemplateId } from '../domain/workflowCommands';
@@ -99,7 +104,7 @@ const composerShortcutOptions: Array<{
   },
   {
     description: '把待办或表格列表发送到频道',
-    draft: '创建列表：项目待办',
+    draft: '创建列表：',
     icon: Table2,
     id: 'list',
     label: '创建列表',
@@ -130,10 +135,41 @@ const composerShortcutOptions: Array<{
 const getComposerShortcutQuery = (value: string) =>
   value.trimStart().replace(/^[、/]+/, '').trim().toLowerCase();
 
+const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
+
+const extractComposerShortcutPayload = (
+  draftMessage: string,
+  shortcut: Pick<(typeof composerShortcutOptions)[number], 'draft' | 'id'>,
+) => {
+  const trimmedDraft = draftMessage.trim();
+
+  if (trimmedDraft.startsWith(shortcut.draft)) {
+    return trimmedDraft.slice(shortcut.draft.length).trim();
+  }
+
+  if (shortcut.id === 'workflow') {
+    return trimmedDraft.replace(/^\/research\s*/i, '').trim();
+  }
+
+  const chineseDelimiterIndex = trimmedDraft.indexOf('：');
+  const englishDelimiterIndex = trimmedDraft.indexOf(':');
+  const delimiterIndex =
+    chineseDelimiterIndex >= 0 && englishDelimiterIndex >= 0
+      ? Math.min(chineseDelimiterIndex, englishDelimiterIndex)
+      : Math.max(chineseDelimiterIndex, englishDelimiterIndex);
+
+  if (delimiterIndex >= 0) {
+    return trimmedDraft.slice(delimiterIndex + 1).trim();
+  }
+
+  return trimmedDraft;
+};
+
 export function ChannelsView({
   activeLifecycleStage,
   activeTab,
   activeSmartLink,
+  activeToolDraft,
   actions,
   documentAgentApi,
   externalScanDigest,
@@ -192,6 +228,7 @@ export function ChannelsView({
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
   onRemoveMember,
+  onCloseToolDraft,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -217,6 +254,7 @@ export function ChannelsView({
   activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
   activeSmartLink: ChannelSmartLinkKey;
+  activeToolDraft?: ChannelToolDraftKey;
   actions: ActionItem[];
   documentAgentApi?: Pick<CognitiveOsBackendCommandApi, 'generateDocumentAgentDraft'>;
   externalScanDigest: ExternalInformationScanDigest;
@@ -297,6 +335,7 @@ export function ChannelsView({
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
+  onCloseToolDraft?: () => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -344,6 +383,26 @@ export function ChannelsView({
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [selectedComposerShortcutId, setSelectedComposerShortcutId] = useState<ComposerShortcutId | undefined>();
+  const [selectedWorkflowShortcutTemplateId, setSelectedWorkflowShortcutTemplateId] = useState<
+    WorkflowTemplateId | undefined
+  >();
+  const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
+  const [folderDraftName, setFolderDraftName] = useState('频道资料');
+  const [channelFolders, setChannelFolders] = useState([
+    {
+      detail: '频道文档、说明和长期上下文',
+      id: 'folder-channel-documents',
+      title: '频道文档',
+    },
+    {
+      detail: '消息附件、链接和来源引用',
+      id: 'folder-channel-sources',
+      title: '附件与来源',
+    },
+  ]);
+  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
+  const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
+  const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [pendingAttachments, setPendingAttachments] = useState<ChannelMessageAttachmentInput[]>([]);
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
@@ -574,6 +633,9 @@ export function ChannelsView({
   const selectedComposerShortcut = selectedComposerShortcutId
     ? composerShortcutOptions.find((option) => option.id === selectedComposerShortcutId)
     : undefined;
+  const selectedWorkflowShortcutTemplate =
+    workflowTemplates.find((template) => template.id === selectedWorkflowShortcutTemplateId) ?? workflowTemplates[0];
+  const isWorkflowComposerShortcut = selectedComposerShortcut?.id === 'workflow';
   const composerShortcutQuery = getComposerShortcutQuery(draftMessage);
   const visibleComposerShortcutOptions = composerShortcutOptions.filter((option) => {
     if (!composerShortcutQuery) {
@@ -586,15 +648,44 @@ export function ChannelsView({
     !selectedComposerShortcut &&
     (draftMessage.trimStart().startsWith('/') || draftMessage.trimStart().startsWith('、'));
   const commandPreview = useMemo(() => buildChannelWorkflowCommandPreview(draftMessage), [draftMessage]);
-  const canSend = commandPreview
+  const canSend = isWorkflowComposerShortcut
+    ? Boolean(selectedWorkflowShortcutTemplate)
+    : commandPreview
     ? commandPreview.isReady
     : Boolean(selectedComposerShortcut) || draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
+  const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
     setDiscussionGroupAiRoleKeys((current) => (current.includes(roleKey) ? current : [...current, roleKey]));
     setIsDiscussionGroupAiPickerOpen(false);
+  };
+  const handleListFocusListSettled = (listId: string) => {
+    setLocalPendingListFocusListId((current) => (current === listId ? undefined : current));
+    onListFocusListSettled?.(listId);
+  };
+  const handleCreateFolderFromDraft = () => {
+    const title = folderDraftName.trim();
+    if (!title) {
+      return;
+    }
+
+    setChannelFolders((current) => [
+      {
+        detail: `${activeCanvases.length} 个文档，${activeLists.length} 个 List 可归档`,
+        id: `folder-${Date.now().toString(36)}`,
+        title,
+      },
+      ...current,
+    ]);
+    setFolderDraftName('');
+  };
+  const handleAddWorkflowBuilderStep = () => {
+    setWorkflowBuilderSteps((current) => [
+      ...current,
+      current.length === 0 ? '选择目标模板' : `步骤 ${current.length + 1}`,
+    ]);
   };
 
   useEffect(() => {
@@ -643,24 +734,54 @@ export function ChannelsView({
       draftMessage.trim() ||
       sharedPost?.title ||
       (pendingAttachments.length > 0 ? `分享了 ${pendingAttachments.length} 个附件` : '');
+    const inferredComposerShortcut =
+      selectedComposerShortcut ??
+      composerShortcutOptions.find(
+        (option) => option.id !== 'workflow' && draftMessage.trim().startsWith(option.draft),
+      );
+    const shortcutPayload = inferredComposerShortcut
+      ? extractComposerShortcutPayload(draftMessage, inferredComposerShortcut)
+      : '';
     let smartLink: ChannelSmartLinkKey | undefined;
 
-    if (commandPreview) {
+    if (inferredComposerShortcut?.id === 'workflow') {
+      const template = selectedWorkflowShortcutTemplate;
+      if (!template) {
+        return;
+      }
+
+      onQueueWorkflowTemplate(template.id);
+      smartLink = onSendMessage(`运行工作流程：${template.label}`, replyToMessage?.id, sharedPost, pendingAttachments);
+    } else if (commandPreview) {
       smartLink = onExecuteWorkflowCommand(commandPreview, replyToMessage?.id, sharedPost);
-    } else if (selectedComposerShortcut?.id === 'canvas') {
-      onCreateCanvas();
-      onSelectTab('canvas');
-    } else if (selectedComposerShortcut?.id === 'list') {
-      onCreateList();
+    } else if (inferredComposerShortcut?.id === 'canvas') {
+      const canvasId = onCreateCanvas();
+      if (canvasId) {
+        onUpdateCanvas(canvasId, { title: shortcutPayload || '未命名文档' });
+        onOpenCanvasArtifact(canvasId);
+      } else {
+        onSelectTab('canvas');
+      }
+    } else if (inferredComposerShortcut?.id === 'list') {
+      const listId = onCreateList({ preserveActiveTab: true });
+      if (listId) {
+        onUpdateList(listId, { title: shortcutPayload || '项目待办' });
+        setLocalPendingListFocusListId(listId);
+      }
       onSelectTab('lists');
+    } else if (inferredComposerShortcut?.id === 'remind') {
+      smartLink = onSendMessage(`提醒：${shortcutPayload || '未命名提醒'}`, replyToMessage?.id, sharedPost, pendingAttachments);
+    } else if (inferredComposerShortcut?.id === 'poll') {
+      smartLink = onSendMessage(`投票：${shortcutPayload || '未命名投票'}`, replyToMessage?.id, sharedPost, pendingAttachments);
     } else {
       smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments);
     }
 
     setDraftMessage('');
     setSelectedComposerShortcutId(undefined);
+    setSelectedWorkflowShortcutTemplateId(undefined);
     setReplyToMessageId(undefined);
-    if (!commandPreview) {
+    if (!commandPreview || inferredComposerShortcut?.id === 'workflow') {
       setPendingAttachments([]);
     }
     setSharedPostTitle('');
@@ -699,11 +820,8 @@ export function ChannelsView({
     }
 
     setSelectedComposerShortcutId(shortcut.id);
+    setSelectedWorkflowShortcutTemplateId(shortcut.id === 'workflow' ? (workflowTemplates[0]?.id) : undefined);
     setDraftMessage(shortcut.draft);
-    requestAnimationFrame(() => {
-      composerInputRef.current?.focus();
-      composerInputRef.current?.setSelectionRange(shortcut.draft.length, shortcut.draft.length);
-    });
   };
 
   const handleCloseThread = () => {
@@ -798,19 +916,127 @@ export function ChannelsView({
           />
         ) : activeTab === 'lists' ? (
           <ChannelListsSurface
-            focusListId={pendingListFocusListId}
+            focusListId={pendingListFocusListId ?? localPendingListFocusListId}
             focusItemId={pendingListFocusItemId}
             workspace={workspace}
             onCreateList={onCreateList}
             onCreateItem={onCreateListItem}
             onDeleteItem={onDeleteListItem}
-            onFocusListSettled={onListFocusListSettled}
+            onFocusListSettled={handleListFocusListSettled}
             onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
           />
         ) : (
           <>
+            {activeToolDraft === 'folder' && (
+              <section className="channel-tool-draft-panel" aria-label="频道文件夹草稿">
+                <div className="channel-tool-draft-heading">
+                  <div>
+                    <span>添加到此频道</span>
+                    <h3>频道文件夹</h3>
+                  </div>
+                  {onCloseToolDraft && (
+                    <button
+                      aria-label="关闭频道文件夹草稿"
+                      className="icon-button"
+                      onClick={onCloseToolDraft}
+                      type="button"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="channel-tool-draft-body">
+                  <label className="channel-tool-draft-field">
+                    <span>文件夹名称</span>
+                    <input
+                      aria-label="文件夹名称"
+                      onChange={(event) => setFolderDraftName(event.target.value)}
+                      placeholder="例如：预算材料"
+                      value={folderDraftName}
+                    />
+                  </label>
+                  <button
+                    className="primary-action"
+                    disabled={!folderDraftName.trim()}
+                    onClick={handleCreateFolderFromDraft}
+                    type="button"
+                  >
+                    创建文件夹
+                  </button>
+                </div>
+                <div className="channel-tool-folder-list" aria-label="频道文件夹列表">
+                  {channelFolders.map((folder) => (
+                    <article key={folder.id}>
+                      <strong>{folder.title}</strong>
+                      <small>{folder.detail}</small>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {activeToolDraft === 'workflow' && (
+              <section className="channel-tool-draft-panel" aria-label="工作流程构建器草稿">
+                <div className="channel-tool-draft-heading">
+                  <div>
+                    <span>添加到此频道</span>
+                    <h3>工作流程构建器</h3>
+                  </div>
+                  {onCloseToolDraft && (
+                    <button
+                      aria-label="关闭工作流程构建器草稿"
+                      className="icon-button"
+                      onClick={onCloseToolDraft}
+                      type="button"
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                <div className="channel-tool-draft-actions">
+                  <button className="ghost-action" type="button">
+                    选择事件
+                  </button>
+                  <button className="ghost-action" onClick={handleAddWorkflowBuilderStep} type="button">
+                    增加步骤
+                  </button>
+                  <button
+                    className="primary-action"
+                    onClick={() => setWorkflowBuilderSaveStatus('草稿已保存到此频道')}
+                    type="button"
+                  >
+                    保存工作流程草稿
+                  </button>
+                </div>
+                <div className="channel-workflow-trigger-grid" aria-label="工作流程触发器">
+                  {workflowBuilderTriggerOptions.map((trigger) => (
+                    <button
+                      className={selectedWorkflowBuilderTrigger === trigger ? 'active' : undefined}
+                      key={trigger}
+                      onClick={() => setSelectedWorkflowBuilderTrigger(trigger)}
+                      type="button"
+                    >
+                      {trigger}
+                    </button>
+                  ))}
+                </div>
+                <p className="channel-tool-draft-status">已选择触发器：{selectedWorkflowBuilderTrigger}</p>
+                <ol className="channel-workflow-step-list">
+                  {workflowBuilderSteps.map((step, index) => (
+                    <li key={`${step}-${index}`}>
+                      <span>{index + 1}</span>
+                      <strong>{step}</strong>
+                    </li>
+                  ))}
+                </ol>
+                {workflowBuilderSaveStatus && (
+                  <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
+                )}
+              </section>
+            )}
+
             <SignalHubWorkflowTemplates
               actions={actions}
               templates={workflowTemplates}
@@ -1221,12 +1447,37 @@ export function ChannelsView({
                   <button
                     aria-label="移除消息快捷组件预览"
                     className="icon-button composer-shortcut-dismiss"
-                    onClick={() => setSelectedComposerShortcutId(undefined)}
+                    onClick={() => {
+                      setSelectedComposerShortcutId(undefined);
+                      setSelectedWorkflowShortcutTemplateId(undefined);
+                    }}
                     type="button"
                   >
                     <X size={14} aria-hidden="true" />
                   </button>
                 </div>
+              )}
+              {isWorkflowComposerShortcut && (
+                <section className="composer-shortcut-config" aria-label="消息工作流程模板选择">
+                  <div className="composer-shortcut-config-heading">
+                    <strong>选择工作流程模板</strong>
+                    <span>{selectedWorkflowShortcutTemplate?.label ?? '请选择一个模板'}</span>
+                  </div>
+                  <div className="composer-shortcut-template-grid">
+                    {workflowTemplates.map((template) => (
+                      <button
+                        aria-label={`选择模板：${template.label}`}
+                        className={selectedWorkflowShortcutTemplate?.id === template.id ? 'active' : undefined}
+                        key={template.id}
+                        onClick={() => setSelectedWorkflowShortcutTemplateId(template.id)}
+                        type="button"
+                      >
+                        <strong>{template.label}</strong>
+                        <small>{template.description}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
               )}
               <div className="composer-shortcut-anchor">
                 <textarea
@@ -1244,6 +1495,7 @@ export function ChannelsView({
                     }
                     if (event.key === 'Escape') {
                       setSelectedComposerShortcutId(undefined);
+                      setSelectedWorkflowShortcutTemplateId(undefined);
                     }
                   }}
                   placeholder="输入观点、证据、链接或 @AI 请求协助"
@@ -1340,7 +1592,7 @@ export function ChannelsView({
                   />
                 </label>
                 <button className="primary-action" disabled={!canSend} type="submit">
-                  {commandPreview ? '执行命令' : '发送'}
+                  {submitButtonLabel}
                   <Send size={15} aria-hidden="true" />
                 </button>
               </div>

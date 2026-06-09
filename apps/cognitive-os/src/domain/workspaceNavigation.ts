@@ -34,6 +34,7 @@ export type ChannelWorkspaceTabKey =
   | 'governance';
 
 export type ChannelToolKey = Extract<ChannelWorkspaceTabKey, 'canvas' | 'lists'>;
+export type ChannelToolDraftKey = 'folder' | 'workflow';
 export type ChannelLifecycleStageKey = Exclude<
   ChannelWorkspaceTabKey,
   'discussion' | ChannelToolKey | 'governance'

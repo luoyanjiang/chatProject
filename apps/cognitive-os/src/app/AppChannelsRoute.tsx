@@ -1,6 +1,7 @@
 import { ChannelsView } from '../components/ChannelsView';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
+import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
 import type { useAppNavigationRuntimeActions } from './useAppNavigationRuntimeActions';
@@ -9,16 +10,20 @@ import type { useAppSnapshotState } from './useAppSnapshotState';
 import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
 
 interface AppChannelsRouteProps {
+  activeChannelToolDraft?: ChannelToolDraftKey;
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   models: ReturnType<typeof useAppWorkspaceModels>;
+  onCloseChannelToolDraft?: () => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
 }
 
 export function AppChannelsRoute({
+  activeChannelToolDraft,
   channelWorkspaceActions,
   models,
+  onCloseChannelToolDraft,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -112,6 +117,7 @@ export function AppChannelsRoute({
       activeLifecycleStage={activeChannelLifecycleStage}
       activeSmartLink={activeChannelSmartLink}
       actions={actions}
+      activeToolDraft={activeChannelToolDraft}
       documentAgentApi={cognitiveOsCommandApi}
       ideaCandidate={channelIdeaCandidate}
       knowledgeCandidates={knowledgeCandidates}
@@ -178,6 +184,7 @@ export function AppChannelsRoute({
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onRemoveMember={handleRemoveChannelMember}
+      onCloseToolDraft={onCloseChannelToolDraft}
       onSelectTab={handleChannelTabSelect}
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}
