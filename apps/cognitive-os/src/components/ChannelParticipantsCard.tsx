@@ -46,6 +46,9 @@ function canShowActiveMemberControls(member: ChannelMember) {
   );
 }
 
+const uniqueExternalOrgRefs = (members: ChannelMember[]) =>
+  Array.from(new Set(members.map((member) => member.externalOrgRef).filter((value): value is string => Boolean(value))));
+
 export function ChannelParticipantsCard({
   channelAiMode,
   governancePolicy,
@@ -80,6 +83,10 @@ export function ChannelParticipantsCard({
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const memberRosterSummary = summarizeChannelMemberRoster(participants);
   const visibleParticipants = filterChannelMembersForPanel(participants, memberFilter, memberSearchQuery);
+  const externalOrgRefs = uniqueExternalOrgRefs(participants);
+  const pendingExternalGuestCount = participants.filter(
+    (member) => member.externalOrgRef && member.invitationStatus === 'pending',
+  ).length;
 
   const handleMemberAction = async (
     memberId: string,
@@ -182,6 +189,7 @@ export function ChannelParticipantsCard({
           { count: memberRosterSummary.humans, key: 'human' as const, label: '人员' },
           { count: memberRosterSummary.ai, key: 'ai' as const, label: 'AI' },
           { count: memberRosterSummary.pending, key: 'pending' as const, label: '待确认' },
+          { count: memberRosterSummary.externalGuests, key: 'external' as const, label: '外部' },
         ].map((filter) => (
           <button
             className={memberFilter === filter.key ? 'member-filter-button active' : 'member-filter-button'}
@@ -194,6 +202,14 @@ export function ChannelParticipantsCard({
           </button>
         ))}
       </div>
+      {memberRosterSummary.externalGuests > 0 && (
+        <div className="member-external-governance" aria-label="外部成员治理">
+          <span>{`外部 Guest ${memberRosterSummary.externalGuests}`}</span>
+          <span>{`外部组织 ${externalOrgRefs.join('、')}`}</span>
+          <span>{`待确认 ${pendingExternalGuestCount}`}</span>
+          <span>邀请状态写入审计：channel.member_invited</span>
+        </div>
+      )}
       <div className="member-list">
         {visibleParticipants.length === 0 && (
           <p className="empty-note">{memberSearchQuery ? '没有匹配的参与人。' : '当前筛选下没有参与人。'}</p>
@@ -215,6 +231,7 @@ export function ChannelParticipantsCard({
               <div className="member-detail">
                 <strong>{member.name}</strong>
                 <span>{formatChannelMemberMeta(member)}</span>
+                {member.externalOrgRef && <span>外部协作方：{member.externalOrgRef}</span>}
                 <div className="member-controls">
                   <button
                     className="member-control-button"
@@ -417,7 +434,10 @@ export function ChannelParticipantsCard({
                 {actionError && <p className="member-action-error">{actionError}</p>}
                 {isGovernanceProfileOpen && <MemberGovernanceProfileCard profile={governanceProfile} />}
               </div>
-              <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
+              <div className="member-row-badges">
+                {member.externalOrgRef && <Badge tone="warn">外部 Guest</Badge>}
+                <Badge tone={member.presence === 'online' ? 'positive' : 'neutral'}>{member.presence}</Badge>
+              </div>
             </div>
           );
         })}

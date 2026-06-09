@@ -85,6 +85,36 @@ describe('channel participant mutations', () => {
     expect(result.auditEvent.summary).toBe('销售负责人 邀请 运营负责人 加入 B2C');
   });
 
+  it('marks external collaboration invitees with the channel external organization ref', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
+
+    if (!channel) {
+      throw new Error('channel fixture was not found');
+    }
+
+    const result = inviteHumanMemberToChannel({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      channel: {
+        ...channel,
+        externalOrgRefs: ['customer:acme'],
+        visibility: 'external',
+      },
+      existingMembers: snapshot.channelMembers,
+      memberName: 'ACME 法务',
+      now: '2026-05-22T10:09:00.000Z',
+      role: '外部法务',
+    });
+
+    expect(result.member).toMatchObject({
+      externalOrgRef: 'customer:acme',
+      invitationStatus: 'pending',
+      name: 'ACME 法务',
+      role: '外部法务',
+    });
+  });
+
   it('accepts, rejects, or revokes pending human member invitations with activity and audit trail', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-22T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales');
@@ -398,18 +428,30 @@ describe('channel participant mutations', () => {
       now: '2026-05-22T10:18:00.000Z',
       role: '运营协同',
     }).member;
-    const roster = [...salesMembers, pendingInvite];
+    const externalGuest = {
+      ...pendingInvite,
+      externalOrgRef: 'customer:acme',
+      id: 'member-acme-buyer',
+      invitationStatus: 'accepted' as const,
+      joinedAt: '2026-05-22T10:20:00.000Z',
+      name: 'ACME 采购',
+      role: '外部客户',
+    };
+    const roster = [...salesMembers, pendingInvite, externalGuest];
 
     expect(summarizeChannelMemberRoster(roster)).toEqual({
       admins: 1,
       ai: 2,
-      humans: 4,
+      externalGuests: 1,
+      humans: 5,
       pending: 1,
-      total: 6,
+      total: 7,
     });
     expect(filterChannelMembersForPanel(roster, 'ai').map((member) => member.kind)).toEqual(['ai', 'ai']);
     expect(filterChannelMembersForPanel(roster, 'pending')).toEqual([pendingInvite]);
+    expect(filterChannelMembersForPanel(roster, 'external')).toEqual([externalGuest]);
     expect(filterChannelMembersForPanel(roster, 'all', '运营')).toEqual([pendingInvite]);
+    expect(filterChannelMembersForPanel(roster, 'all', 'acme')).toEqual([externalGuest]);
     expect(filterChannelMembersForPanel(roster, 'ai', '专家').map((member) => member.name)).toEqual(['AI 专家同事']);
     expect(filterChannelMembersForPanel(roster, 'human', 'online').map((member) => member.name)).toEqual([
       '销售负责人',

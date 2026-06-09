@@ -12,6 +12,7 @@ import type {
   ChannelDiscussion,
   ChannelIdeaCandidate,
   ChannelListItem,
+  ChannelMember,
   ChannelMessage,
   ChannelPinnedItem,
   ChannelThread,
@@ -838,6 +839,83 @@ describe('App channel collaboration suite', () => {
     expect(within(listGovernance).getByText('customer:acme')).toBeTruthy();
     expect(within(listGovernance).getByText('字段、筛选和来源引用继承频道可见范围。')).toBeTruthy();
     expect(within(listGovernance).getByRole('button', { name: '共享 List' })).toBeTruthy();
+  });
+
+  it('shows external guest counts, invite states, and audit cues in channel member governance surfaces', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const externalMembers: Array<ChannelMember & { externalOrgRef: string }> = [
+      {
+        channelId: 'channel-sales',
+        externalOrgRef: 'customer:acme',
+        id: 'member-acme-buyer',
+        invitationStatus: 'accepted',
+        joinedAt: '2026-05-24T08:20:00.000Z',
+        kind: 'human',
+        name: 'ACME 采购',
+        presence: 'online',
+        role: '外部客户',
+      },
+      {
+        channelId: 'channel-sales',
+        externalOrgRef: 'customer:acme',
+        id: 'member-acme-legal',
+        invitationStatus: 'pending',
+        invitedAt: '2026-05-24T08:25:00.000Z',
+        invitedBy: 'member-sales-owner',
+        kind: 'human',
+        name: 'ACME 法务',
+        presence: 'offline',
+        role: '外部法务',
+      },
+    ];
+
+    await renderChannelSuiteShell({
+      channelMembers: [...snapshot.channelMembers, ...externalMembers],
+      channels: snapshot.channels.map((channel) =>
+        channel.id === 'channel-sales'
+          ? {
+              ...channel,
+              aiMemoryMode: 'metadata_only',
+              externalOrgRefs: ['customer:acme'],
+              roomMode: 'encrypted_metadata_only',
+              visibility: 'external',
+            }
+          : channel,
+      ),
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '频道管理' }));
+    const managementWorkspace = await screen.findByRole('region', { name: '频道管理工作台' });
+    const salesChannelRow = within(managementWorkspace).getByRole('heading', { name: 'B2C' }).closest('article');
+
+    if (!salesChannelRow) {
+      throw new Error('B2C channel row not found.');
+    }
+
+    expect(within(salesChannelRow).getByText('外部组织 customer:acme')).toBeTruthy();
+    expect(within(salesChannelRow).getByText('外部 Guest 2')).toBeTruthy();
+    expect(within(salesChannelRow).getByText('待确认 1')).toBeTruthy();
+    expect(within(salesChannelRow).getByText('审计：channel.member_invited')).toBeTruthy();
+
+    await userEvent.click(within(salesChannelRow).getByRole('button', { name: '打开频道' }));
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    const participantPanel = (await screen.findByRole('heading', { name: '参与人' })).closest('section');
+
+    if (!participantPanel) {
+      throw new Error('participant panel not found.');
+    }
+
+    expect(within(participantPanel).getByText('外部 Guest 2')).toBeTruthy();
+    expect(within(participantPanel).getByText('外部组织 customer:acme')).toBeTruthy();
+    expect(within(participantPanel).getByText('邀请状态写入审计：channel.member_invited')).toBeTruthy();
+    const acmeBuyerRow = within(participantPanel).getByText('ACME 采购').closest('.member-row');
+
+    if (!acmeBuyerRow) {
+      throw new Error('ACME buyer member row not found.');
+    }
+
+    expect(within(acmeBuyerRow as HTMLElement).getByText('外部协作方：customer:acme')).toBeTruthy();
+    expect(within(acmeBuyerRow as HTMLElement).getByText('外部 Guest')).toBeTruthy();
   });
 
   it('persists document discussion agent participants and messages across reloads', async () => {
