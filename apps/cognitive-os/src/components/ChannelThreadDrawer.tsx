@@ -4,11 +4,26 @@ import { FileText, ListPlus, Send, Sparkles, X } from 'lucide-react';
 import type { ChannelMessage, ChannelThread } from '../domain/types';
 import type { ChannelThreadSummary } from '../domain/channelThreads';
 
+export interface ChannelThreadRelatedArtifact {
+  detail?: string;
+  id: string;
+  kind: 'document' | 'list' | 'signal';
+  onOpen?: () => void;
+  title: string;
+}
+
+const relatedArtifactLabelByKind: Record<ChannelThreadRelatedArtifact['kind'], string> = {
+  document: '文档',
+  list: 'List',
+  signal: '机会信号',
+};
+
 export function ChannelThreadDrawer({
   canSendReply,
   currentActorId,
   replyDraft,
   replies,
+  relatedArtifacts = [],
   rootMessage,
   summary,
   thread,
@@ -25,6 +40,7 @@ export function ChannelThreadDrawer({
   currentActorId: string;
   replyDraft: string;
   replies: ChannelMessage[];
+  relatedArtifacts?: ChannelThreadRelatedArtifact[];
   rootMessage: ChannelMessage | undefined;
   summary?: ChannelThreadSummary;
   thread: ChannelThread | undefined;
@@ -96,6 +112,37 @@ export function ChannelThreadDrawer({
             </button>
           )}
         </div>
+      )}
+      {relatedArtifacts.length > 0 && (
+        <section className="channel-thread-related-artifacts" aria-label="线程相关沉淀">
+          <h4>相关沉淀</h4>
+          <div className="channel-thread-related-list">
+            {relatedArtifacts.map((artifact) => {
+              const label = relatedArtifactLabelByKind[artifact.kind];
+              const openActionLabel = artifact.kind === 'list' ? '打开 List' : `打开${label}`;
+
+              return (
+                <article className="channel-thread-related-item" key={artifact.id}>
+                  <div>
+                    <span className={`channel-thread-related-kind ${artifact.kind}`}>{label}</span>
+                    <strong>{artifact.title}</strong>
+                    {artifact.detail && <small>{artifact.detail}</small>}
+                  </div>
+                  {artifact.onOpen && (
+                    <button
+                      aria-label={`${openActionLabel}：${artifact.title}`}
+                      className="ghost-action compact-action"
+                      onClick={artifact.onOpen}
+                      type="button"
+                    >
+                      打开
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
       {onGenerateSummary && (
         <section className="channel-thread-ai-summary-panel">

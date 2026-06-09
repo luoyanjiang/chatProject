@@ -49,6 +49,7 @@ export function AppChannelsRoute({
     channelWorkspace,
     learningLoopReview,
     signalLinkedChannelMessageIds,
+    signalLinkedChannelThreadSummaries,
   } = models;
   const { handleChannelSmartLinkChange, handleChannelTabSelect } = runtimeActions;
   const {
@@ -124,6 +125,7 @@ export function AppChannelsRoute({
       learningReview={learningLoopReview}
       attentionItems={channelAttentionRail}
       managedAgents={managedAgents}
+      signalLinkedChannelThreadSummaries={signalLinkedChannelThreadSummaries}
       signalLinkedChannelMessageIds={signalLinkedChannelMessageIds}
       key={channelWorkspace.channel.id}
       currentActorId={channelActor?.id ?? ''}
@@ -156,6 +158,14 @@ export function AppChannelsRoute({
       onInviteMember={handleInviteChannelMember}
       onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
       onMarkThreadAsSignal={handleMarkChannelThreadAsSignal}
+      onOpenCanvasArtifact={(canvasId) => {
+        setPendingChannelCanvasFocusCanvasId(canvasId);
+        handleChannelTabSelect('canvas');
+      }}
+      onOpenListItemArtifact={(itemId) => {
+        setPendingChannelListFocusItemId(itemId);
+        handleChannelTabSelect('lists');
+      }}
       onPinMessage={handlePinChannelMessage}
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
       onReadThread={handleMarkChannelThreadRead}

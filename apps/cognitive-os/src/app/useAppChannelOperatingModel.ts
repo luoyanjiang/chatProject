@@ -139,6 +139,18 @@ export function useAppChannelOperatingModel({
       ),
     [signalRows],
   );
+  const signalLinkedChannelThreadSummaries = useMemo(
+    () =>
+      signalRows
+        .filter((signal) => signal.sourceRef.type === 'channel_thread')
+        .map((signal) => ({
+          id: signal.id,
+          status: signal.status,
+          threadId: signal.sourceRef.id,
+          title: signal.title,
+        })),
+    [signalRows],
+  );
   const channelWorkspace = buildChannelWorkspace(
     selectedChannel,
     channelMemberRows,
@@ -244,5 +256,6 @@ export function useAppChannelOperatingModel({
     opportunityLifecycleSpine,
     shouldShowOpportunityLifecycleSpine,
     signalLinkedChannelMessageIds,
+    signalLinkedChannelThreadSummaries,
   };
 }

@@ -364,11 +364,33 @@ git diff --check: passed
 Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> write document -> add List -> mark opportunity
 ```
 
+## 15. Thread Related Artifact Focus Slice Update
+
+Completed in the next continuation:
+
+- Added a `线程相关沉淀` section inside the thread drawer after a thread is written to docs, Lists, or opportunity signals.
+- Shows related document, List, and `channel_thread` Signal summaries from existing source refs instead of duplicating thread replies.
+- Added `打开文档` and `打开 List` affordances that route to the correct channel tool and set the existing focus target.
+- Kept the implementation at the SignalHub collaboration surface: no new OntoCore or DeliveryHub ownership was introduced.
+- Backend command endpoint decision: no new command endpoint was added in this slice. The existing resource mutation path already persists the created Canvas/List resources; a dedicated backend command for thread artifact linking can wait until backend command APIs support thread-source target selection uniformly.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "shows linked thread artifacts": passed
+npm test -- src/App.channelSuite.test.tsx: passed, 110 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+npm test: passed, 119 files, 856 tests
+git diff --check: passed
+Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> related artifacts -> open focused document
+```
+
 Remaining next Slack-gap slice:
 
-- Continue Slack-gap polish from the product plan: tighten artifact navigation/focus affordances, decide whether thread artifact linking needs backend command endpoints, and keep Scanner/OntoCore/DeliveryHub boundaries explicit.
+- Continue Slack-gap polish from the product plan: improve thread-related artifact visibility in search/inbox where useful, and keep Scanner/OntoCore/DeliveryHub boundaries explicit.
 
-## 15. Suggested Prompt For The Next Session
+## 16. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -376,7 +398,7 @@ Remaining next Slack-gap slice:
 docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
-以及线程到文档/List/机会信号的来源引用沉淀。
+线程到文档/List/机会信号的来源引用沉淀，以及线程抽屉内相关沉淀导航。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先检查 artifact 导航/聚焦体验和 thread artifact backend command 是否需要生产化。
+下一步继续 Slack-gap polish：优先检查 thread-related artifact 在搜索/收件箱中是否需要更强提示，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```
