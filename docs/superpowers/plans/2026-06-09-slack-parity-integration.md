@@ -55,3 +55,6 @@
 - [x] Add Slack-style clip recorder composer panel with video/audio safe preflight.
 - [x] Support video mode selection, local screen-source confirmation, discard, upload intent, and draft insertion without calling browser media APIs.
 - [x] Add UI regression tests for clip recorder mode, screen picker, audio preflight, and composer draft insertion.
+- [x] Add Slack-style Send later composer menu with preset date/time selection.
+- [x] Keep scheduled composer drafts local so they do not enter the channel message stream before user-controlled send semantics exist.
+- [x] Add UI regression tests for schedule menu, draft clearing, scheduled preview, and cancel scheduling.

@@ -49,6 +49,11 @@ import { Badge } from './commonUi';
 import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
+import {
+  SlackSendLaterPanel,
+  type SlackScheduledComposerDraft,
+  type SlackSendLaterScheduleRequest,
+} from './SlackSendLaterPanel';
 import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import {
   buildChannelDailyInsight,
@@ -179,7 +184,7 @@ type ComposerFormatId =
   | 'quote'
   | 'code';
 
-type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | null;
+type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | 'send-later' | null;
 
 type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
 
@@ -536,6 +541,7 @@ export function ChannelsView({
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
   const [discussionGroupAiRoleKeys, setDiscussionGroupAiRoleKeys] = useState<ChannelCanvasRoleAgentKey[]>([]);
   const [isDiscussionGroupAiPickerOpen, setIsDiscussionGroupAiPickerOpen] = useState(false);
+  const [scheduledComposerDrafts, setScheduledComposerDrafts] = useState<SlackScheduledComposerDraft[]>([]);
   const relatedDiffs = workspace.relatedDiffs;
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
@@ -907,6 +913,7 @@ export function ChannelsView({
     : commandPreview
     ? commandPreview.isReady
     : Boolean(selectedComposerShortcut) || draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
+  const canScheduleMessage = draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
@@ -1117,6 +1124,35 @@ export function ChannelsView({
       return `${current}${separator}${value}`;
     });
     requestAnimationFrame(() => composerInputRef.current?.focus());
+  };
+
+  const handleScheduleComposerDraft = (request: SlackSendLaterScheduleRequest) => {
+    const content = draftMessage.trim();
+    const attachmentCount = pendingAttachments.length;
+    const scheduledContent =
+      content || (attachmentCount > 0 ? `分享了 ${attachmentCount} 个附件` : sharedPost?.title ?? '未命名计划消息');
+
+    if (!scheduledContent.trim()) {
+      return;
+    }
+
+    setScheduledComposerDrafts((current) => [
+      {
+        attachmentCount,
+        content: scheduledContent,
+        id: `scheduled-composer-${Date.now()}`,
+        scheduledDate: request.scheduledDate,
+        scheduledForLabel: request.scheduledForLabel,
+        scheduledTime: request.scheduledTime,
+      },
+      ...current,
+    ]);
+    setDraftMessage('');
+    setPendingAttachments([]);
+    setSharedPostTitle('');
+    setSharedPostUrl('');
+    setIsSharedPostPanelOpen(false);
+    setActiveComposerToolPanel(null);
   };
 
   const handleApplyComposerFormat = (formatId: ComposerFormatId) => {
@@ -1936,6 +1972,40 @@ export function ChannelsView({
                   ))}
                 </div>
               )}
+              {scheduledComposerDrafts.length > 0 && (
+                <section className="composer-scheduled-drafts" aria-label="已安排消息">
+                  <div className="composer-scheduled-drafts-heading">
+                    <CalendarClock size={15} aria-hidden="true" />
+                    <strong>已安排消息</strong>
+                    <span>{scheduledComposerDrafts.length}</span>
+                  </div>
+                  <div className="composer-scheduled-draft-list">
+                    {scheduledComposerDrafts.map((scheduledDraft) => (
+                      <article className="composer-scheduled-draft" key={scheduledDraft.id}>
+                        <div>
+                          <strong>{scheduledDraft.content}</strong>
+                          <small>
+                            {scheduledDraft.scheduledForLabel}
+                            {scheduledDraft.attachmentCount > 0 ? ` · ${scheduledDraft.attachmentCount} 个附件` : ''}
+                          </small>
+                        </div>
+                        <button
+                          aria-label={`取消安排：${scheduledDraft.content}`}
+                          className="ghost-action compact-action"
+                          onClick={() =>
+                            setScheduledComposerDrafts((current) =>
+                              current.filter((candidate) => candidate.id !== scheduledDraft.id),
+                            )
+                          }
+                          type="button"
+                        >
+                          取消安排
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
               {selectedComposerShortcut && (
                 <div className="composer-shortcut-preview" role="status" aria-label="消息快捷组件预览">
                   <span className="composer-shortcut-icon">
@@ -2177,6 +2247,13 @@ export function ChannelsView({
                   screenSources={screenShareSources}
                 />
               )}
+              {activeComposerToolPanel === 'send-later' && (
+                <SlackSendLaterPanel
+                  canSchedule={canScheduleMessage}
+                  onClose={() => setActiveComposerToolPanel(null)}
+                  onSchedule={handleScheduleComposerDraft}
+                />
+              )}
               <div className="composer-tools">
                 <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
                 <div className="composer-slack-tools" aria-label="Slack 式消息工具">
@@ -2266,6 +2343,21 @@ export function ChannelsView({
                     type="file"
                   />
                 </label>
+                <button
+                  aria-expanded={activeComposerToolPanel === 'send-later'}
+                  aria-label="稍后安排"
+                  className={
+                    activeComposerToolPanel === 'send-later'
+                      ? 'secondary-action compact active'
+                      : 'secondary-action compact'
+                  }
+                  disabled={!canScheduleMessage}
+                  onClick={() => handleOpenComposerToolPanel('send-later')}
+                  type="button"
+                >
+                  <CalendarClock size={15} aria-hidden="true" />
+                  稍后安排
+                </button>
                 <button className="primary-action" disabled={!canSend} type="submit">
                   {submitButtonLabel}
                   <Send size={15} aria-hidden="true" />

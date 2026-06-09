@@ -9486,6 +9486,75 @@
   outline: none;
 }
 
+.composer-scheduled-drafts {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #f8fffd;
+}
+
+.composer-scheduled-drafts-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.composer-scheduled-drafts-heading span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  min-height: 22px;
+  border-radius: 999px;
+  background: #dff7f3;
+  color: #0f766e;
+  font-size: 11px;
+}
+
+.composer-scheduled-draft-list {
+  display: grid;
+  gap: 7px;
+}
+
+.composer-scheduled-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.composer-scheduled-draft > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.composer-scheduled-draft strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-scheduled-draft small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .composer-input {
   min-width: 0;
   min-height: 42px;
@@ -10236,6 +10305,104 @@
 
 .slack-clip-footer {
   justify-content: flex-end;
+}
+
+.slack-send-later-panel {
+  gap: 12px;
+}
+
+.slack-send-later-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.slack-send-later-presets {
+  display: grid;
+  gap: 7px;
+}
+
+.slack-send-later-presets button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slack-send-later-presets button:hover,
+.slack-send-later-presets button:focus-visible,
+.slack-send-later-presets button.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  outline: none;
+}
+
+.slack-send-later-presets button > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.slack-send-later-presets strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.slack-send-later-presets small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.slack-send-later-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.slack-send-later-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 820;
+}
+
+.slack-send-later-fields input {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 12px;
+}
+
+.slack-send-later-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.secondary-action.compact.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  color: #0f766e;
 }
 
 .composer-tools {
@@ -14816,10 +14983,12 @@ button:focus-visible {
   .composer-share-panel,
   .composer-screen-source-grid,
   .composer-clip-preview,
+  .composer-scheduled-draft,
   .slack-clip-mode-grid,
   .slack-clip-screen-options,
   .slack-clip-stage-preview,
   .slack-clip-audio-stage,
+  .slack-send-later-fields,
   .workflow-builder-option-grid,
   .workflow-builder-step-stack li,
   .huddle-launcher-targets,
