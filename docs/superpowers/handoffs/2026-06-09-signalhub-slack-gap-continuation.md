@@ -427,11 +427,31 @@ npm run build: passed, with the existing Vite chunk warning
 npm run lint: passed
 ```
 
+## 18. External Sharing Governance Surface Slice Update
+
+Completed in the next continuation:
+
+- Added explicit `文档共享治理` and `List 共享治理` surfaces inside channel document and List workspaces.
+- The surfaces show channel visibility, external organization refs, AI memory mode, room mode, and source-ref counts next to the active document/List.
+- Added visible `共享文档` and `共享 List` actions as the user-facing sharing entry points before any external exposure.
+- External collaboration channels now show metadata-only AI memory and external org context directly where users work with docs/Lists, not only in Settings.
+- Preserved system boundaries: SignalHub displays channel-scoped sharing governance and does not become the company-level policy engine; OntoCore remains the long-term permission/policy authority.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "explicit document and List sharing governance": passed
+npm test -- src/App.channelSuite.test.tsx: passed, 111 tests
+npm test: passed, 119 files, 859 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+```
+
 Remaining next Slack-gap slice:
 
-- Continue Slack-gap polish from the product plan: external collaboration and governance visibility, especially permission-visible external member/channel states and explicit sharing surfaces for docs and Lists.
+- Continue external collaboration and governance polish: make permission-visible external member/channel states more explicit in the channel directory and participant panel, including external guest counts, invite states, and audit cues.
 
-## 18. Suggested Prompt For The Next Session
+## 19. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -440,7 +460,7 @@ docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
-以及 Inbox/Activity 中的线程沉淀提示。
+Inbox/Activity 中的线程沉淀提示，以及文档/List 工作区里的显式共享治理入口。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先推进外部协作和治理可见性，例如外部成员/频道状态、文档和 List 的显式共享入口，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先推进外部成员/频道状态的权限可见性，例如频道目录外部 guest 计数、邀请状态、审计提示，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```

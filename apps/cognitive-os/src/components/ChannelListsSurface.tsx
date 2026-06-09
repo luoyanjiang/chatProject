@@ -12,6 +12,7 @@ import type { ChannelList, ChannelListItem, ChannelWorkspace } from '../domain/t
 import { ChannelListDialogs } from './ChannelListDialogs';
 import { ChannelListHeaderToolbar } from './ChannelListHeaderToolbar';
 import { ChannelListTable } from './ChannelListTable';
+import { ChannelSharingGovernancePanel } from './ChannelSharingGovernancePanel';
 import {
   channelListDefaultFieldOptions,
   channelListFieldTypeHasOptions,
@@ -546,6 +547,12 @@ export function ChannelListsSurface({
                 onToggleListSort={handleToggleListSort}
                 onToggleListViewMenu={handleToggleListViewMenu}
                 onUpdateTitle={(title) => onUpdateList(activeList.id, { title })}
+              />
+              <ChannelSharingGovernancePanel
+                artifactTitle={activeListTitle}
+                channel={workspace.channel}
+                kind="list"
+                sourceCount={activeListSourceCount}
               />
 
               <div className="slack-list-editing-area" role="region" aria-label="List 编辑区">

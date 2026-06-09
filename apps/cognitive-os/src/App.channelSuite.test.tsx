@@ -807,6 +807,39 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('shows explicit document and List sharing governance inside external collaboration channels', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    await renderChannelSuiteShell({
+      channels: snapshot.channels.map((channel) =>
+        channel.id === 'channel-sales'
+          ? {
+              ...channel,
+              aiMemoryMode: 'metadata_only',
+              externalOrgRefs: ['customer:acme'],
+              roomMode: 'encrypted_metadata_only',
+              visibility: 'external',
+            }
+          : channel,
+      ),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: /^文档/ }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    const documentGovernance = await within(canvasRegion).findByRole('region', { name: '文档共享治理' });
+    expect(within(documentGovernance).getByText('外部协作频道')).toBeTruthy();
+    expect(within(documentGovernance).getByText('customer:acme')).toBeTruthy();
+    expect(within(documentGovernance).getByText('metadata_only')).toBeTruthy();
+    expect(within(documentGovernance).getByRole('button', { name: '共享文档' })).toBeTruthy();
+    expect(within(documentGovernance).getByText('共享前需确认外部成员范围、来源引用和敏感信息。')).toBeTruthy();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Lists/ }));
+    const listGovernance = await screen.findByRole('region', { name: 'List 共享治理' });
+    expect(within(listGovernance).getByText('外部协作频道')).toBeTruthy();
+    expect(within(listGovernance).getByText('customer:acme')).toBeTruthy();
+    expect(within(listGovernance).getByText('字段、筛选和来源引用继承频道可见范围。')).toBeTruthy();
+    expect(within(listGovernance).getByRole('button', { name: '共享 List' })).toBeTruthy();
+  });
+
   it('persists document discussion agent participants and messages across reloads', async () => {
     await renderChannelSuiteApp();
 
