@@ -22,3 +22,6 @@
 - [x] Add Slack-style Workflow Builder trigger, step, variable, and publish review interactions.
 - [x] Add Slack-style Huddle launcher with target picking, screen-source selection, and note generation handoff.
 - [x] Add UI regression tests for Workflow Builder and Huddle launcher integration.
+- [x] Add Slack-style Canvas share, comment dock, and document more-action entry layer.
+- [x] Add Slack-style List action strip and field/view configuration side panel.
+- [x] Add UI regression tests for Canvas and List integration.

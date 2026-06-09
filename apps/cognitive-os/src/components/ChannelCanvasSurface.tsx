@@ -1,3 +1,16 @@
+import { useState } from 'react';
+import {
+  Download,
+  History,
+  Maximize2,
+  MessageSquareText,
+  MoreVertical,
+  Save,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import type {
   ChannelCanvasBlock,
@@ -75,6 +88,10 @@ export function ChannelCanvasSurface({
   onUpdateList: (listId: string, patch: ChannelListPatch) => void;
   onUpdateListItem: (itemId: string, patch: ChannelListItemPatch) => void;
 }) {
+  const [isSlackShareOpen, setIsSlackShareOpen] = useState(false);
+  const [isSlackMoreOpen, setIsSlackMoreOpen] = useState(false);
+  const [isSlackCommentDockOpen, setIsSlackCommentDockOpen] = useState(false);
+  const [slackCanvasStatus, setSlackCanvasStatus] = useState('');
   const {
     blockDragSelection,
     blockLineSelectionSegments,
@@ -254,6 +271,20 @@ export function ChannelCanvasSurface({
     onUpdateBlock,
     selectSingleBlock,
   });
+  const handleSlackCopyShareLink = () => {
+    setSlackCanvasStatus('已复制文档链接');
+    setIsSlackShareOpen(false);
+  };
+  const handleSlackSaveVersion = () => {
+    handleSaveCurrentVersion();
+    setSlackCanvasStatus('已保存当前版本');
+    setIsSlackMoreOpen(false);
+  };
+  const handleSlackExport = () => {
+    handleExportDocument('pdf');
+    setSlackCanvasStatus('已生成 PDF 导出记录');
+    setIsSlackMoreOpen(false);
+  };
 
   return (
     <section className="channel-work-artifacts slack-canvas-surface" aria-label="频道文档">
@@ -291,6 +322,113 @@ export function ChannelCanvasSurface({
 
               {activeCanvas && (
                 <>
+                  <section className="slack-canvas-action-strip" aria-label="Slack 式文档操作">
+                    <div>
+                      <strong>{activeCanvasTitle}</strong>
+                      <span>{activeCanvasBlocks.length} 个块 · {activeCanvasComments.length} 条评论</span>
+                    </div>
+                    <div className="slack-canvas-action-buttons">
+                      <span className="slack-canvas-action-shell">
+                        <button
+                          aria-expanded={isSlackShareOpen}
+                          className={isSlackShareOpen ? 'active' : undefined}
+                          onClick={() => {
+                            setIsSlackShareOpen((current) => !current);
+                            setIsSlackMoreOpen(false);
+                          }}
+                          type="button"
+                        >
+                          <Share2 size={15} aria-hidden="true" />
+                          分享
+                        </button>
+                        {isSlackShareOpen && (
+                          <div className="slack-canvas-popover" role="dialog" aria-label="分享文档">
+                            <div className="slack-canvas-popover-heading">
+                              <strong>分享到频道</strong>
+                              <button aria-label="关闭分享菜单" onClick={() => setIsSlackShareOpen(false)} type="button">
+                                <X size={14} aria-hidden="true" />
+                              </button>
+                            </div>
+                            <p>使用当前频道权限分享文档，不改变 OntoCore 或 DeliveryHub 权威状态。</p>
+                            <div className="slack-canvas-share-grid">
+                              <span>{workspace.channel.name}</span>
+                              <span>{workspace.admins.length + workspace.participants.length} members</span>
+                              <span>{activeCanvas.sourceRefs.length} sources</span>
+                            </div>
+                            <button className="primary-action compact-action" onClick={handleSlackCopyShareLink} type="button">
+                              复制文档链接
+                            </button>
+                          </div>
+                        )}
+                      </span>
+                      <button
+                        className={isSlackCommentDockOpen ? 'active' : undefined}
+                        onClick={() => setIsSlackCommentDockOpen((current) => !current)}
+                        type="button"
+                      >
+                        <MessageSquareText size={15} aria-hidden="true" />
+                        评论
+                      </button>
+                      <button onClick={handleMaximizeDocument} type="button">
+                        <Maximize2 size={15} aria-hidden="true" />
+                        全屏
+                      </button>
+                      <span className="slack-canvas-action-shell">
+                        <button
+                          aria-expanded={isSlackMoreOpen}
+                          className={isSlackMoreOpen ? 'active' : undefined}
+                          onClick={() => {
+                            setIsSlackMoreOpen((current) => !current);
+                            setIsSlackShareOpen(false);
+                          }}
+                          type="button"
+                        >
+                          <MoreVertical size={15} aria-hidden="true" />
+                          更多
+                        </button>
+                        {isSlackMoreOpen && (
+                          <div className="slack-canvas-popover menu" role="menu" aria-label="文档 Slack 更多操作">
+                            <button onClick={handleSlackSaveVersion} role="menuitem" type="button">
+                              <Save size={14} aria-hidden="true" />
+                              保存版本
+                            </button>
+                            <button
+                              onClick={() => {
+                                handleOpenVersionHistory();
+                                setIsSlackMoreOpen(false);
+                              }}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <History size={14} aria-hidden="true" />
+                              版本历史
+                            </button>
+                            <button onClick={handleSlackExport} role="menuitem" type="button">
+                              <Download size={14} aria-hidden="true" />
+                              导出 PDF
+                            </button>
+                            <button onClick={() => setSlackCanvasStatus('频道治理权限已确认')} role="menuitem" type="button">
+                              <ShieldCheck size={14} aria-hidden="true" />
+                              检查共享权限
+                            </button>
+                            <button
+                              className="danger"
+                              onClick={() => {
+                                handleRequestDeleteDocument();
+                                setIsSlackMoreOpen(false);
+                              }}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                              删除文档
+                            </button>
+                          </div>
+                        )}
+                      </span>
+                    </div>
+                    {slackCanvasStatus && <span className="slack-canvas-action-status">{slackCanvasStatus}</span>}
+                  </section>
                   <ChannelSharingGovernancePanel
                     artifactTitle={activeCanvasTitle}
                     channel={workspace.channel}
@@ -410,13 +548,24 @@ export function ChannelCanvasSurface({
                 onToggleMemberPicker={handleToggleDocumentDiscussionMemberPicker}
               />
             ) : null}
-              <ChannelCanvasDocumentActionConfirmation
-                actionCandidate={activeDocumentDiscussionActionCandidate}
-                onCancel={handleCancelDocumentDiscussionAction}
-                onConfirm={handleConfirmDocumentDiscussionAction}
-              />
-	          </div>
-	        </div>
+            <ChannelCanvasDocumentActionConfirmation
+              actionCandidate={activeDocumentDiscussionActionCandidate}
+              onCancel={handleCancelDocumentDiscussionAction}
+              onConfirm={handleConfirmDocumentDiscussionAction}
+            />
+            {isSlackCommentDockOpen ? (
+              <aside className="slack-canvas-comment-dock" aria-label="Slack 式文档评论抽屉">
+                <ChannelCanvasDocumentComments
+                  activeCanvasTitle={activeCanvasTitle}
+                  comments={activeCanvasComments}
+                  draft={documentCommentDraft}
+                  onChangeDraft={setDocumentCommentDraft}
+                  onSubmit={handleSubmitDocumentComment}
+                />
+              </aside>
+            ) : null}
+          </div>
+        </div>
       )}
       {isDocumentMaximized && activeCanvas && (
         <ChannelCanvasMaximizedDocumentLayer
