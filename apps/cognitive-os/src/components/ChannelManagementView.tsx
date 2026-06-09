@@ -27,6 +27,9 @@ function formatChannelPreferenceLabel(preference: UserChannelPreference) {
   return labels.length > 0 ? labels.join(' / ') : '最近或全部';
 }
 
+const uniqueValues = (values: Array<string | undefined>) =>
+  Array.from(new Set(values.filter((value): value is string => Boolean(value?.trim()))));
+
 type ChannelDirectoryFilter = 'active' | 'archived' | 'inactive' | 'all';
 
 export function ChannelManagementView({
@@ -264,9 +267,18 @@ export function ChannelManagementView({
             const channelMembers = members.filter((member) => member.channelId === channel.id);
             const adminCount = channelMembers.filter((member) => member.isAdmin).length;
             const aiCount = channelMembers.filter((member) => member.kind === 'ai').length;
+            const externalOrgRefs = uniqueValues([
+              ...(channel.externalOrgRefs ?? []),
+              ...channelMembers.map((member) => member.externalOrgRef),
+            ]);
+            const externalGuestCount = channelMembers.filter((member) => member.externalOrgRef).length;
+            const pendingExternalGuestCount = channelMembers.filter(
+              (member) => member.externalOrgRef && member.invitationStatus === 'pending',
+            ).length;
             const group = resolveChannelNavigationGroup(channel);
             const archiveCandidate = archiveCandidateByChannelId.get(channel.id);
             const isArchived = channel.status === 'Archived';
+            const hasExternalGovernanceContext = channel.visibility === 'external' || externalGuestCount > 0;
 
             return (
               <article className={isArchived ? 'channel-management-row archived' : 'channel-management-row'} key={channel.id}>
@@ -280,6 +292,7 @@ export function ChannelManagementView({
                       <Badge tone={group === 'department' ? 'accent' : 'positive'}>
                         {groupLabelByKey.get(group) ?? channel.type}
                       </Badge>
+                      {hasExternalGovernanceContext && <Badge tone="warn">外部协作</Badge>}
                       {isArchived && <Badge tone="neutral">已归档</Badge>}
                       {archiveCandidate && <Badge tone="warn">{archiveCandidate.inactiveDays} 天未活跃</Badge>}
                     </div>
@@ -291,6 +304,10 @@ export function ChannelManagementView({
                     <span>成员 {channelMembers.length || channel.members}</span>
                     <span>管理员 {adminCount || '待指定'}</span>
                     <span>AI {aiCount}</span>
+                    {externalOrgRefs.length > 0 && <span>{`外部组织 ${externalOrgRefs.join('、')}`}</span>}
+                    {externalGuestCount > 0 && <span>{`外部 Guest ${externalGuestCount}`}</span>}
+                    {pendingExternalGuestCount > 0 && <span>{`待确认 ${pendingExternalGuestCount}`}</span>}
+                    {hasExternalGovernanceContext && <span>审计：channel.member_invited</span>}
                     <span>{formatChannelPreferenceLabel(preference)}</span>
                   </div>
                 </div>

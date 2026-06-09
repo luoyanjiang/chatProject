@@ -50,12 +50,13 @@ export interface ChannelParticipantMutationResult {
   message: ChannelMessage;
 }
 
-export type ChannelMemberPanelFilter = 'all' | 'human' | 'ai' | 'pending';
+export type ChannelMemberPanelFilter = 'all' | 'human' | 'ai' | 'pending' | 'external';
 export type ChannelInvitationDecision = 'accept' | 'reject' | 'revoke';
 
 export interface ChannelMemberRosterSummary {
   admins: number;
   ai: number;
+  externalGuests: number;
   humans: number;
   pending: number;
   total: number;
@@ -110,6 +111,9 @@ const withDecrementedMemberCount = (channel: Channel): Channel => ({
   members: Math.max(0, channel.members - 1),
 });
 
+const getExternalOrgRefForChannel = (channel: Channel) =>
+  channel.visibility === 'external' ? channel.externalOrgRefs?.[0] : undefined;
+
 export function inviteHumanMemberToChannel({
   actorId,
   actorName,
@@ -134,6 +138,7 @@ export function inviteHumanMemberToChannel({
   const member: ChannelMember = {
     id: `member-${channel.id}-human-${index}`,
     channelId: channel.id,
+    externalOrgRef: getExternalOrgRefForChannel(channel),
     name: trimmedMemberName,
     kind: 'human',
     role: trimmedRole,
@@ -445,6 +450,7 @@ export function summarizeChannelMemberRoster(members: ChannelMember[]): ChannelM
     (summary, member) => ({
       admins: summary.admins + (member.isAdmin ? 1 : 0),
       ai: summary.ai + (member.kind === 'ai' ? 1 : 0),
+      externalGuests: summary.externalGuests + (member.externalOrgRef ? 1 : 0),
       humans: summary.humans + (member.kind === 'human' ? 1 : 0),
       pending: summary.pending + (member.invitationStatus === 'pending' ? 1 : 0),
       total: summary.total + 1,
@@ -452,6 +458,7 @@ export function summarizeChannelMemberRoster(members: ChannelMember[]): ChannelM
     {
       admins: 0,
       ai: 0,
+      externalGuests: 0,
       humans: 0,
       pending: 0,
       total: 0,
@@ -470,8 +477,10 @@ export function filterChannelMembersForPanel(
       ? members.filter((member) => member.kind === 'human')
       : filter === 'ai'
         ? members.filter((member) => member.kind === 'ai')
-        : filter === 'pending'
-          ? members.filter((member) => member.invitationStatus === 'pending')
+      : filter === 'pending'
+        ? members.filter((member) => member.invitationStatus === 'pending')
+        : filter === 'external'
+          ? members.filter((member) => member.externalOrgRef)
           : members;
 
   if (!query) {
@@ -485,6 +494,7 @@ export function filterChannelMembersForPanel(
       member.kind,
       member.presence,
       member.invitationStatus,
+      member.externalOrgRef,
       member.aiMode,
       member.isAdmin ? '管理员' : undefined,
     ]

@@ -318,6 +318,7 @@ export interface ChannelMember {
   presence: ChannelParticipantPresence;
   isAdmin?: boolean;
   aiMode?: Channel['aiMode'];
+  externalOrgRef?: string;
   invitationStatus?: ChannelInvitationStatus;
   invitedAt?: string;
   invitedBy?: string;

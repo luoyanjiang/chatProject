@@ -447,11 +447,33 @@ npm run build: passed, with the existing Vite chunk warning
 npm run lint: passed
 ```
 
+## 19. External Member Visibility Slice Update
+
+Completed in the next continuation:
+
+- Added `externalOrgRef` to `ChannelMember` so external collaboration invitees carry the source organization context.
+- External channel invitations now inherit the first channel `externalOrgRefs` value into the invited member record.
+- Channel directory rows now show external organization refs, external guest counts, pending external invitations, and the relevant `channel.member_invited` audit cue.
+- The participant panel now shows an external member governance summary, an external filter, per-member external organization labels, and `外部 Guest` badges.
+- Kept the implementation SignalHub-scoped: it exposes collaboration visibility and audit cues without turning SignalHub into the company-level permission/policy engine.
+
+Verification from this slice:
+
+```text
+npm test -- src/domain/channelParticipants.test.ts -t "external collaboration invitees|summarizes and filters": passed, 2 tests
+npm test -- src/App.channelSuite.test.tsx -t "external guest counts": passed
+npm test -- src/domain/channelParticipants.test.ts: passed, 13 tests
+npm test -- src/App.channelSuite.test.tsx: passed, 112 tests
+npm test: passed, 119 files, 861 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+```
+
 Remaining next Slack-gap slice:
 
-- Continue external collaboration and governance polish: make permission-visible external member/channel states more explicit in the channel directory and participant panel, including external guest counts, invite states, and audit cues.
+- Continue external collaboration and governance polish: add audit-row visibility for external member changes and cross-channel evidence approvals in Settings or the channel governance tab.
 
-## 19. Suggested Prompt For The Next Session
+## 20. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -460,7 +482,8 @@ docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
-Inbox/Activity 中的线程沉淀提示，以及文档/List 工作区里的显式共享治理入口。
+Inbox/Activity 中的线程沉淀提示、文档/List 工作区里的显式共享治理入口，
+以及频道目录/参与人面板里的外部 guest 状态与审计提示。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先推进外部成员/频道状态的权限可见性，例如频道目录外部 guest 计数、邀请状态、审计提示，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先补外部成员变更和跨频道证据审批的审计行可见性，可以落在 Settings 或频道治理页，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```
