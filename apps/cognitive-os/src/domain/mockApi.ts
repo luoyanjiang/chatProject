@@ -84,6 +84,7 @@ export type CognitiveOsWorkspaceView =
   | 'channels'
   | 'channelManagement'
   | 'dms'
+  | 'huddles'
   | 'inbox'
   | 'search'
   | 'diff'
@@ -276,6 +277,7 @@ const workspaceViews: CognitiveOsWorkspaceView[] = [
   'channels',
   'channelManagement',
   'dms',
+  'huddles',
   'inbox',
   'search',
   'diff',

@@ -1,0 +1,57 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+
+describe('App Slack standalone Huddles workspace integration', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-huddles-workspace-integration');
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
+
+  it('opens a standalone Huddles workspace and reuses SignalHub huddle note generation', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T16:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+    const huddlesWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
+    expect(within(huddlesWorkspace).getByRole('heading', { name: '抱团' })).toBeTruthy();
+    expect(within(huddlesWorkspace).getByText('多人 Huddle 和 AI 会议记录在 SignalHub 中作为治理后的会议沉淀，不拥有音视频传输本身。')).toBeTruthy();
+    expect(within(huddlesWorkspace).getByRole('region', { name: 'Huddle 私信目标' })).toBeTruthy();
+    const channelTargets = within(huddlesWorkspace).getByRole('region', { name: 'Huddle 频道目标' });
+    expect(within(channelTargets).getAllByRole('button').length).toBeGreaterThan(0);
+
+    await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '启动 Huddle' }));
+    const launcher = await within(huddlesWorkspace).findByRole('region', { name: 'Slack 式 Huddle 启动器' });
+    fireEvent.change(within(launcher).getByLabelText('搜索 Huddle 邀请目标'), { target: { value: 'B2C' } });
+    await userEvent.click(within(launcher).getByRole('button', { name: /B2C/ }));
+    await userEvent.click(within(launcher).getByRole('button', { name: /当前文档/ }));
+    await userEvent.click(within(launcher).getByRole('button', { name: '开始 Huddle 并生成会议记录' }));
+
+    expect(await within(huddlesWorkspace).findByText(/Huddle 已启动，会议记录/)).toBeTruthy();
+    expect(within(huddlesWorkspace).getByRole('heading', { name: /客户 ROI 对齐会|频道 Huddle 纪要/ })).toBeTruthy();
+  }, 10000);
+});

@@ -2161,6 +2161,219 @@
   font-weight: 760;
 }
 
+.signalhub-huddles-page {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
+}
+
+.signalhub-huddles-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 420px);
+  align-items: end;
+  gap: 18px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signalhub-huddles-hero h2 {
+  margin: 10px 0 0;
+  color: var(--text-strong);
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.signalhub-huddles-hero p,
+.signalhub-huddles-trial p,
+.signalhub-huddles-person small,
+.signalhub-huddles-channel-list small,
+.signalhub-huddles-notes-intro small {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.signalhub-huddles-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.signalhub-huddles-metrics span,
+.signalhub-huddles-trial,
+.signalhub-huddles-targets,
+.signalhub-huddles-notes-shell {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.signalhub-huddles-metrics span {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.signalhub-huddles-metrics strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signalhub-huddles-trial {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.signalhub-huddles-trial span {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #f4d7ff;
+  color: #3f0f3f;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.signalhub-huddles-trial p {
+  margin: 0;
+}
+
+.signalhub-huddles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.signalhub-huddles-targets {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.signalhub-huddles-targets .panel-header {
+  display: grid;
+  gap: 4px;
+}
+
+.signalhub-huddles-targets .panel-header h3,
+.signalhub-huddles-notes-intro strong {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.signalhub-huddles-person-list,
+.signalhub-huddles-channel-list {
+  display: grid;
+  gap: 8px;
+}
+
+.signalhub-huddles-person {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.signalhub-huddles-person > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #583a6f;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.signalhub-huddles-person strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.signalhub-huddles-person small {
+  margin: 2px 0 0;
+}
+
+.signalhub-huddles-channel-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.signalhub-huddles-channel-list button:hover,
+.signalhub-huddles-channel-list button:focus-visible,
+.signalhub-huddles-channel-list button.active {
+  border-color: var(--selected-border);
+  background: var(--selected-bg);
+}
+
+.signalhub-huddles-channel-list button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.signalhub-huddles-channel-list strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signalhub-huddles-channel-list small {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.signalhub-huddles-notes-shell {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.signalhub-huddles-notes-intro {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signalhub-huddles-notes-intro span,
+.signalhub-huddles-notes-intro small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .signalhub-workflow-builder {
   display: grid;
   gap: 12px;
@@ -13984,6 +14197,8 @@ button:focus-visible {
 
   .scope-preset-grid,
   .scope-channel-row,
+  .signalhub-huddles-hero,
+  .signalhub-huddles-grid,
   .invite-grid,
   .composer-share-panel,
   .composer-screen-source-grid,

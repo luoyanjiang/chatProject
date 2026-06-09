@@ -5,6 +5,7 @@ import {
 import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
+import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubInboxView } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
 import type {
@@ -43,6 +44,7 @@ export function AppSignalHubRoutes({
     organizationScope,
     riskFilter,
     selectedChannelId,
+    setSelectedChannelId,
     setAuditEvents,
     setChannelMessageRows,
     setHandledSignalHubInboxItemIds,
@@ -53,9 +55,11 @@ export function AppSignalHubRoutes({
   } = snapshotState;
   const {
     channelArchiveCandidates,
+    channelWorkspace,
     opportunityRadarRows,
     opportunitySignalInboxRows,
     organizationScopeLabel,
+    selectedChannel,
     selectedOpportunityRow,
     signalHubInboxItems,
     signalHubSearchIndex,
@@ -84,7 +88,10 @@ export function AppSignalHubRoutes({
   } = signalHubActions;
   const {
     handleCreateListItemFromSearchResult,
+    handleCreateHuddleNote,
     handleCreateOpportunityFromSearchResult,
+    handleGenerateHuddleListItems,
+    handleGenerateHuddleOpportunityDraft,
     handleInsertSearchResultToDocument,
   } = channelWorkspaceActions;
 
@@ -124,6 +131,25 @@ export function AppSignalHubRoutes({
           members={channelMemberRows}
           selectedChannelId={selectedChannelId}
           onForwardToChannel={handleForwardDirectMessageToChannel}
+        />
+      )}
+      {activeView === 'huddles' && (
+        <SignalHubHuddlesView
+          activeListCount={channelWorkspace.lists.filter((list) => list.status === 'active').length}
+          channels={channelRows.filter((channel) =>
+            channelMemberRows.some((member) => member.channelId === channel.id && member.kind === 'human'),
+          )}
+          currentChannel={selectedChannel}
+          notes={channelWorkspace.huddleNotes}
+          participants={[
+            ...channelWorkspace.admins,
+            ...channelWorkspace.participants,
+            ...channelWorkspace.aiParticipants,
+          ]}
+          onCreateNote={handleCreateHuddleNote}
+          onGenerateListItems={handleGenerateHuddleListItems}
+          onGenerateOpportunityDraft={handleGenerateHuddleOpportunityDraft}
+          onOpenChannel={setSelectedChannelId}
         />
       )}
       {activeView === 'inbox' && (

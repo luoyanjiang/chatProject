@@ -46,3 +46,6 @@
 - [x] Add Slack-style sidebar channel and group context menus.
 - [x] Wire safe sidebar menu actions to existing channel selection, tree expansion, and governance status behavior.
 - [x] Add UI regression tests for sidebar context menu actions.
+- [x] Add Slack-style standalone Huddles primary workspace entry.
+- [x] Reuse existing SignalHub Huddle note generation, List item generation, and opportunity draft actions from the standalone Huddles page.
+- [x] Add UI regression tests for standalone Huddles launch and note creation.

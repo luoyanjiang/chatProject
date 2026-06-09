@@ -154,6 +154,7 @@ export function createAppNavigationActions({
     if (
       view === 'agents' ||
       view === 'dms' ||
+      view === 'huddles' ||
       view === 'inbox' ||
       view === 'jobs' ||
       view === 'search' ||
@@ -288,6 +289,11 @@ export function createAppNavigationActions({
 
     if (workspace === 'dms') {
       openWorkspaceView('dms');
+      return;
+    }
+
+    if (workspace === 'huddles') {
+      openWorkspaceView('huddles');
       return;
     }
 
