@@ -8,6 +8,7 @@ import type {
   ChannelMessage,
   ChannelThread,
   Opportunity,
+  Signal,
 } from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import { formatChannelDocumentTitle } from './channelWorkArtifactModel';
@@ -24,10 +25,100 @@ export interface BuildSignalHubInboxItemsInput {
   messages: ChannelMessage[];
   opportunityRows: OpportunityRadarRow[];
   selectedOpportunityRow?: OpportunityRadarRow;
+  signals?: Signal[];
   summaryUpdatedAt: string;
   threads: ChannelThread[];
   workflowOutboxItems: WorkflowOutboxItem[];
 }
+
+interface ThreadArtifactActivity {
+  labels: Set<string>;
+  updatedAt: string;
+}
+
+const threadRefsFrom = (sourceRefs: string[] = []) => sourceRefs.filter((sourceRef) => sourceRef.startsWith('thread:'));
+
+const addThreadArtifactLabel = (
+  activitiesByThreadId: Map<string, ThreadArtifactActivity>,
+  threadRef: string,
+  label: string,
+  updatedAt: string,
+) => {
+  const threadId = threadRef.slice('thread:'.length);
+  const trimmedLabel = label.trim();
+
+  if (!threadId || !trimmedLabel) {
+    return;
+  }
+
+  const current = activitiesByThreadId.get(threadId) ?? { labels: new Set<string>(), updatedAt };
+  current.labels.add(trimmedLabel);
+  if (updatedAt.localeCompare(current.updatedAt) > 0) {
+    current.updatedAt = updatedAt;
+  }
+  activitiesByThreadId.set(threadId, current);
+};
+
+const buildThreadArtifactActivities = ({
+  canvases,
+  channel,
+  lists,
+  listItems,
+  signals,
+}: {
+  canvases: ChannelCanvas[];
+  channel: Channel;
+  lists: ChannelList[];
+  listItems: ChannelListItem[];
+  signals: Signal[];
+}) => {
+  const activitiesByThreadId = new Map<string, ThreadArtifactActivity>();
+  const listById = new Map(lists.map((list) => [list.id, list]));
+
+  for (const canvas of canvases) {
+    if (canvas.channelId !== channel.id || canvas.status === 'archived') {
+      continue;
+    }
+
+    for (const threadRef of threadRefsFrom(canvas.sourceRefs)) {
+      addThreadArtifactLabel(
+        activitiesByThreadId,
+        threadRef,
+        `文档：${formatChannelDocumentTitle(canvas.title)}`,
+        canvas.updatedAt,
+      );
+    }
+  }
+
+  for (const item of listItems) {
+    if (item.channelId !== channel.id || item.status === 'archived') {
+      continue;
+    }
+
+    for (const threadRef of threadRefsFrom(item.sourceRefs)) {
+      const list = listById.get(item.listId);
+      addThreadArtifactLabel(activitiesByThreadId, threadRef, `List：${list?.title ?? item.title}`, item.updatedAt);
+    }
+  }
+
+  for (const signal of signals) {
+    if (!signal.channelIds.includes(channel.id)) {
+      continue;
+    }
+
+    const threadRef =
+      signal.sourceRef.type === 'channel_thread'
+        ? `thread:${signal.sourceRef.id}`
+        : signal.evidenceRefs.find((sourceRef) => sourceRef.startsWith('thread:'));
+    if (!threadRef) {
+      continue;
+    }
+
+    addThreadArtifactLabel(activitiesByThreadId, threadRef, `机会信号：${signal.title}`, signal.updatedAt);
+  }
+
+  return activitiesByThreadId;
+};
 
 export function buildSignalHubInboxItems({
   activeActorId,
@@ -40,6 +131,7 @@ export function buildSignalHubInboxItems({
   messages,
   opportunityRows,
   selectedOpportunityRow,
+  signals = [],
   summaryUpdatedAt,
   threads,
   workflowOutboxItems,
@@ -75,6 +167,38 @@ export function buildSignalHubInboxItems({
   const pendingOutboxItem =
     workflowOutboxItems.find((item) => item.status === 'blocked' || item.status === 'queued') ??
     workflowOutboxItems[0];
+  const threadArtifactActivities = buildThreadArtifactActivities({
+    canvases,
+    channel,
+    lists,
+    listItems,
+    signals,
+  });
+  const threadArtifactInboxItems = threads.flatMap((thread) => {
+    if (thread.channelId !== channel.id || thread.status === 'archived') {
+      return [];
+    }
+
+    const activity = threadArtifactActivities.get(thread.id);
+    if (!activity || activity.labels.size === 0) {
+      return [];
+    }
+
+    return [
+      {
+        actionLabel: '查看线程沉淀',
+        channelLabel: channel.name,
+        createdAt: activity.updatedAt,
+        id: `inbox-thread-artifact-${thread.id}`,
+        kind: 'thread_artifact' as const,
+        priority: 'P2' as const,
+        requiresAction: false,
+        sourceLabel: '线程沉淀',
+        summary: `已关联 ${[...activity.labels].join(' / ')}，建议从线程回看证据、补充上下文或继续推进机会判断。`,
+        title: '线程已沉淀为工作产物',
+      },
+    ];
+  });
 
   return [
     {
@@ -127,6 +251,7 @@ export function buildSignalHubInboxItems({
           },
         ]
       : []),
+    ...threadArtifactInboxItems,
     {
       actionLabel: '打开文档',
       channelLabel: channel.name,

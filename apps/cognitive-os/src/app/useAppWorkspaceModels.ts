@@ -219,6 +219,7 @@ export function useAppWorkspaceModels(snapshotState: AppSnapshotState) {
     messages: channelMessageRows,
     opportunityRows: workspaceSelection.opportunityRadarRows,
     selectedOpportunityRow: workspaceSelection.selectedOpportunityRow,
+    signals: signalRows,
     summaryUpdatedAt: channelOperating.channelSummary.updatedAt,
     threads: channelThreads,
     workflowOutboxItems,

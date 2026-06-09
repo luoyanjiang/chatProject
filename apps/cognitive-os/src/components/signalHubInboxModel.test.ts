@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildOpportunityRadarRows } from '../domain/opportunityRadar';
 import { createInitialCognitiveOsSnapshot } from '../domain/mockApi';
-import type { ChannelCanvas, ChannelList, ChannelListItem, ChannelMessage, ChannelThread } from '../domain/types';
+import type {
+  ChannelCanvas,
+  ChannelList,
+  ChannelListItem,
+  ChannelMessage,
+  ChannelThread,
+  Signal,
+} from '../domain/types';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 import { buildSignalHubInboxItems } from './signalHubInboxModel';
 
@@ -158,5 +165,146 @@ describe('buildSignalHubInboxItems', () => {
     expect(items.find((item) => item.kind === 'list_assignment')?.summary).toContain('补齐 ROI 证据字段');
     expect(items.find((item) => item.kind === 'agent_request')?.id).toBe('inbox-agent-audit-agent-request');
     expect(items.find((item) => item.kind === 'opportunity')?.id).toBe(`inbox-opportunity-${opportunityRows[0].id}`);
+  });
+
+  it('surfaces thread-linked work artifacts as thread activity', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T09:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const activeActorId =
+      snapshot.channelMembers.find((member) => member.channelId === channel.id && member.kind === 'human')?.id ??
+      'member-sales-owner';
+    const rootMessage: ChannelMessage = {
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: channel.id,
+      content: '预算委员会需要 ROI 证明包和可复用案例。',
+      createdAt: '2026-05-23T10:00:00.000Z',
+      id: 'message-thread-artifact-root',
+      kind: 'message',
+    };
+    const thread: ChannelThread = {
+      channelId: channel.id,
+      createdAt: '2026-05-23T10:01:00.000Z',
+      followerIds: [activeActorId],
+      id: 'thread-inbox-artifact',
+      lastReplyAt: '2026-05-23T10:02:00.000Z',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      participantIds: [activeActorId],
+      replyCount: 1,
+      rootMessageId: rootMessage.id,
+      status: 'active',
+      title: '预算委员会 ROI 线程',
+      unreadByUserIds: [],
+      updatedAt: '2026-05-23T10:03:00.000Z',
+    };
+    const threadRef = `thread:${thread.id}`;
+    const canvas: ChannelCanvas = {
+      channelId: channel.id,
+      createdAt: '2026-05-23T10:04:00.000Z',
+      createdBy: activeActorId,
+      id: 'canvas-thread-artifact',
+      purpose: 'idea_validation',
+      sourceRefs: [threadRef],
+      status: 'active',
+      title: 'Idea 验证文档',
+      updatedAt: '2026-05-23T10:05:00.000Z',
+    };
+    const list: ChannelList = {
+      channelId: channel.id,
+      createdAt: '2026-05-23T10:06:00.000Z',
+      createdBy: activeActorId,
+      fields: [],
+      id: 'list-thread-artifact',
+      kind: 'experiment_tracker',
+      sourceRefs: [],
+      status: 'active',
+      title: '项目任务表',
+      updatedAt: '2026-05-23T10:07:00.000Z',
+    };
+    const listItem: ChannelListItem = {
+      channelId: channel.id,
+      createdAt: '2026-05-23T10:08:00.000Z',
+      createdBy: activeActorId,
+      fieldValues: {},
+      id: 'list-item-thread-artifact',
+      linkedIdeaIds: [],
+      linkedSignalIds: [],
+      listId: list.id,
+      order: 0,
+      sourceRefs: [threadRef],
+      status: 'open',
+      title: '补齐 ROI 证据字段',
+      updatedAt: '2026-05-23T10:09:00.000Z',
+    };
+    const threadSignal: Signal = {
+      channelIds: [channel.id],
+      confidence: 0.82,
+      createdAt: '2026-05-23T10:10:00.000Z',
+      evidenceRefs: [threadRef, `message:${rootMessage.id}`],
+      heat: 74,
+      id: 'signal-thread-artifact',
+      ontologyRefs: [],
+      permission: {
+        requiresSourceChannelAdminConfirmation: false,
+        requiresTargetChannelAdminConfirmation: false,
+        sourceChannelId: channel.id,
+        visibility: 'channel_members',
+      },
+      recommendedAction: 'promote_opportunity',
+      relatedIdeaIds: [],
+      sensitivity: 'internal',
+      signalType: 'customer_pain',
+      sourceRef: {
+        id: thread.id,
+        label: thread.title,
+        type: 'channel_thread',
+      },
+      status: 'triaged',
+      summary: '客户要求 ROI 证明包和复用案例。',
+      tags: ['manual'],
+      title: '预算委员会 ROI 材料机会信号',
+      updatedAt: '2026-05-23T10:11:00.000Z',
+    };
+    const opportunityRows = buildOpportunityRadarRows({
+      channels: snapshot.channels,
+      opportunities: snapshot.opportunities,
+      signals: snapshot.signals,
+      userChannelPreferences: snapshot.userChannelPreferences,
+    });
+    const input = {
+      activeActorId,
+      activeWorkflowOpportunity: snapshot.opportunities[0],
+      canvases: [canvas],
+      channel,
+      lists: [list],
+      listItems: [listItem],
+      messages: [rootMessage],
+      opportunityRows,
+      selectedOpportunityRow: opportunityRows[0],
+      signals: [threadSignal],
+      summaryUpdatedAt: '2026-05-23T10:12:00.000Z',
+      threads: [thread],
+      workflowOutboxItems: [],
+    };
+
+    const items = buildSignalHubInboxItems(input);
+    const artifactItem = items.find((item) => item.kind === 'thread_artifact');
+
+    expect(artifactItem).toMatchObject({
+      actionLabel: '查看线程沉淀',
+      channelLabel: channel.name,
+      id: 'inbox-thread-artifact-thread-inbox-artifact',
+      priority: 'P2',
+      requiresAction: false,
+      sourceLabel: '线程沉淀',
+      title: '线程已沉淀为工作产物',
+    });
+    expect(artifactItem?.createdAt).toBe('2026-05-23T10:11:00.000Z');
+    expect(artifactItem?.summary).toContain('文档：Idea 验证文档');
+    expect(artifactItem?.summary).toContain('List：项目任务表');
+    expect(artifactItem?.summary).toContain('机会信号：预算委员会 ROI 材料机会信号');
   });
 });

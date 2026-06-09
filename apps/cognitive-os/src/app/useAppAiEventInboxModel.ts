@@ -13,6 +13,7 @@ import type {
   ChannelMessage,
   ChannelThread,
   Opportunity,
+  Signal,
 } from '../domain/types';
 import type { OpportunityRadarRow } from '../domain/opportunityRadar';
 import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
@@ -30,6 +31,7 @@ export function useAppAiEventInboxModel({
   messages,
   opportunityRows,
   selectedOpportunityRow,
+  signals,
   summaryUpdatedAt,
   threads,
   workflowOutboxItems,
@@ -46,6 +48,7 @@ export function useAppAiEventInboxModel({
   messages: ChannelMessage[];
   opportunityRows: OpportunityRadarRow[];
   selectedOpportunityRow: OpportunityRadarRow | undefined;
+  signals: Signal[];
   summaryUpdatedAt: string;
   threads: ChannelThread[];
   workflowOutboxItems: WorkflowOutboxItem[];
@@ -65,6 +68,7 @@ export function useAppAiEventInboxModel({
     messages,
     opportunityRows,
     selectedOpportunityRow,
+    signals,
     summaryUpdatedAt,
     threads,
     workflowOutboxItems,
