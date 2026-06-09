@@ -19,6 +19,7 @@ import {
   MessageSquareText,
   Paperclip,
   PenLine,
+  Plus,
   Quote,
   Search,
   Send,
@@ -48,6 +49,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { Badge } from './commonUi';
 import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
+import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
 import {
   SlackSendLaterPanel,
@@ -184,7 +186,7 @@ type ComposerFormatId =
   | 'quote'
   | 'code';
 
-type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | 'send-later' | null;
+type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | 'send-later' | 'add' | null;
 
 type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
 
@@ -1180,6 +1182,25 @@ export function ChannelsView({
 
   const handleOpenComposerToolPanel = (panel: Exclude<ComposerToolPanel, null>) => {
     setActiveComposerToolPanel((current) => (current === panel ? null : panel));
+  };
+
+  const handleSelectComposerAddMenuAction = (action: SlackComposerAddMenuAction) => {
+    if (action === 'canvas') {
+      handleSelectComposerShortcut('canvas');
+      setActiveComposerToolPanel(null);
+      return;
+    }
+
+    if (action === 'workflow') {
+      handleSelectComposerShortcut('workflow');
+      setActiveComposerToolPanel(null);
+      return;
+    }
+
+    setSelectedComposerShortcutId(undefined);
+    setSelectedWorkflowShortcutTemplateId(undefined);
+    appendToDraftMessage(`${draftMessage.trim() ? '\n' : ''}\`\`\`text\n粘贴代码片段\n\`\`\``);
+    setActiveComposerToolPanel(null);
   };
 
   const handleCloseThread = () => {
@@ -2254,9 +2275,25 @@ export function ChannelsView({
                   onSchedule={handleScheduleComposerDraft}
                 />
               )}
+              {activeComposerToolPanel === 'add' && (
+                <SlackComposerAddMenuPanel
+                  onClose={() => setActiveComposerToolPanel(null)}
+                  onSelect={handleSelectComposerAddMenuAction}
+                />
+              )}
               <div className="composer-tools">
                 <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
                 <div className="composer-slack-tools" aria-label="Slack 式消息工具">
+                  <button
+                    aria-expanded={activeComposerToolPanel === 'add'}
+                    aria-label="添加内容"
+                    className={activeComposerToolPanel === 'add' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('add')}
+                    title="添加内容"
+                    type="button"
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                  </button>
                   <button
                     aria-label={isComposerFormattingVisible ? '隐藏格式工具' : '显示格式工具'}
                     className={isComposerFormattingVisible ? 'active' : undefined}

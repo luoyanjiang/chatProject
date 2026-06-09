@@ -10307,6 +10307,79 @@
   justify-content: flex-end;
 }
 
+.slack-composer-add-menu {
+  gap: 12px;
+}
+
+.slack-composer-add-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.slack-composer-add-options {
+  display: grid;
+  gap: 7px;
+}
+
+.slack-composer-add-options button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: center;
+  padding: 9px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slack-composer-add-options button:hover,
+.slack-composer-add-options button:focus-visible {
+  border-color: #0f766e;
+  background: #edf8f6;
+  outline: none;
+}
+
+.slack-composer-add-options button > span {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.slack-composer-add-options strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slack-composer-add-options small,
+.slack-composer-add-status {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.slack-composer-add-status {
+  margin: 0;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
 .slack-send-later-panel {
   gap: 12px;
 }

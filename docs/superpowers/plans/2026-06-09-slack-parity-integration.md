@@ -58,3 +58,6 @@
 - [x] Add Slack-style Send later composer menu with preset date/time selection.
 - [x] Keep scheduled composer drafts local so they do not enter the channel message stream before user-controlled send semantics exist.
 - [x] Add UI regression tests for schedule menu, draft clearing, scheduled preview, and cancel scheduling.
+- [x] Add Slack-style composer Add menu for upload, Canvas, Workflow, and code snippet entry points.
+- [x] Reuse existing SignalHub attachment, Canvas, and Workflow draft paths instead of introducing a parallel Slack store.
+- [x] Add UI regression tests for the composer Add menu and snippet/Canvas draft insertion.
