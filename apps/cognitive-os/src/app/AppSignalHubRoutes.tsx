@@ -4,6 +4,7 @@ import {
 } from '../components/ChannelInsightPanels';
 import { ChannelManagementView } from '../components/ChannelManagementView';
 import { OpportunityRadarView } from '../components/OpportunityRadarView';
+import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
 import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
 import { SignalHubInboxView } from '../components/SignalHubInboxView';
@@ -150,6 +151,14 @@ export function AppSignalHubRoutes({
           onGenerateListItems={handleGenerateHuddleListItems}
           onGenerateOpportunityDraft={handleGenerateHuddleOpportunityDraft}
           onOpenChannel={setSelectedChannelId}
+        />
+      )}
+      {activeView === 'directory' && (
+        <SignalHubDirectoryView
+          activeChannelId={selectedChannelId}
+          channels={channelRows}
+          members={channelMemberRows}
+          onOpenChannel={handleChannelSelect}
         />
       )}
       {activeView === 'inbox' && (

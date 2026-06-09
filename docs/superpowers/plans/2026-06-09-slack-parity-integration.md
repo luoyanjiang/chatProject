@@ -49,3 +49,6 @@
 - [x] Add Slack-style standalone Huddles primary workspace entry.
 - [x] Reuse existing SignalHub Huddle note generation, List item generation, and opportunity draft actions from the standalone Huddles page.
 - [x] Add UI regression tests for standalone Huddles launch and note creation.
+- [x] Add Slack-style standalone Directory primary workspace entry for people, channels, and apps.
+- [x] Reuse existing SignalHub channel, member, Agent, and governance state from the standalone Directory page.
+- [x] Add UI regression tests for Directory filtering, detail preview, and channel navigation.

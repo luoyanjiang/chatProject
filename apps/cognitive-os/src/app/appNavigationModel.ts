@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Bot,
   Cog,
   Gauge,
@@ -23,6 +24,7 @@ export type ViewKey = WorkspaceViewKey;
 const primaryNavIconByKey: Record<PrimaryWorkspaceKey, typeof MessageSquareText> = {
   agents: Bot,
   channels: MessageSquareText,
+  directory: BookOpen,
   dms: MessagesSquare,
   huddles: Headphones,
   inbox: Inbox,
@@ -50,6 +52,7 @@ export const workspaceFallbackLabelByView: Partial<Record<ViewKey, string>> = {
   agents: 'Agent',
   channelManagement: '频道管理',
   channels: '频道',
+  directory: '目录',
   dms: '私信',
   huddles: '抱团',
   diff: 'Daily Diff',

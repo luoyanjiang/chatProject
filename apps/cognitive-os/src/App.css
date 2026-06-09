@@ -1,3 +1,15 @@
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .app-shell {
   min-height: 100vh;
   display: grid;
@@ -2372,6 +2384,375 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.signalhub-directory {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.signalhub-directory-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 18px;
+  align-items: end;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signalhub-directory-hero h2 {
+  margin: 10px 0 0;
+  color: var(--text-strong);
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.signalhub-directory-hero p,
+.signalhub-directory-notice p,
+.signalhub-directory-card small,
+.signalhub-directory-detail p,
+.signalhub-directory-detail-note,
+.signalhub-directory-empty-detail p,
+.signalhub-directory-filters small {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.signalhub-directory-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.signalhub-directory-metrics span,
+.signalhub-directory-notice,
+.signalhub-directory-filters,
+.signalhub-directory-card,
+.signalhub-directory-detail {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.signalhub-directory-metrics span {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.signalhub-directory-metrics strong {
+  color: var(--text-strong);
+  font-size: 16px;
+}
+
+.signalhub-directory-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.signalhub-directory-notice p {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.signalhub-directory-notice strong {
+  flex: 0 0 auto;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.signalhub-directory-toolbar {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.signalhub-directory-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-muted);
+}
+
+.signalhub-directory-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  font: inherit;
+}
+
+.signalhub-directory-tabs,
+.signalhub-directory-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.signalhub-directory-tabs {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.signalhub-directory-tabs button,
+.signalhub-directory-filter-button,
+.signalhub-directory-filters button,
+.signalhub-directory-detail-close,
+.signalhub-directory-detail > button:last-child {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.signalhub-directory-tabs button {
+  min-height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.signalhub-directory-tabs button.active,
+.signalhub-directory-tabs button:hover,
+.signalhub-directory-tabs button:focus-visible {
+  background: var(--selected-bg);
+  color: var(--accent);
+}
+
+.signalhub-directory-filter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-color: var(--border);
+  background: #ffffff;
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.signalhub-directory-filters {
+  flex-wrap: wrap;
+  padding: 12px;
+}
+
+.signalhub-directory-filters button {
+  min-height: 30px;
+  padding: 0 10px;
+  background: #f8fafc;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.signalhub-directory-filters small {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.signalhub-directory-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 14px;
+  align-items: start;
+}
+
+.signalhub-directory-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.signalhub-directory-card {
+  min-width: 0;
+  padding: 14px;
+}
+
+.signalhub-directory-card .panel-header {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.signalhub-directory-card .panel-header h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+.signalhub-directory-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.signalhub-directory-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.signalhub-directory-list button:hover,
+.signalhub-directory-list button:focus-visible {
+  border-color: var(--selected-border);
+  background: var(--selected-bg);
+}
+
+.signalhub-directory-avatar,
+.signalhub-directory-icon,
+.signalhub-directory-detail-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #edf8f6;
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.signalhub-directory-list strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.signalhub-directory-list small {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.signalhub-directory-list em {
+  grid-column: 2;
+  justify-self: flex-start;
+  min-width: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef8f6;
+  color: var(--accent);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: normal;
+}
+
+.signalhub-directory-detail {
+  position: sticky;
+  top: 18px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+}
+
+.signalhub-directory-detail-close {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 8px;
+  background: #f8fafc;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.signalhub-directory-detail h3 {
+  margin: 2px 0 0;
+  color: var(--text-strong);
+  font-size: 20px;
+}
+
+.signalhub-directory-detail dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.signalhub-directory-detail dl div {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.signalhub-directory-detail dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.signalhub-directory-detail dd {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.signalhub-directory-detail-note {
+  padding: 10px;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: var(--accent);
+}
+
+.signalhub-directory-detail > button:last-child {
+  min-height: 36px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.signalhub-directory-empty-detail {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-height: 240px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.signalhub-directory-empty-detail strong {
+  color: var(--text-strong);
 }
 
 .signalhub-workflow-builder {
@@ -14199,6 +14580,10 @@ button:focus-visible {
   .scope-channel-row,
   .signalhub-huddles-hero,
   .signalhub-huddles-grid,
+  .signalhub-directory-hero,
+  .signalhub-directory-toolbar,
+  .signalhub-directory-layout,
+  .signalhub-directory-results,
   .invite-grid,
   .composer-share-panel,
   .composer-screen-source-grid,

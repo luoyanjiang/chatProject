@@ -5,6 +5,7 @@ export type WorkspaceViewKey =
   | 'channelManagement'
   | 'dms'
   | 'huddles'
+  | 'directory'
   | 'inbox'
   | 'search'
   | 'diff'
@@ -46,6 +47,7 @@ export type PrimaryWorkspaceKey =
   | 'channels'
   | 'dms'
   | 'huddles'
+  | 'directory'
   | 'inbox'
   | 'search'
   | 'opportunities'
@@ -249,6 +251,11 @@ export const primaryWorkspaceItems: PrimaryWorkspaceItem[] = [
     description: '像 Slack Huddles 一样从人或频道快速发起临时讨论，并沉淀为会议记录。',
   },
   {
+    key: 'directory',
+    label: '目录',
+    description: '像 Slack Directory 一样浏览人员、频道和应用，但复用 SignalHub 的成员与治理状态。',
+  },
+  {
     key: 'inbox',
     label: '收件箱',
     description: '聚合提及、线程、文档批注、List 分配、Agent 请求、机会待处理和系统审批。',
@@ -348,6 +355,10 @@ export function resolvePrimaryWorkspaceFromView(view: WorkspaceViewKey): Primary
 
   if (view === 'huddles') {
     return 'huddles';
+  }
+
+  if (view === 'directory') {
+    return 'directory';
   }
 
   if (view === 'search') {
