@@ -515,11 +515,35 @@ npm run lint: passed
 git diff --check: passed
 ```
 
+## 22. External Search Leakage Guard Slice Update
+
+Completed in the next continuation:
+
+- Added an external-collaboration search guard test that proves internal private channel messages and their channel-scoped audit events cannot be found from an external channel search context.
+- `buildSignalHubSearchIndex` now receives `selectedChannelId`, marks records from external channels with an external collaboration access scope, and adds a permission notice used by AI cited answers.
+- Audit search records are now resolved back to their channel target when possible (`Channel`, `ChannelMessage`, `ChannelMember`, document block, List item, huddle note, `Signal`, `Opportunity`) and filtered against the visible channel set.
+- In an external collaboration context, unresolved audit events are omitted from the search index to avoid leaking internal operations metadata.
+- AI cited answers built from external collaboration results now say the answer is scoped to visible channels and does not reference internal private channel content.
+- Kept the implementation in the SignalHub search/answer model layer; OntoCore remains the formal long-term permission and policy authority.
+
+Verification from this slice:
+
+```text
+npm test -- src/domain/signalHubSearch.test.ts -t "guards external collaboration": passed
+npm test -- src/domain/signalHubSearch.test.ts: passed, 6 tests
+npm test -- src/domain/signalHubSearchActions.test.ts: passed, 3 tests
+npm test -- App.channelSuite.test.tsx -t "global search|search results": passed, 2 matching tests
+npm test: first run hit an unrelated 5s jsdom timeout in App.sharedPost.test.tsx; the file passed in isolation, and full suite passed on rerun, 119 files, 863 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+```
+
 Remaining next Slack-gap slice:
 
-- Continue external collaboration and governance polish: verify and surface that AI search/summaries for external collaboration cannot leak internal private channel content, while keeping cross-channel reuse permission-filtered and admin-approved.
+- Continue external collaboration and governance polish: make search-result actions from external or cross-channel contexts show approval/audit intent before inserting into docs, Lists, or opportunities.
 
-## 22. Suggested Prompt For The Next Session
+## 23. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -530,7 +554,7 @@ docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
 Inbox/Activity 中的线程沉淀提示、文档/List 工作区里的显式共享治理入口，
 频道目录/参与人面板里的外部 guest 状态与审计提示、Settings 审计导出面板里的外部成员变更/跨频道证据审批审计行，
-以及 Settings 共享权限摘要里的外部数据保留/导出/敏感信息提示。
+Settings 共享权限摘要里的外部数据保留/导出/敏感信息提示，以及外部协作搜索/AI 引用回答的内部私有频道防泄露过滤。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先补 AI 搜索/摘要对外部协作频道的防泄露提示或权限过滤验证，确保不能暴露内部私有频道内容，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先补外部或跨频道搜索结果执行动作的审批/审计意图提示，确保插入文档、创建 List item 或创建机会前有可见治理边界，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```

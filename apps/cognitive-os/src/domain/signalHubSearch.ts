@@ -17,8 +17,10 @@ export interface SignalHubSearchRecord {
   title: string;
   summary: string;
   sourceRef: string;
+  accessScope?: 'external_collaboration' | 'internal';
   channelId?: string;
   channelName?: string;
+  permissionNotice?: string;
   updatedAt?: string;
   searchableText: string;
   score?: number;
@@ -30,6 +32,7 @@ export interface SignalHubSearchAnswer {
 }
 
 export interface SignalHubSearchOptions {
+  selectedChannelId?: string;
   visibleChannelIds: string[];
 }
 
@@ -113,6 +116,9 @@ const isChannelVisible = (channelId: string | undefined, visibleChannelIds: Set<
 const hasAnyVisibleChannel = (channelIds: string[], visibleChannelIds: Set<string>) =>
   channelIds.some((channelId) => visibleChannelIds.has(channelId));
 
+const visibleChannelFrom = (channelIds: string[], visibleChannelIds: Set<string>) =>
+  channelIds.find((channelId) => visibleChannelIds.has(channelId));
+
 const threadRefsFrom = (sourceRefs: string[] = []) => sourceRefs.filter((sourceRef) => sourceRef.startsWith('thread:'));
 
 const addThreadRelatedLabel = (labelsByThreadRef: Map<string, Set<string>>, threadRef: string, label: string) => {
@@ -179,12 +185,67 @@ export function buildSignalHubSearchIndex(
   options: SignalHubSearchOptions,
 ): SignalHubSearchRecord[] {
   const visibleChannelIds = new Set(options.visibleChannelIds);
+  const channelById = new Map(snapshot.channels.map((channel) => [channel.id, channel]));
   const channelNameById = new Map(snapshot.channels.map((channel) => [channel.id, channel.name]));
   const canvasById = new Map(snapshot.channelCanvases.map((canvas) => [canvas.id, canvas]));
+  const canvasBlockById = new Map(snapshot.channelCanvasBlocks.map((block) => [block.id, block]));
   const listById = new Map(snapshot.channelLists.map((list) => [list.id, list]));
+  const listItemById = new Map(snapshot.channelListItems.map((item) => [item.id, item]));
+  const memberById = new Map(snapshot.channelMembers.map((member) => [member.id, member]));
   const messageById = new Map(snapshot.channelMessages.map((message) => [message.id, message]));
+  const huddleNoteById = new Map((snapshot.channelHuddleNotes ?? []).map((note) => [note.id, note]));
+  const signalById = new Map(snapshot.signals.map((signal) => [signal.id, signal]));
+  const opportunityById = new Map(snapshot.opportunities.map((opportunity) => [opportunity.id, opportunity]));
   const threadRelatedArtifactLabels = buildThreadRelatedArtifactLabels(snapshot, canvasById, listById);
   const records: SignalHubSearchRecord[] = [];
+  const selectedChannel = options.selectedChannelId ? channelById.get(options.selectedChannelId) : undefined;
+  const isExternalCollaborationContext = selectedChannel?.visibility === 'external';
+  const channelSearchMetadata = (channelId: string | undefined) => {
+    const channel = channelId ? channelById.get(channelId) : undefined;
+
+    return {
+      accessScope: channel?.visibility === 'external' ? ('external_collaboration' as const) : ('internal' as const),
+      permissionNotice:
+        channel?.visibility === 'external'
+          ? '外部协作范围：已按可见频道过滤，不引用内部私有频道内容'
+          : undefined,
+    };
+  };
+  const auditChannelIds = (event: CognitiveOsSnapshot['auditEvents'][number]) => {
+    if (event.targetType === 'Channel' && channelById.has(event.targetId)) {
+      return [event.targetId];
+    }
+
+    if (event.targetType === 'ChannelMessage') {
+      return [messageById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+    }
+
+    if (event.targetType === 'ChannelMember') {
+      return [memberById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+    }
+
+    if (event.targetType === 'ChannelCanvasBlock') {
+      return [canvasBlockById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+    }
+
+    if (event.targetType === 'ChannelListItem') {
+      return [listItemById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+    }
+
+    if (event.targetType === 'ChannelHuddleNote') {
+      return [huddleNoteById.get(event.targetId)?.channelId].filter((channelId): channelId is string => Boolean(channelId));
+    }
+
+    if (event.targetType === 'Signal') {
+      return signalById.get(event.targetId)?.channelIds ?? [];
+    }
+
+    if (event.targetType === 'Opportunity') {
+      return opportunityById.get(event.targetId)?.channelIds ?? [];
+    }
+
+    return [];
+  };
 
   for (const channel of snapshot.channels) {
     if (!isChannelVisible(channel.id, visibleChannelIds)) {
@@ -201,6 +262,7 @@ export function buildSignalHubSearchIndex(
         summary: channel.summary,
         title: channel.name,
         updatedAt: channel.status,
+        ...channelSearchMetadata(channel.id),
       }),
     );
   }
@@ -220,6 +282,7 @@ export function buildSignalHubSearchIndex(
         summary: message.content,
         title: compactText(message.authorName, summarize(message.content, 48)),
         updatedAt: message.createdAt,
+        ...channelSearchMetadata(message.channelId),
       }),
     );
 
@@ -242,6 +305,7 @@ export function buildSignalHubSearchIndex(
           ),
           title: attachment.name,
           updatedAt: attachment.createdAt,
+          ...channelSearchMetadata(message.channelId),
         }),
       );
     }
@@ -267,6 +331,7 @@ export function buildSignalHubSearchIndex(
         ),
         title: thread.title ?? compactText('线程', rootMessage ? summarize(rootMessage.content, 40) : thread.id),
         updatedAt: thread.updatedAt,
+        ...channelSearchMetadata(thread.channelId),
       }),
     );
   }
@@ -286,6 +351,7 @@ export function buildSignalHubSearchIndex(
         summary: compactText(canvas.purpose, canvas.status, ...canvas.sourceRefs),
         title: canvas.title,
         updatedAt: canvas.updatedAt,
+        ...channelSearchMetadata(canvas.channelId),
       }),
     );
   }
@@ -316,6 +382,7 @@ export function buildSignalHubSearchIndex(
           ),
           title: compactText(canvas?.title, fileName),
           updatedAt: block.updatedAt,
+          ...channelSearchMetadata(block.channelId),
         }),
       );
       continue;
@@ -331,6 +398,7 @@ export function buildSignalHubSearchIndex(
         summary: block.body,
         title: compactText(canvas?.title, block.title),
         updatedAt: block.updatedAt,
+        ...channelSearchMetadata(block.channelId),
       }),
     );
   }
@@ -355,6 +423,7 @@ export function buildSignalHubSearchIndex(
         ),
         title: list.title,
         updatedAt: list.updatedAt,
+        ...channelSearchMetadata(list.channelId),
       }),
     );
   }
@@ -375,6 +444,7 @@ export function buildSignalHubSearchIndex(
         summary: compactText(valuesToText(item.fieldValues), item.status, ...item.sourceRefs),
         title: compactText(list?.title, item.title),
         updatedAt: item.updatedAt,
+        ...channelSearchMetadata(item.channelId),
       }),
     );
   }
@@ -384,10 +454,11 @@ export function buildSignalHubSearchIndex(
       continue;
     }
 
+    const channelId = visibleChannelFrom(opportunity.channelIds, visibleChannelIds) ?? opportunity.channelIds[0];
     records.push(
       withSearchableText({
-        channelId: opportunity.channelIds[0],
-        channelName: channelNameById.get(opportunity.channelIds[0]),
+        channelId,
+        channelName: channelNameById.get(channelId),
         id: opportunity.id,
         kind: 'opportunity',
         sourceRef: `opportunity:${opportunity.id}`,
@@ -399,6 +470,7 @@ export function buildSignalHubSearchIndex(
         ),
         title: opportunity.title,
         updatedAt: opportunity.updatedAt,
+        ...channelSearchMetadata(channelId),
       }),
     );
   }
@@ -418,19 +490,33 @@ export function buildSignalHubSearchIndex(
         summary: compactText(run.outputSummary, run.status, ...run.outputRefs),
         title: compactText(run.actor, run.taskKind),
         updatedAt: run.completedAt ?? run.startedAt,
+        ...channelSearchMetadata(run.channelId),
       }),
     );
   }
 
   for (const event of snapshot.auditEvents) {
+    const relatedChannelIds = auditChannelIds(event);
+    if (relatedChannelIds.length > 0 && !hasAnyVisibleChannel(relatedChannelIds, visibleChannelIds)) {
+      continue;
+    }
+
+    if (relatedChannelIds.length === 0 && isExternalCollaborationContext) {
+      continue;
+    }
+
+    const channelId = visibleChannelFrom(relatedChannelIds, visibleChannelIds);
     records.push(
       withSearchableText({
+        channelId,
+        channelName: channelId ? channelNameById.get(channelId) : undefined,
         id: event.id,
         kind: 'approval',
         sourceRef: `audit:${event.id}`,
         summary: compactText(event.summary, event.action, event.targetType, event.targetId),
         title: event.summary,
         updatedAt: event.createdAt,
+        ...channelSearchMetadata(channelId),
       }),
     );
   }
@@ -498,10 +584,12 @@ export function buildSignalHubSearchAnswer({
       .slice(1, 3)
       .map((result) => result.title)
       .join('、');
+    const permissionNotice = results.find((result) => result.permissionNotice)?.permissionNotice;
 
     return {
       citations,
       summary: compactText(
+        permissionNotice,
         `基于可见记录，${query} 相关内容主要指向：${lead.title}`,
         summarize(lead.summary, 96),
         supporting ? `可继续查看 ${supporting}` : undefined,
