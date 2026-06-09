@@ -1,0 +1,252 @@
+# SignalHub Slack Gap Continuation Handoff
+
+Date: 2026-06-09
+
+Branch: `codex/channel-work-artifacts-p2`
+
+Workspace: `/Users/luowd/Documents/chatProject`
+
+App directory: `/Users/luowd/Documents/chatProject/apps/cognitive-os`
+
+## 1. Product Context
+
+This repo is the SignalHub prototype in NexaOS. Some package paths and older docs still say `Cognitive OS` or `apps/cognitive-os`; treat those as continuity names until a dedicated rename migration.
+
+Product-facing naming:
+
+```text
+NexaOS
+  - SignalHub
+  - OntoCore
+  - DeliveryHub
+```
+
+SignalHub owns the collaboration surface: channels, discussions, threads, docs, Lists, agent collaboration, inbox/activity, search, workflow entrances, opportunity collaboration drafts, external collaboration UI, and cross-system receipt views.
+
+Boundary reminders:
+
+- OntoCore owns stable ontology, official knowledge, reviewed signals, official opportunities, decisions, action governance, durable memory, and policy truth.
+- DeliveryHub or external project systems own projects, tasks, issues, cycles, releases, incidents, delivery status, and execution truth.
+- SignalHub can prepare handoff intent, connector payloads, source refs, draft workspaces, audit records, and delivery feedback views, but must not silently become the system of record for OntoCore or DeliveryHub objects.
+
+## 2. New Session Start Checklist
+
+Run these first:
+
+```bash
+cd /Users/luowd/Documents/chatProject
+git status --short --branch
+git log --oneline -12
+sed -n '1,220p' AGENTS.md
+sed -n '1,220p' docs/signalhub-requirements/13-slack-gap-product-plan.md
+sed -n '1,220p' docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md
+```
+
+Then work from `/Users/luowd/Documents/chatProject/apps/cognitive-os` for app commands:
+
+```bash
+npm run dev
+npm test
+npm run build
+npm run lint
+```
+
+Port note: the most recent browser work used Vite on `127.0.0.1:5174`, and another Vite listener had also existed on `127.0.0.1:5173`. Re-check with `lsof -iTCP -sTCP:LISTEN -n -P | rg '5173|5174|vite'` because ports can drift between sessions.
+
+Working preference from the user:
+
+- Do not use subagents unless the user explicitly reverses that instruction.
+- Commit after each completed development increment.
+- Keep the UI operational and Slack-like: dense, channel-first, stable left navigation, with tools and workflow stages visually distinguished.
+
+## 3. Current Branch Focus
+
+The current branch is continuing Slack gap closure for SignalHub channels. The latest work moved from broad docs/List/editor work into channel-message collaboration polish.
+
+Recent commits on the branch:
+
+```text
+d84220d Close message menus on outside click
+73476f9 Collect secondary message actions in menu
+3b45bcd Keep thread replies out of channel stream
+1bf342c Show channel thread reply summaries
+d70b626 Add channel message reaction picker
+49a41f1 Add confirmed channel message deletion
+37f6fbc Add inline channel message editing
+e7f1327 Highlight linked channel messages
+975b55e Add channel message permalink copy action
+edf6867 Add SignalHub direct messages workspace
+bf68c74 Extract channel canvas table metadata hook
+204c056 Extract channel canvas table operations
+```
+
+## 4. Scope Completed In This Continuation
+
+### Direct Messages
+
+- Added a SignalHub direct messages workspace.
+- Kept the main left navigation stable, in line with the user's earlier correction that left navigation should not change unexpectedly between feature areas.
+
+### Message Link And Highlight
+
+- Added message permalink copy action.
+- Added linked-message highlight so copied message links can orient the user after navigation.
+
+### Message Edit And Delete
+
+- Added inline channel message editing.
+- Added confirmed message deletion to avoid accidental destructive operations.
+
+### Reactions
+
+- Added a message reaction picker, moving beyond a single hard-coded reaction.
+
+### Threads
+
+- Added thread reply summaries on the parent/root message.
+- Changed the main channel stream so replies that belong to an existing `ChannelThread` are not duplicated as normal main-stream messages.
+- Preserved ordinary quoted replies in the main stream when they are not part of a `ChannelThread`.
+
+### Message Action Menu
+
+- Kept high-frequency actions visible near each message: quote/reply, create thread, create discussion, write to document, add to List, and reaction.
+- Moved secondary actions into a more menu:
+  - pin
+  - copy link
+  - edit
+  - save / unsave
+  - later / cancel later
+  - mark as signal / unmark
+  - delete
+- Added outside-click closing for the message menu.
+
+## 5. Key Files For The Latest Channel Work
+
+Start in these files for the next channel-message slice:
+
+```text
+apps/cognitive-os/src/components/ChannelMessageBubble.tsx
+apps/cognitive-os/src/components/ChannelsView.tsx
+apps/cognitive-os/src/app/appChannelMessageQuickActions.ts
+apps/cognitive-os/src/app/AppChannelsRoute.tsx
+apps/cognitive-os/src/domain/types.ts
+apps/cognitive-os/src/App.channelSuite.test.tsx
+apps/cognitive-os/src/App.channelSignal.test.tsx
+apps/cognitive-os/src/App.css
+```
+
+Useful baseline docs:
+
+```text
+AGENTS.md
+docs/nexaos-platform-boundary-and-naming.md
+docs/signalhub-requirements/13-slack-gap-product-plan.md
+docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md
+```
+
+## 6. Verification Snapshot
+
+Known latest full verification from the current branch work before this handoff:
+
+```text
+npm test: passed, 119 files, 845 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+```
+
+Browser smoke from the same channel-message work:
+
+- In-app browser on `127.0.0.1:5174`.
+- Channel discussion page rendered.
+- Message more menu opened.
+- Clicking outside closed the message menu.
+
+For this handoff document itself, no app code changed. Re-run `git diff --check` before committing the document. Full app tests are not necessary for the document-only commit unless new code changes are added after it.
+
+## 7. Recommended Next Development Slice
+
+The best next Slack-gap slice is channel attachments/files, because the product plan still treats attachments as a P0 part of message/thread/search/docs workflows.
+
+Suggested TDD entry:
+
+1. Add `ChannelMessageAttachment` to `apps/cognitive-os/src/domain/types.ts`.
+2. Add a failing test in `apps/cognitive-os/src/App.channelSuite.test.tsx`:
+   - user uploads an attachment in the channel composer
+   - the created message renders an attachment card
+   - the attachment keeps filename, MIME/type, size, source refs, and uploader
+   - the attachment appears in local search once indexed
+3. Implement composer upload and paste handling in the channel discussion UI.
+4. Render image attachments inline and non-image files as compact file cards.
+5. Add message/thread source refs so attachments can be quoted into docs or Lists.
+6. Add search index records for attachment metadata.
+7. Run targeted tests first, then full `npm test`, `npm run build`, and `npm run lint`.
+
+Acceptance target:
+
+- Image/file attachments can be added from the message composer.
+- Attachments render inside the message without overwhelming the channel stream.
+- Search can find visible attachments by filename and related message text.
+- Attachment-derived actions keep source refs when inserted into docs, Lists, or opportunity drafts.
+
+## 8. Other Near-Term Slack Gap Work
+
+### Thread Polish
+
+- Follow/unfollow thread.
+- Thread unread badges and thread inbox filtering.
+- AI thread summary with citations.
+- Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
+
+### Message More Menu Polish
+
+- `Esc` closes the menu.
+- Focus returns to the triggering button after close.
+- Keyboard navigation works inside the menu.
+- Consider turning the trigger into a compact icon-only button with a tooltip if visual density becomes too high.
+
+### Search And Activity Follow-Up
+
+- Add attachment/file records to the search index.
+- Add file mentions, document comments, List item assignment, and agent requests to the Activity/Inbox event model.
+- Keep search and Activity permission-filtered.
+
+### External Collaboration And Governance
+
+- Permission-visible external member/channel states.
+- Explicit sharing surfaces for docs and Lists.
+- Audit rows for external member changes and cross-channel evidence reuse.
+
+### Docs And Lists Continuity
+
+Earlier work had already pushed docs and Lists toward Slack Canvas, Notion-like document editing, multi-list channels, dynamic fields, version management, comments, images, attachments, and table editing. Do not lose those constraints while improving channel messages:
+
+- Docs are channel-scoped working documents, not the official knowledge base.
+- Lists are channel-scoped lightweight work tables, not project execution truth.
+- Agent interactions should behave like Notion-style dialogue that proposes concrete actions, with the user confirming writes.
+
+## 9. Implementation Guardrails
+
+- Use `rg` for file discovery and text search.
+- Use `apply_patch` for manual edits.
+- Prefer focused components/selectors/hooks over growing `App.tsx` or domain mega-files.
+- Keep low coupling and high cohesion:
+  - UI components render and collect user intent.
+  - domain selectors compute derived state.
+  - app route modules orchestrate state transitions.
+  - persistence and integration boundaries stay explicit.
+- Avoid broad abstractions unless they remove real duplication or match an established local pattern.
+- Do not revert user or generated changes that are unrelated to the task.
+- If code changes are made, run targeted tests during development and full verification before the final commit.
+
+## 10. Suggested Prompt For The Next Session
+
+```text
+继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
+先阅读 AGENTS.md、docs/signalhub-requirements/13-slack-gap-product-plan.md、
+docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
+docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
+当前分支是 codex/channel-work-artifacts-p2。
+不要使用 subagent。每完成一个开发增量就提交。
+下一步优先实现频道消息附件/文件能力：上传、粘贴、渲染、sourceRefs、搜索索引和测试。
+```
