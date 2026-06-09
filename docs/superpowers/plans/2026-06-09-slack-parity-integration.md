@@ -40,3 +40,6 @@
 - [x] Add Slack-style member profile cards from the channel participants roster.
 - [x] Add profile actions for DM draft, Huddle start intent, and member ID copy while preserving governance controls.
 - [x] Add UI regression tests for member profile actions and existing permission profile access.
+- [x] Add Slack-style channel-header more menu for details, notifications, links, files, tab management, move, and leave intents.
+- [x] Wire safe channel-header menu actions to existing SignalHub detail, notification, files, Canvas, and Lists state.
+- [x] Add UI regression tests for channel-header more menu actions and safe intent statuses.

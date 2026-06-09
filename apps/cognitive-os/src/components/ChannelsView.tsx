@@ -1225,7 +1225,14 @@ export function ChannelsView({
           workspace={workspace}
           onAddAiRole={onAddAiRole}
           onCreateHuddleNote={onCreateHuddleNote}
+          onOpenChannelDetails={() => setIsSlackDetailPanelOpen(true)}
+          onOpenFilesDirectory={() => {
+            onSelectTab('discussion');
+            setIsSlackFilesOpen(true);
+          }}
+          onOpenNotifications={() => setIsNotificationBannerOpen(true)}
           onInviteMember={onInviteMember}
+          onSelectChannelTool={(tab) => onSelectTab(tab)}
         />
 
         <section className="channel-attention-rail" aria-label="频道关注事项">

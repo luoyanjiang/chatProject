@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import {
+  Bell,
   Bot,
   ChevronDown,
+  Copy,
+  FileText,
+  Folder,
   Headphones,
+  LogOut,
   Mic,
   MonitorUp,
   MoreHorizontal,
@@ -14,6 +19,7 @@ import {
 
 import { Badge } from './commonUi';
 import type { Channel, ChannelWorkspace } from '../domain/types';
+import type { ChannelToolKey } from '../domain/workspaceNavigation';
 
 export interface ChannelInviteRequest {
   memberName: string;
@@ -31,22 +37,33 @@ export function ChannelHeaderPanel({
   workspace,
   onAddAiRole,
   onCreateHuddleNote,
+  onOpenChannelDetails,
+  onOpenFilesDirectory,
+  onOpenNotifications,
   onInviteMember,
+  onSelectChannelTool,
 }: {
   channelDisplayName: string;
   workspace: ChannelWorkspace;
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateHuddleNote?: () => string | undefined;
+  onOpenChannelDetails?: () => void;
+  onOpenFilesDirectory?: () => void;
+  onOpenNotifications?: () => void;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
+  onSelectChannelTool?: (tab: ChannelToolKey) => void;
 }) {
   const [isInvitePanelOpen, setIsInvitePanelOpen] = useState(false);
   const [isAiRolePanelOpen, setIsAiRolePanelOpen] = useState(false);
   const [isHuddlePreviewOpen, setIsHuddlePreviewOpen] = useState(false);
   const [isHuddleOptionsOpen, setIsHuddleOptionsOpen] = useState(false);
+  const [isChannelMoreOpen, setIsChannelMoreOpen] = useState(false);
+  const [isChannelTabManagerOpen, setIsChannelTabManagerOpen] = useState(false);
   const [isHuddleMicOn, setIsHuddleMicOn] = useState(true);
   const [isHuddleVideoOn, setIsHuddleVideoOn] = useState(false);
   const [selectedHuddleScreenSource, setSelectedHuddleScreenSource] = useState('整个屏幕');
   const [headerHuddleStatus, setHeaderHuddleStatus] = useState('');
+  const [channelMoreStatus, setChannelMoreStatus] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState('协作成员');
   const [inviteError, setInviteError] = useState<string | undefined>();
@@ -62,6 +79,11 @@ export function ChannelHeaderPanel({
   const canAddAiRole = aiRole.trim().length > 0;
   const huddleDeviceLabel = 'MacBook Pro 麦克风 / 扬声器（系统默认）';
 
+  const closeChannelMorePanels = () => {
+    setIsChannelMoreOpen(false);
+    setIsChannelTabManagerOpen(false);
+  };
+
   const closeHuddlePanels = () => {
     setIsHuddlePreviewOpen(false);
     setIsHuddleOptionsOpen(false);
@@ -76,6 +98,48 @@ export function ChannelHeaderPanel({
         : 'Huddle 预览已确认，等待会议记录生成。',
     );
     closeHuddlePanels();
+  };
+
+  const handleChannelMoreAction = (action: 'details' | 'notifications' | 'copy' | 'files' | 'move' | 'leave') => {
+    if (action === 'details') {
+      onOpenChannelDetails?.();
+      setChannelMoreStatus('已打开 Slack 式频道详情。');
+      closeChannelMorePanels();
+      return;
+    }
+
+    if (action === 'notifications') {
+      onOpenNotifications?.();
+      setChannelMoreStatus('已打开频道通知设置提示。');
+      closeChannelMorePanels();
+      return;
+    }
+
+    if (action === 'files') {
+      onOpenFilesDirectory?.();
+      setChannelMoreStatus('已打开频道文件目录。');
+      closeChannelMorePanels();
+      return;
+    }
+
+    if (action === 'copy') {
+      setChannelMoreStatus(`已复制频道链接：signalhub://channels/${workspace.channel.id}`);
+      closeChannelMorePanels();
+      return;
+    }
+
+    setChannelMoreStatus(
+      action === 'move'
+        ? '移动频道需要频道管理员确认；已保留为治理意图。'
+        : '离开频道属于成员治理动作；请在参与人治理中确认。',
+    );
+    closeChannelMorePanels();
+  };
+
+  const handleChannelToolSelect = (tab: ChannelToolKey) => {
+    onSelectChannelTool?.(tab);
+    setChannelMoreStatus(tab === 'canvas' ? '已切换到频道 Canvas 标签页。' : '已切换到频道 Lists 标签页。');
+    closeChannelMorePanels();
   };
 
   const handleInviteSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -163,6 +227,7 @@ export function ChannelHeaderPanel({
             onClick={() => {
               setIsHuddlePreviewOpen(true);
               setIsHuddleOptionsOpen(false);
+              closeChannelMorePanels();
               setIsInvitePanelOpen(false);
               setIsAiRolePanelOpen(false);
             }}
@@ -177,6 +242,7 @@ export function ChannelHeaderPanel({
             onClick={() => {
               setIsHuddleOptionsOpen((isOpen) => !isOpen);
               setIsHuddlePreviewOpen(false);
+              closeChannelMorePanels();
             }}
             type="button"
           >
@@ -189,6 +255,8 @@ export function ChannelHeaderPanel({
             onClick={() => {
               setIsInvitePanelOpen((isOpen) => !isOpen);
               setIsAiRolePanelOpen(false);
+              closeHuddlePanels();
+              closeChannelMorePanels();
               setInviteError(undefined);
             }}
             type="button"
@@ -201,6 +269,8 @@ export function ChannelHeaderPanel({
             onClick={() => {
               setIsAiRolePanelOpen((isOpen) => !isOpen);
               setIsInvitePanelOpen(false);
+              closeHuddlePanels();
+              closeChannelMorePanels();
               setAiRoleError(undefined);
             }}
             type="button"
@@ -208,7 +278,86 @@ export function ChannelHeaderPanel({
             添加 AI 角色
             <Bot size={15} aria-hidden="true" />
           </button>
+          <button
+            aria-label="更多频道操作"
+            className={isChannelMoreOpen ? 'icon-button active' : 'icon-button'}
+            onClick={() => {
+              setIsChannelMoreOpen((isOpen) => !isOpen);
+              setIsChannelTabManagerOpen(false);
+              closeHuddlePanels();
+              setIsInvitePanelOpen(false);
+              setIsAiRolePanelOpen(false);
+            }}
+            type="button"
+          >
+            <MoreHorizontal size={16} aria-hidden="true" />
+          </button>
         </div>
+        {isChannelMoreOpen && (
+          <section className="channel-header-more-menu" aria-label="Slack 式频道更多操作">
+            <div className="channel-header-more-heading">
+              <div>
+                <span>更多频道操作</span>
+                <strong>{`# ${channelDisplayName}`}</strong>
+              </div>
+              <button aria-label="关闭频道更多操作" className="icon-button" onClick={closeChannelMorePanels} type="button">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="channel-header-more-list">
+              <button onClick={() => handleChannelMoreAction('details')} type="button">
+                <FileText size={15} aria-hidden="true" />
+                <strong>频道详情</strong>
+                <small>打开右侧详情栏和常用入口</small>
+              </button>
+              <button onClick={() => handleChannelMoreAction('notifications')} type="button">
+                <Bell size={15} aria-hidden="true" />
+                <strong>通知设置</strong>
+                <small>配置频道通知优先级</small>
+              </button>
+              <button
+                aria-expanded={isChannelTabManagerOpen}
+                onClick={() => setIsChannelTabManagerOpen((isOpen) => !isOpen)}
+                type="button"
+              >
+                <Folder size={15} aria-hidden="true" />
+                <strong>管理标签页和文件</strong>
+                <small>打开 Canvas、Lists 或文件目录</small>
+              </button>
+              <button onClick={() => handleChannelMoreAction('copy')} type="button">
+                <Copy size={15} aria-hidden="true" />
+                <strong>复制频道链接</strong>
+                <small>生成 SignalHub 本地引用链接</small>
+              </button>
+              <button onClick={() => handleChannelMoreAction('move')} type="button">
+                <MonitorUp size={15} aria-hidden="true" />
+                <strong>移动频道</strong>
+                <small>保留为管理员治理意图</small>
+              </button>
+              <button onClick={() => handleChannelMoreAction('leave')} type="button">
+                <LogOut size={15} aria-hidden="true" />
+                <strong>离开频道</strong>
+                <small>成员变更仍走参与人治理</small>
+              </button>
+            </div>
+            {isChannelTabManagerOpen && (
+              <div className="channel-header-tab-manager" aria-label="频道标签页管理">
+                <button onClick={() => handleChannelToolSelect('canvas')} type="button">
+                  <FileText size={14} aria-hidden="true" />
+                  打开 Canvas
+                </button>
+                <button onClick={() => handleChannelToolSelect('lists')} type="button">
+                  <Folder size={14} aria-hidden="true" />
+                  打开 Lists
+                </button>
+                <button onClick={() => handleChannelMoreAction('files')} type="button">
+                  <Folder size={14} aria-hidden="true" />
+                  打开文件目录
+                </button>
+              </div>
+            )}
+          </section>
+        )}
         {isHuddleOptionsOpen && (
           <section className="channel-header-huddle-options" aria-label="更多 Huddle 选项">
             <button
@@ -325,6 +474,11 @@ export function ChannelHeaderPanel({
         {headerHuddleStatus && (
           <p className="channel-header-huddle-status" role="status">
             {headerHuddleStatus}
+          </p>
+        )}
+        {channelMoreStatus && (
+          <p className="channel-header-more-status" role="status">
+            {channelMoreStatus}
           </p>
         )}
         {isInvitePanelOpen && (
