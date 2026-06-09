@@ -52,3 +52,6 @@
 - [x] Add Slack-style standalone Directory primary workspace entry for people, channels, and apps.
 - [x] Reuse existing SignalHub channel, member, Agent, and governance state from the standalone Directory page.
 - [x] Add UI regression tests for Directory filtering, detail preview, and channel navigation.
+- [x] Add Slack-style clip recorder composer panel with video/audio safe preflight.
+- [x] Support video mode selection, local screen-source confirmation, discard, upload intent, and draft insertion without calling browser media APIs.
+- [x] Add UI regression tests for clip recorder mode, screen picker, audio preflight, and composer draft insertion.

@@ -51,7 +51,7 @@ describe('App Slack parity channel interactions', () => {
     expect((composerInput as HTMLTextAreaElement).value).toContain('@销售负责人');
 
     await userEvent.click(screen.getByRole('button', { name: '录制视频片段' }));
-    await userEvent.click(screen.getByRole('button', { name: '插入视频片段草稿' }));
+    await userEvent.click(screen.getByRole('button', { name: '录制' }));
     expect((composerInput as HTMLTextAreaElement).value).toContain('[视频片段草稿');
 
     await userEvent.click(screen.getByRole('button', { name: '运行捷径' }));

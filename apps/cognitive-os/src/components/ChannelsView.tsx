@@ -16,7 +16,6 @@ import {
   ListOrdered,
   Menu,
   Mic,
-  MonitorUp,
   MessageSquareText,
   Paperclip,
   PenLine,
@@ -49,6 +48,7 @@ import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { Badge } from './commonUi';
 import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
+import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
 import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import {
   buildChannelDailyInsight,
@@ -223,21 +223,21 @@ const composerFormatOptions: Array<{
 
 const composerEmojiOptions = ['👍', '✅', '👀', '🙌', '🎉', '📌', '🔥', '💡', '🙏', '🚀', '📝', '⏱️', '🙂', '👏', '❤️', '❓'];
 
-const screenShareSources = [
+const screenShareSources: SlackClipScreenSource[] = [
   {
-    description: '共享所有可见内容',
-    id: 'screen',
-    label: '整个屏幕',
+    description: '分享一个浏览器标签页，可选择标签页音频',
+    id: 'tab',
+    label: 'Chrome 标签页',
   },
   {
     description: '只共享当前业务窗口',
     id: 'window',
-    label: 'SignalHub 窗口',
+    label: '窗口',
   },
   {
-    description: '演示画布、列表或决策材料',
-    id: 'canvas',
-    label: '当前频道画布',
+    description: '共享所有可见内容，可选择系统音频',
+    id: 'screen',
+    label: '整个屏幕',
   },
 ];
 
@@ -493,7 +493,6 @@ export function ChannelsView({
   const [selectedWorkflowShortcutTemplateId, setSelectedWorkflowShortcutTemplateId] = useState<
     WorkflowTemplateId | undefined
   >();
-  const [selectedClipShareSourceId, setSelectedClipShareSourceId] = useState(screenShareSources[0].id);
   const [isChannelSearchOpen, setIsChannelSearchOpen] = useState(false);
   const [channelSearchQuery, setChannelSearchQuery] = useState('');
   const [isSlackFilesOpen, setIsSlackFilesOpen] = useState(false);
@@ -1145,16 +1144,6 @@ export function ChannelsView({
 
   const handleOpenComposerToolPanel = (panel: Exclude<ComposerToolPanel, null>) => {
     setActiveComposerToolPanel((current) => (current === panel ? null : panel));
-  };
-
-  const handleInsertClipDraft = (kind: 'video' | 'audio') => {
-    const sourceLabel = screenShareSources.find((source) => source.id === selectedClipShareSourceId)?.label;
-    appendToDraftMessage(
-      kind === 'video'
-        ? `\n[视频片段草稿：相机 + 屏幕${sourceLabel ? ` / ${sourceLabel}` : ''}]`
-        : '\n[音频片段草稿：麦克风预检]',
-    );
-    setActiveComposerToolPanel(null);
   };
 
   const handleCloseThread = () => {
@@ -2177,49 +2166,16 @@ export function ChannelsView({
                 </section>
               )}
               {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
-                <section className="composer-slack-tool-panel wide" aria-label={activeComposerToolPanel === 'video' ? '录制视频片段' : '录制音频片段'}>
-                  <div className="composer-slack-tool-heading">
-                    <div>
-                      <strong>{activeComposerToolPanel === 'video' ? '录制视频片段' : '录制音频片段'}</strong>
-                      <span>插入片段草稿，后续可接入真实音视频服务。</span>
-                    </div>
-                    <button aria-label="关闭片段面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                  {activeComposerToolPanel === 'video' && (
-                    <div className="composer-screen-source-grid" aria-label="屏幕共享来源">
-                      {screenShareSources.map((source) => (
-                        <button
-                          className={selectedClipShareSourceId === source.id ? 'active' : undefined}
-                          key={source.id}
-                          onClick={() => setSelectedClipShareSourceId(source.id)}
-                          type="button"
-                        >
-                          <MonitorUp size={15} aria-hidden="true" />
-                          <strong>{source.label}</strong>
-                          <small>{source.description}</small>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="composer-clip-preview">
-                    <span>
-                      {activeComposerToolPanel === 'video' ? <Video size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
-                    </span>
-                    <div>
-                      <strong>{activeComposerToolPanel === 'video' ? '相机 + 屏幕预检' : '麦克风预检'}</strong>
-                      <small>设备授权和真实媒体流保持在后续服务边界内。</small>
-                    </div>
-                    <button
-                      className="primary-action compact-action"
-                      onClick={() => handleInsertClipDraft(activeComposerToolPanel)}
-                      type="button"
-                    >
-                      {activeComposerToolPanel === 'video' ? '插入视频片段草稿' : '插入音频片段草稿'}
-                    </button>
-                  </div>
-                </section>
+                <SlackClipRecorderPanel
+                  key={activeComposerToolPanel}
+                  kind={activeComposerToolPanel}
+                  onClose={() => setActiveComposerToolPanel(null)}
+                  onInsert={(draftToken) => {
+                    appendToDraftMessage(`\n${draftToken}`);
+                    setActiveComposerToolPanel(null);
+                  }}
+                  screenSources={screenShareSources}
+                />
               )}
               <div className="composer-tools">
                 <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>

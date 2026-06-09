@@ -10010,6 +10010,234 @@
   min-width: 0;
 }
 
+.slack-clip-recorder {
+  gap: 12px;
+}
+
+.slack-clip-recorder-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.slack-clip-learn-row,
+.slack-clip-footer,
+.slack-clip-screen-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slack-clip-learn-row {
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.slack-clip-learn-row > span,
+.slack-clip-status,
+.slack-clip-screen-picker small,
+.slack-clip-stage-preview small,
+.slack-clip-audio-stage small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.slack-clip-mode-grid,
+.slack-clip-screen-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.slack-clip-mode-grid button,
+.slack-clip-screen-options button {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.slack-clip-mode-grid button:hover,
+.slack-clip-mode-grid button:focus-visible,
+.slack-clip-mode-grid button.active,
+.slack-clip-screen-options button:hover,
+.slack-clip-screen-options button:focus-visible,
+.slack-clip-screen-options button.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  color: var(--text-strong);
+  outline: none;
+}
+
+.slack-clip-mode-grid strong,
+.slack-clip-screen-options strong,
+.slack-clip-stage-preview strong,
+.slack-clip-audio-stage strong,
+.slack-clip-screen-picker strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.slack-clip-mode-grid small,
+.slack-clip-screen-options small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.slack-clip-stage {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.slack-clip-stage-preview,
+.slack-clip-audio-stage {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.slack-clip-stage-preview > span,
+.slack-clip-audio-stage > span {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.slack-clip-stage-preview > div,
+.slack-clip-audio-stage > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.slack-clip-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slack-clip-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slack-clip-controls button {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+  cursor: pointer;
+}
+
+.slack-clip-controls button:hover,
+.slack-clip-controls button:focus-visible {
+  border-color: #0f766e;
+  background: #edf8f6;
+  color: var(--text-strong);
+  outline: none;
+}
+
+.slack-clip-screen-picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #f8fffd;
+}
+
+.slack-clip-screen-picker > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.slack-clip-screen-actions {
+  justify-content: flex-end;
+}
+
+.slack-clip-audio-stage {
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.slack-clip-meter {
+  display: inline-flex;
+  align-items: end;
+  gap: 3px;
+  height: 34px;
+  min-width: 64px;
+}
+
+.slack-clip-meter i {
+  display: block;
+  width: 8px;
+  border-radius: 999px;
+  background: #0f766e;
+}
+
+.slack-clip-meter i:nth-child(1) {
+  height: 11px;
+}
+
+.slack-clip-meter i:nth-child(2) {
+  height: 18px;
+}
+
+.slack-clip-meter i:nth-child(3) {
+  height: 28px;
+}
+
+.slack-clip-meter i:nth-child(4) {
+  height: 22px;
+}
+
+.slack-clip-meter i:nth-child(5) {
+  height: 14px;
+}
+
+.slack-clip-footer {
+  justify-content: flex-end;
+}
+
 .composer-tools {
   display: grid;
   justify-items: end;
@@ -14588,6 +14816,10 @@ button:focus-visible {
   .composer-share-panel,
   .composer-screen-source-grid,
   .composer-clip-preview,
+  .slack-clip-mode-grid,
+  .slack-clip-screen-options,
+  .slack-clip-stage-preview,
+  .slack-clip-audio-stage,
   .workflow-builder-option-grid,
   .workflow-builder-step-stack li,
   .huddle-launcher-targets,
