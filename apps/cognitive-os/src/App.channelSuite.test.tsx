@@ -217,6 +217,34 @@ describe('App channel collaboration suite', () => {
     );
   });
 
+  it('opens functional Slack-style folder and workflow builder drafts from the channel plus menu', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
+    const folderMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    await userEvent.click(within(folderMenu).getByRole('menuitem', { name: '添加文件夹' }));
+
+    const folderDraft = await screen.findByRole('region', { name: '频道文件夹草稿' });
+    expect(within(folderDraft).getByRole('heading', { name: '频道文件夹' })).toBeTruthy();
+    const folderName = within(folderDraft).getByRole('textbox', { name: '文件夹名称' }) as HTMLInputElement;
+    await userEvent.clear(folderName);
+    await userEvent.type(folderName, '预算材料');
+    await userEvent.click(within(folderDraft).getByRole('button', { name: '创建文件夹' }));
+    expect(within(folderDraft).getByText('预算材料')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '添加工具' }));
+    const workflowMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    await userEvent.click(within(workflowMenu).getByRole('menuitem', { name: '添加工作流程' }));
+
+    const workflowDraft = await screen.findByRole('region', { name: '工作流程构建器草稿' });
+    expect(within(workflowDraft).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
+    expect(within(workflowDraft).getByRole('button', { name: '选择事件' })).toBeTruthy();
+    expect(within(workflowDraft).getByRole('button', { name: '增加步骤' })).toBeTruthy();
+    expect(within(workflowDraft).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
+    await userEvent.click(within(workflowDraft).getByRole('button', { name: '按时间表' }));
+    expect(within(workflowDraft).getByText('已选择触发器：按时间表')).toBeTruthy();
+  });
+
   it('opens Slack-style composer slash shortcuts for canvas list workflow reminders and polls', async () => {
     await renderChannelSuiteShell();
 
@@ -243,6 +271,57 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(chineseShortcutMenu).getByRole('menuitem', { name: '投票' }));
     expect((messageInput as HTMLTextAreaElement).value).toBe('创建投票：');
     expect(screen.getByRole('status', { name: '消息快捷组件预览' }).textContent).toContain('投票');
+  });
+
+  it('materializes Slack-style composer shortcuts into channel artifacts and visible messages', async () => {
+    await renderChannelSuiteShell();
+
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+
+    await userEvent.type(messageInput, '/画');
+    let shortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
+    await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '创建画板' }));
+    await userEvent.type(messageInput, '预算材料');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    const canvasRegion = await screen.findByRole('region', { name: '频道文档' });
+    expect(await within(canvasRegion).findByRole('article', { name: '预算材料 文档' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    const discussionInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(discussionInput, '/列');
+    shortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
+    await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '创建列表' }));
+    await userEvent.clear(discussionInput);
+    await userEvent.type(discussionInput, '创建列表：预算跟进表');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    const listsRegion = await screen.findByRole('region', { name: '频道 Lists' });
+    expect((within(listsRegion).getByRole('textbox', { name: 'List 名称' }) as HTMLInputElement).value).toBe(
+      '预算跟进表',
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '讨论' }));
+    const reminderInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(reminderInput, '/提');
+    shortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
+    await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '提醒' }));
+    await userEvent.type(reminderInput, '明天 9 点跟进 ROI 材料');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: '频道消息：提醒：明天 9 点跟进 ROI 材料' })).toBeTruthy();
+
+    await userEvent.type(reminderInput, '、投');
+    shortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
+    await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '投票' }));
+    await userEvent.type(reminderInput, '是否推进预算材料包？');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: '频道消息：投票：是否推进预算材料包？' })).toBeTruthy();
+
+    await userEvent.type(reminderInput, '/工作');
+    shortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
+    await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '运行工作流程' }));
+    const workflowPicker = await screen.findByRole('region', { name: '消息工作流程模板选择' });
+    await userEvent.click(within(workflowPicker).getByRole('button', { name: '选择模板：机会接收' }));
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(await screen.findByRole('article', { name: '频道消息：运行工作流程：机会接收' })).toBeTruthy();
   });
 
   it('turns search results into document blocks, List items, and opportunity drafts', async () => {

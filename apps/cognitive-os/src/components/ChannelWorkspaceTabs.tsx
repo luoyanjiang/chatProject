@@ -20,6 +20,7 @@ import {
   channelGovernanceEntry,
   channelLifecycleStages,
   channelTools,
+  type ChannelToolDraftKey,
   type ChannelLifecycleStageKey,
   type ChannelWorkspaceTabKey,
 } from '../domain/workspaceNavigation';
@@ -80,6 +81,7 @@ export function ChannelWorkspaceTabs({
   workspace,
   onCreateCanvas,
   onCreateList,
+  onOpenToolDraft,
   onSelectTab,
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
@@ -88,6 +90,7 @@ export function ChannelWorkspaceTabs({
   workspace: ChannelWorkspace;
   onCreateCanvas?: () => string | undefined;
   onCreateList?: () => string | undefined;
+  onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   const [isAddToolMenuOpen, setIsAddToolMenuOpen] = useState(false);
@@ -104,9 +107,11 @@ export function ChannelWorkspaceTabs({
       onCreateList?.();
       onSelectTab('lists');
     } else if (action === 'folder') {
-      onSelectTab('canvas');
+      onSelectTab('discussion');
+      onOpenToolDraft?.('folder');
     } else {
       onSelectTab('discussion');
+      onOpenToolDraft?.('workflow');
     }
 
     setIsAddToolMenuOpen(false);

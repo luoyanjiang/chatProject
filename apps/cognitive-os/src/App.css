@@ -2053,6 +2053,160 @@
   line-height: 1.35;
 }
 
+.channel-tool-draft-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 0 rgb(15 23 42 / 0.04);
+}
+
+.channel-tool-draft-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.channel-tool-draft-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.channel-tool-draft-heading span,
+.channel-tool-draft-status,
+.channel-workflow-step-list strong,
+.channel-tool-folder-list small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.channel-tool-draft-heading span {
+  font-weight: 800;
+}
+
+.channel-tool-draft-heading h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.channel-tool-draft-body,
+.channel-tool-draft-actions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.channel-tool-draft-field {
+  min-width: min(280px, 100%);
+  display: grid;
+  gap: 5px;
+  flex: 1 1 260px;
+}
+
+.channel-tool-draft-field span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.channel-tool-draft-field input {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+}
+
+.channel-tool-draft-field input:focus {
+  border-color: #0f766e;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(20 184 166 / 0.15);
+}
+
+.channel-tool-folder-list,
+.channel-workflow-trigger-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.channel-tool-folder-list article,
+.channel-workflow-trigger-grid button,
+.channel-workflow-step-list li {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.channel-tool-folder-list strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.channel-workflow-trigger-grid button {
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel-workflow-trigger-grid button:hover,
+.channel-workflow-trigger-grid button:focus-visible,
+.channel-workflow-trigger-grid button.active {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+  color: #0f766e;
+  outline: none;
+}
+
+.channel-tool-draft-status {
+  margin: 0;
+  font-weight: 760;
+}
+
+.channel-workflow-step-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.channel-workflow-step-list li {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.channel-workflow-step-list span {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 850;
+}
+
 .channel-tab {
   min-width: 0;
   min-height: 38px;
@@ -7347,6 +7501,78 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.composer-shortcut-config {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #f0f9ff;
+}
+
+.composer-shortcut-config-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.composer-shortcut-config-heading strong {
+  color: #0c4a6e;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.composer-shortcut-config-heading span {
+  min-width: 0;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 780;
+  overflow-wrap: anywhere;
+}
+
+.composer-shortcut-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.composer-shortcut-template-grid button {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 9px;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-shortcut-template-grid button:hover,
+.composer-shortcut-template-grid button:focus-visible,
+.composer-shortcut-template-grid button.active {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  outline: none;
+}
+
+.composer-shortcut-template-grid strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.composer-shortcut-template-grid small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .composer-shortcut-dismiss {

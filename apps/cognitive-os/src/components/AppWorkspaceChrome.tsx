@@ -3,6 +3,7 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { OpportunityLifecycleSpineBanner } from './OpportunityLifecycleSpineBanner';
 import type {
   ChannelLifecycleStageKey,
+  ChannelToolDraftKey,
   ChannelWorkspaceTabKey,
   WorkspaceViewKey,
 } from '../domain/workspaceNavigation';
@@ -30,6 +31,7 @@ export function AppWorkspaceChrome({
   onPrepareProject,
   onCreateChannelCanvas,
   onCreateChannelList,
+  onOpenChannelToolDraft,
   onSelectChannelTab,
 }: {
   activeChannelLifecycleStage: ChannelLifecycleStageKey;
@@ -49,6 +51,7 @@ export function AppWorkspaceChrome({
   onPrepareProject: () => void;
   onCreateChannelCanvas?: () => string | undefined;
   onCreateChannelList?: () => string | undefined;
+  onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   return (
@@ -70,6 +73,7 @@ export function AppWorkspaceChrome({
           workspace={channelWorkspace}
           onCreateCanvas={onCreateChannelCanvas}
           onCreateList={onCreateChannelList}
+          onOpenToolDraft={onOpenChannelToolDraft}
           onSelectTab={onSelectChannelTab}
         />
       )}

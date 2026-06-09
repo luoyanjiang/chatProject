@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import './App.css';
 import { AppChannelsRoute } from './app/AppChannelsRoute';
 import { AppIdeaRoute } from './app/AppIdeaRoute';
@@ -15,9 +16,11 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
+import type { ChannelToolDraftKey, ChannelWorkspaceTabKey } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
+  const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const {
     activeChannelLifecycleStage,
     activeView,
@@ -63,6 +66,14 @@ function App() {
     handleToggleChannelTreeBranch,
     openWorkspaceView,
   } = runtimeActions;
+  const handleChannelTabSelectFromChrome = (tab: ChannelWorkspaceTabKey) => {
+    setActiveChannelToolDraft(undefined);
+    handleChannelTabSelect(tab);
+  };
+  const handleOpenChannelToolDraft = (draft: ChannelToolDraftKey) => {
+    setActiveChannelToolDraft(draft);
+    handleChannelTabSelect('discussion');
+  };
 
   const signalHubActions = useAppSignalHubActions({
     models,
@@ -157,7 +168,8 @@ function App() {
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
           onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
           onCreateChannelList={handleCreateChannelListFromTabs}
-          onSelectChannelTab={handleChannelTabSelect}
+          onOpenChannelToolDraft={handleOpenChannelToolDraft}
+          onSelectChannelTab={handleChannelTabSelectFromChrome}
         />
         <AppSignalHubRoutes
           channelWorkspaceActions={channelWorkspaceActions}
@@ -168,8 +180,10 @@ function App() {
         />
         {activeView === 'channels' && (
           <AppChannelsRoute
+            activeChannelToolDraft={activeChannelToolDraft}
             channelWorkspaceActions={channelWorkspaceActions}
             models={models}
+            onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
             runtimeActions={runtimeActions}
             signalHubActions={signalHubActions}
             snapshotState={snapshotState}
