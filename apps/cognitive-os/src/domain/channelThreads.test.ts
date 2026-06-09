@@ -115,4 +115,36 @@ describe('channel thread domain', () => {
       },
     ]);
   });
+
+  it('builds thread source refs from the thread root and visible replies', async () => {
+    const threadModule = await import('./channelThreads') as typeof import('./channelThreads') & {
+      buildChannelThreadSourceRefs?: (input: {
+        replies: ChannelMessage[];
+        rootMessage: ChannelMessage;
+        thread: { id: string };
+      }) => string[];
+    };
+    expect(threadModule.buildChannelThreadSourceRefs).toBeTypeOf('function');
+
+    const reply: ChannelMessage = {
+      id: 'message-thread-reply',
+      channelId: 'channel-sales',
+      authorId: 'user-sales',
+      authorName: '销售负责人',
+      authorKind: 'human',
+      authorRole: '销售',
+      content: '客户成功补充：champion 需要一页能复述的 ROI 材料。',
+      createdAt: '2026-05-28T01:06:00.000Z',
+      kind: 'message',
+      replyToMessageId: rootMessage.id,
+    };
+
+    expect(
+      threadModule.buildChannelThreadSourceRefs?.({
+        replies: [reply, reply],
+        rootMessage,
+        thread: { id: 'thread-message-root' },
+      }),
+    ).toEqual(['thread:thread-message-root', 'message:message-root', 'message:message-thread-reply']);
+  });
 });

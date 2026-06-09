@@ -598,6 +598,7 @@ export interface ExternalInformationScanDigest {
 
 export type SignalSourceType =
   | 'channel_message'
+  | 'channel_thread'
   | 'external_scan'
   | 'knowledge_callback'
   | 'review'

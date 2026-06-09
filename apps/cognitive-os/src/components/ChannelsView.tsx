@@ -45,6 +45,7 @@ import type {
   ChannelMessageAttachmentInput,
   ChannelSmartLinkKey,
   ChannelSummarySnapshot,
+  ChannelThread,
   ChannelWorkspace,
   ExternalInformationScanDigest,
   ExternalInformationSource,
@@ -93,11 +94,13 @@ export function ChannelsView({
   onAddAiRole,
   onCreateCanvasBlockFromDiscussion,
   onCreateCanvasBlockFromMessage,
+  onCreateCanvasBlockFromThread,
   onCreateCanvas,
   onCreateCanvasBlock,
   onCreateDailyDiff,
   onCreateDiscussion,
   onCreateExperimentListItem,
+  onCreateExperimentListItemFromThread,
   onCreateExternalSource,
   onCreateHuddleNote,
   onCreateList,
@@ -113,6 +116,7 @@ export function ChannelsView({
   onExecuteWorkflowCommand,
   onInviteMember,
   onMarkMessageAsSignal,
+  onMarkThreadAsSignal,
   onPinMessage,
   onQueueExternalScanJob,
   onReadThread,
@@ -168,11 +172,23 @@ export function ChannelsView({
   onAddAiRole: (input: ChannelAiRoleRequest) => string | undefined | Promise<string | undefined>;
   onCreateCanvasBlockFromDiscussion: (discussion: ChannelDiscussion) => void;
   onCreateCanvasBlockFromMessage: (message: ChannelMessage, canvasId?: string) => void;
+  onCreateCanvasBlockFromThread: (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+    canvasId?: string,
+  ) => void;
   onCreateCanvas: () => string | undefined;
   onCreateCanvasBlock: (canvasId: string, kind?: ChannelCanvasBlock['kind']) => string | undefined;
   onCreateDailyDiff: () => void;
   onCreateDiscussion: (message: ChannelMessage) => void;
   onCreateExperimentListItem: (message: ChannelMessage, listId?: string) => void;
+  onCreateExperimentListItemFromThread: (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+    listId?: string,
+  ) => void;
   onCreateExternalSource: () => void;
   onCreateHuddleNote: () => string | undefined;
   onCreateList: (options?: ChannelListCreateOptions) => string | undefined;
@@ -195,6 +211,7 @@ export function ChannelsView({
   ) => ChannelSmartLinkKey | undefined;
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onMarkMessageAsSignal: (message: ChannelMessage) => void;
+  onMarkThreadAsSignal: (thread: ChannelThread, rootMessage: ChannelMessage, replies: ChannelMessage[]) => void;
   onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onReadThread: (threadId: string) => void;
@@ -254,7 +271,9 @@ export function ChannelsView({
   const [sharedPostTitle, setSharedPostTitle] = useState('');
   const [sharedPostUrl, setSharedPostUrl] = useState('');
   const [documentInsertionMessageId, setDocumentInsertionMessageId] = useState<string | undefined>();
+  const [documentInsertionThreadRootMessageId, setDocumentInsertionThreadRootMessageId] = useState<string | undefined>();
   const [listInsertionMessageId, setListInsertionMessageId] = useState<string | undefined>();
+  const [listInsertionThreadRootMessageId, setListInsertionThreadRootMessageId] = useState<string | undefined>();
   const [copiedMessageId, setCopiedMessageId] = useState<string | undefined>();
   const [linkedMessageId, setLinkedMessageId] = useState<string | undefined>(() => getLinkedMessageIdFromHash());
   const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
@@ -297,8 +316,50 @@ export function ChannelsView({
       canvasIdsByMessageId.set(messageId, canvasIds);
     }
   }
+  const listIdsByThreadId = new Map<string, Set<string>>();
+  for (const item of workspace.listItems) {
+    const threadRefs = item.sourceRefs.filter((ref) => ref.startsWith('thread:'));
+    for (const ref of threadRefs) {
+      const threadId = ref.slice('thread:'.length);
+      const listIds = listIdsByThreadId.get(threadId) ?? new Set<string>();
+      listIds.add(item.listId);
+      listIdsByThreadId.set(threadId, listIds);
+    }
+  }
+  const canvasIdsByThreadId = new Map<string, Set<string>>();
+  for (const block of workspace.canvasBlocks) {
+    const threadRefs = block.sourceRefs.filter((ref) => ref.startsWith('thread:'));
+    for (const ref of threadRefs) {
+      const threadId = ref.slice('thread:'.length);
+      const canvasIds = canvasIdsByThreadId.get(threadId) ?? new Set<string>();
+      canvasIds.add(block.canvasId);
+      canvasIdsByThreadId.set(threadId, canvasIds);
+    }
+  }
   const listInsertionMessage = workspace.messages.find((message) => message.id === listInsertionMessageId);
   const documentInsertionMessage = workspace.messages.find((message) => message.id === documentInsertionMessageId);
+  const documentInsertionThreadRootMessage = documentInsertionThreadRootMessageId
+    ? workspace.messages.find((message) => message.id === documentInsertionThreadRootMessageId)
+    : undefined;
+  const documentInsertionThread = documentInsertionThreadRootMessage
+    ? workspace.threads.find((thread) => thread.rootMessageId === documentInsertionThreadRootMessage.id)
+    : undefined;
+  const documentInsertionThreadReplies = documentInsertionThreadRootMessage
+    ? workspace.messages
+        .filter((message) => message.replyToMessageId === documentInsertionThreadRootMessage.id)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    : [];
+  const listInsertionThreadRootMessage = listInsertionThreadRootMessageId
+    ? workspace.messages.find((message) => message.id === listInsertionThreadRootMessageId)
+    : undefined;
+  const listInsertionThread = listInsertionThreadRootMessage
+    ? workspace.threads.find((thread) => thread.rootMessageId === listInsertionThreadRootMessage.id)
+    : undefined;
+  const listInsertionThreadReplies = listInsertionThreadRootMessage
+    ? workspace.messages
+        .filter((message) => message.replyToMessageId === listInsertionThreadRootMessage.id)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    : [];
   const activeThreadRootMessage = activeThreadRootMessageId
     ? workspace.messages.find((message) => message.id === activeThreadRootMessageId)
     : undefined;
@@ -447,6 +508,8 @@ export function ChannelsView({
 
   const handleCloseThread = () => {
     setActiveThreadRootMessageId(undefined);
+    setDocumentInsertionThreadRootMessageId(undefined);
+    setListInsertionThreadRootMessageId(undefined);
     setThreadSummaryRootMessageId(undefined);
   };
 
@@ -701,6 +764,110 @@ export function ChannelsView({
               </div>
             )}
 
+            {documentInsertionThread && documentInsertionThreadRootMessage && (
+              <div className="slack-list-confirmation-layer">
+                <div
+                  aria-label={`选择文档：线程：${documentInsertionThreadRootMessage.content}`}
+                  aria-modal="true"
+                  className="slack-list-confirmation-dialog channel-list-picker-dialog"
+                  role="dialog"
+                >
+                  <h4>写入哪个文档？</h4>
+                  <p>选择一个当前频道内的文档，新内容块会带上这条线程的来源引用。</p>
+                  <div className="channel-list-picker-options">
+                    {activeCanvases.map((canvas) => {
+                      const existingCanvasIds = canvasIdsByThreadId.get(documentInsertionThread.id) ?? new Set<string>();
+                      const alreadyAdded = existingCanvasIds.has(canvas.id);
+                      const canvasBlockCount = workspace.canvasBlocks.filter((block) => block.canvasId === canvas.id).length;
+                      const canvasTitle = formatChannelDocumentTitle(canvas.title);
+
+                      return (
+                        <button
+                          aria-label={alreadyAdded ? `已写入 ${canvasTitle}` : `写入 ${canvasTitle}`}
+                          disabled={alreadyAdded}
+                          key={canvas.id}
+                          onClick={() => {
+                            onCreateCanvasBlockFromThread(
+                              documentInsertionThread,
+                              documentInsertionThreadRootMessage,
+                              documentInsertionThreadReplies,
+                              canvas.id,
+                            );
+                            setDocumentInsertionThreadRootMessageId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <span>{alreadyAdded ? `已写入 ${canvasTitle}` : `写入 ${canvasTitle}`}</span>
+                          <small>{canvasBlockCount} 块</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="slack-list-confirmation-actions">
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => setDocumentInsertionThreadRootMessageId(undefined)}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {listInsertionThread && listInsertionThreadRootMessage && (
+              <div className="slack-list-confirmation-layer">
+                <div
+                  aria-label={`选择 List：线程：${listInsertionThreadRootMessage.content}`}
+                  aria-modal="true"
+                  className="slack-list-confirmation-dialog channel-list-picker-dialog"
+                  role="dialog"
+                >
+                  <h4>添加到哪个 List？</h4>
+                  <p>选择一个当前频道内的 List，新条目会带上这条线程的来源引用。</p>
+                  <div className="channel-list-picker-options">
+                    {activeLists.map((list) => {
+                      const existingListIds = listIdsByThreadId.get(listInsertionThread.id) ?? new Set<string>();
+                      const alreadyAdded = existingListIds.has(list.id);
+                      const listItemCount = workspace.listItems.filter((item) => item.listId === list.id).length;
+                      const listTitle = list.title.trim() || '未命名表格';
+
+                      return (
+                        <button
+                          aria-label={alreadyAdded ? `已加入 ${listTitle}` : `加入 ${listTitle}`}
+                          disabled={alreadyAdded}
+                          key={list.id}
+                          onClick={() => {
+                            onCreateExperimentListItemFromThread(
+                              listInsertionThread,
+                              listInsertionThreadRootMessage,
+                              listInsertionThreadReplies,
+                              list.id,
+                            );
+                            setListInsertionThreadRootMessageId(undefined);
+                          }}
+                          type="button"
+                        >
+                          <span>{alreadyAdded ? `已加入 ${listTitle}` : `加入 ${listTitle}`}</span>
+                          <small>{listItemCount} 项</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="slack-list-confirmation-actions">
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => setListInsertionThreadRootMessageId(undefined)}
+                      type="button"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <ChannelThreadDrawer
               canSendReply={canSendThreadReply}
               replies={activeThreadReplies}
@@ -712,6 +879,21 @@ export function ChannelsView({
               onClose={handleCloseThread}
               onGenerateSummary={
                 activeThreadRootMessage ? () => setThreadSummaryRootMessageId(activeThreadRootMessage.id) : undefined
+              }
+              onCreateCanvasBlock={
+                activeThread && activeCanvases.length > 0
+                  ? () => setDocumentInsertionThreadRootMessageId(activeThread.rootMessageId)
+                  : undefined
+              }
+              onCreateListItem={
+                activeThread && activeLists.length > 0
+                  ? () => setListInsertionThreadRootMessageId(activeThread.rootMessageId)
+                  : undefined
+              }
+              onMarkOpportunity={
+                activeThread && activeThreadRootMessage
+                  ? () => onMarkThreadAsSignal(activeThread, activeThreadRootMessage, activeThreadReplies)
+                  : undefined
               }
               onReplyDraftChange={setThreadReplyDraft}
               onSubmit={handleThreadReplySubmit}

@@ -64,6 +64,7 @@ export function AppChannelsRoute({
     handleCopyChannelCanvas,
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
+    handleCreateCanvasBlockFromThread,
     handleCreateChannelCanvas,
     handleCreateChannelCanvasBlock,
     handleCreateChannelDailyDiff,
@@ -73,6 +74,7 @@ export function AppChannelsRoute({
     handleCreateChannelListItem,
     handleCreateChannelThread,
     handleCreateExperimentListItemFromMessage,
+    handleCreateExperimentListItemFromThread,
     handleCreateHuddleNote,
     handleDecideChannelInvitation,
     handleDeleteChannelMessage,
@@ -86,6 +88,7 @@ export function AppChannelsRoute({
     handleIdeaCandidateFeedback,
     handleInviteChannelMember,
     handleMarkChannelMessageAsSignal,
+    handleMarkChannelThreadAsSignal,
     handleMarkChannelThreadRead,
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
@@ -131,9 +134,11 @@ export function AppChannelsRoute({
       onCreateCanvas={handleCreateChannelCanvas}
       onCreateCanvasBlockFromDiscussion={handleCreateCanvasBlockFromDiscussion}
       onCreateCanvasBlockFromMessage={handleCreateCanvasBlockFromMessage}
+      onCreateCanvasBlockFromThread={handleCreateCanvasBlockFromThread}
       onCreateDailyDiff={handleCreateChannelDailyDiff}
       onCreateDiscussion={handleCreateChannelDiscussion}
       onCreateExperimentListItem={handleCreateExperimentListItemFromMessage}
+      onCreateExperimentListItemFromThread={handleCreateExperimentListItemFromThread}
       onCreateExternalSource={handleCreateChannelExternalSource}
       onCreateHuddleNote={handleCreateHuddleNote}
       onCreateCanvasBlock={handleCreateChannelCanvasBlock}
@@ -150,6 +155,7 @@ export function AppChannelsRoute({
       onExecuteWorkflowCommand={handleExecuteChannelWorkflowCommand}
       onInviteMember={handleInviteChannelMember}
       onMarkMessageAsSignal={handleMarkChannelMessageAsSignal}
+      onMarkThreadAsSignal={handleMarkChannelThreadAsSignal}
       onPinMessage={handlePinChannelMessage}
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
       onReadThread={handleMarkChannelThreadRead}
