@@ -120,6 +120,8 @@ export function ChannelMessageBubble({
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const messageRef = useRef<HTMLElement | null>(null);
+  const moreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const moreActionsMenuRef = useRef<HTMLSpanElement | null>(null);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
@@ -176,6 +178,67 @@ export function ChannelMessageBubble({
 
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [isMoreActionsOpen, isReactionPickerOpen]);
+
+  useEffect(() => {
+    if (!isMoreActionsOpen) {
+      return undefined;
+    }
+
+    const getMenuItems = () =>
+      Array.from(
+        moreActionsMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+      );
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !messageRef.current?.contains(target)) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsMoreActionsOpen(false);
+        moreActionsButtonRef.current?.focus();
+        return;
+      }
+
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        return;
+      }
+
+      const menuItems = getMenuItems();
+      if (menuItems.length === 0) {
+        return;
+      }
+
+      event.preventDefault();
+
+      const activeIndex = menuItems.findIndex((item) => item === document.activeElement);
+      if (event.key === 'Home') {
+        menuItems[0]?.focus();
+        return;
+      }
+
+      if (event.key === 'End') {
+        menuItems[menuItems.length - 1]?.focus();
+        return;
+      }
+
+      let nextIndex: number;
+      if (activeIndex === -1) {
+        nextIndex = event.key === 'ArrowDown' ? 0 : menuItems.length - 1;
+      } else if (event.key === 'ArrowDown') {
+        nextIndex = (activeIndex + 1) % menuItems.length;
+      } else {
+        nextIndex = (activeIndex - 1 + menuItems.length) % menuItems.length;
+      }
+      menuItems[nextIndex]?.focus();
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMoreActionsOpen]);
 
   return (
     <article
@@ -412,12 +475,18 @@ export function ChannelMessageBubble({
                   aria-expanded={isMoreActionsOpen}
                   className="message-suite-action"
                   onClick={() => setIsMoreActionsOpen((current) => !current)}
+                  ref={moreActionsButtonRef}
                   type="button"
                 >
                   更多操作
                 </button>
                 {isMoreActionsOpen && (
-                  <span className="message-more-menu" role="menu" aria-label={`消息更多操作：${message.content}`}>
+                  <span
+                    aria-label={`消息更多操作：${message.content}`}
+                    className="message-more-menu"
+                    ref={moreActionsMenuRef}
+                    role="menu"
+                  >
                     {onPin && (
                       <button onClick={() => handleMoreAction(onPin)} role="menuitem" type="button">
                         置顶

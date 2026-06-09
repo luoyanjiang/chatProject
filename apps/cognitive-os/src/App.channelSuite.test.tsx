@@ -922,6 +922,34 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).queryByRole('menu', { name: `消息更多操作：${suiteMessage.content}` })).toBeNull();
   });
 
+  it('supports keyboard navigation and focus return in a message more menu', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+    const moreActionsButton = within(messageBubble).getByRole('button', { name: '更多操作' });
+
+    await userEvent.click(moreActionsButton);
+    const moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${suiteMessage.content}` });
+    const pinAction = within(moreMenu).getByRole('menuitem', { name: '置顶' });
+    const copyAction = within(moreMenu).getByRole('menuitem', { name: '复制链接' });
+    const deleteAction = within(moreMenu).getByRole('menuitem', { name: '删除' });
+
+    await userEvent.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(deleteAction);
+
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(pinAction);
+
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(copyAction);
+
+    await userEvent.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(pinAction);
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(within(messageBubble).queryByRole('menu', { name: `消息更多操作：${suiteMessage.content}` })).toBeNull();
+    expect(document.activeElement).toBe(moreActionsButton);
+  });
+
   it('copies a stable message link from a channel message row', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

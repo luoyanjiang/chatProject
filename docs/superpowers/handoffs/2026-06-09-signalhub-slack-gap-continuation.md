@@ -265,7 +265,6 @@ Playwright smoke on http://127.0.0.1:5180/: passed for upload -> attachment card
 
 Best next Slack-gap slice:
 
-- Keyboard polish for the message more menu (`Esc`, focus return, menu navigation).
 - AI thread summary with citations.
 - Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
 
@@ -291,14 +290,40 @@ npm run lint: passed
 Playwright smoke on http://127.0.0.1:5180/: passed for create thread -> follow toggle -> inbox thread filter
 ```
 
-## 10. Suggested Prompt For The Next Session
+## 12. Message More Menu Keyboard Slice Update
+
+Completed in the next continuation:
+
+- Added keyboard navigation for message `更多操作` menus.
+- `ArrowDown` / `ArrowUp` cycle through enabled menu items from the trigger or current menu focus.
+- `Home` / `End` jump to the first and last enabled menu items.
+- `Esc` closes the menu and returns focus to the `更多操作` trigger.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "supports keyboard navigation and focus return in a message more menu": passed
+npm test -- src/App.channelSuite.test.tsx: passed, 107 tests
+npm test: passed, 119 files, 849 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+Browser smoke on http://127.0.0.1:5180/: passed for more menu ArrowUp -> ArrowDown -> Esc focus return
+```
+
+Remaining next Slack-gap slices:
+
+- AI thread summary with citations.
+- Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
+
+## 13. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
 先阅读 AGENTS.md、docs/signalhub-requirements/13-slack-gap-product-plan.md、
 docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
-当前分支是 codex/channel-work-artifacts-p2。
-不要使用 subagent。每完成一个开发增量就提交。
-下一步优先实现频道消息附件/文件能力：上传、粘贴、渲染、sourceRefs、搜索索引和测试。
+当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish。
+不要使用 subagent。每完成一个开发增量就提交并合回 main。
+下一步优先实现 AI thread summary with citations，或把线程链接到 docs、Lists 和机会草稿，同时不要把 thread replies 重复进主消息流。
 ```
