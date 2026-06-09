@@ -97,6 +97,158 @@ describe('SignalHub global search', () => {
     ).toBe(true);
   });
 
+  it('adds linked documents Lists and manual opportunity signals to thread search records', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const canvas = snapshot.channelCanvases.find((item) => item.id === 'canvas-channel-sales-idea_validation');
+    const list = snapshot.channelLists.find((item) => item.id === 'list-channel-sales-experiment_tracker');
+
+    snapshot.channelMessages = [
+      ...snapshot.channelMessages,
+      {
+        id: 'message-thread-root-roi',
+        authorId: 'member-sales-owner',
+        authorKind: 'human',
+        authorName: '销售负责人',
+        authorRole: '频道创建者',
+        channelId: 'channel-sales',
+        content: '预算委员会需要一页可转述 ROI 材料。',
+        createdAt: '2026-05-24T08:30:00.000Z',
+        kind: 'message',
+      },
+      {
+        id: 'message-thread-reply-roi',
+        authorId: 'member-cs',
+        authorKind: 'human',
+        authorName: '客户成功',
+        authorRole: '客户场景专家',
+        channelId: 'channel-sales',
+        content: 'champion 需要能复述的短材料。',
+        createdAt: '2026-05-24T08:31:00.000Z',
+        kind: 'message',
+        replyToMessageId: 'message-thread-root-roi',
+      },
+    ];
+    snapshot.channelThreads = [
+      ...snapshot.channelThreads,
+      {
+        id: 'thread-message-thread-root-roi',
+        channelId: 'channel-sales',
+        rootMessageId: 'message-thread-root-roi',
+        title: '预算委员会 ROI 材料线程',
+        participantIds: ['member-sales-owner', 'member-cs'],
+        followerIds: ['member-sales-owner'],
+        replyCount: 1,
+        unreadByUserIds: [],
+        status: 'active',
+        linkedSignalIds: [],
+        linkedIdeaIds: [],
+        createdAt: '2026-05-24T08:30:00.000Z',
+        updatedAt: '2026-05-24T08:32:00.000Z',
+      },
+    ];
+    snapshot.channelCanvasBlocks = [
+      ...snapshot.channelCanvasBlocks,
+      {
+        id: 'canvas-block-thread-roi',
+        body: '销售负责人：预算委员会需要一页可转述 ROI 材料。',
+        canvasId: canvas?.id ?? 'canvas-channel-sales-idea_validation',
+        channelId: 'channel-sales',
+        createdAt: '2026-05-24T08:33:00.000Z',
+        createdBy: 'member-sales-owner',
+        kind: 'evidence',
+        linkedIdeaIds: [],
+        linkedSignalIds: [],
+        order: 9,
+        sourceRefs: [
+          'thread:thread-message-thread-root-roi',
+          'message:message-thread-root-roi',
+          'message:message-thread-reply-roi',
+        ],
+        title: '线程：预算委员会需要一页可转述 ROI 材料。',
+        updatedAt: '2026-05-24T08:33:00.000Z',
+      },
+    ];
+    snapshot.channelListItems = [
+      ...snapshot.channelListItems,
+      {
+        id: 'list-item-thread-roi',
+        channelId: 'channel-sales',
+        createdAt: '2026-05-24T08:34:00.000Z',
+        createdBy: 'member-sales-owner',
+        fieldValues: {
+          hypothesis: '线程：预算委员会需要一页可转述 ROI 材料。',
+          metric: '共 1 条线程回复',
+          owner: 'member-sales-owner',
+          status: 'planned',
+        },
+        linkedIdeaIds: [],
+        linkedSignalIds: [],
+        listId: list?.id ?? 'list-channel-sales-experiment_tracker',
+        order: 9,
+        sourceRefs: [
+          'thread:thread-message-thread-root-roi',
+          'message:message-thread-root-roi',
+          'message:message-thread-reply-roi',
+        ],
+        status: 'open',
+        title: '线程：预算委员会需要一页可转述 ROI 材料。',
+        updatedAt: '2026-05-24T08:34:00.000Z',
+      },
+    ];
+    snapshot.signals = [
+      ...snapshot.signals,
+      {
+        id: 'signal-manual-channel-thread-roi',
+        title: '预算委员会 ROI 材料机会信号',
+        summary: '线程提出 champion 需要短材料推动预算会。',
+        signalType: 'idea_seed',
+        sourceRef: {
+          type: 'channel_thread',
+          id: 'thread-message-thread-root-roi',
+          parentId: 'message-thread-root-roi',
+        },
+        channelIds: ['channel-sales'],
+        evidenceRefs: [
+          'thread:thread-message-thread-root-roi',
+          'message:message-thread-root-roi',
+          'message:message-thread-reply-roi',
+        ],
+        ontologyRefs: [],
+        confidence: 0.82,
+        heat: 0.82,
+        status: 'new',
+        recommendedAction: 'promote_opportunity',
+        sensitivity: 'internal',
+        permission: {
+          visibility: 'channel_members',
+          sourceChannelId: 'channel-sales',
+          requiresSourceChannelAdminConfirmation: false,
+          requiresTargetChannelAdminConfirmation: true,
+        },
+        tags: ['manual', 'thread'],
+        relatedIdeaIds: [],
+        createdAt: '2026-05-24T08:35:00.000Z',
+        updatedAt: '2026-05-24T08:35:00.000Z',
+      },
+    ];
+
+    const index = buildSignalHubSearchIndex(snapshot, {
+      visibleChannelIds: ['channel-sales'],
+    });
+
+    const listResults = searchSignalHub(index, '项目任务表');
+    const threadResult = listResults.find((result) => result.sourceRef === 'thread:thread-message-thread-root-roi');
+
+    expect(threadResult?.kind).toBe('thread');
+    expect(threadResult?.summary).toContain('相关沉淀');
+    expect(threadResult?.summary).toContain('Idea 验证文档');
+    expect(threadResult?.summary).toContain('项目任务表');
+    expect(threadResult?.summary).toContain('机会信号');
+
+    const signalResults = searchSignalHub(index, '机会信号');
+    expect(signalResults.some((result) => result.sourceRef === 'thread:thread-message-thread-root-roi')).toBe(true);
+  });
+
   it('excludes records outside the visible channel permission scope', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
     const index = buildSignalHubSearchIndex(snapshot, {

@@ -113,6 +113,56 @@ const isChannelVisible = (channelId: string | undefined, visibleChannelIds: Set<
 const hasAnyVisibleChannel = (channelIds: string[], visibleChannelIds: Set<string>) =>
   channelIds.some((channelId) => visibleChannelIds.has(channelId));
 
+const threadRefsFrom = (sourceRefs: string[] = []) => sourceRefs.filter((sourceRef) => sourceRef.startsWith('thread:'));
+
+const addThreadRelatedLabel = (labelsByThreadRef: Map<string, Set<string>>, threadRef: string, label: string) => {
+  const trimmedLabel = label.trim();
+
+  if (!trimmedLabel) {
+    return;
+  }
+
+  const labels = labelsByThreadRef.get(threadRef) ?? new Set<string>();
+  labels.add(trimmedLabel);
+  labelsByThreadRef.set(threadRef, labels);
+};
+
+const buildThreadRelatedArtifactLabels = (
+  snapshot: CognitiveOsSnapshot,
+  canvasById: Map<string, CognitiveOsSnapshot['channelCanvases'][number]>,
+  listById: Map<string, CognitiveOsSnapshot['channelLists'][number]>,
+) => {
+  const labelsByThreadRef = new Map<string, Set<string>>();
+
+  for (const block of snapshot.channelCanvasBlocks) {
+    for (const threadRef of threadRefsFrom(block.sourceRefs)) {
+      const canvas = canvasById.get(block.canvasId);
+      addThreadRelatedLabel(labelsByThreadRef, threadRef, `文档：${canvas?.title ?? block.title}`);
+    }
+  }
+
+  for (const item of snapshot.channelListItems) {
+    for (const threadRef of threadRefsFrom(item.sourceRefs)) {
+      const list = listById.get(item.listId);
+      addThreadRelatedLabel(labelsByThreadRef, threadRef, `List：${list?.title ?? item.title}`);
+    }
+  }
+
+  for (const signal of snapshot.signals) {
+    const threadRef =
+      signal.sourceRef.type === 'channel_thread'
+        ? `thread:${signal.sourceRef.id}`
+        : signal.evidenceRefs.find((sourceRef) => sourceRef.startsWith('thread:'));
+    if (!threadRef) {
+      continue;
+    }
+
+    addThreadRelatedLabel(labelsByThreadRef, threadRef, `机会信号：${signal.title}`);
+  }
+
+  return labelsByThreadRef;
+};
+
 const withSearchableText = (
   record: Omit<SignalHubSearchRecord, 'searchableText'> & {
     searchableText?: string;
@@ -133,6 +183,7 @@ export function buildSignalHubSearchIndex(
   const canvasById = new Map(snapshot.channelCanvases.map((canvas) => [canvas.id, canvas]));
   const listById = new Map(snapshot.channelLists.map((list) => [list.id, list]));
   const messageById = new Map(snapshot.channelMessages.map((message) => [message.id, message]));
+  const threadRelatedArtifactLabels = buildThreadRelatedArtifactLabels(snapshot, canvasById, listById);
   const records: SignalHubSearchRecord[] = [];
 
   for (const channel of snapshot.channels) {
@@ -202,6 +253,7 @@ export function buildSignalHubSearchIndex(
     }
 
     const rootMessage = messageById.get(thread.rootMessageId);
+    const relatedArtifactLabels = [...(threadRelatedArtifactLabels.get(`thread:${thread.id}`) ?? [])];
     records.push(
       withSearchableText({
         channelId: thread.channelId,
@@ -209,7 +261,10 @@ export function buildSignalHubSearchIndex(
         id: thread.id,
         kind: 'thread',
         sourceRef: `thread:${thread.id}`,
-        summary: rootMessage?.content ?? thread.title ?? '频道线程',
+        summary: compactText(
+          rootMessage?.content ?? thread.title ?? '频道线程',
+          relatedArtifactLabels.length > 0 ? `相关沉淀：${relatedArtifactLabels.join(' / ')}` : undefined,
+        ),
         title: thread.title ?? compactText('线程', rootMessage ? summarize(rootMessage.content, 40) : thread.id),
         updatedAt: thread.updatedAt,
       }),
