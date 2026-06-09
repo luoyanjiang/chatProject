@@ -101,6 +101,7 @@ export function ChannelMessageBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -115,21 +116,28 @@ export function ChannelMessageBubble({
     }))
     .filter((option) => option.count > 0);
   const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
+  const hasSecondaryActions =
+    Boolean(onCopyLink) ||
+    Boolean(onDelete) ||
+    Boolean(onEdit) ||
+    Boolean(onMarkSignal) ||
+    Boolean(onPin) ||
+    Boolean(onToggleLater) ||
+    Boolean(onToggleSaved);
   const hasActions =
     canOpenSummary ||
     Boolean(onCreateDiscussion) ||
     Boolean(onCreateCanvasBlock) ||
     Boolean(onCreateExperimentListItem) ||
     Boolean(onCreateThread) ||
-    Boolean(onCopyLink) ||
-    Boolean(onDelete) ||
-    Boolean(onEdit) ||
-    Boolean(onMarkSignal) ||
-    Boolean(onPin) ||
     Boolean(onReply) ||
-    Boolean(onToggleLater) ||
     Boolean(onToggleReaction) ||
-    Boolean(onToggleSaved);
+    hasSecondaryActions;
+
+  const handleMoreAction = (action: () => void) => {
+    action();
+    setIsMoreActionsOpen(false);
+  };
 
   return (
     <article
@@ -279,40 +287,6 @@ export function ChannelMessageBubble({
                 {isExperimentItemCreated ? '已加入全部 List' : '加入 List'}
               </button>
             )}
-            {onPin && (
-              <button className="message-suite-action" onClick={onPin} type="button">
-                置顶
-              </button>
-            )}
-            {onCopyLink && (
-              <>
-                <button className="message-suite-action" onClick={onCopyLink} type="button">
-                  复制链接
-                </button>
-                {isLinkCopied && (
-                  <span className="message-copy-status" role="status">
-                    已复制消息链接
-                  </span>
-                )}
-              </>
-            )}
-            {onEdit && !isEditing && (
-              <button
-                className="message-suite-action"
-                onClick={() => {
-                  setEditDraft(message.content);
-                  setIsEditing(true);
-                }}
-                type="button"
-              >
-                编辑
-              </button>
-            )}
-            {onDelete && !isEditing && (
-              <button className="message-suite-action danger" onClick={() => setIsDeleteConfirmOpen(true)} type="button">
-                删除
-              </button>
-            )}
             {onToggleReaction && (
               <>
                 <button
@@ -364,33 +338,80 @@ export function ChannelMessageBubble({
                 </span>
               </>
             )}
-            {onToggleSaved && (
-              <button
-                className={isSaved ? 'ghost-action extracted' : 'message-suite-action'}
-                onClick={onToggleSaved}
-                type="button"
-              >
-                {isSaved ? '已收藏' : '收藏'}
-              </button>
+            {hasSecondaryActions && (
+              <span className="message-more-actions">
+                <button
+                  aria-expanded={isMoreActionsOpen}
+                  className="message-suite-action"
+                  onClick={() => setIsMoreActionsOpen((current) => !current)}
+                  type="button"
+                >
+                  更多操作
+                </button>
+                {isMoreActionsOpen && (
+                  <span className="message-more-menu" role="menu" aria-label={`消息更多操作：${message.content}`}>
+                    {onPin && (
+                      <button onClick={() => handleMoreAction(onPin)} role="menuitem" type="button">
+                        置顶
+                      </button>
+                    )}
+                    {onCopyLink && (
+                      <button onClick={() => handleMoreAction(onCopyLink)} role="menuitem" type="button">
+                        复制链接
+                      </button>
+                    )}
+                    {onEdit && !isEditing && (
+                      <button
+                        onClick={() =>
+                          handleMoreAction(() => {
+                            setEditDraft(message.content);
+                            setIsEditing(true);
+                          })
+                        }
+                        role="menuitem"
+                        type="button"
+                      >
+                        编辑
+                      </button>
+                    )}
+                    {onToggleSaved && (
+                      <button onClick={() => handleMoreAction(onToggleSaved)} role="menuitem" type="button">
+                        {isSaved ? '取消收藏' : '收藏'}
+                      </button>
+                    )}
+                    {onToggleLater && (
+                      <button onClick={() => handleMoreAction(onToggleLater)} role="menuitem" type="button">
+                        {isMarkedForLater ? '取消稍后处理' : '稍后处理'}
+                      </button>
+                    )}
+                    {onMarkSignal && (
+                      <button
+                        disabled={isSignalMarked}
+                        onClick={() => handleMoreAction(onMarkSignal)}
+                        role="menuitem"
+                        type="button"
+                      >
+                        {isSignalMarked ? '已标记信号' : '标记为信号'}
+                      </button>
+                    )}
+                    {onDelete && !isEditing && (
+                      <button
+                        className="danger"
+                        onClick={() => handleMoreAction(() => setIsDeleteConfirmOpen(true))}
+                        role="menuitem"
+                        type="button"
+                      >
+                        删除
+                      </button>
+                    )}
+                  </span>
+                )}
+              </span>
             )}
-            {onToggleLater && (
-              <button
-                className={isMarkedForLater ? 'ghost-action extracted' : 'message-suite-action'}
-                onClick={onToggleLater}
-                type="button"
-              >
-                {isMarkedForLater ? '已稍后处理' : '稍后处理'}
-              </button>
-            )}
-            {onMarkSignal && (
-              <button
-                className={isSignalMarked ? 'ghost-action extracted' : 'ghost-action'}
-                disabled={isSignalMarked}
-                onClick={onMarkSignal}
-                type="button"
-              >
-                {isSignalMarked ? '已标记信号' : '标记为信号'}
-              </button>
+            {isLinkCopied && (
+              <span className="message-copy-status" role="status">
+                已复制消息链接
+              </span>
             )}
           </div>
         )}

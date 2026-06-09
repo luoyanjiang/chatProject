@@ -49,9 +49,13 @@ describe('App channel manual signal marking', () => {
     render(<App />);
 
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${targetMessage.content}` });
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '标记为信号' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
+    let moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${targetMessage.content}` });
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '标记为信号' }));
 
-    expect(within(messageBubble).getByRole('button', { name: '已标记信号' })).toHaveProperty('disabled', true);
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
+    moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${targetMessage.content}` });
+    expect(within(moreMenu).getByRole('menuitem', { name: '已标记信号' })).toHaveProperty('disabled', true);
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
         auditEvents?: AuditEvent[];

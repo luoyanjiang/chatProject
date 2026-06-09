@@ -96,6 +96,11 @@ async function addMessageToChannelList(messageBubble: HTMLElement, listName = '�
   await userEvent.click(within(picker).getByRole('button', { name: `加入 ${listName}` }));
 }
 
+async function openMessageMoreMenu(messageBubble: HTMLElement, message: ChannelMessage = suiteMessage) {
+  await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
+  return within(messageBubble).findByRole('menu', { name: `消息更多操作：${message.content}` });
+}
+
 describe('App channel collaboration suite', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -848,7 +853,36 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '置顶' })).toBeTruthy();
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    expect(within(moreMenu).getByRole('menuitem', { name: '置顶' })).toBeTruthy();
+  });
+
+  it('collects secondary message actions in a Slack-like more menu', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const messageBubble = await renderChannelSuiteApp();
+
+    expect(within(messageBubble).queryByRole('button', { name: '复制链接' })).toBeNull();
+    expect(within(messageBubble).queryByRole('button', { name: '置顶' })).toBeNull();
+    expect(within(messageBubble).getByRole('button', { name: '创建线程' })).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '创建讨论' })).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '加入 List' })).toBeTruthy();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '更多操作' }));
+    const moreMenu = await within(messageBubble).findByRole('menu', { name: `消息更多操作：${suiteMessage.content}` });
+
+    expect(within(moreMenu).getByRole('menuitem', { name: '复制链接' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '置顶' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '编辑' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '删除' })).toBeTruthy();
+
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '复制链接' }));
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`#message-${suiteMessage.id}`));
+    expect(within(messageBubble).getByText('已复制消息链接')).toBeTruthy();
   });
 
   it('copies a stable message link from a channel message row', async () => {
@@ -859,8 +893,9 @@ describe('App channel collaboration suite', () => {
     });
 
     const messageBubble = await renderChannelSuiteApp();
+    const moreMenu = await openMessageMoreMenu(messageBubble);
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '复制链接' }));
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '复制链接' }));
 
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining(`#message-${suiteMessage.id}`));
     expect(within(messageBubble).getByText('已复制消息链接')).toBeTruthy();
@@ -880,7 +915,8 @@ describe('App channel collaboration suite', () => {
     const messageBubble = await renderChannelSuiteApp();
     const updatedContent = '预算委员会需要一页可转述 ROI 材料，并补充审批链路。';
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '编辑' }));
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑' }));
     const editor = within(messageBubble).getByRole('textbox', {
       name: `编辑消息：${suiteMessage.content}`,
     });
@@ -904,12 +940,14 @@ describe('App channel collaboration suite', () => {
   it('deletes a user-owned channel message only after confirmation', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '删除' }));
+    let moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '删除' }));
     const cancelDialog = await screen.findByRole('dialog', { name: `确认删除消息：${suiteMessage.content}` });
     await userEvent.click(within(cancelDialog).getByRole('button', { name: '取消' }));
     expect(screen.getByRole('article', { name: `频道消息：${suiteMessage.content}` })).toBeTruthy();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '删除' }));
+    moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '删除' }));
     const confirmDialog = await screen.findByRole('dialog', { name: `确认删除消息：${suiteMessage.content}` });
     await userEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }));
 
@@ -926,11 +964,13 @@ describe('App channel collaboration suite', () => {
   it('lets users save a message and mark it for later from the message row and inbox', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '收藏' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '稍后处理' }));
-
-    expect(within(messageBubble).getByRole('button', { name: '已收藏' })).toBeTruthy();
-    expect(within(messageBubble).getByRole('button', { name: '已稍后处理' })).toBeTruthy();
+    let moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '收藏' }));
+    moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '稍后处理' }));
+    moreMenu = await openMessageMoreMenu(messageBubble);
+    expect(within(moreMenu).getByRole('menuitem', { name: '取消收藏' })).toBeTruthy();
+    expect(within(moreMenu).getByRole('menuitem', { name: '取消稍后处理' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: '收件箱' }));
     const inbox = await screen.findByRole('region', { name: 'SignalHub 收件箱' });
@@ -1269,8 +1309,9 @@ describe('App channel collaboration suite', () => {
 
   it('pins a message and shows it in the right context rail', async () => {
     const messageBubble = await renderChannelSuiteApp();
+    const moreMenu = await openMessageMoreMenu(messageBubble);
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '置顶' }));
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '置顶' }));
 
     const pinnedRail = await screen.findByRole('region', { name: '频道置顶' });
     expect(within(pinnedRail).getByText(suiteMessage.content)).toBeTruthy();
@@ -3299,7 +3340,11 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(screen.getByRole('button', { name: '执行命令' }));
 
     const commandMessage = await screen.findByRole('article', { name: '频道消息：预算审批材料缺口' });
-    expect(within(commandMessage).getByRole('button', { name: '已标记信号' }).hasAttribute('disabled')).toBe(true);
+    const moreMenu = await openMessageMoreMenu(commandMessage, {
+      ...suiteMessage,
+      content: '预算审批材料缺口',
+    });
+    expect(within(moreMenu).getByRole('menuitem', { name: '已标记信号' }).hasAttribute('disabled')).toBe(true);
     expect((messageInput as HTMLTextAreaElement).value).toBe('');
 
     await waitFor(() => {
@@ -4631,7 +4676,8 @@ describe('App channel collaboration suite', () => {
     render(<App />);
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
     await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '置顶' }));
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '置顶' }));
 
     expect(await screen.findByRole('heading', { name: canonicalDiscussion.title })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: responseDiscussion.title })).toBeNull();
