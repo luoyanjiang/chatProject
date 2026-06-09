@@ -4,6 +4,7 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   Clock3,
   Command,
   FileText,
@@ -22,6 +23,7 @@ import type { Channel, IdeaRecord } from '../domain/types';
 import { searchSignalHub, type SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type { SlackWorkspaceHistoryEntry } from '../domain/workspaceHistory';
 import { SlackAssistantPopover } from './SlackAssistantPopover';
+import { SlackHelpMenu } from './SlackHelpMenu';
 import {
   resolvePrimaryWorkspaceFromView,
   type ChannelWorkspaceTabKey,
@@ -84,6 +86,7 @@ export function Header({
   const [isCommandSearchOpen, setIsCommandSearchOpen] = useState(false);
   const [commandSearchQuery, setCommandSearchQuery] = useState('');
   const [isAssistantPopoverOpen, setIsAssistantPopoverOpen] = useState(false);
+  const [isHelpMenuOpen, setIsHelpMenuOpen] = useState(false);
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(false);
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
@@ -144,6 +147,7 @@ export function Header({
     setCommandSearchQuery('');
     setIsCommandSearchOpen(true);
     setIsAssistantPopoverOpen(false);
+    setIsHelpMenuOpen(false);
     setIsHistoryMenuOpen(false);
   };
   const closeCommandSearch = () => {
@@ -152,8 +156,12 @@ export function Header({
   const closeAssistantPopover = () => {
     setIsAssistantPopoverOpen(false);
   };
+  const closeHelpMenu = () => {
+    setIsHelpMenuOpen(false);
+  };
   const handleOpenAiEvents = () => {
     closeAssistantPopover();
+    closeHelpMenu();
     onOpenAiEvents();
   };
   const handleSummarizeChannelWithAssistant = () => {
@@ -273,6 +281,7 @@ export function Header({
         event.preventDefault();
         setCommandSearchQuery('');
         setIsAssistantPopoverOpen(false);
+        setIsHelpMenuOpen(false);
         setIsCommandSearchOpen(true);
         setIsHistoryMenuOpen(false);
       }
@@ -280,6 +289,7 @@ export function Header({
       if (event.key === 'Escape') {
         setIsCommandSearchOpen(false);
         setIsAssistantPopoverOpen(false);
+        setIsHelpMenuOpen(false);
         setIsHistoryMenuOpen(false);
       }
     };
@@ -348,6 +358,7 @@ export function Header({
             onClick={() => {
               setIsHistoryMenuOpen((current) => !current);
               setIsAssistantPopoverOpen(false);
+              setIsHelpMenuOpen(false);
               setIsCommandSearchOpen(false);
             }}
             title="打开最近位置"
@@ -400,6 +411,7 @@ export function Header({
             onClick={() => {
               setIsAssistantPopoverOpen((current) => !current);
               setIsCommandSearchOpen(false);
+              setIsHelpMenuOpen(false);
               setIsHistoryMenuOpen(false);
             }}
             title="打开 Slackbot AI 助手"
@@ -416,6 +428,24 @@ export function Header({
               onSummarizeChannel={handleSummarizeChannelWithAssistant}
             />
           )}
+        </div>
+        <div className="slack-help-anchor">
+          <button
+            aria-expanded={isHelpMenuOpen}
+            aria-label="打开帮助菜单"
+            className="slack-help-trigger"
+            onClick={() => {
+              setIsHelpMenuOpen((current) => !current);
+              setIsAssistantPopoverOpen(false);
+              setIsCommandSearchOpen(false);
+              setIsHistoryMenuOpen(false);
+            }}
+            title="打开帮助菜单"
+            type="button"
+          >
+            <CircleHelp size={16} aria-hidden="true" />
+          </button>
+          {isHelpMenuOpen && <SlackHelpMenu selectedChannelLabel={selectedChannelLabel} onClose={closeHelpMenu} />}
         </div>
         <button className="event-action" onClick={handleOpenAiEvents} type="button" aria-label="打开 AI 事件">
           <Bot size={17} aria-hidden="true" />

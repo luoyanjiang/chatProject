@@ -67,3 +67,6 @@
 - [x] Add Slackbot-style AI assistant popover in the top rail.
 - [x] Wire assistant prompt suggestions to existing channel summary, inbox, and AI event surfaces.
 - [x] Add UI regression tests for assistant prompt actions while preserving the existing AI event drawer.
+- [x] Add Slack-style Help menu with docs, contact, and keyboard shortcut resources.
+- [x] Keep Help, assistant, command search, and recent-location popovers mutually exclusive.
+- [x] Add UI regression tests for Help menu resources and top-rail popover coexistence.
