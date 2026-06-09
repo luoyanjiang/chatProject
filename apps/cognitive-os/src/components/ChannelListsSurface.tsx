@@ -31,27 +31,31 @@ import {
 } from './channelListModel';
 
 export function ChannelListsSurface({
+  focusListId,
   focusItemId,
   workspace,
   onCreateList,
   onCreateItem,
   onDeleteItem,
+  onFocusListSettled,
   onFocusItemSettled,
   onUpdateList,
   onUpdateItem,
 }: {
+  focusListId?: string;
   focusItemId?: string;
   workspace: ChannelWorkspace;
   onCreateList: () => string | undefined;
   onCreateItem: (listId: string) => string | undefined;
   onDeleteItem: (itemId: string) => void;
+  onFocusListSettled?: (listId: string) => void;
   onFocusItemSettled?: (itemId: string) => void;
   onUpdateList: (listId: string, patch: Partial<Pick<ChannelList, 'fields' | 'title'>>) => void;
   onUpdateItem: (itemId: string, patch: Partial<Pick<ChannelListItem, 'status' | 'title'>> & { fieldValues?: ChannelListItem['fieldValues'] }) => void;
 }) {
   const initialFocusedListId = focusItemId
     ? workspace.listItems.find((item) => item.id === focusItemId)?.listId
-    : undefined;
+    : focusListId;
   const [activeListId, setActiveListId] = useState<string | null>(initialFocusedListId ?? workspace.lists[0]?.id ?? null);
   const [isColumnFormOpen, setIsColumnFormOpen] = useState(false);
   const [activeColumnMenuFieldId, setActiveColumnMenuFieldId] = useState<string | null>(null);
@@ -162,10 +166,26 @@ export function ChannelListsSurface({
   const activeListSourceCount = activeList?.sourceRefs.length ?? 0;
   const activeListTitle = activeList?.title.trim() || '未命名表格';
   const targetFocusItemId = pendingFocusItemId ?? focusItemId;
+  const targetFocusListId = focusItemId
+    ? workspace.listItems.find((item) => item.id === focusItemId)?.listId
+    : focusListId;
   const closeOpenListMenus = useCallback(() => {
     setActiveColumnMenuFieldId(null);
     setActiveRowMenuItemId(null);
   }, []);
+
+  useEffect(() => {
+    if (!targetFocusListId || !workspace.lists.some((list) => list.id === targetFocusListId)) {
+      return;
+    }
+
+    const focusTimer = window.setTimeout(() => {
+      setActiveListId(targetFocusListId);
+      onFocusListSettled?.(targetFocusListId);
+    }, 0);
+
+    return () => window.clearTimeout(focusTimer);
+  }, [onFocusListSettled, targetFocusListId, workspace.lists]);
 
   useEffect(() => {
     if (

@@ -130,6 +130,7 @@ export function useAppSnapshotState() {
     initialSnapshot.channelHuddleNotes,
   );
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
+  const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
   const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
   const [channelMemberRows, setChannelMemberRows] = useState<ChannelMember[]>(initialSnapshot.channelMembers);
   const [topicRows, setTopicRows] = useState<Topic[]>(initialSnapshot.topics);
@@ -592,6 +593,7 @@ export function useAppSnapshotState() {
     organizationScope,
     pendingChannelCanvasFocusCanvasId,
     pendingChannelListFocusItemId,
+    pendingChannelListFocusListId,
     planeValidationResult,
     postLaunchReviewRefreshMessages,
     projectApprovalGrantMessages,
@@ -664,6 +666,7 @@ export function useAppSnapshotState() {
     setOrganizationScope,
     setPendingChannelCanvasFocusCanvasId,
     setPendingChannelListFocusItemId,
+    setPendingChannelListFocusListId,
     setPlaneValidationResult,
     setPostLaunchReviewRefreshMessages,
     setProjectApprovalGrantMessages,

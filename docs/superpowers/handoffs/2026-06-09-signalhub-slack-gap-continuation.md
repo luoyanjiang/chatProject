@@ -543,7 +543,53 @@ Remaining next Slack-gap slice:
 
 - Continue external collaboration and governance polish: make search-result actions from external or cross-channel contexts show approval/audit intent before inserting into docs, Lists, or opportunities.
 
-## 23. Suggested Prompt For The Next Session
+## 23. Slack-Style Channel Tools And Slash Shortcuts Slice Update
+
+Completed in the next continuation:
+
+- Replaced the disabled channel tab `+` placeholder with a Slack-style `添加到此频道` menu.
+- Added channel-level menu actions:
+  - `创建画板`: creates a SignalHub channel document, switches to the document workspace, and focuses the new document.
+  - `创建列表`: creates a SignalHub List, switches to Lists, and focuses the new List.
+  - `添加文件夹`: routes to the document workspace as the current SignalHub-owned folder/document organizing surface.
+  - `添加工作流程`: routes back to discussion where workflow templates and composer commands are available.
+- Added composer `/` and Chinese IME `、` shortcut menu with Slack-captured actions:
+  - `创建画板`
+  - `创建列表`
+  - `运行工作流程`
+  - `提醒`
+  - `投票`
+- Shortcut selection now inserts a draft and shows a component preview above the composer controls.
+- `运行工作流程` maps to the existing SignalHub `/research ` command path, preserving the existing workflow command preview and execution contract.
+- Kept existing SignalHub abilities intact: channel documents, Lists, document slash blocks, image/attachment blocks, embedded List/table interactions, message attachments, threads, search, governance, and workflow templates.
+- Added a lightweight `pendingChannelListFocusListId` focus channel so externally created Lists can become active without changing existing List item focus behavior.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "Slack-style": passed, 2 matching tests
+npm test -- src/App.channelSuite.test.tsx: passed, 114 tests
+npm test: passed, 119 files, 865 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+Browser smoke on http://127.0.0.1:5181/: passed
+  - page identity and nonblank SignalHub shell verified
+  - no framework overlay
+  - console error/warn logs empty
+  - `添加工具` menu rendered all four actions without visible overflow
+  - composer `/` shortcut selected `运行工作流程`, inserted `/research `, and showed both shortcut preview and workflow command preview
+```
+
+Remaining next Slack-gap slice:
+
+- Continue from the Slack research artifacts into deeper unique Slack surfaces:
+  - Workflow Builder shell, trigger picker, trigger detail layers, step picker, variable insertion, and dirty-close confirmations.
+  - Huddle and clip composer affordances as safe local-only previews without calling real audio/video/screen APIs.
+  - Channel-level folder/file organizing affordances that reuse existing SignalHub document/List/file source refs instead of inventing a separate system of record.
+- Keep the current rule: add Slack-unique affordances first, preserve existing SignalHub-advanced document/List/table interactions, and integrate/refine the unified product model afterward.
+
+## 24. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -554,7 +600,9 @@ docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
 Inbox/Activity 中的线程沉淀提示、文档/List 工作区里的显式共享治理入口，
 频道目录/参与人面板里的外部 guest 状态与审计提示、Settings 审计导出面板里的外部成员变更/跨频道证据审批审计行，
-Settings 共享权限摘要里的外部数据保留/导出/敏感信息提示，以及外部协作搜索/AI 引用回答的内部私有频道防泄露过滤。
+Settings 共享权限摘要里的外部数据保留/导出/敏感信息提示，外部协作搜索/AI 引用回答的内部私有频道防泄露过滤，
+以及 Slack-style 频道 `+` 添加菜单和 composer `/` / `、` 快捷组件入口。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先补外部或跨频道搜索结果执行动作的审批/审计意图提示，确保插入文档、创建 List item 或创建机会前有可见治理边界，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先从 slackStyle 的 Workflow Builder / Huddle / clip composer 采集文档中补 Slack 独有交互，
+先做可安全本地预览的 UI 和状态流，不调用真实发布、邀请、音视频或屏幕录制 API；同时保留 SignalHub 现有文档、Lists、表格交互和治理边界。
 ```

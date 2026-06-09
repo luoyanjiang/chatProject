@@ -32,8 +32,10 @@ export function AppChannelsRoute({
     knowledgeCandidates,
     managedAgents,
     pendingChannelCanvasFocusCanvasId,
+    pendingChannelListFocusListId,
     pendingChannelListFocusItemId,
     setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusListId,
     setPendingChannelListFocusItemId,
   } = snapshotState;
   const {
@@ -190,10 +192,14 @@ export function AppChannelsRoute({
       onUpdateListItem={handleUpdateChannelListItem}
       onUpdateMemberRole={handleUpdateChannelMemberRole}
       pendingCanvasFocusCanvasId={pendingChannelCanvasFocusCanvasId}
+      pendingListFocusListId={pendingChannelListFocusListId}
       pendingListFocusItemId={pendingChannelListFocusItemId}
       workflowTemplates={workflowTemplateRegistry}
       onCanvasFocusSettled={(canvasId) => {
         setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
+      }}
+      onListFocusListSettled={(listId) => {
+        setPendingChannelListFocusListId((current) => (current === listId ? undefined : current));
       }}
       onListFocusSettled={(itemId) => {
         setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));

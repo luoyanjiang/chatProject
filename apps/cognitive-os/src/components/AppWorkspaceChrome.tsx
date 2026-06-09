@@ -28,6 +28,8 @@ export function AppWorkspaceChrome({
   onOpenAiEvents,
   onOpenOpportunityStep,
   onPrepareProject,
+  onCreateChannelCanvas,
+  onCreateChannelList,
   onSelectChannelTab,
 }: {
   activeChannelLifecycleStage: ChannelLifecycleStageKey;
@@ -45,6 +47,8 @@ export function AppWorkspaceChrome({
   onOpenAiEvents: () => void;
   onOpenOpportunityStep: (view: OpportunityLifecycleTargetView) => void;
   onPrepareProject: () => void;
+  onCreateChannelCanvas?: () => string | undefined;
+  onCreateChannelList?: () => string | undefined;
   onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
   return (
@@ -64,6 +68,8 @@ export function AppWorkspaceChrome({
           activeLifecycleStage={activeChannelLifecycleStage}
           smartLinks={channelWorkspace.smartLinks}
           workspace={channelWorkspace}
+          onCreateCanvas={onCreateChannelCanvas}
+          onCreateList={onCreateChannelList}
           onSelectTab={onSelectChannelTab}
         />
       )}

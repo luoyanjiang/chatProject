@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   DatabaseZap,
   FileText,
+  Folder,
   GitBranch,
   Lightbulb,
   ListChecks,
@@ -10,6 +12,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { ChannelWorkspace } from '../domain/types';
@@ -36,23 +39,77 @@ const channelTabIconByKey: Record<ChannelWorkspaceTabKey, LucideIcon> = {
   governance: ShieldCheck,
 };
 
+type ChannelAddToolAction = 'canvas' | 'list' | 'folder' | 'workflow';
+
+const channelAddToolOptions: Array<{
+  action: ChannelAddToolAction;
+  description: string;
+  icon: LucideIcon;
+  label: string;
+}> = [
+  {
+    action: 'canvas',
+    description: '沉淀背景、说明和频道资料',
+    icon: FileText,
+    label: '创建画板',
+  },
+  {
+    action: 'list',
+    description: '跟踪待办、负责人和截止日期',
+    icon: ListChecks,
+    label: '创建列表',
+  },
+  {
+    action: 'folder',
+    description: '整理频道文档、附件和来源引用',
+    icon: Folder,
+    label: '添加文件夹',
+  },
+  {
+    action: 'workflow',
+    description: '添加可运行的自动化入口',
+    icon: Workflow,
+    label: '添加工作流程',
+  },
+];
+
 export function ChannelWorkspaceTabs({
   activeLifecycleStage,
   activeTab,
   smartLinks,
   workspace,
+  onCreateCanvas,
+  onCreateList,
   onSelectTab,
 }: {
   activeLifecycleStage: ChannelLifecycleStageKey;
   activeTab: ChannelWorkspaceTabKey;
   smartLinks: ChannelWorkspace['smartLinks'];
   workspace: ChannelWorkspace;
+  onCreateCanvas?: () => string | undefined;
+  onCreateList?: () => string | undefined;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
+  const [isAddToolMenuOpen, setIsAddToolMenuOpen] = useState(false);
   const smartLinkCounts = new Map(smartLinks.map((link) => [link.key, link.count]));
   const toolCounts: Partial<Record<ChannelWorkspaceTabKey, number>> = {
     canvas: workspace.canvases.length,
     lists: workspace.lists.length,
+  };
+  const handleAddToolAction = (action: ChannelAddToolAction) => {
+    if (action === 'canvas') {
+      onCreateCanvas?.();
+      onSelectTab('canvas');
+    } else if (action === 'list') {
+      onCreateList?.();
+      onSelectTab('lists');
+    } else if (action === 'folder') {
+      onSelectTab('canvas');
+    } else {
+      onSelectTab('discussion');
+    }
+
+    setIsAddToolMenuOpen(false);
   };
 
   return (
@@ -90,15 +147,45 @@ export function ChannelWorkspaceTabs({
               </button>
             );
           })}
-          <button
-            aria-label="添加工具"
-            className="channel-tab add-tool"
-            disabled
-            title="后续支持添加文件夹、工作流命令和更多频道工具。"
-            type="button"
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
+          <div className="channel-add-tool-wrapper">
+            <button
+              aria-expanded={isAddToolMenuOpen}
+              aria-haspopup="menu"
+              aria-label="添加工具"
+              className="channel-tab add-tool"
+              onClick={() => setIsAddToolMenuOpen((isOpen) => !isOpen)}
+              title="添加文件夹、工作流命令和更多频道工具。"
+              type="button"
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            {isAddToolMenuOpen && (
+              <div aria-label="添加到此频道" className="channel-add-tool-menu" role="menu">
+                <p>添加到此频道</p>
+                {channelAddToolOptions.map((option) => {
+                  const Icon = option.icon;
+
+                  return (
+                    <button
+                      aria-label={option.label}
+                      key={option.action}
+                      onClick={() => handleAddToolAction(option.action)}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <span className="channel-add-tool-icon">
+                        <Icon size={16} aria-hidden="true" />
+                      </span>
+                      <span>
+                        <strong>{option.label}</strong>
+                        <small>{option.description}</small>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
