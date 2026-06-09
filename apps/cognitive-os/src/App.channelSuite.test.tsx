@@ -161,6 +161,34 @@ describe('App channel collaboration suite', () => {
     expect(within(citations).getByText('opportunity:opp-budget-roi')).toBeTruthy();
   });
 
+  it('adds channel message attachments and indexes them in SignalHub search', async () => {
+    await renderChannelSuiteShell();
+
+    const attachment = new File(['roi proof'], 'roi-proof.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('添加附件'), attachment);
+    expect((await screen.findByRole('status', { name: '已选附件' })).textContent).toContain('roi-proof.png');
+
+    const messageInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(messageInput, '补充 ROI 截图证据');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const messageBubble = await screen.findByRole('article', { name: '频道消息：补充 ROI 截图证据' });
+    const attachmentCard = within(messageBubble).getByRole('figure', { name: '附件：roi-proof.png' });
+    expect(within(attachmentCard).getByRole('img', { name: 'roi-proof.png' })).toBeTruthy();
+    expect(within(attachmentCard).getByText('image/png')).toBeTruthy();
+    expect(within(attachmentCard).getByText('9 B')).toBeTruthy();
+    expect(within(attachmentCard).getByText('上传者：销售负责人')).toBeTruthy();
+    expect(within(attachmentCard).getByText(/message:message-channel-sales-/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+    const searchWorkspace = await screen.findByRole('region', { name: 'SignalHub 全局搜索' });
+    await userEvent.type(within(searchWorkspace).getByRole('searchbox', { name: '全局搜索输入' }), 'roi-proof');
+
+    expect(within(searchWorkspace).getByRole('heading', { name: '文件' })).toBeTruthy();
+    expect(within(searchWorkspace).getByText('roi-proof.png')).toBeTruthy();
+    expect(within(searchWorkspace).getByText(/补充 ROI 截图证据/)).toBeTruthy();
+  });
+
   it('turns search results into document blocks, List items, and opportunity drafts', async () => {
     await renderChannelSuiteShell();
 

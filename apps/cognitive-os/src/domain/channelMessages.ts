@@ -1,9 +1,19 @@
-import type { AuditEvent, Channel, ChannelMember, ChannelMessage, ChannelMessageKind, ChannelSharedPost } from './types';
+import type {
+  AuditEvent,
+  Channel,
+  ChannelMember,
+  ChannelMessage,
+  ChannelMessageAttachmentInput,
+  ChannelMessageKind,
+  ChannelSharedPost,
+} from './types';
+import { normalizeChannelMessageAttachments } from './channelMessageAttachments';
 
 export interface ComposeBackendChannelMessageInput {
   actor: ChannelMember;
   channel: Channel;
   content: string;
+  attachments?: ChannelMessageAttachmentInput[];
   kind?: ChannelMessageKind;
   now: string;
   replyToMessage?: ChannelMessage;
@@ -14,6 +24,7 @@ const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-'
 
 export function createBackendChannelMessage({
   actor,
+  attachments,
   channel,
   content,
   kind = 'message',
@@ -41,8 +52,16 @@ export function createBackendChannelMessage({
     throw new Error('Message content is required.');
   }
 
+  const messageId = `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`;
+  const normalizedAttachments = normalizeChannelMessageAttachments({
+    actor,
+    attachments,
+    messageId,
+    now,
+  });
+
   const message: ChannelMessage = {
-    id: `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`,
+    id: messageId,
     channelId: channel.id,
     authorId: actor.id,
     authorName: actor.name,
@@ -52,6 +71,7 @@ export function createBackendChannelMessage({
     createdAt: now,
     kind: normalizedSharedPost ? 'shared_post' : kind,
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
+    ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
     ...replyContext,
   };
   const replySummary = replyToMessage ? `，引用 ${replyToMessage.authorName} 的消息` : '';

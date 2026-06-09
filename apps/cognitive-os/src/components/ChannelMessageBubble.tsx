@@ -19,6 +19,18 @@ const channelMessageReactionOptions = [
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const formatAttachmentSize = (size: number) => {
+  if (size < 1024) {
+    return `${size} B`;
+  }
+
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(size < 10 * 1024 ? 1 : 0)} KB`;
+  }
+
+  return `${(size / (1024 * 1024)).toFixed(size < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+};
+
 function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
   if (mentionedMembers.length === 0) {
     return content;
@@ -244,6 +256,35 @@ export function ChannelMessageBubble({
           </div>
         ) : (
           <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+        )}
+        {message.attachments && message.attachments.length > 0 && (
+          <div className="message-attachments">
+            {message.attachments.map((attachment) => (
+              <figure
+                aria-label={`附件：${attachment.name}`}
+                className={attachment.kind === 'image' ? 'message-attachment-card image' : 'message-attachment-card'}
+                key={attachment.id}
+                role="figure"
+              >
+                {attachment.kind === 'image' ? (
+                  <img alt={attachment.name} src={attachment.url ?? `data:${attachment.mimeType};filename=${attachment.name}`} />
+                ) : (
+                  <div className="message-attachment-file-icon" aria-hidden="true">
+                    <span>{attachment.name.slice(0, 1).toUpperCase()}</span>
+                  </div>
+                )}
+                <figcaption>
+                  <strong>{attachment.name}</strong>
+                  <span>{attachment.mimeType}</span>
+                  <span>{formatAttachmentSize(attachment.size)}</span>
+                  <span>{`上传者：${attachment.uploaderName}`}</span>
+                  {attachment.sourceRefs.map((sourceRef) => (
+                    <small key={sourceRef}>{sourceRef}</small>
+                  ))}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
         )}
         {threadReplyCount > 0 && onOpenThreadSummary && (
           <button className="message-thread-summary" onClick={onOpenThreadSummary} type="button">

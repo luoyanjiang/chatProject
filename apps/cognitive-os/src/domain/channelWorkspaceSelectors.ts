@@ -31,6 +31,7 @@ import type {
   Topic,
   TransitionResult,
 } from './types';
+import { normalizeChannelMessageAttachments } from './channelMessageAttachments';
 
 const makeAuditEvent = (
   action: TransitionResult<unknown>['auditEvent']['action'],
@@ -209,6 +210,7 @@ export function buildChannelSummarySnapshot(
 
 export function composeChannelMessage({
   aiActor,
+  attachments,
   channel,
   channelMembers = [],
   content,
@@ -220,6 +222,7 @@ export function composeChannelMessage({
 }: ComposeChannelMessageInput): ChannelMessageCompositionResult {
   const normalizedContent = content.trim();
   const messageNumber = currentMessageCount + 1;
+  const messageId = `message-${channel.id}-${messageNumber}`;
   const normalizedSharedPost = sharedPost?.title.trim()
     ? {
         title: sharedPost.title.trim(),
@@ -240,8 +243,14 @@ export function composeChannelMessage({
     channelMembers,
     content: normalizedContent,
   });
+  const normalizedAttachments = normalizeChannelMessageAttachments({
+    attachments,
+    actor: humanActor,
+    messageId,
+    now,
+  });
   const humanMessage: ChannelMessage = {
-    id: `message-${channel.id}-${messageNumber}`,
+    id: messageId,
     channelId: channel.id,
     authorId: humanActor.id,
     authorName: humanActor.name,
@@ -252,6 +261,7 @@ export function composeChannelMessage({
     kind: normalizedSharedPost ? 'shared_post' : 'message',
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...(mentionedUserIds.length > 0 ? { mentionedUserIds } : {}),
+    ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
     ...replyContext,
   };
   const shouldIntervene = /@ai|@AI/.test(normalizedContent);
@@ -787,4 +797,3 @@ export function evaluateAiActionPermission(
     reason: rule.description,
   };
 }
-

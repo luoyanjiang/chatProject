@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { FileText, MessageSquareText, Send, X } from 'lucide-react';
+import { FileText, MessageSquareText, Paperclip, Send, X } from 'lucide-react';
 
 import { ChannelDiscussionGroupCards } from './ChannelDiscussionGroupCards';
 import {
@@ -41,6 +41,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelMember,
   ChannelMessage,
+  ChannelMessageAttachmentInput,
   ChannelSmartLinkKey,
   ChannelSummarySnapshot,
   ChannelWorkspace,
@@ -51,6 +52,19 @@ import type {
   LearningLoopReview,
   ManagedAgentDefinition,
 } from '../domain/types';
+
+const fileToChannelMessageAttachmentInput = (file: File, index: number): ChannelMessageAttachmentInput => {
+  const mimeType = file.type || 'application/octet-stream';
+
+  return {
+    id: `attachment-draft-${file.name.replace(/[^a-zA-Z0-9_-]/g, '-')}-${file.lastModified || index}`,
+    name: file.name,
+    mimeType,
+    size: file.size,
+    kind: mimeType.startsWith('image/') ? 'image' : 'file',
+    url: `data:${mimeType};filename=${encodeURIComponent(file.name)}`,
+  };
+};
 
 export function ChannelsView({
   activeLifecycleStage,
@@ -196,6 +210,7 @@ export function ChannelsView({
     content: string,
     replyToMessageId?: string,
     sharedPost?: ChannelMessage['sharedPost'],
+    attachments?: ChannelMessageAttachmentInput[],
   ) => ChannelSmartLinkKey | undefined;
   onToggleMessageReaction: (message: ChannelMessage, reactionKey: string) => void;
   onToggleMessageLater: (message: ChannelMessage) => void;
@@ -231,6 +246,7 @@ export function ChannelsView({
   };
   const [draftMessage, setDraftMessage] = useState('');
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
+  const [pendingAttachments, setPendingAttachments] = useState<ChannelMessageAttachmentInput[]>([]);
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
   const [sharedPostTitle, setSharedPostTitle] = useState('');
   const [sharedPostUrl, setSharedPostUrl] = useState('');
@@ -325,7 +341,9 @@ export function ChannelsView({
       }
     : undefined;
   const commandPreview = useMemo(() => buildChannelWorkflowCommandPreview(draftMessage), [draftMessage]);
-  const canSend = commandPreview ? commandPreview.isReady : draftMessage.trim().length > 0 || Boolean(sharedPost);
+  const canSend = commandPreview
+    ? commandPreview.isReady
+    : draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
@@ -376,12 +394,18 @@ export function ChannelsView({
       return;
     }
 
-    const outgoingContent = draftMessage.trim() || sharedPost?.title || '';
+    const outgoingContent =
+      draftMessage.trim() ||
+      sharedPost?.title ||
+      (pendingAttachments.length > 0 ? `分享了 ${pendingAttachments.length} 个附件` : '');
     const smartLink = commandPreview
       ? onExecuteWorkflowCommand(commandPreview, replyToMessage?.id, sharedPost)
-      : onSendMessage(outgoingContent, replyToMessage?.id, sharedPost);
+      : onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments);
     setDraftMessage('');
     setReplyToMessageId(undefined);
+    if (!commandPreview) {
+      setPendingAttachments([]);
+    }
     setSharedPostTitle('');
     setSharedPostUrl('');
     setIsSharedPostPanelOpen(false);
@@ -737,6 +761,28 @@ export function ChannelsView({
                   </label>
                 </div>
               )}
+              {pendingAttachments.length > 0 && (
+                <div aria-label="已选附件" className="composer-attachments" role="status">
+                  {pendingAttachments.map((attachment) => (
+                    <span className="composer-attachment-chip" key={attachment.id ?? attachment.name}>
+                      <FileText size={14} aria-hidden="true" />
+                      <span>{attachment.name}</span>
+                      <button
+                        aria-label={`移除附件：${attachment.name}`}
+                        className="composer-attachment-remove"
+                        onClick={() =>
+                          setPendingAttachments((current) =>
+                            current.filter((candidate) => candidate.id !== attachment.id),
+                          )
+                        }
+                        type="button"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <textarea
                 aria-label="频道消息输入"
                 className="composer-input"
@@ -775,6 +821,29 @@ export function ChannelsView({
                   分享帖子
                   <FileText size={15} aria-hidden="true" />
                 </button>
+                <label className="composer-attachment-button">
+                  添加附件
+                  <Paperclip size={15} aria-hidden="true" />
+                  <input
+                    aria-label="添加附件"
+                    multiple
+                    onChange={(event) => {
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      if (files.length === 0) {
+                        return;
+                      }
+
+                      setPendingAttachments((current) => [
+                        ...current,
+                        ...files.map((file, index) =>
+                          fileToChannelMessageAttachmentInput(file, current.length + index),
+                        ),
+                      ]);
+                      event.currentTarget.value = '';
+                    }}
+                    type="file"
+                  />
+                </label>
                 <button className="primary-action" disabled={!canSend} type="submit">
                   {commandPreview ? '执行命令' : '发送'}
                   <Send size={15} aria-hidden="true" />

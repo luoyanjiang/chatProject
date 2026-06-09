@@ -239,6 +239,36 @@ Earlier work had already pushed docs and Lists toward Slack Canvas, Notion-like 
 - Do not revert user or generated changes that are unrelated to the task.
 - If code changes are made, run targeted tests during development and full verification before the final commit.
 
+## 10. Attachment Slice Update
+
+Completed in the next continuation:
+
+- Added `ChannelMessageAttachment` metadata for channel messages.
+- Added channel composer upload support for image/file attachments.
+- Rendered inline image attachment cards and compact non-image file cards in message bubbles.
+- Preserved message source refs and uploader metadata on attachments.
+- Indexed message attachment metadata as `file` search records so filenames and related message text are searchable.
+- Kept local compose and backend compose paths on a shared attachment normalization helper.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "channel message attachments": passed
+npm test -- src/domain/signalHubSearch.test.ts: passed
+npm test -- src/App.channelSuite.test.tsx: passed, 105 tests
+npm test: passed, 119 files, 846 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+Playwright smoke on http://127.0.0.1:5180/: passed for upload -> attachment card -> search result
+```
+
+Best next Slack-gap slice:
+
+- Thread follow/unfollow.
+- Thread unread badges and thread inbox filtering.
+- Keyboard polish for the message more menu (`Esc`, focus return, menu navigation).
+
 ## 10. Suggested Prompt For The Next Session
 
 ```text

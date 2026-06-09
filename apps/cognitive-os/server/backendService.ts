@@ -31,6 +31,7 @@ import type {
   ChannelListItem,
   ChannelMember,
   ChannelMessage,
+  ChannelMessageAttachmentInput,
   ChannelPinnedItem,
   ChannelThread,
   CognitiveDiff,
@@ -7379,6 +7380,7 @@ export function createCognitiveOsBackendService(
         const body = await readJsonBody<{
           actorId?: string;
           content?: string;
+          attachments?: ChannelMessageAttachmentInput[];
           kind?: ChannelMessage['kind'];
           replyToMessageId?: string;
           sharedPost?: ChannelMessage['sharedPost'];
@@ -7452,6 +7454,7 @@ export function createCognitiveOsBackendService(
 
           const result = createBackendChannelMessage({
             actor,
+            attachments: body.attachments,
             channel,
             content: body.content,
             kind: body.kind,

@@ -285,6 +285,30 @@ export interface ChannelMessageReactionSummary {
   userIds: string[];
 }
 
+export type ChannelMessageAttachmentKind = 'image' | 'file';
+
+export interface ChannelMessageAttachmentInput {
+  id?: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind?: ChannelMessageAttachmentKind;
+  url?: string;
+}
+
+export interface ChannelMessageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind: ChannelMessageAttachmentKind;
+  url?: string;
+  uploaderId: string;
+  uploaderName: string;
+  sourceRefs: string[];
+  createdAt: string;
+}
+
 export interface ChannelMember {
   id: string;
   channelId: string;
@@ -322,6 +346,7 @@ export interface ChannelMessage {
   mentionedUserIds?: string[];
   reactionSummary?: ChannelMessageReactionSummary[];
   sharedPost?: ChannelSharedPost;
+  attachments?: ChannelMessageAttachment[];
 }
 
 export interface ChannelSmartLink {
@@ -771,6 +796,7 @@ export interface ComposeChannelMessageInput {
   content: string;
   currentMessageCount: number;
   humanActor: ChannelMember;
+  attachments?: ChannelMessageAttachmentInput[];
   aiActor?: ChannelMember;
   now: string;
   replyToMessage?: ChannelMessage;

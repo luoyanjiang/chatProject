@@ -42,6 +42,7 @@ import type {
   ChannelListItem,
   ChannelMember,
   ChannelMessage,
+  ChannelMessageAttachmentInput,
   ChannelPinnedItem,
   ChannelSection,
   ChannelThread,
@@ -823,6 +824,7 @@ export interface CognitiveOsBackendResourceApi {
     input: {
       actorId: string;
       content: string;
+      attachments?: ChannelMessageAttachmentInput[];
       kind?: ChannelMessage['kind'];
       replyToMessageId?: string;
       sharedPost?: ChannelMessage['sharedPost'];

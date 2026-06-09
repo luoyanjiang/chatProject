@@ -171,6 +171,29 @@ export function buildSignalHubSearchIndex(
         updatedAt: message.createdAt,
       }),
     );
+
+    for (const attachment of message.attachments ?? []) {
+      records.push(
+        withSearchableText({
+          channelId: message.channelId,
+          channelName: channelNameById.get(message.channelId),
+          id: attachment.id,
+          kind: 'file',
+          sourceRef: `file:${attachment.id}`,
+          summary: compactText(
+            attachment.kind === 'image' ? '图片' : '附件',
+            attachment.name,
+            attachment.mimeType,
+            `${attachment.size} bytes`,
+            `上传者：${attachment.uploaderName}`,
+            message.content,
+            ...attachment.sourceRefs,
+          ),
+          title: attachment.name,
+          updatedAt: attachment.createdAt,
+        }),
+      );
+    }
   }
 
   for (const thread of snapshot.channelThreads) {
