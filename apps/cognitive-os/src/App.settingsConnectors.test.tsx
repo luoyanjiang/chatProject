@@ -163,6 +163,55 @@ describe('App settings connector configuration', () => {
     expect(within(exportPanel!).getByText(new RegExp(`最近导出 ${snapshot.auditEvents.length} 条审计事件`))).toBeTruthy();
   });
 
+  it('surfaces external member and cross-channel evidence approval audit rows in settings', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
+    const auditEvents: AuditEvent[] = [
+      {
+        id: 'audit-external-member-invited',
+        action: 'channel.member_invited',
+        actor: '销售负责人',
+        targetId: 'member-acme-legal',
+        targetType: 'ChannelMember',
+        summary: '邀请 ACME 法务加入 B2C 机会频道，外部组织 ref external-org:acme。',
+        createdAt: '2026-05-25T13:20:00.000Z',
+      },
+      {
+        id: 'audit-cross-channel-evidence-approved',
+        action: 'governance.approval_approved',
+        actor: '增长频道管理员',
+        targetId: 'approval-cross-channel-roi',
+        targetType: 'audit',
+        summary: '跨频道证据复用已由来源频道和目标频道管理员确认。',
+        createdAt: '2026-05-25T13:00:00.000Z',
+      },
+      ...snapshot.auditEvents,
+    ];
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        auditEvents,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'settings',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const exportPanel = (await screen.findByText('审计导出')).closest('div.panel') as HTMLElement | null;
+    expect(exportPanel).toBeTruthy();
+    const governanceAuditRegion = within(exportPanel!).getByRole('region', { name: '外部与跨频道审计' });
+    expect(within(governanceAuditRegion).getByText('外部成员变更 1')).toBeTruthy();
+    expect(within(governanceAuditRegion).getByText('跨频道证据审批 1')).toBeTruthy();
+    expect(within(governanceAuditRegion).getByText('channel.member_invited')).toBeTruthy();
+    expect(within(governanceAuditRegion).getByText('governance.approval_approved')).toBeTruthy();
+    expect(within(governanceAuditRegion).getByText(/ACME 法务/)).toBeTruthy();
+    expect(within(governanceAuditRegion).getAllByText(/来源频道和目标频道管理员确认/).length).toBeGreaterThan(0);
+  });
+
   it('manages RBAC role bindings from settings', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:00:00.000Z');
     const roleBinding: EnterpriseRoleBinding = {

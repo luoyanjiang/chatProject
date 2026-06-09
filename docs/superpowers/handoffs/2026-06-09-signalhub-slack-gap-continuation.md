@@ -469,11 +469,35 @@ npm run build: passed, with the existing Vite chunk warning
 npm run lint: passed
 ```
 
+## 20. External Audit Visibility Slice Update
+
+Completed in the next continuation:
+
+- Added a Settings audit governance region labeled `外部与跨频道审计` inside the existing audit export panel.
+- Added `buildGovernanceAuditSummary` to classify recent audit rows for external member changes and cross-channel evidence approvals from existing `AuditEvent` records.
+- The Settings surface now shows counts for `外部成员变更` and `跨频道证据审批`, plus recent audit rows with action, summary, actor, timestamp, and target ref.
+- Cross-channel evidence approval rows reuse the existing `governance.approval_approved` event contract and make the source/target channel admin confirmation rule visible.
+- Kept the implementation SignalHub-scoped: this is audit visibility and collaboration governance only; OntoCore remains the long-term policy/action authority.
+
+Verification from this slice:
+
+```text
+npm test -- App.settingsConnectors.test.tsx -t "surfaces external member": passed
+npm test -- App.settingsConnectors.test.tsx: passed, 9 tests
+npm test -- App.backendDiscussion.test.tsx App.sharedPost.test.tsx: passed, 2 tests
+npm test: passed on rerun, 119 files, 862 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+```
+
+Note: the first full `npm test` run hit two unrelated 5s jsdom timeouts in `App.backendDiscussion.test.tsx` and `App.sharedPost.test.tsx`; both files passed in isolation, and the full suite passed on rerun.
+
 Remaining next Slack-gap slice:
 
-- Continue external collaboration and governance polish: add audit-row visibility for external member changes and cross-channel evidence approvals in Settings or the channel governance tab.
+- Continue external collaboration and governance polish: surface external channel data-retention/export guidance and sensitive-information cues in Settings or the channel governance tab, while keeping formal policy authority in OntoCore.
 
-## 20. Suggested Prompt For The Next Session
+## 21. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -483,7 +507,7 @@ docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
 Inbox/Activity 中的线程沉淀提示、文档/List 工作区里的显式共享治理入口，
-以及频道目录/参与人面板里的外部 guest 状态与审计提示。
+频道目录/参与人面板里的外部 guest 状态与审计提示，以及 Settings 审计导出面板里的外部成员变更/跨频道证据审批审计行。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先补外部成员变更和跨频道证据审批的审计行可见性，可以落在 Settings 或频道治理页，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先补外部协作频道的数据保留/导出治理提示或敏感信息提示，可以落在 Settings 或频道治理页，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```
