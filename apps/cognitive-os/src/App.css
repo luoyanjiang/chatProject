@@ -8580,6 +8580,80 @@
   white-space: nowrap;
 }
 
+.channel-thread-related-artifacts {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.channel-thread-related-artifacts h4 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.channel-thread-related-list {
+  display: grid;
+  gap: 8px;
+}
+
+.channel-thread-related-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.channel-thread-related-item > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.channel-thread-related-item strong,
+.channel-thread-related-item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-thread-related-item strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.channel-thread-related-item small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.channel-thread-related-kind {
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.channel-thread-related-kind.list {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.channel-thread-related-kind.signal {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
 .channel-thread-ai-summary-panel {
   display: grid;
   gap: 8px;

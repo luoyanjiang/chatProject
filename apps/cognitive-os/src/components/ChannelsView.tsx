@@ -10,7 +10,7 @@ import {
 import { ChannelMessageBubble } from './ChannelMessageBubble';
 import { ChannelParticipantsCard } from './ChannelParticipantsCard';
 import { ChannelPinnedItemsCard } from './ChannelPinnedItemsCard';
-import { ChannelThreadDrawer } from './ChannelThreadDrawer';
+import { ChannelThreadDrawer, type ChannelThreadRelatedArtifact } from './ChannelThreadDrawer';
 import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
@@ -53,6 +53,7 @@ import type {
   KnowledgeCandidate,
   LearningLoopReview,
   ManagedAgentDefinition,
+  Signal,
 } from '../domain/types';
 
 const fileToChannelMessageAttachmentInput = (file: File, index: number): ChannelMessageAttachmentInput => {
@@ -86,6 +87,7 @@ export function ChannelsView({
   learningReview,
   attentionItems,
   managedAgents,
+  signalLinkedChannelThreadSummaries,
   signalLinkedChannelMessageIds,
   currentActorId,
   setActiveSmartLink,
@@ -117,6 +119,8 @@ export function ChannelsView({
   onInviteMember,
   onMarkMessageAsSignal,
   onMarkThreadAsSignal,
+  onOpenCanvasArtifact,
+  onOpenListItemArtifact,
   onPinMessage,
   onQueueExternalScanJob,
   onReadThread,
@@ -164,6 +168,12 @@ export function ChannelsView({
   learningReview: LearningLoopReview;
   attentionItems: ChannelAttentionRailItem[];
   managedAgents: ManagedAgentDefinition[];
+  signalLinkedChannelThreadSummaries: Array<{
+    id: string;
+    status: Signal['status'];
+    threadId: string;
+    title: string;
+  }>;
   signalLinkedChannelMessageIds: Set<string>;
   currentActorId: string;
   setActiveSmartLink: (smartLink: ChannelSmartLinkKey) => void;
@@ -212,6 +222,8 @@ export function ChannelsView({
   onInviteMember: (input: ChannelInviteRequest) => string | undefined | Promise<string | undefined>;
   onMarkMessageAsSignal: (message: ChannelMessage) => void;
   onMarkThreadAsSignal: (thread: ChannelThread, rootMessage: ChannelMessage, replies: ChannelMessage[]) => void;
+  onOpenCanvasArtifact: (canvasId: string) => void;
+  onOpenListItemArtifact: (itemId: string) => void;
   onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onReadThread: (threadId: string) => void;
@@ -385,6 +397,74 @@ export function ChannelsView({
       replies: activeThreadReplies,
     });
   }, [activeThreadReplies, activeThreadRootMessage, threadSummaryRootMessageId]);
+  const activeThreadRelatedArtifacts = useMemo<ChannelThreadRelatedArtifact[]>(() => {
+    if (!activeThread) {
+      return [];
+    }
+
+    const threadRef = `thread:${activeThread.id}`;
+    const relatedArtifacts: ChannelThreadRelatedArtifact[] = [];
+
+    for (const canvas of activeCanvases) {
+      const blocks = workspace.canvasBlocks.filter(
+        (block) => block.canvasId === canvas.id && block.sourceRefs.includes(threadRef),
+      );
+      if (blocks.length === 0) {
+        continue;
+      }
+
+      const canvasTitle = formatChannelDocumentTitle(canvas.title);
+      relatedArtifacts.push({
+        detail: blocks.map((block) => block.title).join(' / '),
+        id: `thread-related-document-${canvas.id}`,
+        kind: 'document',
+        onOpen: () => onOpenCanvasArtifact(canvas.id),
+        title: canvasTitle,
+      });
+    }
+
+    for (const list of activeLists) {
+      const items = workspace.listItems.filter(
+        (item) => item.listId === list.id && item.sourceRefs.includes(threadRef),
+      );
+      if (items.length === 0) {
+        continue;
+      }
+
+      const listTitle = list.title.trim() || '未命名表格';
+      relatedArtifacts.push({
+        detail: items.map((item) => item.title).join(' / '),
+        id: `thread-related-list-${list.id}`,
+        kind: 'list',
+        onOpen: () => onOpenListItemArtifact(items[0].id),
+        title: listTitle,
+      });
+    }
+
+    for (const signalSummary of signalLinkedChannelThreadSummaries) {
+      if (signalSummary.threadId !== activeThread.id) {
+        continue;
+      }
+
+      relatedArtifacts.push({
+        detail: `状态：${signalSummary.status}`,
+        id: `thread-related-signal-${signalSummary.id}`,
+        kind: 'signal',
+        title: signalSummary.title,
+      });
+    }
+
+    return relatedArtifacts;
+  }, [
+    activeCanvases,
+    activeLists,
+    activeThread,
+    onOpenCanvasArtifact,
+    onOpenListItemArtifact,
+    signalLinkedChannelThreadSummaries,
+    workspace.canvasBlocks,
+    workspace.listItems,
+  ]);
   const threadRootMessageIds = new Set(workspace.threads.map((thread) => thread.rootMessageId));
   const channelStreamMessages = workspace.messages.filter(
     (message) => !message.replyToMessageId || !threadRootMessageIds.has(message.replyToMessageId),
@@ -871,6 +951,7 @@ export function ChannelsView({
             <ChannelThreadDrawer
               canSendReply={canSendThreadReply}
               replies={activeThreadReplies}
+              relatedArtifacts={activeThreadRelatedArtifacts}
               replyDraft={threadReplyDraft}
               rootMessage={activeThreadRootMessage}
               summary={activeThreadSummary}
