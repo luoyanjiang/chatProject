@@ -89,6 +89,7 @@ export function createChannelFromManagement({
       ? {
           aiMemoryMode: 'metadata_only' as const,
           externalOrgRefs: [externalOrgRef?.trim() || `external:${trimmedName}`],
+          retentionPolicyId: 'retention-external-metadata-only',
           roomMode: 'encrypted_metadata_only' as const,
           templateKind: 'external_customer_feedback' as const,
           visibility: 'external' as const,

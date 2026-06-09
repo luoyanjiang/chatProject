@@ -17,6 +17,7 @@ import type {
   JiraConnectorSettings,
   RoleBindingStatus,
 } from './settingsModel';
+import { buildExternalCollaborationGovernanceSummary } from './settingsModel';
 import type {
   CognitiveOsApiContract,
   CognitiveOsApiMode,
@@ -107,6 +108,7 @@ export function SettingsView({
   onValidatePlaneConnector: () => void;
 }) {
   const externalCollaborationChannelCount = channels.filter((channel) => channel.visibility === 'external').length;
+  const externalCollaborationGovernanceSummary = buildExternalCollaborationGovernanceSummary(channels);
   const documentChannelScopeCount = new Set(channelCanvases.map((canvas) => canvas.channelId)).size;
   const listChannelScopeCount = new Set(channelLists.map((list) => list.channelId)).size;
   const joinedChannelCount = channels.filter((channel) => userChannelPreferences[channel.id]?.isJoined).length;
@@ -124,6 +126,7 @@ export function SettingsView({
       <SettingsSharedPermissionSummaryPanel
         documentChannelScopeCount={documentChannelScopeCount}
         externalCollaborationChannelCount={externalCollaborationChannelCount}
+        externalCollaborationGovernanceSummary={externalCollaborationGovernanceSummary}
         listChannelScopeCount={listChannelScopeCount}
       />
       <SettingsConnectorPanel
