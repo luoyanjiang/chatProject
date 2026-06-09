@@ -28,3 +28,6 @@
 - [x] Add Slack-style floating message toolbar for reactions, reply/thread, saved, later, and more actions.
 - [x] Preserve SignalHub advanced message actions for discussion, document, List, signal, and audit-backed workflows.
 - [x] Add UI regression tests for message toolbar integration.
+- [x] Add Slack-style channel files/directory panel for attachments, shared links, canvases, Lists, and folders.
+- [x] Add file-directory search, type filters, and detail preview without introducing a new canonical file store.
+- [x] Add UI regression tests for file/directory integration.
