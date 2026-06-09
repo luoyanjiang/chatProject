@@ -8566,6 +8566,71 @@
   outline: none;
 }
 
+.channel-thread-ai-summary-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.channel-thread-ai-summary {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+}
+
+.channel-thread-ai-summary h4 {
+  margin: 0;
+  color: #1e3a8a;
+  font-size: 13px;
+}
+
+.channel-thread-ai-summary p {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.channel-thread-ai-summary strong {
+  color: #1d4ed8;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.channel-thread-ai-summary ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.channel-thread-ai-summary li {
+  display: grid;
+  gap: 3px;
+  padding: 7px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.channel-thread-ai-summary li span {
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.channel-thread-ai-summary li small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .channel-thread-replies {
   display: grid;
   gap: 8px;

@@ -313,17 +313,44 @@ Browser smoke on http://127.0.0.1:5180/: passed for more menu ArrowUp -> ArrowDo
 
 Remaining next Slack-gap slices:
 
-- AI thread summary with citations.
 - Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
 
-## 13. Suggested Prompt For The Next Session
+## 13. AI Thread Summary Citation Slice Update
+
+Completed in the next continuation:
+
+- Added an on-demand `生成 AI 线程摘要` action inside the thread drawer.
+- Generated summaries from the visible root message plus thread replies only.
+- Classified output into `直接来源`, `AI 推断`, and `缺口提示`.
+- Rendered explicit `message:*` citations for every source message used in the summary.
+- Kept the summary as a SignalHub collaboration aid, not OntoCore official truth.
+
+Verification from this slice:
+
+```text
+npm test -- src/domain/channelThreads.test.ts -t "builds an AI-style thread summary": passed
+npm test -- src/App.channelSuite.test.tsx -t "generates an AI thread summary": passed
+npm test -- src/domain/channelThreads.test.ts: passed, 4 tests
+npm test -- src/App.channelSuite.test.tsx: passed, 108 tests
+npm test: passed, 119 files, 851 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> generate AI summary -> inspect citations
+```
+
+Remaining next Slack-gap slice:
+
+- Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
+
+## 14. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
 先阅读 AGENTS.md、docs/signalhub-requirements/13-slack-gap-product-plan.md、
 docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
-当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish。
+当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步优先实现 AI thread summary with citations，或把线程链接到 docs、Lists 和机会草稿，同时不要把 thread replies 重复进主消息流。
+下一步优先把线程链接到 docs、Lists 和机会草稿，同时不要把 thread replies 重复进主消息流。
 ```

@@ -61,4 +61,58 @@ describe('channel thread domain', () => {
     expect(unfollowed.followerIds).toEqual(['user-sales']);
     expect(unfollowed.updatedAt).toBe('2026-05-28T01:07:00.000Z');
   });
+
+  it('builds an AI-style thread summary with source message citations', async () => {
+    const threadModule = await import('./channelThreads') as typeof import('./channelThreads') & {
+      buildChannelThreadSummary?: (input: {
+        replies: ChannelMessage[];
+        rootMessage: ChannelMessage;
+      }) => {
+        citations: Array<{
+          authorName: string;
+          classification: 'directly_sourced';
+          excerpt: string;
+          sourceRef: string;
+        }>;
+        directSummary: string;
+        inference: string;
+      };
+    };
+    expect(threadModule.buildChannelThreadSummary).toBeTypeOf('function');
+
+    const reply: ChannelMessage = {
+      id: 'message-thread-reply',
+      channelId: 'channel-sales',
+      authorId: 'user-sales',
+      authorName: '销售负责人',
+      authorKind: 'human',
+      authorRole: '销售',
+      content: '客户成功补充：champion 需要一页能复述的 ROI 材料。',
+      createdAt: '2026-05-28T01:06:00.000Z',
+      kind: 'message',
+      replyToMessageId: rootMessage.id,
+    };
+
+    const summary = threadModule.buildChannelThreadSummary?.({
+      rootMessage,
+      replies: [reply],
+    });
+
+    expect(summary?.directSummary).toContain('2 条可见消息');
+    expect(summary?.inference).toContain('ROI 材料');
+    expect(summary?.citations).toEqual([
+      {
+        authorName: rootMessage.authorName,
+        classification: 'directly_sourced',
+        sourceRef: 'message:message-root',
+        excerpt: rootMessage.content,
+      },
+      {
+        authorName: reply.authorName,
+        classification: 'directly_sourced',
+        sourceRef: 'message:message-thread-reply',
+        excerpt: reply.content,
+      },
+    ]);
+  });
 });

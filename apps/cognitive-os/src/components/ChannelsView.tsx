@@ -23,6 +23,7 @@ import {
   type IdeaCandidateFeedbackCounts,
   type IdeaCandidateFeedbackKind,
 } from '../domain/channelInsights';
+import { buildChannelThreadSummary } from '../domain/channelThreads';
 import type { ChannelInvitationDecision } from '../domain/channelParticipants';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { isChannelToolTab, type ChannelLifecycleStageKey, type ChannelWorkspaceTabKey } from '../domain/workspaceNavigation';
@@ -257,6 +258,7 @@ export function ChannelsView({
   const [copiedMessageId, setCopiedMessageId] = useState<string | undefined>();
   const [linkedMessageId, setLinkedMessageId] = useState<string | undefined>(() => getLinkedMessageIdFromHash());
   const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
+  const [threadSummaryRootMessageId, setThreadSummaryRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
   const [discussionGroupAiRoleKeys, setDiscussionGroupAiRoleKeys] = useState<ChannelCanvasRoleAgentKey[]>([]);
@@ -303,11 +305,25 @@ export function ChannelsView({
   const activeThread = activeThreadRootMessage
     ? workspace.threads.find((thread) => thread.rootMessageId === activeThreadRootMessage.id)
     : undefined;
-  const activeThreadReplies = activeThreadRootMessage
-    ? workspace.messages
-        .filter((message) => message.replyToMessageId === activeThreadRootMessage.id)
-        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
-    : [];
+  const activeThreadReplies = useMemo(
+    () =>
+      activeThreadRootMessage
+        ? workspace.messages
+            .filter((message) => message.replyToMessageId === activeThreadRootMessage.id)
+            .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+        : [],
+    [activeThreadRootMessage, workspace.messages],
+  );
+  const activeThreadSummary = useMemo(() => {
+    if (!activeThreadRootMessage || threadSummaryRootMessageId !== activeThreadRootMessage.id) {
+      return undefined;
+    }
+
+    return buildChannelThreadSummary({
+      rootMessage: activeThreadRootMessage,
+      replies: activeThreadReplies,
+    });
+  }, [activeThreadReplies, activeThreadRootMessage, threadSummaryRootMessageId]);
   const threadRootMessageIds = new Set(workspace.threads.map((thread) => thread.rootMessageId));
   const channelStreamMessages = workspace.messages.filter(
     (message) => !message.replyToMessageId || !threadRootMessageIds.has(message.replyToMessageId),
@@ -422,8 +438,16 @@ export function ChannelsView({
   };
 
   const handleOpenThread = (message: ChannelMessage) => {
+    if (activeThreadRootMessageId !== message.id) {
+      setThreadSummaryRootMessageId(undefined);
+    }
     setActiveThreadRootMessageId(message.id);
     onCreateThread(message);
+  };
+
+  const handleCloseThread = () => {
+    setActiveThreadRootMessageId(undefined);
+    setThreadSummaryRootMessageId(undefined);
   };
 
   const buildMessagePermalink = (message: ChannelMessage) => {
@@ -452,6 +476,7 @@ export function ChannelsView({
 
     onSendMessage(threadReplyDraft.trim(), activeThreadRootMessage.id);
     setThreadReplyDraft('');
+    setThreadSummaryRootMessageId(undefined);
   };
 
   return (
@@ -681,9 +706,13 @@ export function ChannelsView({
               replies={activeThreadReplies}
               replyDraft={threadReplyDraft}
               rootMessage={activeThreadRootMessage}
+              summary={activeThreadSummary}
               thread={activeThread}
               currentActorId={currentActorId}
-              onClose={() => setActiveThreadRootMessageId(undefined)}
+              onClose={handleCloseThread}
+              onGenerateSummary={
+                activeThreadRootMessage ? () => setThreadSummaryRootMessageId(activeThreadRootMessage.id) : undefined
+              }
               onReplyDraftChange={setThreadReplyDraft}
               onSubmit={handleThreadReplySubmit}
               onToggleFollow={activeThread ? () => onToggleThreadFollow(activeThread.id) : undefined}

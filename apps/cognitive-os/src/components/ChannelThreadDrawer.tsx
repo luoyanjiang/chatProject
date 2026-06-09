@@ -1,7 +1,8 @@
 import { type FormEvent } from 'react';
-import { Send, X } from 'lucide-react';
+import { Send, Sparkles, X } from 'lucide-react';
 
 import type { ChannelMessage, ChannelThread } from '../domain/types';
+import type { ChannelThreadSummary } from '../domain/channelThreads';
 
 export function ChannelThreadDrawer({
   canSendReply,
@@ -9,8 +10,10 @@ export function ChannelThreadDrawer({
   replyDraft,
   replies,
   rootMessage,
+  summary,
   thread,
   onClose,
+  onGenerateSummary,
   onReplyDraftChange,
   onSubmit,
   onToggleFollow,
@@ -20,8 +23,10 @@ export function ChannelThreadDrawer({
   replyDraft: string;
   replies: ChannelMessage[];
   rootMessage: ChannelMessage | undefined;
+  summary?: ChannelThreadSummary;
   thread: ChannelThread | undefined;
   onClose: () => void;
+  onGenerateSummary?: () => void;
   onReplyDraftChange: (draft: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onToggleFollow?: () => void;
@@ -64,6 +69,39 @@ export function ChannelThreadDrawer({
           </button>
         )}
       </div>
+      {onGenerateSummary && (
+        <section className="channel-thread-ai-summary-panel">
+          <button className="ghost-action compact-action" onClick={onGenerateSummary} type="button">
+            {summary ? '刷新 AI 线程摘要' : '生成 AI 线程摘要'}
+            <Sparkles size={14} aria-hidden="true" />
+          </button>
+          {summary && (
+            <div className="channel-thread-ai-summary" role="region" aria-label="AI 线程摘要">
+              <h4>AI 线程摘要</h4>
+              <p>
+                <strong>直接来源</strong>
+                {summary.directSummary}
+              </p>
+              <p>
+                <strong>AI 推断</strong>
+                {summary.inference}
+              </p>
+              <p>
+                <strong>缺口提示</strong>
+                {summary.openQuestion}
+              </p>
+              <ul aria-label="摘要引用来源">
+                {summary.citations.map((citation) => (
+                  <li key={citation.sourceRef}>
+                    <span>{citation.sourceRef}</span>
+                    <small>{citation.excerpt}</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
       <div className="channel-thread-replies" aria-label="线程回复列表">
         {replies.length > 0 ? (
           replies.map((reply) => (
