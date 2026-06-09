@@ -1,0 +1,21 @@
+# Slack Parity Integration Plan
+
+**Goal:** Start integrating Slack-specific interaction behavior from `apps/slack-parity-sandbox` into the existing SignalHub app without replacing product-owned state or removing current advanced SignalHub capabilities.
+
+**First slice:** Add Slack-style interaction chrome to the channel discussion surface:
+
+- Composer formatting toolbar.
+- Emoji, mention, shortcut, and clip panels.
+- Channel search overlay.
+- Notification banner.
+- Toggleable right-side detail panel.
+
+**Boundary:** Reuse existing SignalHub actions and state for messages, canvases, lists, workflow templates, huddle notes, and audit-backed behavior. Do not import Slack sandbox data as canonical product state.
+
+## Tasks
+
+- [x] Add Slack-style composer tool panels to `ChannelsView`.
+- [x] Add channel search, notification, and right detail interactions to `ChannelsView`.
+- [x] Add scoped CSS for the new interaction layer.
+- [x] Add a UI regression test for the first integrated Slack interaction slice.
+- [x] Run targeted tests, build, lint, and `git diff --check`.

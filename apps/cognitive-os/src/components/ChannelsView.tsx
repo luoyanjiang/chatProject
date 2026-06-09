@@ -1,13 +1,29 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AtSign,
+  Bell,
+  Bold,
   CalendarClock,
   CheckSquare2,
+  Code2,
   FileText,
+  Italic,
+  Link,
+  List,
+  ListOrdered,
+  Menu,
+  Mic,
+  MonitorUp,
   MessageSquareText,
   Paperclip,
   PenLine,
+  Quote,
+  Search,
   Send,
+  Smile,
   Table2,
+  Underline,
+  Video,
   Workflow,
   X,
   type LucideIcon,
@@ -136,6 +152,55 @@ const getComposerShortcutQuery = (value: string) =>
   value.trimStart().replace(/^[、/]+/, '').trim().toLowerCase();
 
 const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
+
+type ComposerFormatId =
+  | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'link'
+  | 'ordered'
+  | 'list'
+  | 'quote'
+  | 'code';
+
+type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | null;
+
+const composerFormatOptions: Array<{
+  after: string;
+  before: string;
+  icon: LucideIcon;
+  id: ComposerFormatId;
+  label: string;
+}> = [
+  { after: '**', before: '**', icon: Bold, id: 'bold', label: '加粗' },
+  { after: '_', before: '_', icon: Italic, id: 'italic', label: '斜体' },
+  { after: '</u>', before: '<u>', icon: Underline, id: 'underline', label: '下划线' },
+  { after: '](https://)', before: '[', icon: Link, id: 'link', label: '链接' },
+  { after: '', before: '1. ', icon: ListOrdered, id: 'ordered', label: '编号列表' },
+  { after: '', before: '- ', icon: List, id: 'list', label: '项目列表' },
+  { after: '', before: '> ', icon: Quote, id: 'quote', label: '引用' },
+  { after: '`', before: '`', icon: Code2, id: 'code', label: '代码' },
+];
+
+const composerEmojiOptions = ['👍', '✅', '👀', '🙌', '🎉', '📌', '🔥', '💡', '🙏', '🚀', '📝', '⏱️', '🙂', '👏', '❤️', '❓'];
+
+const screenShareSources = [
+  {
+    description: '共享所有可见内容',
+    id: 'screen',
+    label: '整个屏幕',
+  },
+  {
+    description: '只共享当前业务窗口',
+    id: 'window',
+    label: 'SignalHub 窗口',
+  },
+  {
+    description: '演示画布、列表或决策材料',
+    id: 'canvas',
+    label: '当前频道画布',
+  },
+];
 
 const extractComposerShortcutPayload = (
   draftMessage: string,
@@ -382,10 +447,18 @@ export function ChannelsView({
   };
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
+  const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
+  const [activeComposerFormats, setActiveComposerFormats] = useState<ComposerFormatId[]>([]);
+  const [isComposerFormattingVisible, setIsComposerFormattingVisible] = useState(true);
   const [selectedComposerShortcutId, setSelectedComposerShortcutId] = useState<ComposerShortcutId | undefined>();
   const [selectedWorkflowShortcutTemplateId, setSelectedWorkflowShortcutTemplateId] = useState<
     WorkflowTemplateId | undefined
   >();
+  const [selectedClipShareSourceId, setSelectedClipShareSourceId] = useState(screenShareSources[0].id);
+  const [isChannelSearchOpen, setIsChannelSearchOpen] = useState(false);
+  const [channelSearchQuery, setChannelSearchQuery] = useState('');
+  const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
+  const [isNotificationBannerOpen, setIsNotificationBannerOpen] = useState(false);
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
   const [folderDraftName, setFolderDraftName] = useState('频道资料');
   const [channelFolders, setChannelFolders] = useState([
@@ -434,6 +507,62 @@ export function ChannelsView({
   ];
   const activeDiscussionGroup =
     channelDiscussionGroups.find((group) => group.id === activeDiscussionGroupId) ?? channelDiscussionGroups[0];
+  const composerMentionOptions = useMemo(
+    () =>
+      [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants]
+        .map((member) => ({
+          detail: member.role,
+          id: member.id,
+          label: `@${member.name}`,
+        }))
+        .filter((option, index, all) => all.findIndex((candidate) => candidate.label === option.label) === index),
+    [workspace.admins, workspace.aiParticipants, workspace.participants],
+  );
+  const channelSearchResults = useMemo(() => {
+    const normalizedQuery = channelSearchQuery.trim().toLowerCase();
+    const baseResults = [
+      ...workspace.messages.map((message) => ({
+        detail: `${message.authorName} · ${new Date(message.createdAt).toLocaleString('zh-CN')}`,
+        id: `message-${message.id}`,
+        label: message.content,
+        type: '消息',
+      })),
+      ...activeCanvases.map((canvas) => ({
+        detail: `${workspace.canvasBlocks.filter((block) => block.canvasId === canvas.id).length} 个内容块`,
+        id: `canvas-${canvas.id}`,
+        label: formatChannelDocumentTitle(canvas.title),
+        type: '画板',
+      })),
+      ...activeLists.map((list) => ({
+        detail: `${workspace.listItems.filter((item) => item.listId === list.id).length} 个条目`,
+        id: `list-${list.id}`,
+        label: list.title.trim() || '未命名表格',
+        type: 'List',
+      })),
+      ...workspace.relatedTopics.map((topic, index) => ({
+        detail: `频道相关主题 · ${topic.status} · heat ${topic.heat}`,
+        id: `topic-${topic.id || index}`,
+        label: topic.title,
+        type: '主题',
+      })),
+    ];
+
+    if (!normalizedQuery) {
+      return baseResults.slice(0, 8);
+    }
+
+    return baseResults
+      .filter((result) => `${result.label} ${result.detail} ${result.type}`.toLowerCase().includes(normalizedQuery))
+      .slice(0, 8);
+  }, [
+    activeCanvases,
+    activeLists,
+    channelSearchQuery,
+    workspace.canvasBlocks,
+    workspace.listItems,
+    workspace.messages,
+    workspace.relatedTopics,
+  ]);
   const listIdsByMessageId = new Map<string, Set<string>>();
   for (const item of workspace.listItems) {
     const messageRefs = item.sourceRefs.filter((ref) => ref.startsWith('message:'));
@@ -778,6 +907,8 @@ export function ChannelsView({
     }
 
     setDraftMessage('');
+    setActiveComposerToolPanel(null);
+    setActiveComposerFormats([]);
     setSelectedComposerShortcutId(undefined);
     setSelectedWorkflowShortcutTemplateId(undefined);
     setReplyToMessageId(undefined);
@@ -822,6 +953,55 @@ export function ChannelsView({
     setSelectedComposerShortcutId(shortcut.id);
     setSelectedWorkflowShortcutTemplateId(shortcut.id === 'workflow' ? (workflowTemplates[0]?.id) : undefined);
     setDraftMessage(shortcut.draft);
+  };
+
+  const appendToDraftMessage = (value: string) => {
+    setDraftMessage((current) => {
+      if (!current) {
+        return value;
+      }
+
+      const separator = current.endsWith(' ') || value.startsWith('\n') ? '' : ' ';
+      return `${current}${separator}${value}`;
+    });
+    requestAnimationFrame(() => composerInputRef.current?.focus());
+  };
+
+  const handleApplyComposerFormat = (formatId: ComposerFormatId) => {
+    const option = composerFormatOptions.find((candidate) => candidate.id === formatId);
+    if (!option) {
+      return;
+    }
+
+    const textarea = composerInputRef.current;
+    const selectionStart = textarea?.selectionStart ?? draftMessage.length;
+    const selectionEnd = textarea?.selectionEnd ?? draftMessage.length;
+    const selectedText = draftMessage.slice(selectionStart, selectionEnd) || '文本';
+    const replacement = `${option.before}${selectedText}${option.after}`;
+
+    setDraftMessage(`${draftMessage.slice(0, selectionStart)}${replacement}${draftMessage.slice(selectionEnd)}`);
+    setActiveComposerFormats((current) =>
+      current.includes(formatId) ? current.filter((candidate) => candidate !== formatId) : [...current, formatId],
+    );
+    requestAnimationFrame(() => {
+      const selectionOffset = selectionStart + option.before.length;
+      composerInputRef.current?.focus();
+      composerInputRef.current?.setSelectionRange(selectionOffset, selectionOffset + selectedText.length);
+    });
+  };
+
+  const handleOpenComposerToolPanel = (panel: Exclude<ComposerToolPanel, null>) => {
+    setActiveComposerToolPanel((current) => (current === panel ? null : panel));
+  };
+
+  const handleInsertClipDraft = (kind: 'video' | 'audio') => {
+    const sourceLabel = screenShareSources.find((source) => source.id === selectedClipShareSourceId)?.label;
+    appendToDraftMessage(
+      kind === 'video'
+        ? `\n[视频片段草稿：相机 + 屏幕${sourceLabel ? ` / ${sourceLabel}` : ''}]`
+        : '\n[音频片段草稿：麦克风预检]',
+    );
+    setActiveComposerToolPanel(null);
   };
 
   const handleCloseThread = () => {
@@ -877,7 +1057,15 @@ export function ChannelsView({
         />
       )}
 
-      <div className={isToolFullscreenTab ? 'channel-workspace tool-fullscreen' : 'channel-workspace'}>
+      <div
+        className={[
+          'channel-workspace',
+          isToolFullscreenTab ? 'tool-fullscreen' : undefined,
+          isSlackDetailPanelOpen && !isToolFullscreenTab ? 'with-slack-detail' : undefined,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
       <div className="channel-main">
         <ChannelHeaderPanel
           channelDisplayName={channelDisplayName}
@@ -894,6 +1082,31 @@ export function ChannelsView({
             </button>
           ))}
         </section>
+
+        {!isToolFullscreenTab && (
+          <section className="channel-slack-actions" aria-label="Slack 式频道操作">
+            <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+              <Search size={15} aria-hidden="true" />
+              搜索频道
+            </button>
+            <button
+              className={isSlackDetailPanelOpen ? 'active' : undefined}
+              onClick={() => setIsSlackDetailPanelOpen((current) => !current)}
+              type="button"
+            >
+              <FileText size={15} aria-hidden="true" />
+              {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
+            </button>
+            <button
+              className={isNotificationBannerOpen ? 'active' : undefined}
+              onClick={() => setIsNotificationBannerOpen((current) => !current)}
+              type="button"
+            >
+              <Bell size={15} aria-hidden="true" />
+              通知提醒
+            </button>
+          </section>
+        )}
 
         {activeTab === 'canvas' ? (
           <ChannelCanvasSurface
@@ -1479,6 +1692,26 @@ export function ChannelsView({
                   </div>
                 </section>
               )}
+              {isComposerFormattingVisible && (
+                <div className="composer-format-toolbar" aria-label="消息格式工具栏" role="toolbar">
+                  {composerFormatOptions.map((option) => {
+                    const Icon = option.icon;
+
+                    return (
+                      <button
+                        aria-pressed={activeComposerFormats.includes(option.id)}
+                        className={activeComposerFormats.includes(option.id) ? 'active' : undefined}
+                        key={option.id}
+                        onClick={() => handleApplyComposerFormat(option.id)}
+                        title={option.label}
+                        type="button"
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div className="composer-shortcut-anchor">
                 <textarea
                   ref={composerInputRef}
@@ -1558,8 +1791,195 @@ export function ChannelsView({
                   </div>
                 </div>
               )}
+              {activeComposerToolPanel === 'emoji' && (
+                <section className="composer-slack-tool-panel compact" aria-label="选择表情">
+                  <div className="composer-slack-tool-heading">
+                    <strong>表情</strong>
+                    <button aria-label="关闭表情面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="composer-emoji-grid">
+                    {composerEmojiOptions.map((emoji) => (
+                      <button
+                        aria-label={`插入表情 ${emoji}`}
+                        key={emoji}
+                        onClick={() => {
+                          appendToDraftMessage(emoji);
+                          setActiveComposerToolPanel(null);
+                        }}
+                        type="button"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {activeComposerToolPanel === 'mention' && (
+                <section className="composer-slack-tool-panel" aria-label="提及成员">
+                  <div className="composer-slack-tool-heading">
+                    <strong>提及成员</strong>
+                    <button aria-label="关闭提及面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="composer-mention-list">
+                    {composerMentionOptions.map((mention) => (
+                      <button
+                        key={mention.id}
+                        onClick={() => {
+                          appendToDraftMessage(mention.label);
+                          setActiveComposerToolPanel(null);
+                        }}
+                        type="button"
+                      >
+                        <span>{mention.label.slice(1, 2)}</span>
+                        <strong>{mention.label}</strong>
+                        <small>{mention.detail}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {activeComposerToolPanel === 'shortcut' && (
+                <section className="composer-slack-tool-panel" aria-label="运行捷径">
+                  <div className="composer-slack-tool-heading">
+                    <strong>运行捷径</strong>
+                    <button aria-label="关闭捷径面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="composer-shortcut-menu-options embedded">
+                    {composerShortcutOptions.map((option) => {
+                      const Icon = option.icon;
+
+                      return (
+                        <button
+                          aria-label={option.label}
+                          key={option.id}
+                          onClick={() => {
+                            handleSelectComposerShortcut(option.id);
+                            setActiveComposerToolPanel(null);
+                          }}
+                          type="button"
+                        >
+                          <span className="composer-shortcut-icon">
+                            <Icon size={16} aria-hidden="true" />
+                          </span>
+                          <span>
+                            <strong>{option.label}</strong>
+                            <small>{option.description}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+              {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
+                <section className="composer-slack-tool-panel wide" aria-label={activeComposerToolPanel === 'video' ? '录制视频片段' : '录制音频片段'}>
+                  <div className="composer-slack-tool-heading">
+                    <div>
+                      <strong>{activeComposerToolPanel === 'video' ? '录制视频片段' : '录制音频片段'}</strong>
+                      <span>插入片段草稿，后续可接入真实音视频服务。</span>
+                    </div>
+                    <button aria-label="关闭片段面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {activeComposerToolPanel === 'video' && (
+                    <div className="composer-screen-source-grid" aria-label="屏幕共享来源">
+                      {screenShareSources.map((source) => (
+                        <button
+                          className={selectedClipShareSourceId === source.id ? 'active' : undefined}
+                          key={source.id}
+                          onClick={() => setSelectedClipShareSourceId(source.id)}
+                          type="button"
+                        >
+                          <MonitorUp size={15} aria-hidden="true" />
+                          <strong>{source.label}</strong>
+                          <small>{source.description}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="composer-clip-preview">
+                    <span>
+                      {activeComposerToolPanel === 'video' ? <Video size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
+                    </span>
+                    <div>
+                      <strong>{activeComposerToolPanel === 'video' ? '相机 + 屏幕预检' : '麦克风预检'}</strong>
+                      <small>设备授权和真实媒体流保持在后续服务边界内。</small>
+                    </div>
+                    <button
+                      className="primary-action compact-action"
+                      onClick={() => handleInsertClipDraft(activeComposerToolPanel)}
+                      type="button"
+                    >
+                      {activeComposerToolPanel === 'video' ? '插入视频片段草稿' : '插入音频片段草稿'}
+                    </button>
+                  </div>
+                </section>
+              )}
               <div className="composer-tools">
                 <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
+                <div className="composer-slack-tools" aria-label="Slack 式消息工具">
+                  <button
+                    aria-label={isComposerFormattingVisible ? '隐藏格式工具' : '显示格式工具'}
+                    className={isComposerFormattingVisible ? 'active' : undefined}
+                    onClick={() => setIsComposerFormattingVisible((current) => !current)}
+                    title={isComposerFormattingVisible ? '隐藏格式工具' : '显示格式工具'}
+                    type="button"
+                  >
+                    <Menu size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="表情"
+                    className={activeComposerToolPanel === 'emoji' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('emoji')}
+                    title="表情"
+                    type="button"
+                  >
+                    <Smile size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="提及某个成员"
+                    className={activeComposerToolPanel === 'mention' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('mention')}
+                    title="提及某个成员"
+                    type="button"
+                  >
+                    <AtSign size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="录制视频片段"
+                    className={activeComposerToolPanel === 'video' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('video')}
+                    title="录制视频片段"
+                    type="button"
+                  >
+                    <Video size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="录制音频片段"
+                    className={activeComposerToolPanel === 'audio' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('audio')}
+                    title="录制音频片段"
+                    type="button"
+                  >
+                    <Mic size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="运行捷径"
+                    className={activeComposerToolPanel === 'shortcut' ? 'active' : undefined}
+                    onClick={() => handleOpenComposerToolPanel('shortcut')}
+                    title="运行捷径"
+                    type="button"
+                  >
+                    <Workflow size={15} aria-hidden="true" />
+                  </button>
+                </div>
                 <button
                   className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
                   onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
@@ -1658,7 +2078,140 @@ export function ChannelsView({
         </section>
       </aside>
       )}
+
+      {isSlackDetailPanelOpen && !isToolFullscreenTab && (
+        <aside className="channel-slack-detail-panel" aria-label="Slack 式频道详情">
+          <div className="channel-slack-detail-heading">
+            <div>
+              <span>频道详情</span>
+              <h3>{channelDisplayName}</h3>
+            </div>
+            <button
+              aria-label="关闭频道详情"
+              className="icon-button"
+              onClick={() => setIsSlackDetailPanelOpen(false)}
+              type="button"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="channel-slack-detail-summary">
+            <strong>{workspace.messages.length}</strong>
+            <span>消息</span>
+            <strong>{activeCanvases.length}</strong>
+            <span>画板</span>
+            <strong>{activeLists.length}</strong>
+            <span>List</span>
+          </div>
+          <div className="channel-slack-detail-actions">
+            <button onClick={() => onCreateCanvas()} type="button">
+              <PenLine size={15} aria-hidden="true" />
+              新建画板
+            </button>
+            <button onClick={() => onCreateList({ preserveActiveTab: true })} type="button">
+              <Table2 size={15} aria-hidden="true" />
+              新建 List
+            </button>
+            <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+              <Search size={15} aria-hidden="true" />
+              搜索资料
+            </button>
+          </div>
+          <section>
+            <h4>常用入口</h4>
+            <button
+              className="channel-slack-detail-card"
+              onClick={() => {
+                onSelectTab('canvas');
+                if (activeCanvases[0]) {
+                  onOpenCanvasArtifact(activeCanvases[0].id);
+                }
+              }}
+              type="button"
+            >
+              <span>📝</span>
+              <strong>{activeCanvases[0] ? formatChannelDocumentTitle(activeCanvases[0].title) : '频道画板'}</strong>
+              <small>沉淀背景、证据、表格和 AI 协作记录</small>
+            </button>
+            <button
+              className="channel-slack-detail-card"
+              onClick={() => {
+                onSelectTab('lists');
+                const firstListItem = activeLists[0]
+                  ? workspace.listItems.find((item) => item.listId === activeLists[0].id)
+                  : undefined;
+                if (firstListItem) {
+                  onOpenListItemArtifact(firstListItem.id);
+                }
+              }}
+              type="button"
+            >
+              <span>✅</span>
+              <strong>{activeLists[0]?.title.trim() || '频道 List'}</strong>
+              <small>跟踪任务、实验、负责人和来源引用</small>
+            </button>
+          </section>
+        </aside>
+      )}
       </div>
+
+      {isChannelSearchOpen && (
+        <div className="channel-search-overlay" onClick={() => setIsChannelSearchOpen(false)} role="presentation">
+          <div
+            aria-label="频道搜索"
+            aria-modal="true"
+            className="channel-search-dialog"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <div className="channel-search-input-row">
+              <Search size={18} aria-hidden="true" />
+              <input
+                aria-label="搜索当前频道"
+                autoFocus
+                onChange={(event) => setChannelSearchQuery(event.target.value)}
+                placeholder={`搜索 ${channelDisplayName}`}
+                value={channelSearchQuery}
+              />
+              <button aria-label="关闭频道搜索" onClick={() => setIsChannelSearchOpen(false)} type="button">
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="channel-search-results">
+              <p>最近和建议</p>
+              {channelSearchResults.length > 0 ? (
+                channelSearchResults.map((result) => (
+                  <button key={result.id} type="button">
+                    <span>{result.type}</span>
+                    <strong>{result.label}</strong>
+                    <small>{result.detail}</small>
+                  </button>
+                ))
+              ) : (
+                <span className="channel-search-empty">没有匹配结果</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isNotificationBannerOpen && (
+        <div className="channel-notification-banner" role="status">
+          <Bell size={16} aria-hidden="true" />
+          <span>为此频道开启通知后，SignalHub 会优先提醒新信号、审批和 AI 介入。</span>
+          <button className="ghost-action compact-action" type="button">
+            启用通知
+          </button>
+          <button
+            aria-label="关闭通知提醒"
+            className="icon-button"
+            onClick={() => setIsNotificationBannerOpen(false)}
+            type="button"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </section>
   );
 }

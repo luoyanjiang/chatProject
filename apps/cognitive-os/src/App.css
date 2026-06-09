@@ -2708,6 +2708,10 @@
   align-items: start;
 }
 
+.channel-workspace.with-slack-detail {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 30%) minmax(270px, 320px);
+}
+
 .channel-workspace.tool-fullscreen {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -7468,6 +7472,55 @@
   color: var(--text-muted);
 }
 
+.composer-format-toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.composer-format-toolbar button,
+.composer-slack-tools button,
+.composer-slack-tool-heading button,
+.channel-search-input-row button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.composer-format-toolbar button,
+.composer-slack-tools button,
+.composer-slack-tool-heading button {
+  width: 30px;
+  min-height: 30px;
+}
+
+.composer-format-toolbar button:hover,
+.composer-format-toolbar button:focus-visible,
+.composer-format-toolbar button.active,
+.composer-slack-tools button:hover,
+.composer-slack-tools button:focus-visible,
+.composer-slack-tools button.active,
+.composer-slack-tool-heading button:hover,
+.composer-slack-tool-heading button:focus-visible,
+.channel-search-input-row button:hover,
+.channel-search-input-row button:focus-visible {
+  background: #edf8f6;
+  color: var(--text-strong);
+  outline: none;
+}
+
 .composer-shortcut-anchor {
   position: relative;
   min-width: 0;
@@ -7705,6 +7758,225 @@
   color: var(--text);
 }
 
+.composer-slack-tool-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 14px 36px rgb(15 23 42 / 0.12);
+}
+
+.composer-slack-tool-panel.compact {
+  width: min(360px, 100%);
+}
+
+.composer-slack-tool-panel.wide {
+  width: min(620px, 100%);
+}
+
+.composer-slack-tool-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.composer-slack-tool-heading > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.composer-slack-tool-heading strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.composer-slack-tool-heading span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.composer-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 34px);
+  gap: 3px;
+}
+
+.composer-emoji-grid button {
+  width: 34px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.composer-emoji-grid button:hover,
+.composer-emoji-grid button:focus-visible {
+  background: #edf8f6;
+  outline: none;
+}
+
+.composer-mention-list {
+  display: grid;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.composer-mention-list button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-mention-list button:hover,
+.composer-mention-list button:focus-visible {
+  background: #edf8f6;
+  outline: none;
+}
+
+.composer-mention-list button > span {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #dff7f3;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.composer-mention-list strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-mention-list small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.composer-shortcut-menu-options.embedded {
+  padding: 0;
+}
+
+.composer-shortcut-menu-options.embedded button {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-shortcut-menu-options.embedded button:hover,
+.composer-shortcut-menu-options.embedded button:focus-visible {
+  background: #edf8f6;
+  outline: none;
+}
+
+.composer-screen-source-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.composer-screen-source-grid button {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-screen-source-grid button:hover,
+.composer-screen-source-grid button:focus-visible,
+.composer-screen-source-grid button.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  outline: none;
+}
+
+.composer-screen-source-grid strong,
+.composer-clip-preview strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.composer-screen-source-grid small,
+.composer-clip-preview small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.composer-clip-preview {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.composer-clip-preview > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.composer-clip-preview div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
 .composer-tools {
   display: grid;
   justify-items: end;
@@ -7716,6 +7988,13 @@
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+.composer-slack-tools {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .composer-attachment-button {
@@ -7750,6 +8029,328 @@
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+.channel-slack-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  background: #fbfefd;
+}
+
+.channel-slack-actions button,
+.channel-slack-detail-actions button,
+.channel-search-results button {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.channel-slack-actions button,
+.channel-slack-detail-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.channel-slack-actions button:hover,
+.channel-slack-actions button:focus-visible,
+.channel-slack-actions button.active,
+.channel-slack-detail-actions button:hover,
+.channel-slack-detail-actions button:focus-visible,
+.channel-search-results button:hover,
+.channel-search-results button:focus-visible {
+  border-color: #9bd8cc;
+  background: #edf8f6;
+  color: var(--text-strong);
+  outline: none;
+}
+
+.channel-slack-detail-panel {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.channel-slack-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.channel-slack-detail-heading > div {
+  min-width: 0;
+}
+
+.channel-slack-detail-heading span,
+.channel-slack-detail-panel h4 {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.channel-slack-detail-heading h3,
+.channel-slack-detail-panel h4 {
+  margin: 0;
+}
+
+.channel-slack-detail-heading h3 {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 18px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-slack-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.channel-slack-detail-summary strong,
+.channel-slack-detail-summary span {
+  text-align: center;
+}
+
+.channel-slack-detail-summary strong {
+  color: var(--text-strong);
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.channel-slack-detail-summary span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 760;
+  line-height: 1.25;
+}
+
+.channel-slack-detail-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.channel-slack-detail-panel section {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.channel-slack-detail-card {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 3px 10px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel-slack-detail-card:hover,
+.channel-slack-detail-card:focus-visible {
+  border-color: #9bd8cc;
+  background: #edf8f6;
+  outline: none;
+}
+
+.channel-slack-detail-card span {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #dff7f3;
+  font-size: 20px;
+}
+
+.channel-slack-detail-card strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-slack-detail-card small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.channel-search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  padding: 40px 20px;
+  background: rgb(15 23 42 / 0.4);
+  backdrop-filter: blur(2px);
+}
+
+.channel-search-dialog {
+  width: min(680px, 100%);
+  margin: 5vh auto 0;
+  overflow: hidden;
+  border: 1px solid #31433d;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 24px 72px rgb(15 23 42 / 0.28);
+}
+
+.channel-search-input-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.channel-search-input-row input {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.channel-search-results {
+  display: grid;
+  gap: 4px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.channel-search-results p {
+  margin: 0;
+  padding: 4px 2px 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.channel-search-results button {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.channel-search-results button span {
+  grid-row: span 2;
+  align-self: start;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #edf8f6;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.channel-search-results button strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-search-results button small,
+.channel-search-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.channel-search-empty {
+  padding: 10px 2px;
+}
+
+.channel-notification-banner {
+  position: fixed;
+  right: 24px;
+  bottom: 18px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(620px, calc(100vw - 48px));
+  min-height: 44px;
+  padding: 8px 10px 8px 13px;
+  border: 1px solid #0f766e;
+  border-radius: 8px;
+  background: #083c36;
+  color: #ecfeff;
+  box-shadow: 0 18px 48px rgb(15 23 42 / 0.24);
+}
+
+.channel-notification-banner span {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 720;
+  line-height: 1.4;
+}
+
+.channel-notification-banner .ghost-action {
+  border-color: rgb(236 254 255 / 0.24);
+  background: rgb(255 255 255 / 0.08);
+  color: #ecfeff;
+}
+
+.channel-notification-banner .icon-button {
+  border-color: rgb(236 254 255 / 0.2);
+  background: transparent;
+  color: #ecfeff;
+}
+
+.channel-notification-banner .icon-button:hover,
+.channel-notification-banner .icon-button:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+  outline: none;
 }
 
 .channel-context {
@@ -11457,7 +12058,11 @@ button:focus-visible {
   .scope-preset-grid,
   .scope-channel-row,
   .invite-grid,
-  .composer-share-panel {
+  .composer-share-panel,
+  .composer-screen-source-grid,
+  .composer-clip-preview,
+  .channel-search-results button,
+  .channel-slack-detail-card {
     grid-template-columns: 1fr;
   }
 
@@ -11624,6 +12229,40 @@ button:focus-visible {
   .channel-main {
     min-height: auto;
     grid-template-rows: auto auto auto;
+  }
+
+  .channel-workspace.with-slack-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .composer {
+    grid-template-columns: 1fr;
+  }
+
+  .composer-tools {
+    justify-items: stretch;
+  }
+
+  .composer-tools .primary-action,
+  .composer-tools .ghost-action,
+  .composer-attachment-button {
+    width: 100%;
+  }
+
+  .composer-slack-tools {
+    justify-content: flex-start;
+  }
+
+  .channel-notification-banner {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    max-width: none;
+    flex-wrap: wrap;
+  }
+
+  .channel-notification-banner span {
+    flex: 1 1 220px;
   }
 
   .channel-header-actions {
