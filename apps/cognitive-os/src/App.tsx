@@ -16,11 +16,12 @@ import { useAppWorkspaceModels } from './app/useAppWorkspaceModels';
 import { AiEventLayer } from './components/AiEventLayer';
 import { AppSidebar } from './components/AppSidebar';
 import { AppWorkspaceChrome } from './components/AppWorkspaceChrome';
-import type { ChannelToolDraftKey, ChannelWorkspaceTabKey } from './domain/workspaceNavigation';
+import type { ChannelToolDraftKey, ChannelWorkspaceTabKey, PrimaryWorkspaceKey } from './domain/workspaceNavigation';
 
 function App() {
   const snapshotState = useAppSnapshotState();
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const {
     activeChannelLifecycleStage,
     activeView,
@@ -73,6 +74,14 @@ function App() {
   const handleOpenChannelToolDraft = (draft: ChannelToolDraftKey) => {
     setActiveChannelToolDraft(draft);
     handleChannelTabSelect('discussion');
+  };
+  const handleOpenPrimaryWorkspaceFromCommand = (workspace: PrimaryWorkspaceKey) => {
+    setActiveChannelToolDraft(undefined);
+    handlePrimaryWorkspaceSelect(workspace);
+  };
+  const handleOpenGlobalSearch = (query = '') => {
+    setGlobalSearchQuery(query);
+    handleOpenPrimaryWorkspaceFromCommand('search');
   };
 
   const signalHubActions = useAppSignalHubActions({
@@ -154,6 +163,7 @@ function App() {
           activeWorkspaceLabel={activeWorkspaceLabel}
           aiEventCount={aiEventPanelState.triggerCount}
           channelWorkspace={channelWorkspace}
+          signalHubSearchIndex={models.signalHubSearchIndex}
           selectedChannel={selectedChannel}
           selectedIdea={activeWorkflowIdea}
           shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
@@ -164,7 +174,9 @@ function App() {
             setIsAiEventPanelOpen(true);
             setIsAiEventPanelDismissed(false);
           }}
+          onOpenGlobalSearch={handleOpenGlobalSearch}
           onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
+          onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
           onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
           onCreateChannelList={handleCreateChannelListFromTabs}
@@ -173,6 +185,7 @@ function App() {
         />
         <AppSignalHubRoutes
           channelWorkspaceActions={channelWorkspaceActions}
+          globalSearchQuery={globalSearchQuery}
           models={models}
           runtimeActions={runtimeActions}
           signalHubActions={signalHubActions}

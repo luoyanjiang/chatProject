@@ -19,6 +19,7 @@ import type { useAppWorkspaceModels } from './useAppWorkspaceModels';
 
 interface AppSignalHubRoutesProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
+  globalSearchQuery?: string;
   models: ReturnType<typeof useAppWorkspaceModels>;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
@@ -27,6 +28,7 @@ interface AppSignalHubRoutesProps {
 
 export function AppSignalHubRoutes({
   channelWorkspaceActions,
+  globalSearchQuery = '',
   models,
   runtimeActions,
   signalHubActions,
@@ -139,7 +141,9 @@ export function AppSignalHubRoutes({
       )}
       {activeView === 'search' && (
         <SignalHubSearchView
+          initialQuery={globalSearchQuery}
           index={signalHubSearchIndex}
+          key={`search-${globalSearchQuery}`}
           onCreateListItemFromResult={handleCreateListItemFromSearchResult}
           onCreateOpportunityFromResult={handleCreateOpportunityFromSearchResult}
           onInsertResultToDocument={handleInsertSearchResultToDocument}

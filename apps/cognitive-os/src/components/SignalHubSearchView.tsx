@@ -53,6 +53,7 @@ interface SignalHubSearchActionStatus {
 }
 
 interface SignalHubSearchViewProps {
+  initialQuery?: string;
   index: SignalHubSearchRecord[];
   onCreateListItemFromResult?: (result: SignalHubSearchRecord) => boolean;
   onCreateOpportunityFromResult?: (result: SignalHubSearchRecord) => boolean;
@@ -60,12 +61,13 @@ interface SignalHubSearchViewProps {
 }
 
 export function SignalHubSearchView({
+  initialQuery = '',
   index,
   onCreateListItemFromResult,
   onCreateOpportunityFromResult,
   onInsertResultToDocument,
 }: SignalHubSearchViewProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [answer, setAnswer] = useState<SignalHubSearchAnswer | undefined>();
   const [actionStatuses, setActionStatuses] = useState<SignalHubSearchActionStatus[]>([]);
   const results = useMemo(() => searchSignalHub(index, query), [index, query]);

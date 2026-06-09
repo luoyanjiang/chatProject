@@ -31,3 +31,6 @@
 - [x] Add Slack-style channel files/directory panel for attachments, shared links, canvases, Lists, and folders.
 - [x] Add file-directory search, type filters, and detail preview without introducing a new canonical file store.
 - [x] Add UI regression tests for file/directory integration.
+- [x] Add Slack-style top command/search overlay wired to the existing SignalHub search index.
+- [x] Support click and `/` keyboard opening with quick navigation to channels, DMs, activity/inbox, files/search, and Agent workspaces.
+- [x] Add UI regression tests for command search query transfer and navigation.

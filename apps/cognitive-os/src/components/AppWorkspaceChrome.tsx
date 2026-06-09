@@ -5,9 +5,11 @@ import type {
   ChannelLifecycleStageKey,
   ChannelToolDraftKey,
   ChannelWorkspaceTabKey,
+  PrimaryWorkspaceKey,
   WorkspaceViewKey,
 } from '../domain/workspaceNavigation';
 import type { Channel, ChannelWorkspace, IdeaRecord } from '../domain/types';
+import type { SignalHubSearchRecord } from '../domain/signalHubSearch';
 import type {
   OpportunityLifecycleSpine,
   OpportunityLifecycleTargetView,
@@ -20,6 +22,7 @@ export function AppWorkspaceChrome({
   activeWorkspaceLabel,
   aiEventCount,
   channelWorkspace,
+  signalHubSearchIndex,
   selectedChannel,
   selectedIdea,
   shouldShowChannelTabs,
@@ -27,7 +30,9 @@ export function AppWorkspaceChrome({
   spine,
   onAdvanceOpportunityLifecycle,
   onOpenAiEvents,
+  onOpenGlobalSearch,
   onOpenOpportunityStep,
+  onOpenPrimaryWorkspace,
   onPrepareProject,
   onCreateChannelCanvas,
   onCreateChannelList,
@@ -40,6 +45,7 @@ export function AppWorkspaceChrome({
   activeWorkspaceLabel: string;
   aiEventCount: number;
   channelWorkspace: ChannelWorkspace;
+  signalHubSearchIndex: SignalHubSearchRecord[];
   selectedChannel: Channel;
   selectedIdea: IdeaRecord;
   shouldShowChannelTabs: boolean;
@@ -47,7 +53,9 @@ export function AppWorkspaceChrome({
   spine: OpportunityLifecycleSpine;
   onAdvanceOpportunityLifecycle: () => void;
   onOpenAiEvents: () => void;
+  onOpenGlobalSearch: (query?: string) => void;
   onOpenOpportunityStep: (view: OpportunityLifecycleTargetView) => void;
+  onOpenPrimaryWorkspace: (workspace: PrimaryWorkspaceKey) => void;
   onPrepareProject: () => void;
   onCreateChannelCanvas?: () => string | undefined;
   onCreateChannelList?: () => string | undefined;
@@ -62,8 +70,12 @@ export function AppWorkspaceChrome({
         aiEventCount={aiEventCount}
         selectedChannel={selectedChannel}
         selectedIdea={selectedIdea}
+        signalHubSearchIndex={signalHubSearchIndex}
         onOpenAiEvents={onOpenAiEvents}
+        onOpenGlobalSearch={onOpenGlobalSearch}
+        onOpenPrimaryWorkspace={onOpenPrimaryWorkspace}
         onPrepareProject={onPrepareProject}
+        onSelectChannelTab={onSelectChannelTab}
       />
       {shouldShowChannelTabs && (
         <ChannelWorkspaceTabs

@@ -1,7 +1,47 @@
-import { ArrowRight, Bot } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import {
+  ArrowRight,
+  Bot,
+  Command,
+  FileText,
+  Hash,
+  Inbox,
+  ListChecks,
+  MessageSquareText,
+  Search,
+  Send,
+  X,
+  type LucideProps,
+} from 'lucide-react';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import type { Channel, IdeaRecord } from '../domain/types';
-import { resolvePrimaryWorkspaceFromView, type WorkspaceViewKey } from '../domain/workspaceNavigation';
+import { searchSignalHub, type SignalHubSearchRecord } from '../domain/signalHubSearch';
+import {
+  resolvePrimaryWorkspaceFromView,
+  type ChannelWorkspaceTabKey,
+  type PrimaryWorkspaceKey,
+  type WorkspaceViewKey,
+} from '../domain/workspaceNavigation';
+
+const commandSearchResultKindLabel: Record<SignalHubSearchRecord['kind'], string> = {
+  approval: '审批',
+  agent_output: 'Agent',
+  channel: '频道',
+  document: '文档',
+  file: '文件',
+  list: 'List',
+  message: '消息',
+  opportunity: '机会',
+  thread: '线程',
+};
+
+type CommandSearchAction = {
+  description: string;
+  icon: ComponentType<LucideProps>;
+  id: string;
+  label: string;
+  onSelect: () => void;
+};
 
 export function Header({
   activeView,
@@ -9,17 +49,28 @@ export function Header({
   aiEventCount,
   selectedChannel,
   selectedIdea,
+  signalHubSearchIndex,
   onOpenAiEvents,
+  onOpenGlobalSearch,
+  onOpenPrimaryWorkspace,
   onPrepareProject,
+  onSelectChannelTab,
 }: {
   activeView: WorkspaceViewKey;
   activeWorkspaceLabel: string;
   aiEventCount: number;
   selectedChannel: Channel;
   selectedIdea: IdeaRecord;
+  signalHubSearchIndex: SignalHubSearchRecord[];
   onOpenAiEvents: () => void;
+  onOpenGlobalSearch: (query?: string) => void;
+  onOpenPrimaryWorkspace: (workspace: PrimaryWorkspaceKey) => void;
   onPrepareProject: () => void;
+  onSelectChannelTab: (tab: ChannelWorkspaceTabKey) => void;
 }) {
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const [isCommandSearchOpen, setIsCommandSearchOpen] = useState(false);
+  const [commandSearchQuery, setCommandSearchQuery] = useState('');
   const activePrimaryWorkspace = resolvePrimaryWorkspaceFromView(activeView);
   const isChannelWorkspace = activePrimaryWorkspace === 'channels';
   const isInboxWorkspace = activePrimaryWorkspace === 'inbox';
@@ -75,6 +126,125 @@ export function Header({
     : isChannelWorkspace
       ? selectedChannel.aiMode
       : activeWorkspaceLabel;
+  const openCommandSearch = () => {
+    setCommandSearchQuery('');
+    setIsCommandSearchOpen(true);
+  };
+  const closeCommandSearch = () => {
+    setIsCommandSearchOpen(false);
+  };
+  const handleCommandSelect = (onSelect: () => void) => {
+    closeCommandSearch();
+    onSelect();
+  };
+  const commandSearchResults = useMemo(
+    () => searchSignalHub(signalHubSearchIndex, commandSearchQuery).slice(0, 6),
+    [commandSearchQuery, signalHubSearchIndex],
+  );
+  const commandSearchActions = useMemo<CommandSearchAction[]>(
+    () => [
+      {
+        description: `返回 ${selectedChannelLabel} 的频道讨论流`,
+        icon: Hash,
+        id: 'channels',
+        label: '打开频道',
+        onSelect: () => onOpenPrimaryWorkspace('channels'),
+      },
+      {
+        description: '查看点对点和小组私聊',
+        icon: MessageSquareText,
+        id: 'dms',
+        label: '打开私信',
+        onSelect: () => onOpenPrimaryWorkspace('dms'),
+      },
+      {
+        description: '处理提及、线程、文档批注、List 分配和审批',
+        icon: Inbox,
+        id: 'activity',
+        label: '打开活动',
+        onSelect: () => onOpenPrimaryWorkspace('inbox'),
+      },
+      {
+        description: '在可见素材里搜索文件、附件、文档和 Lists',
+        icon: FileText,
+        id: 'files',
+        label: '打开文件',
+        onSelect: () => onOpenGlobalSearch(commandSearchQuery.trim() || '文件'),
+      },
+      {
+        description: '切到当前频道的文档工作区',
+        icon: FileText,
+        id: 'documents',
+        label: '打开频道文档',
+        onSelect: () => {
+          onOpenPrimaryWorkspace('channels');
+          onSelectChannelTab('canvas');
+        },
+      },
+      {
+        description: '切到当前频道的 Lists 表格',
+        icon: ListChecks,
+        id: 'lists',
+        label: '打开频道 Lists',
+        onSelect: () => {
+          onOpenPrimaryWorkspace('channels');
+          onSelectChannelTab('lists');
+        },
+      },
+      {
+        description: '管理可进入频道、讨论群和文档的 AI Agent',
+        icon: Bot,
+        id: 'agents',
+        label: '打开 Agent',
+        onSelect: () => onOpenPrimaryWorkspace('agents'),
+      },
+    ],
+    [commandSearchQuery, onOpenGlobalSearch, onOpenPrimaryWorkspace, onSelectChannelTab, selectedChannelLabel],
+  );
+  const visibleCommandSearchActions = useMemo(() => {
+    const normalizedQuery = commandSearchQuery.trim().toLowerCase();
+
+    if (!normalizedQuery) {
+      return commandSearchActions;
+    }
+
+    return commandSearchActions.filter((action) =>
+      `${action.label} ${action.description}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [commandSearchActions, commandSearchQuery]);
+
+  useEffect(() => {
+    if (!isCommandSearchOpen) {
+      return;
+    }
+
+    commandInputRef.current?.focus();
+  }, [isCommandSearchOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+
+      if (event.key === '/' && !isTyping) {
+        event.preventDefault();
+        setCommandSearchQuery('');
+        setIsCommandSearchOpen(true);
+      }
+
+      if (event.key === 'Escape') {
+        setIsCommandSearchOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   return (
     <header className="topbar">
@@ -109,6 +279,16 @@ export function Header({
         </p>
       </div>
       <div className="topbar-actions">
+        <button
+          aria-label="打开 Slack 式全局搜索"
+          className="slack-command-trigger"
+          onClick={openCommandSearch}
+          type="button"
+        >
+          <Search size={15} aria-hidden="true" />
+          <span>搜索 SignalHub</span>
+          <kbd>/</kbd>
+        </button>
         <button className="event-action" onClick={onOpenAiEvents} type="button" aria-label="打开 AI 事件">
           <Bot size={17} aria-hidden="true" />
           <span>AI 事件</span>
@@ -126,6 +306,102 @@ export function Header({
         <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
         <ContextStat label={thirdContextLabel} value={thirdContextValue} />
       </div>
+      {isCommandSearchOpen && (
+        <div className="slack-command-overlay" onClick={closeCommandSearch} role="presentation">
+          <div
+            aria-label="Slack 式全局搜索"
+            aria-modal="true"
+            className="slack-command-dialog"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <form
+              className="slack-command-input-row"
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleCommandSelect(() => onOpenGlobalSearch(commandSearchQuery.trim()));
+              }}
+            >
+              <Search size={18} aria-hidden="true" />
+              <input
+                aria-label="Slack 式全局搜索输入"
+                onChange={(event) => setCommandSearchQuery(event.target.value)}
+                placeholder="搜索或跳转到频道、私信、活动、文件..."
+                ref={commandInputRef}
+                value={commandSearchQuery}
+              />
+              <button aria-label="关闭 Slack 式全局搜索" onClick={closeCommandSearch} type="button">
+                <X size={16} aria-hidden="true" />
+              </button>
+            </form>
+            <div className="slack-command-body">
+              <section aria-label="快捷跳转">
+                <div className="slack-command-section-title">
+                  <Command size={14} aria-hidden="true" />
+                  <span>快捷跳转</span>
+                </div>
+                <div className="slack-command-action-list">
+                  {visibleCommandSearchActions.length > 0 ? (
+                    visibleCommandSearchActions.map((action) => {
+                      const Icon = action.icon;
+
+                      return (
+                        <button key={action.id} onClick={() => handleCommandSelect(action.onSelect)} type="button">
+                          <span>
+                            <Icon size={16} aria-hidden="true" />
+                          </span>
+                          <strong>{action.label}</strong>
+                          <small>{action.description}</small>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p className="slack-command-empty">没有匹配的快捷跳转</p>
+                  )}
+                </div>
+              </section>
+              <section aria-label="搜索建议">
+                <div className="slack-command-section-title">
+                  <Search size={14} aria-hidden="true" />
+                  <span>搜索建议</span>
+                </div>
+                <div className="slack-command-result-list">
+                  {commandSearchResults.length > 0 ? (
+                    commandSearchResults.map((result) => (
+                      <button
+                        aria-label={`打开搜索结果：${result.title}`}
+                        key={result.sourceRef}
+                        onClick={() =>
+                          handleCommandSelect(() => onOpenGlobalSearch(commandSearchQuery.trim() || result.title))
+                        }
+                        type="button"
+                      >
+                        <span>{commandSearchResultKindLabel[result.kind]}</span>
+                        <strong>{result.title}</strong>
+                        <small>{result.channelName ?? result.sourceRef}</small>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="slack-command-empty">输入关键词后，会显示可见消息、文档、Lists、文件和机会。</p>
+                  )}
+                </div>
+              </section>
+            </div>
+            <div className="slack-command-footer">
+              <button
+                className="primary-action compact"
+                disabled={!commandSearchQuery.trim()}
+                onClick={() => handleCommandSelect(() => onOpenGlobalSearch(commandSearchQuery.trim()))}
+                type="button"
+              >
+                <Send size={14} aria-hidden="true" />
+                进入全局搜索
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
