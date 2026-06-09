@@ -779,6 +779,10 @@ describe('App channel collaboration suite', () => {
     expect(within(sharingSummary).getByText('文档共享 1 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('Lists 共享 1 个频道内可见')).toBeTruthy();
     expect(within(sharingSummary).getByText('跨频道证据审批 需要来源频道和目标频道管理员确认')).toBeTruthy();
+    expect(within(sharingSummary).getByText('外部数据保留 1/1 已绑定')).toBeTruthy();
+    expect(within(sharingSummary).getByText('外部导出 显式共享文档/List + 审计导出')).toBeTruthy();
+    expect(within(sharingSummary).getByText('敏感信息提示 metadata-only / encrypted room')).toBeTruthy();
+    expect(within(sharingSummary).getByText('retention-external-metadata-only')).toBeTruthy();
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -787,6 +791,7 @@ describe('App channel collaboration suite', () => {
           aiMemoryMode?: string;
           externalOrgRefs?: string[];
           name?: string;
+          retentionPolicyId?: string;
           roomMode?: string;
           templateKind?: string;
           visibility?: string;
@@ -795,6 +800,7 @@ describe('App channel collaboration suite', () => {
       expect(saved.channels?.find((channel) => channel.name === '外部客户共创')).toMatchObject({
         aiMemoryMode: 'metadata_only',
         externalOrgRefs: ['customer:acme'],
+        retentionPolicyId: 'retention-external-metadata-only',
         roomMode: 'encrypted_metadata_only',
         templateKind: 'external_customer_feedback',
         visibility: 'external',

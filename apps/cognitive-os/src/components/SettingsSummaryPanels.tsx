@@ -7,6 +7,7 @@ import type {
   CognitiveOsBackendHealth,
   CognitiveOsBackendReadiness,
 } from '../domain/backendApi';
+import type { ExternalCollaborationGovernanceSummary } from './settingsModel';
 
 const backendReadinessCheckLabels: Record<string, string> = {
   enterprise_rbac: '企业 RBAC',
@@ -69,10 +70,12 @@ export function SettingsOperationsPanel({ onOpenOperations }: { onOpenOperations
 export function SettingsSharedPermissionSummaryPanel({
   documentChannelScopeCount,
   externalCollaborationChannelCount,
+  externalCollaborationGovernanceSummary,
   listChannelScopeCount,
 }: {
   documentChannelScopeCount: number;
   externalCollaborationChannelCount: number;
+  externalCollaborationGovernanceSummary: ExternalCollaborationGovernanceSummary;
   listChannelScopeCount: number;
 }) {
   return (
@@ -83,10 +86,16 @@ export function SettingsSharedPermissionSummaryPanel({
         <span>{`文档共享 ${documentChannelScopeCount} 个频道内可见`}</span>
         <span>{`Lists 共享 ${listChannelScopeCount} 个频道内可见`}</span>
         <span>跨频道证据审批 需要来源频道和目标频道管理员确认</span>
+        <span>{externalCollaborationGovernanceSummary.retentionCoverageLabel}</span>
+        <span>{externalCollaborationGovernanceSummary.exportScopeLabel}</span>
+        <span>{externalCollaborationGovernanceSummary.sensitiveCueLabel}</span>
       </div>
       <StructuredList
         items={[
           ['外部频道默认', 'external visibility / metadata-only AI memory'],
+          ['外部数据保留', externalCollaborationGovernanceSummary.retentionPolicyRefsLabel],
+          ['外部导出', '仅显式共享文档/List、频道审计和授权消息'],
+          ['敏感信息提示', '共享前确认敏感信息，AI 长期记忆默认只保留元数据'],
           ['文档权限', '继承频道成员可见范围'],
           ['Lists 权限', '继承频道成员可见范围'],
           ['跨频道证据', 'AI 可发现，推荐前双管理员确认'],

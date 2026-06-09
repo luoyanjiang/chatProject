@@ -1,5 +1,5 @@
 import type { EnterpriseRoleBinding } from '../domain/enterpriseAccess';
-import type { ProjectManagementConnectorConfig, AuditEvent } from '../domain/types';
+import type { ProjectManagementConnectorConfig, AuditEvent, Channel } from '../domain/types';
 
 export interface AuditExportFilters {
   action?: AuditEvent['action'] | 'all';
@@ -25,6 +25,14 @@ export interface GovernanceAuditSummary {
   crossChannelEvidenceApprovalCount: number;
   externalMemberChangeCount: number;
   recentRows: GovernanceAuditRow[];
+}
+
+export interface ExternalCollaborationGovernanceSummary {
+  exportScopeLabel: string;
+  externalChannelCount: number;
+  retentionCoverageLabel: string;
+  retentionPolicyRefsLabel: string;
+  sensitiveCueLabel: string;
 }
 
 export type RoleBindingStatus = NonNullable<EnterpriseRoleBinding['status']>;
@@ -152,6 +160,37 @@ export const buildGovernanceAuditSummary = (events: AuditEvent[], limit = 6): Go
     crossChannelEvidenceApprovalCount: rows.filter((row) => row.category === 'cross_channel_evidence_approval').length,
     externalMemberChangeCount: rows.filter((row) => row.category === 'external_member_change').length,
     recentRows: sortedRows.slice(0, limit),
+  };
+};
+
+export const buildExternalCollaborationGovernanceSummary = (
+  channels: Channel[],
+): ExternalCollaborationGovernanceSummary => {
+  const externalChannels = channels.filter((channel) => channel.visibility === 'external');
+  const externalChannelCount = externalChannels.length;
+  const retentionPolicyRefs = Array.from(
+    new Set(externalChannels.map((channel) => channel.retentionPolicyId).filter((ref): ref is string => Boolean(ref))),
+  ).sort();
+  const retentionPolicyBoundCount = externalChannels.filter((channel) => channel.retentionPolicyId).length;
+  const metadataOnlyCount = externalChannels.filter(
+    (channel) => channel.aiMemoryMode === 'metadata_only' || channel.aiMemoryMode === 'no_long_term_memory',
+  ).length;
+  const encryptedRoomCount = externalChannels.filter(
+    (channel) => channel.roomMode === 'encrypted_metadata_only',
+  ).length;
+  const retentionStatus =
+    externalChannelCount === 0 || retentionPolicyBoundCount === externalChannelCount ? '已绑定' : '待补齐';
+  const sensitiveCueLabel =
+    externalChannelCount > 0 && metadataOnlyCount === externalChannelCount && encryptedRoomCount === externalChannelCount
+      ? '敏感信息提示 metadata-only / encrypted room'
+      : `敏感信息提示 ${metadataOnlyCount}/${externalChannelCount} metadata-only`;
+
+  return {
+    exportScopeLabel: '外部导出 显式共享文档/List + 审计导出',
+    externalChannelCount,
+    retentionCoverageLabel: `外部数据保留 ${retentionPolicyBoundCount}/${externalChannelCount} ${retentionStatus}`,
+    retentionPolicyRefsLabel: retentionPolicyRefs.join('、') || '待绑定 retention policy ref',
+    sensitiveCueLabel,
   };
 };
 

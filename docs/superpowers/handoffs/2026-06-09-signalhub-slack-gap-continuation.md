@@ -493,11 +493,33 @@ git diff --check: passed
 
 Note: the first full `npm test` run hit two unrelated 5s jsdom timeouts in `App.backendDiscussion.test.tsx` and `App.sharedPost.test.tsx`; both files passed in isolation, and the full suite passed on rerun.
 
+## 21. External Retention And Sensitive Cue Slice Update
+
+Completed in the next continuation:
+
+- External collaboration channels created from Channel Management now carry `retention-external-metadata-only` as their default `retentionPolicyId` ref.
+- Added `buildExternalCollaborationGovernanceSummary` for Settings to summarize external channel retention coverage, export scope, and sensitive-info guard cues from existing channel metadata.
+- Settings `共享权限摘要` now shows `外部数据保留`, `外部导出`, and `敏感信息提示` cues alongside the existing external channel, document/List sharing, and cross-channel evidence boundaries.
+- The external export cue stays SignalHub-scoped: explicit shared docs/Lists, channel audit, and authorized messages; it does not turn SignalHub into the enterprise policy authority.
+- Preserved the platform boundary: SignalHub stores and displays the policy ref, while OntoCore remains the long-term policy/action authority.
+
+Verification from this slice:
+
+```text
+npm test -- App.channelSuite.test.tsx -t "external collaboration channel": passed, 2 matching tests
+npm test -- src/domain/channelCreation.test.ts src/domain/backendResourceMutations.test.ts: passed, 14 tests
+npm test -- App.channelSuite.test.tsx: passed, 112 tests
+npm test: passed, 119 files, 862 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+```
+
 Remaining next Slack-gap slice:
 
-- Continue external collaboration and governance polish: surface external channel data-retention/export guidance and sensitive-information cues in Settings or the channel governance tab, while keeping formal policy authority in OntoCore.
+- Continue external collaboration and governance polish: verify and surface that AI search/summaries for external collaboration cannot leak internal private channel content, while keeping cross-channel reuse permission-filtered and admin-approved.
 
-## 21. Suggested Prompt For The Next Session
+## 22. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
@@ -507,7 +529,8 @@ docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
 当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
 线程到文档/List/机会信号的来源引用沉淀、线程抽屉内相关沉淀导航、搜索中通过相关沉淀反查线程，
 Inbox/Activity 中的线程沉淀提示、文档/List 工作区里的显式共享治理入口，
-频道目录/参与人面板里的外部 guest 状态与审计提示，以及 Settings 审计导出面板里的外部成员变更/跨频道证据审批审计行。
+频道目录/参与人面板里的外部 guest 状态与审计提示、Settings 审计导出面板里的外部成员变更/跨频道证据审批审计行，
+以及 Settings 共享权限摘要里的外部数据保留/导出/敏感信息提示。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步继续 Slack-gap polish：优先补外部协作频道的数据保留/导出治理提示或敏感信息提示，可以落在 Settings 或频道治理页，同时保持 Scanner/OntoCore/DeliveryHub 边界。
+下一步继续 Slack-gap polish：优先补 AI 搜索/摘要对外部协作频道的防泄露提示或权限过滤验证，确保不能暴露内部私有频道内容，同时保持 Scanner/OntoCore/DeliveryHub 边界。
 ```
