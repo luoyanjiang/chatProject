@@ -1809,6 +1809,297 @@
   font-weight: 760;
 }
 
+.signalhub-workflow-builder {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.workflow-builder-topbar,
+.workflow-builder-topbar-actions,
+.workflow-builder-publish-actions,
+.huddle-launcher-heading,
+.huddle-launcher-actions,
+.signalhub-huddle-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.workflow-builder-topbar > div:first-child,
+.huddle-launcher-heading > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.workflow-builder-topbar span,
+.huddle-launcher-heading span,
+.workflow-builder-picker-heading span,
+.workflow-builder-status,
+.huddle-launcher-status {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.workflow-builder-topbar strong,
+.huddle-launcher-heading strong,
+.workflow-builder-picker-heading strong,
+.workflow-builder-publish > strong,
+.huddle-launcher-benefits strong {
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.workflow-builder-canvas {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.workflow-builder-node,
+.workflow-builder-add-step {
+  min-width: 0;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+
+.workflow-builder-node {
+  display: grid;
+  gap: 4px;
+  padding: 11px 12px;
+  text-align: left;
+}
+
+.workflow-builder-node.trigger {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+}
+
+.workflow-builder-node span {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.workflow-builder-node strong {
+  color: var(--text-strong);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.workflow-builder-node small,
+.workflow-builder-step-stack small,
+.workflow-builder-option-grid small,
+.workflow-builder-publish p,
+.workflow-builder-publish-summary span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.workflow-builder-step-stack {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workflow-builder-step-stack li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+
+.workflow-builder-step-stack li > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.workflow-builder-step-stack button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 2px 9px;
+  padding: 9px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workflow-builder-step-stack svg {
+  grid-row: span 2;
+  color: #0f766e;
+}
+
+.workflow-builder-step-stack strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.workflow-builder-node:hover,
+.workflow-builder-node:focus-visible,
+.workflow-builder-step-stack button:hover,
+.workflow-builder-step-stack button:focus-visible,
+.workflow-builder-add-step:hover,
+.workflow-builder-add-step:focus-visible,
+.workflow-builder-option-grid button:hover,
+.workflow-builder-option-grid button:focus-visible,
+.workflow-builder-option-grid button.active,
+.huddle-launcher-targets button:hover,
+.huddle-launcher-targets button:focus-visible,
+.huddle-launcher-targets button.active,
+.huddle-launcher-screens button:hover,
+.huddle-launcher-screens button:focus-visible,
+.huddle-launcher-screens button.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  outline: none;
+}
+
+.workflow-builder-add-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 11px;
+  justify-self: start;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.workflow-builder-variable-preview,
+.workflow-builder-publish-summary,
+.huddle-launcher-benefits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.workflow-builder-variable-preview strong {
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.workflow-builder-variable-preview span,
+.huddle-launcher-benefits span {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.workflow-builder-picker,
+.workflow-builder-publish {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+}
+
+.workflow-builder-picker-heading {
+  display: grid;
+  gap: 3px;
+}
+
+.workflow-builder-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.workflow-builder-option-grid button,
+.huddle-launcher-targets button,
+.huddle-launcher-screens button {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #dbe7e4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workflow-builder-option-grid svg,
+.huddle-launcher-screens svg {
+  color: #0f766e;
+}
+
+.workflow-builder-option-grid strong,
+.huddle-launcher-targets strong,
+.huddle-launcher-screens strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.workflow-builder-publish label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.workflow-builder-publish label span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.workflow-builder-publish select {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+}
+
 .signalhub-huddle-notes {
   display: grid;
   gap: 12px;
@@ -1917,6 +2208,107 @@
 .huddle-note-actions {
   justify-content: flex-start;
   flex-wrap: wrap;
+}
+
+.signalhub-huddle-heading-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.signalhub-huddle-launcher {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #99f6e4;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
+
+.huddle-launcher-heading button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.huddle-launcher-heading button:hover,
+.huddle-launcher-heading button:focus-visible {
+  background: #d9f7f1;
+  color: var(--text-strong);
+  outline: none;
+}
+
+.huddle-launcher-search {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #cbded9;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-muted);
+}
+
+.huddle-launcher-search input {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.huddle-launcher-targets,
+.huddle-launcher-screens {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.huddle-launcher-targets button {
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 2px 9px;
+}
+
+.huddle-launcher-targets button > span {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #dff7f3;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.huddle-launcher-targets small,
+.huddle-launcher-screens small,
+.huddle-launcher-actions span,
+.huddle-launcher-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.huddle-launcher-empty {
+  grid-column: 1 / -1;
+  padding: 8px;
+}
+
+.huddle-launcher-actions {
+  align-items: center;
 }
 
 .channel-workspace-shell {
@@ -12061,6 +12453,10 @@ button:focus-visible {
   .composer-share-panel,
   .composer-screen-source-grid,
   .composer-clip-preview,
+  .workflow-builder-option-grid,
+  .workflow-builder-step-stack li,
+  .huddle-launcher-targets,
+  .huddle-launcher-screens,
   .channel-search-results button,
   .channel-slack-detail-card {
     grid-template-columns: 1fr;
@@ -12209,8 +12605,14 @@ button:focus-visible {
   .work-order-heading,
   .connector-config-heading,
   .connector-job-actions,
-  .channel-management-actions {
+  .channel-management-actions,
+  .workflow-builder-topbar,
+  .workflow-builder-topbar-actions,
+  .workflow-builder-publish-actions,
+  .huddle-launcher-actions,
+  .signalhub-huddle-heading-actions {
     align-items: flex-start;
+    flex-direction: column;
     justify-content: flex-start;
   }
 

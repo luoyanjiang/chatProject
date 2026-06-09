@@ -1,5 +1,34 @@
-import { CheckCircle2, Lightbulb, ListPlus, Mic2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Headphones,
+  Lightbulb,
+  ListPlus,
+  Mic2,
+  MonitorUp,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import type { ChannelHuddleNote } from '../domain/types';
+
+const huddleScreenSources = [
+  {
+    description: '共享当前频道的讨论、画板和 List。',
+    id: 'channel',
+    label: '当前频道',
+  },
+  {
+    description: '共享正在编辑的文档或业务材料。',
+    id: 'document',
+    label: '当前文档',
+  },
+  {
+    description: '共享桌面上的完整工作流程。',
+    id: 'screen',
+    label: '整个屏幕',
+  },
+];
 
 function HuddleNoteList({ items, title }: { items: string[]; title: string }) {
   return (
@@ -16,17 +45,48 @@ function HuddleNoteList({ items, title }: { items: string[]; title: string }) {
 
 export function SignalHubHuddleNotesView({
   activeListCount,
+  channelName = '当前频道',
   notes,
   onCreateNote,
   onGenerateListItems,
   onGenerateOpportunityDraft,
+  participantNames = [],
 }: {
   activeListCount: number;
+  channelName?: string;
   notes: ChannelHuddleNote[];
   onCreateNote: () => string | undefined;
   onGenerateListItems: (noteId: string) => void;
   onGenerateOpportunityDraft: (noteId: string) => void;
+  participantNames?: string[];
 }) {
+  const [isLauncherOpen, setIsLauncherOpen] = useState(false);
+  const [huddleQuery, setHuddleQuery] = useState('');
+  const [selectedTargetNames, setSelectedTargetNames] = useState<string[]>([]);
+  const [selectedScreenSourceId, setSelectedScreenSourceId] = useState(huddleScreenSources[0].id);
+  const [launchStatus, setLaunchStatus] = useState('');
+  const huddleTargets = useMemo(
+    () =>
+      [
+        channelName,
+        ...participantNames,
+      ].filter((target, index, all) => target.trim() && all.indexOf(target) === index),
+    [channelName, participantNames],
+  );
+  const visibleHuddleTargets = huddleTargets.filter((target) =>
+    target.toLowerCase().includes(huddleQuery.trim().toLowerCase()),
+  );
+  const toggleHuddleTarget = (target: string) => {
+    setSelectedTargetNames((current) =>
+      current.includes(target) ? current.filter((candidate) => candidate !== target) : [...current, target],
+    );
+  };
+  const handleLaunchHuddle = () => {
+    const noteId = onCreateNote();
+    setLaunchStatus(noteId ? `Huddle 已启动，会议记录 ${noteId} 已生成。` : 'Huddle 已启动，等待会议记录生成。');
+    setIsLauncherOpen(false);
+  };
+
   return (
     <section className="signalhub-huddle-notes" aria-label="Huddle 会议记录">
       <div className="signalhub-huddle-heading">
@@ -38,11 +98,84 @@ export function SignalHubHuddleNotesView({
           <h3>会议记录</h3>
           <p>把频道内的临时讨论沉淀为纪要、决策、待办、风险和机会线索，不包含音视频传输。</p>
         </div>
-        <button className="primary-action compact" onClick={onCreateNote} type="button">
-          <Mic2 size={14} aria-hidden="true" />
-          生成会议记录
-        </button>
+        <div className="signalhub-huddle-heading-actions">
+          <button className="secondary-action compact" onClick={() => setIsLauncherOpen((current) => !current)} type="button">
+            <Headphones size={14} aria-hidden="true" />
+            {isLauncherOpen ? '关闭 Huddle 启动器' : '启动 Huddle'}
+          </button>
+          <button className="primary-action compact" onClick={onCreateNote} type="button">
+            <Mic2 size={14} aria-hidden="true" />
+            生成会议记录
+          </button>
+        </div>
       </div>
+
+      {isLauncherOpen && (
+        <section className="signalhub-huddle-launcher" aria-label="Slack 式 Huddle 启动器">
+          <div className="huddle-launcher-heading">
+            <div>
+              <span>Huddle</span>
+              <strong>{`开始 ${channelName} 抱团`}</strong>
+            </div>
+            <button aria-label="关闭 Huddle 启动器" onClick={() => setIsLauncherOpen(false)} type="button">
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+          <label className="huddle-launcher-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              aria-label="搜索 Huddle 邀请目标"
+              onChange={(event) => setHuddleQuery(event.target.value)}
+              placeholder="搜索成员或频道"
+              value={huddleQuery}
+            />
+          </label>
+          <div className="huddle-launcher-targets" aria-label="Huddle 邀请目标">
+            {visibleHuddleTargets.map((target) => (
+              <button
+                className={selectedTargetNames.includes(target) ? 'active' : undefined}
+                key={target}
+                onClick={() => toggleHuddleTarget(target)}
+                type="button"
+              >
+                <span>{target.slice(0, 1)}</span>
+                <strong>{target}</strong>
+                <small>{target === channelName ? '频道' : '成员'}</small>
+              </button>
+            ))}
+            {visibleHuddleTargets.length === 0 && <span className="huddle-launcher-empty">没有匹配目标</span>}
+          </div>
+          <div className="huddle-launcher-screens" aria-label="Huddle 屏幕共享来源">
+            {huddleScreenSources.map((source) => (
+              <button
+                className={selectedScreenSourceId === source.id ? 'active' : undefined}
+                key={source.id}
+                onClick={() => setSelectedScreenSourceId(source.id)}
+                type="button"
+              >
+                <MonitorUp size={15} aria-hidden="true" />
+                <strong>{source.label}</strong>
+                <small>{source.description}</small>
+              </button>
+            ))}
+          </div>
+          <div className="huddle-launcher-benefits">
+            <strong>启动后</strong>
+            <span>生成同步会议记录</span>
+            <span>可继续写入频道 Lists</span>
+            <span>机会线索可进入机会雷达</span>
+          </div>
+          <div className="huddle-launcher-actions">
+            <span>{selectedTargetNames.length > 0 ? `已选择 ${selectedTargetNames.length} 个目标` : '未选择目标时默认当前频道'}</span>
+            <button className="primary-action compact" onClick={handleLaunchHuddle} type="button">
+              <UserPlus size={14} aria-hidden="true" />
+              开始 Huddle 并生成会议记录
+            </button>
+          </div>
+        </section>
+      )}
+
+      {launchStatus && <p className="huddle-launcher-status">{launchStatus}</p>}
 
       {notes.length === 0 ? (
         <div className="huddle-note-empty">

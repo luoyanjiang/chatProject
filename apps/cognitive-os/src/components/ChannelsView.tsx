@@ -1257,10 +1257,16 @@ export function ChannelsView({
             />
             <SignalHubHuddleNotesView
               activeListCount={activeLists.length}
+              channelName={channelDisplayName}
               notes={huddleNotes}
               onCreateNote={onCreateHuddleNote}
               onGenerateListItems={onGenerateHuddleListItems}
               onGenerateOpportunityDraft={onGenerateHuddleOpportunityDraft}
+              participantNames={[
+                ...workspace.admins.map((member) => member.name),
+                ...workspace.participants.map((member) => member.name),
+                ...workspace.aiParticipants.map((member) => member.name),
+              ]}
             />
             <div className="message-stream im-stream">
               {channelStreamMessages.map((message) => {

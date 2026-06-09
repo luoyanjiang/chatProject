@@ -19,3 +19,6 @@
 - [x] Add scoped CSS for the new interaction layer.
 - [x] Add a UI regression test for the first integrated Slack interaction slice.
 - [x] Run targeted tests, build, lint, and `git diff --check`.
+- [x] Add Slack-style Workflow Builder trigger, step, variable, and publish review interactions.
+- [x] Add Slack-style Huddle launcher with target picking, screen-source selection, and note generation handoff.
+- [x] Add UI regression tests for Workflow Builder and Huddle launcher integration.
