@@ -1224,6 +1224,7 @@ export function ChannelsView({
           channelDisplayName={channelDisplayName}
           workspace={workspace}
           onAddAiRole={onAddAiRole}
+          onCreateHuddleNote={onCreateHuddleNote}
           onInviteMember={onInviteMember}
         />
 

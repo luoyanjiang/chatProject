@@ -3399,6 +3399,237 @@
   flex-wrap: wrap;
 }
 
+.channel-header-huddle-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.channel-header-huddle-actions .secondary-action {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.channel-header-huddle-actions .icon-button {
+  width: 34px;
+  min-height: 34px;
+  height: 34px;
+}
+
+.channel-header-huddle-options,
+.channel-header-huddle-preview {
+  width: min(420px, 100%);
+  justify-self: end;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 18px 46px rgb(15 23 42 / 0.12);
+}
+
+.channel-header-huddle-options {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+
+.channel-header-huddle-options button {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.channel-header-huddle-options button:hover,
+.channel-header-huddle-options button:focus-visible {
+  border-color: #9bd8cc;
+  background: #edf8f6;
+  outline: none;
+}
+
+.channel-header-huddle-options svg {
+  grid-row: span 2;
+  color: #0f766e;
+}
+
+.channel-header-huddle-options strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-header-huddle-options small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.channel-header-huddle-preview {
+  display: grid;
+  gap: 11px;
+  padding: 12px;
+}
+
+.channel-header-huddle-preview-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.channel-header-huddle-preview-heading > div {
+  min-width: 0;
+}
+
+.channel-header-huddle-preview-heading span,
+.huddle-preview-device-grid span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 820;
+  line-height: 1.35;
+}
+
+.channel-header-huddle-preview-heading h3 {
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 16px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.huddle-preview-stage {
+  display: grid;
+  place-items: center;
+  min-height: 132px;
+  border: 1px solid #d7e4df;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #d9f2ec;
+}
+
+.huddle-preview-stage strong {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  background: #15927f;
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.huddle-preview-stage.video-on {
+  background: linear-gradient(135deg, #143f3a, #1f2937);
+}
+
+.huddle-preview-stage span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.12);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 820;
+}
+
+.huddle-preview-toggles,
+.huddle-preview-screen-picker,
+.huddle-preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.huddle-preview-toggles button,
+.huddle-preview-screen-picker button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.huddle-preview-toggles button:hover,
+.huddle-preview-toggles button:focus-visible,
+.huddle-preview-toggles button.active,
+.huddle-preview-screen-picker button:hover,
+.huddle-preview-screen-picker button:focus-visible,
+.huddle-preview-screen-picker button.active {
+  border-color: #9bd8cc;
+  background: #edf8f6;
+  color: #0f766e;
+  outline: none;
+}
+
+.huddle-preview-device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.huddle-preview-device-grid div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.huddle-preview-device-grid strong {
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.huddle-preview-actions {
+  justify-content: flex-end;
+}
+
+.channel-header-huddle-status {
+  width: min(420px, 100%);
+  justify-self: end;
+  margin: 0;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+  line-height: 1.35;
+  text-align: right;
+}
+
 .invite-panel {
   width: min(380px, 100%);
   display: grid;
@@ -13639,6 +13870,8 @@ button:focus-visible {
   .channel-header,
   .channel-header-actions,
   .channel-admin-actions,
+  .channel-header-huddle-actions,
+  .huddle-preview-actions,
   .review-action-row,
   .review-signal-row,
   .workstream-heading,
@@ -13662,6 +13895,8 @@ button:focus-visible {
   .workflow-builder-topbar-actions,
   .workflow-builder-publish-actions,
   .huddle-launcher-actions,
+  .huddle-preview-toggles,
+  .huddle-preview-screen-picker,
   .signalhub-huddle-heading-actions {
     align-items: flex-start;
     flex-direction: column;
@@ -13723,6 +13958,18 @@ button:focus-visible {
     justify-items: stretch;
   }
 
+  .channel-header-huddle-options,
+  .channel-header-huddle-preview,
+  .channel-header-huddle-status {
+    width: 100%;
+    justify-self: stretch;
+    text-align: left;
+  }
+
+  .huddle-preview-device-grid {
+    grid-template-columns: 1fr;
+  }
+
   .avatar-stack {
     justify-content: flex-end;
   }
@@ -13732,7 +13979,8 @@ button:focus-visible {
   }
 
   .composer-tools,
-  .channel-admin-actions {
+  .channel-admin-actions,
+  .channel-header-huddle-actions {
     justify-items: stretch;
   }
 
@@ -13744,6 +13992,7 @@ button:focus-visible {
   .idea-candidate-actions .ghost-action,
   .channel-admin-actions .secondary-action,
   .channel-admin-actions .ghost-action,
+  .channel-header-huddle-actions .secondary-action,
   .ai-event-context .secondary-action {
     width: 100%;
     justify-content: center;

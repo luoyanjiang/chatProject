@@ -34,3 +34,6 @@
 - [x] Add Slack-style top command/search overlay wired to the existing SignalHub search index.
 - [x] Support click and `/` keyboard opening with quick navigation to channels, DMs, activity/inbox, files/search, and Agent workspaces.
 - [x] Add UI regression tests for command search query transfer and navigation.
+- [x] Add Slack-style channel-header Huddle start and more-options entry points.
+- [x] Add safe Huddle preview with mic/video/device/screen choices and handoff to existing meeting-note generation.
+- [x] Add UI regression tests for header Huddle preview, options, and generated note status.
