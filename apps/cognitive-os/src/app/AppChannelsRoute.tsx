@@ -89,6 +89,7 @@ export function AppChannelsRoute({
     handleMarkChannelThreadRead,
     handlePinChannelMessage,
     handleQueueChannelExternalScanJob,
+    handleToggleChannelThreadFollow,
     handleRemoveChannelMember,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
@@ -152,6 +153,7 @@ export function AppChannelsRoute({
       onPinMessage={handlePinChannelMessage}
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
       onReadThread={handleMarkChannelThreadRead}
+      onToggleThreadFollow={handleToggleChannelThreadFollow}
       onGenerateHuddleListItems={handleGenerateHuddleListItems}
       onGenerateHuddleOpportunityDraft={handleGenerateHuddleOpportunityDraft}
       onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}

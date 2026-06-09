@@ -265,9 +265,31 @@ Playwright smoke on http://127.0.0.1:5180/: passed for upload -> attachment card
 
 Best next Slack-gap slice:
 
-- Thread follow/unfollow.
-- Thread unread badges and thread inbox filtering.
 - Keyboard polish for the message more menu (`Esc`, focus return, menu navigation).
+- AI thread summary with citations.
+- Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
+
+## 11. Thread Follow And Unread Slice Update
+
+Completed in the next continuation:
+
+- Added a dedicated `线程` filter in SignalHub 收件箱 for unread thread reply items.
+- Added unread wording to message row thread reply summaries.
+- Added follow/unfollow controls inside the thread drawer.
+- Persisted thread follower changes through `ChannelThread.followerIds`.
+- Kept opening a thread as the read action that clears the current user's unread state.
+
+Verification from this slice:
+
+```text
+npm test -- src/App.channelSuite.test.tsx -t "filters unread thread": passed
+npm test -- src/domain/channelThreads.test.ts: passed
+npm test -- src/App.channelSuite.test.tsx: passed, 106 tests
+npm test: passed, 119 files, 848 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+Playwright smoke on http://127.0.0.1:5180/: passed for create thread -> follow toggle -> inbox thread filter
+```
 
 ## 10. Suggested Prompt For The Next Session
 

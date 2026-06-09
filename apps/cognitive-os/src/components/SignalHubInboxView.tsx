@@ -22,6 +22,7 @@ export type SignalHubInboxFilterKey =
   | 'all'
   | 'mentions'
   | 'pending'
+  | 'threads'
   | 'comments'
   | 'agent'
   | 'opportunities'
@@ -65,6 +66,7 @@ const filterOptions: Array<{ key: SignalHubInboxFilterKey; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'mentions', label: '提及我' },
   { key: 'pending', label: '待处理' },
+  { key: 'threads', label: '线程' },
   { key: 'comments', label: '评论' },
   { key: 'agent', label: 'Agent' },
   { key: 'opportunities', label: '机会' },
@@ -98,6 +100,10 @@ function filterInboxItems(
 
     if (activeFilter === 'pending') {
       return item.requiresAction;
+    }
+
+    if (activeFilter === 'threads') {
+      return item.kind === 'thread_reply';
     }
 
     if (activeFilter === 'comments') {

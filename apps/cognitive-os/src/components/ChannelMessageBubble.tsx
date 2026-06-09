@@ -68,6 +68,7 @@ export function ChannelMessageBubble({
   isMarkedForLater = false,
   isSaved = false,
   isSignalMarked = false,
+  isThreadUnread = false,
   message,
   mentionedMembers = [],
   onCreateDiscussion,
@@ -93,6 +94,7 @@ export function ChannelMessageBubble({
   isMarkedForLater?: boolean;
   isSaved?: boolean;
   isSignalMarked?: boolean;
+  isThreadUnread?: boolean;
   message: ChannelMessage;
   mentionedMembers?: ChannelMember[];
   onCreateDiscussion?: () => void;
@@ -288,7 +290,7 @@ export function ChannelMessageBubble({
         )}
         {threadReplyCount > 0 && onOpenThreadSummary && (
           <button className="message-thread-summary" onClick={onOpenThreadSummary} type="button">
-            {`查看 ${threadReplyCount} 条线程回复`}
+            {isThreadUnread ? `查看 ${threadReplyCount} 条线程回复，未读` : `查看 ${threadReplyCount} 条线程回复`}
           </button>
         )}
         {isDeleteConfirmOpen && (

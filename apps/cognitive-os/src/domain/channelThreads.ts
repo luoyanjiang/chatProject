@@ -34,6 +34,14 @@ export function followChannelThread(thread: ChannelThread, actorId: string, now:
   };
 }
 
+export function unfollowChannelThread(thread: ChannelThread, actorId: string, now: string): ChannelThread {
+  return {
+    ...thread,
+    followerIds: thread.followerIds.filter((followerId) => followerId !== actorId),
+    updatedAt: now,
+  };
+}
+
 export function resolveChannelThread(thread: ChannelThread, now: string): ChannelThread {
   return {
     ...thread,

@@ -8539,8 +8539,31 @@
 
 .channel-thread-meta {
   display: flex;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.channel-thread-follow-action {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #99f6e4;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #0f766e;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.channel-thread-follow-action:hover,
+.channel-thread-follow-action:focus-visible {
+  border-color: #5eead4;
+  background: #ccfbf1;
+  color: #115e59;
+  outline: none;
 }
 
 .channel-thread-replies {

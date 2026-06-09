@@ -115,6 +115,7 @@ export function ChannelsView({
   onPinMessage,
   onQueueExternalScanJob,
   onReadThread,
+  onToggleThreadFollow,
   onGenerateHuddleListItems,
   onGenerateHuddleOpportunityDraft,
   onPromoteApprovedActionToIdea,
@@ -196,6 +197,7 @@ export function ChannelsView({
   onPinMessage: (message: ChannelMessage) => void;
   onQueueExternalScanJob: (sourceId?: string) => void;
   onReadThread: (threadId: string) => void;
+  onToggleThreadFollow: (threadId: string) => void;
   onGenerateHuddleListItems: (noteId: string) => void;
   onGenerateHuddleOpportunityDraft: (noteId: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
@@ -325,6 +327,11 @@ export function ChannelsView({
     const visibleReplyCount = threadReplyCountsByRootMessageId.get(thread.rootMessageId) ?? 0;
     threadReplyCountsByRootMessageId.set(thread.rootMessageId, Math.max(visibleReplyCount, thread.replyCount));
   }
+  const unreadThreadRootMessageIds = new Set(
+    workspace.threads
+      .filter((thread) => thread.unreadByUserIds.includes(currentActorId))
+      .map((thread) => thread.rootMessageId),
+  );
   const canvasBlockDiscussionIds = new Set(
     workspace.canvasBlocks
       .flatMap((block) => block.sourceRefs)
@@ -540,6 +547,7 @@ export function ChannelsView({
                     isMarkedForLater={message.laterByUserIds?.includes(currentActorId) ?? false}
                     isSaved={message.savedByUserIds?.includes(currentActorId) ?? false}
                     isSignalMarked={isSignalLinked}
+                    isThreadUnread={unreadThreadRootMessageIds.has(message.id)}
                     message={message}
                     mentionedMembers={(message.mentionedUserIds ?? [])
                       .map((memberId) => channelMembersById.get(memberId))
@@ -674,9 +682,11 @@ export function ChannelsView({
               replyDraft={threadReplyDraft}
               rootMessage={activeThreadRootMessage}
               thread={activeThread}
+              currentActorId={currentActorId}
               onClose={() => setActiveThreadRootMessageId(undefined)}
               onReplyDraftChange={setThreadReplyDraft}
               onSubmit={handleThreadReplySubmit}
+              onToggleFollow={activeThread ? () => onToggleThreadFollow(activeThread.id) : undefined}
             />
 
             <section className="channel-discussion-panel" aria-label="频道讨论">

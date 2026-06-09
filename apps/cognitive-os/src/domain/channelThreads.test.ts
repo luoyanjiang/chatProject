@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChannelMessage } from './types';
-import { buildChannelThread, followChannelThread, resolveChannelThread } from './channelThreads';
+import { buildChannelThread, followChannelThread, resolveChannelThread, unfollowChannelThread } from './channelThreads';
 
 const rootMessage: ChannelMessage = {
   id: 'message-root',
@@ -46,5 +46,19 @@ describe('channel thread domain', () => {
     expect(followed.followerIds).toEqual(['user-product', 'user-sales']);
     expect(resolved.status).toBe('resolved');
     expect(resolved.updatedAt).toBe('2026-05-28T01:07:00.000Z');
+  });
+
+  it('unfollows a thread without changing other followers', () => {
+    const thread = buildChannelThread({
+      actorId: 'user-product',
+      now: '2026-05-28T01:05:00.000Z',
+      rootMessage,
+    });
+
+    const followed = followChannelThread(thread, 'user-sales', '2026-05-28T01:06:00.000Z');
+    const unfollowed = unfollowChannelThread(followed, 'user-product', '2026-05-28T01:07:00.000Z');
+
+    expect(unfollowed.followerIds).toEqual(['user-sales']);
+    expect(unfollowed.updatedAt).toBe('2026-05-28T01:07:00.000Z');
   });
 });

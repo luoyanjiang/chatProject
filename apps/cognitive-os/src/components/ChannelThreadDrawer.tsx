@@ -5,6 +5,7 @@ import type { ChannelMessage, ChannelThread } from '../domain/types';
 
 export function ChannelThreadDrawer({
   canSendReply,
+  currentActorId,
   replyDraft,
   replies,
   rootMessage,
@@ -12,8 +13,10 @@ export function ChannelThreadDrawer({
   onClose,
   onReplyDraftChange,
   onSubmit,
+  onToggleFollow,
 }: {
   canSendReply: boolean;
+  currentActorId: string;
   replyDraft: string;
   replies: ChannelMessage[];
   rootMessage: ChannelMessage | undefined;
@@ -21,10 +24,13 @@ export function ChannelThreadDrawer({
   onClose: () => void;
   onReplyDraftChange: (draft: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onToggleFollow?: () => void;
 }) {
   if (!rootMessage) {
     return null;
   }
+
+  const isFollowed = Boolean(thread && thread.followerIds.includes(currentActorId));
 
   return (
     <aside className="channel-thread-drawer" aria-label={`线程：${rootMessage.content}`}>
@@ -51,6 +57,12 @@ export function ChannelThreadDrawer({
       <div className="channel-thread-meta" aria-label="线程状态">
         <span>{`${thread?.replyCount ?? replies.length} 条回复`}</span>
         <span>{`${thread?.followerIds.length ?? 1} 人关注`}</span>
+        {thread && thread.unreadByUserIds.includes(currentActorId) && <span>未读</span>}
+        {onToggleFollow && (
+          <button className="channel-thread-follow-action" onClick={onToggleFollow} type="button">
+            {isFollowed ? '取消关注线程' : '关注线程'}
+          </button>
+        )}
       </div>
       <div className="channel-thread-replies" aria-label="线程回复列表">
         {replies.length > 0 ? (

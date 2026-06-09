@@ -1,7 +1,7 @@
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelDiscussion } from '../domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
-import { buildChannelThread } from '../domain/channelThreads';
+import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import { createManualSignalFromChannelMessage } from '../domain/opportunitySignals';
 import type {
@@ -140,6 +140,26 @@ export function createChannelMessageQuickActions({
 
       return didChange ? nextThreads : current;
     });
+  };
+
+  const handleToggleChannelThreadFollow = (threadId: string) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+
+    setChannelThreads((current) =>
+      current.map((thread) => {
+        if (thread.id !== threadId) {
+          return thread;
+        }
+
+        return thread.followerIds.includes(channelActor.id)
+          ? unfollowChannelThread(thread, channelActor.id, now)
+          : followChannelThread(thread, channelActor.id, now);
+      }),
+    );
   };
 
   const handleCreateChannelDiscussion = (message: ChannelMessage) => {
@@ -359,6 +379,7 @@ export function createChannelMessageQuickActions({
     handleEditChannelMessage,
     handleMarkChannelMessageAsSignal,
     handleMarkChannelThreadRead,
+    handleToggleChannelThreadFollow,
     handlePinChannelMessage,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
