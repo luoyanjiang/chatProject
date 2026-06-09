@@ -885,6 +885,15 @@ describe('App channel collaboration suite', () => {
     expect(within(messageBubble).getByText('已复制消息链接')).toBeTruthy();
   });
 
+  it('closes a message more menu when users click outside the message row', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+
+    expect(await openMessageMoreMenu(messageBubble)).toBeTruthy();
+    await userEvent.click(screen.getByRole('textbox', { name: '频道消息输入' }));
+
+    expect(within(messageBubble).queryByRole('menu', { name: `消息更多操作：${suiteMessage.content}` })).toBeNull();
+  });
+
   it('copies a stable message link from a channel message row', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

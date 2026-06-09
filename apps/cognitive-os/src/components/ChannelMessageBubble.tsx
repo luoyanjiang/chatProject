@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -103,6 +105,7 @@ export function ChannelMessageBubble({
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false);
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
+  const messageRef = useRef<HTMLElement | null>(null);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
@@ -139,6 +142,27 @@ export function ChannelMessageBubble({
     setIsMoreActionsOpen(false);
   };
 
+  useEffect(() => {
+    if (!isMoreActionsOpen && !isReactionPickerOpen) {
+      return undefined;
+    }
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node) || messageRef.current?.contains(target)) {
+        return;
+      }
+
+      setIsMoreActionsOpen(false);
+      setIsReactionPickerOpen(false);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [isMoreActionsOpen, isReactionPickerOpen]);
+
   return (
     <article
       aria-label={`频道消息：${message.content}`}
@@ -151,6 +175,7 @@ export function ChannelMessageBubble({
         .filter(Boolean)
         .join(' ')}
       id={`message-${message.id}`}
+      ref={messageRef}
       role="article"
     >
       <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
