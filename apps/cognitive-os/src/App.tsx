@@ -26,6 +26,8 @@ function App() {
     selectedChannelId,
     setIsAiEventPanelDismissed,
     setIsAiEventPanelOpen,
+    setPendingChannelCanvasFocusCanvasId,
+    setPendingChannelListFocusListId,
   } = snapshotState;
 
   const models = useAppWorkspaceModels(snapshotState);
@@ -73,6 +75,26 @@ function App() {
     runtimeActions,
     snapshotState,
   });
+  const {
+    handleCreateChannelCanvas,
+    handleCreateChannelList,
+  } = channelWorkspaceActions;
+  const handleCreateChannelCanvasFromTabs = () => {
+    const canvasId = handleCreateChannelCanvas();
+    if (canvasId) {
+      setPendingChannelCanvasFocusCanvasId(canvasId);
+    }
+
+    return canvasId;
+  };
+  const handleCreateChannelListFromTabs = () => {
+    const listId = handleCreateChannelList();
+    if (listId) {
+      setPendingChannelListFocusListId(listId);
+    }
+
+    return listId;
+  };
 
   const openAiEventContext = () => {
     openWorkspaceView(aiEventPanelContext.primaryView);
@@ -133,6 +155,8 @@ function App() {
           }}
           onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
           onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
+          onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
+          onCreateChannelList={handleCreateChannelListFromTabs}
           onSelectChannelTab={handleChannelTabSelect}
         />
         <AppSignalHubRoutes

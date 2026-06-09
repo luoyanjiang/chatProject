@@ -1968,6 +1968,91 @@
   justify-content: flex-start;
 }
 
+.channel-add-tool-wrapper {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.channel-add-tool-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(300px, calc(100vw - 48px));
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 18px 42px rgb(15 23 42 / 0.18);
+}
+
+.channel-add-tool-menu p {
+  margin: 0;
+  padding: 2px 8px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 780;
+  line-height: 1.35;
+}
+
+.channel-add-tool-menu button {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel-add-tool-menu button:hover,
+.channel-add-tool-menu button:focus-visible {
+  background: #edf8f6;
+  color: #0f766e;
+  outline: none;
+}
+
+.channel-add-tool-icon,
+.composer-shortcut-icon {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #0f766e;
+}
+
+.channel-add-tool-menu button span:last-child,
+.composer-shortcut-menu button span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.channel-add-tool-menu strong,
+.composer-shortcut-menu strong,
+.composer-shortcut-preview strong {
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.channel-add-tool-menu small,
+.composer-shortcut-menu small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .channel-tab {
   min-width: 0;
   min-height: 38px;
@@ -7227,6 +7312,109 @@
 
 .composer-input::placeholder {
   color: var(--text-muted);
+}
+
+.composer-shortcut-anchor {
+  position: relative;
+  min-width: 0;
+}
+
+.composer-shortcut-anchor .composer-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.composer-shortcut-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #99f6e4;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
+
+.composer-shortcut-preview div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.composer-shortcut-preview p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.composer-shortcut-dismiss {
+  width: 30px;
+  min-height: 30px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.composer-shortcut-menu {
+  position: absolute;
+  z-index: 45;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(430px, calc(100vw - 56px));
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 20px 48px rgb(15 23 42 / 0.2);
+}
+
+.composer-shortcut-menu-heading {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.composer-shortcut-menu-heading span,
+.composer-shortcut-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.composer-shortcut-menu-options {
+  max-height: 280px;
+  display: grid;
+  gap: 3px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.composer-shortcut-menu button {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-shortcut-menu button.active,
+.composer-shortcut-menu button:hover,
+.composer-shortcut-menu button:focus-visible {
+  background: #edf8f6;
+  outline: none;
+}
+
+.composer-shortcut-empty {
+  padding: 10px 8px;
 }
 
 .composer-command-preview {

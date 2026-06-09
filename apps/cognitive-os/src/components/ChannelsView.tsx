@@ -1,5 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { FileText, MessageSquareText, Paperclip, Send, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  CalendarClock,
+  CheckSquare2,
+  FileText,
+  MessageSquareText,
+  Paperclip,
+  PenLine,
+  Send,
+  Table2,
+  Workflow,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { ChannelDiscussionGroupCards } from './ChannelDiscussionGroupCards';
 import {
@@ -68,6 +80,55 @@ const fileToChannelMessageAttachmentInput = (file: File, index: number): Channel
     url: `data:${mimeType};filename=${encodeURIComponent(file.name)}`,
   };
 };
+
+type ComposerShortcutId = 'canvas' | 'list' | 'workflow' | 'remind' | 'poll';
+
+const composerShortcutOptions: Array<{
+  description: string;
+  draft: string;
+  icon: LucideIcon;
+  id: ComposerShortcutId;
+  label: string;
+}> = [
+  {
+    description: '在频道里插入一个新的画板预览',
+    draft: '创建画板：',
+    icon: PenLine,
+    id: 'canvas',
+    label: '创建画板',
+  },
+  {
+    description: '把待办或表格列表发送到频道',
+    draft: '创建列表：项目待办',
+    icon: Table2,
+    id: 'list',
+    label: '创建列表',
+  },
+  {
+    description: '选择一个工作流程并发送入口',
+    draft: '/research ',
+    icon: Workflow,
+    id: 'workflow',
+    label: '运行工作流程',
+  },
+  {
+    description: '设置一个频道提醒',
+    draft: '提醒我：',
+    icon: CalendarClock,
+    id: 'remind',
+    label: '提醒',
+  },
+  {
+    description: '创建一个快速投票',
+    draft: '创建投票：',
+    icon: CheckSquare2,
+    id: 'poll',
+    label: '投票',
+  },
+];
+
+const getComposerShortcutQuery = (value: string) =>
+  value.trimStart().replace(/^[、/]+/, '').trim().toLowerCase();
 
 export function ChannelsView({
   activeLifecycleStage,
@@ -145,8 +206,10 @@ export function ChannelsView({
   onToggleMessageSaved,
   onUpdateMemberRole,
   pendingCanvasFocusCanvasId,
+  pendingListFocusListId,
   pendingListFocusItemId,
   onCanvasFocusSettled,
+  onListFocusListSettled,
   onListFocusSettled,
   workflowTemplates,
   showTabbar = true,
@@ -257,9 +320,11 @@ export function ChannelsView({
     aiMode?: Channel['aiMode'],
   ) => string | undefined | Promise<string | undefined>;
   pendingCanvasFocusCanvasId?: string;
+  pendingListFocusListId?: string;
   pendingListFocusItemId?: string;
   workflowTemplates: WorkflowTemplateDefinition[];
   onCanvasFocusSettled?: (canvasId: string) => void;
+  onListFocusListSettled?: (listId: string) => void;
   onListFocusSettled?: (itemId: string) => void;
   showTabbar?: boolean;
 }) {
@@ -276,7 +341,9 @@ export function ChannelsView({
 
     return window.location.hash.slice(messageHashPrefix.length);
   };
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
+  const [selectedComposerShortcutId, setSelectedComposerShortcutId] = useState<ComposerShortcutId | undefined>();
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [pendingAttachments, setPendingAttachments] = useState<ChannelMessageAttachmentInput[]>([]);
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
@@ -504,10 +571,24 @@ export function ChannelsView({
         ...(sharedPostUrl.trim() ? { url: sharedPostUrl.trim() } : {}),
       }
     : undefined;
+  const selectedComposerShortcut = selectedComposerShortcutId
+    ? composerShortcutOptions.find((option) => option.id === selectedComposerShortcutId)
+    : undefined;
+  const composerShortcutQuery = getComposerShortcutQuery(draftMessage);
+  const visibleComposerShortcutOptions = composerShortcutOptions.filter((option) => {
+    if (!composerShortcutQuery) {
+      return true;
+    }
+
+    return `${option.label} ${option.description}`.toLowerCase().includes(composerShortcutQuery);
+  });
+  const shouldShowComposerShortcutMenu =
+    !selectedComposerShortcut &&
+    (draftMessage.trimStart().startsWith('/') || draftMessage.trimStart().startsWith('、'));
   const commandPreview = useMemo(() => buildChannelWorkflowCommandPreview(draftMessage), [draftMessage]);
   const canSend = commandPreview
     ? commandPreview.isReady
-    : draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
+    : Boolean(selectedComposerShortcut) || draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
@@ -562,10 +643,22 @@ export function ChannelsView({
       draftMessage.trim() ||
       sharedPost?.title ||
       (pendingAttachments.length > 0 ? `分享了 ${pendingAttachments.length} 个附件` : '');
-    const smartLink = commandPreview
-      ? onExecuteWorkflowCommand(commandPreview, replyToMessage?.id, sharedPost)
-      : onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments);
+    let smartLink: ChannelSmartLinkKey | undefined;
+
+    if (commandPreview) {
+      smartLink = onExecuteWorkflowCommand(commandPreview, replyToMessage?.id, sharedPost);
+    } else if (selectedComposerShortcut?.id === 'canvas') {
+      onCreateCanvas();
+      onSelectTab('canvas');
+    } else if (selectedComposerShortcut?.id === 'list') {
+      onCreateList();
+      onSelectTab('lists');
+    } else {
+      smartLink = onSendMessage(outgoingContent, replyToMessage?.id, sharedPost, pendingAttachments);
+    }
+
     setDraftMessage('');
+    setSelectedComposerShortcutId(undefined);
     setReplyToMessageId(undefined);
     if (!commandPreview) {
       setPendingAttachments([]);
@@ -584,6 +677,33 @@ export function ChannelsView({
     }
     setActiveThreadRootMessageId(message.id);
     onCreateThread(message);
+  };
+
+  const handleDraftMessageChange = (value: string) => {
+    setDraftMessage(value);
+
+    if (!value.trim()) {
+      setSelectedComposerShortcutId(undefined);
+      return;
+    }
+
+    if (selectedComposerShortcut && !value.startsWith(selectedComposerShortcut.draft)) {
+      setSelectedComposerShortcutId(undefined);
+    }
+  };
+
+  const handleSelectComposerShortcut = (shortcutId: ComposerShortcutId) => {
+    const shortcut = composerShortcutOptions.find((option) => option.id === shortcutId);
+    if (!shortcut) {
+      return;
+    }
+
+    setSelectedComposerShortcutId(shortcut.id);
+    setDraftMessage(shortcut.draft);
+    requestAnimationFrame(() => {
+      composerInputRef.current?.focus();
+      composerInputRef.current?.setSelectionRange(shortcut.draft.length, shortcut.draft.length);
+    });
   };
 
   const handleCloseThread = () => {
@@ -633,6 +753,8 @@ export function ChannelsView({
           activeLifecycleStage={activeLifecycleStage}
           smartLinks={workspace.smartLinks}
           workspace={workspace}
+          onCreateCanvas={onCreateCanvas}
+          onCreateList={onCreateList}
           onSelectTab={onSelectTab}
         />
       )}
@@ -676,11 +798,13 @@ export function ChannelsView({
           />
         ) : activeTab === 'lists' ? (
           <ChannelListsSurface
+            focusListId={pendingListFocusListId}
             focusItemId={pendingListFocusItemId}
             workspace={workspace}
             onCreateList={onCreateList}
             onCreateItem={onCreateListItem}
             onDeleteItem={onDeleteListItem}
+            onFocusListSettled={onListFocusListSettled}
             onFocusItemSettled={onListFocusSettled}
             onUpdateList={onUpdateList}
             onUpdateItem={onUpdateListItem}
@@ -1085,20 +1209,89 @@ export function ChannelsView({
                   ))}
                 </div>
               )}
-              <textarea
-                aria-label="频道消息输入"
-                className="composer-input"
-                onChange={(event) => setDraftMessage(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    handleSubmit();
-                  }
-                }}
-                placeholder="输入观点、证据、链接或 @AI 请求协助"
-                rows={2}
-                value={draftMessage}
-              />
+              {selectedComposerShortcut && (
+                <div className="composer-shortcut-preview" role="status" aria-label="消息快捷组件预览">
+                  <span className="composer-shortcut-icon">
+                    <selectedComposerShortcut.icon size={16} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <strong>{selectedComposerShortcut.label}</strong>
+                    <p>{selectedComposerShortcut.description}</p>
+                  </div>
+                  <button
+                    aria-label="移除消息快捷组件预览"
+                    className="icon-button composer-shortcut-dismiss"
+                    onClick={() => setSelectedComposerShortcutId(undefined)}
+                    type="button"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <div className="composer-shortcut-anchor">
+                <textarea
+                  ref={composerInputRef}
+                  aria-label="频道消息输入"
+                  aria-controls={shouldShowComposerShortcutMenu ? 'composer-shortcut-menu' : undefined}
+                  aria-expanded={shouldShowComposerShortcutMenu}
+                  aria-haspopup="menu"
+                  className="composer-input"
+                  onChange={(event) => handleDraftMessageChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault();
+                      handleSubmit();
+                    }
+                    if (event.key === 'Escape') {
+                      setSelectedComposerShortcutId(undefined);
+                    }
+                  }}
+                  placeholder="输入观点、证据、链接或 @AI 请求协助"
+                  rows={2}
+                  value={draftMessage}
+                />
+                {shouldShowComposerShortcutMenu && (
+                  <div
+                    aria-label="消息快捷组件"
+                    className="composer-shortcut-menu"
+                    id="composer-shortcut-menu"
+                    role="menu"
+                  >
+                    <div className="composer-shortcut-menu-heading">
+                      <strong>消息快捷组件</strong>
+                      <span>输入 / 或 、 后选择一个组件或快捷动作</span>
+                    </div>
+                    <div className="composer-shortcut-menu-options">
+                      {visibleComposerShortcutOptions.length > 0 ? (
+                        visibleComposerShortcutOptions.map((option, index) => {
+                          const Icon = option.icon;
+
+                          return (
+                            <button
+                              aria-label={option.label}
+                              className={index === 0 ? 'active' : undefined}
+                              key={option.id}
+                              onClick={() => handleSelectComposerShortcut(option.id)}
+                              role="menuitem"
+                              type="button"
+                            >
+                              <span className="composer-shortcut-icon">
+                                <Icon size={16} aria-hidden="true" />
+                              </span>
+                              <span>
+                                <strong>{option.label}</strong>
+                                <small>{option.description}</small>
+                              </span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <span className="composer-shortcut-empty">没有匹配的快捷组件</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               {commandPreview && (
                 <div className="composer-command-preview" role="status" aria-label="频道命令预览">
                   <div className="composer-command-preview-main">
