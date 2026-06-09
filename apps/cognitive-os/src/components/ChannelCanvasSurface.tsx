@@ -22,6 +22,7 @@ import { ChannelCanvasDocumentActionConfirmation } from './ChannelCanvasDocument
 import { ChannelCanvasDocumentBlockList } from './ChannelCanvasDocumentBlockList';
 import { ChannelCanvasAgentChatPanel } from './ChannelCanvasAgentChatPanel';
 import { ChannelCanvasQuickInsert } from './ChannelCanvasQuickInsert';
+import { ChannelSharingGovernancePanel } from './ChannelSharingGovernancePanel';
 import { useChannelCanvasAgentChat } from './useChannelCanvasAgentChat';
 import { useChannelCanvasBlockOperations } from './useChannelCanvasBlockOperations';
 import { useChannelCanvasBlockSelection } from './useChannelCanvasBlockSelection';
@@ -289,14 +290,21 @@ export function ChannelCanvasSurface({
               </div>
 
               {activeCanvas && (
-                <ChannelCanvasDocumentArticle
-                  blockCount={activeCanvasBlocks.length}
-                  canvas={activeCanvas}
-                  sourceRefs={activeCanvasVisibleSourceRefs}
-                  title={activeCanvasTitle}
-                  onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
-                  onPaste={handleDocumentPaste}
-                >
+                <>
+                  <ChannelSharingGovernancePanel
+                    artifactTitle={activeCanvasTitle}
+                    channel={workspace.channel}
+                    kind="document"
+                    sourceCount={activeCanvas.sourceRefs.length}
+                  />
+                  <ChannelCanvasDocumentArticle
+                    blockCount={activeCanvasBlocks.length}
+                    canvas={activeCanvas}
+                    sourceRefs={activeCanvasVisibleSourceRefs}
+                    title={activeCanvasTitle}
+                    onChangeTitle={(title) => onUpdateCanvas(activeCanvas.id, { title })}
+                    onPaste={handleDocumentPaste}
+                  >
 
               <ChannelCanvasDocumentBlockList
                 blocks={activeCanvasBlocks}
@@ -374,7 +382,8 @@ export function ChannelCanvasSurface({
                 onChangeDraft={setDocumentCommentDraft}
                 onSubmit={handleSubmitDocumentComment}
               />
-                </ChannelCanvasDocumentArticle>
+                  </ChannelCanvasDocumentArticle>
+                </>
               )}
             </div>
             {activeCanvas ? (

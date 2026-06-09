@@ -4308,6 +4308,55 @@
   border-bottom: 1px solid var(--border);
 }
 
+.channel-sharing-governance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d7e5df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.sharing-governance-main {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sharing-governance-title,
+.sharing-governance-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sharing-governance-title strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.sharing-governance-title span,
+.sharing-governance-main p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sharing-governance-main .connector-config-meta {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.sharing-governance-actions {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
 .slack-canvas-tabs {
   min-width: 0;
   gap: 6px;
@@ -11027,6 +11076,7 @@ button:focus-visible {
   .connector-job-summary,
   .connector-config-grid,
   .connector-config-meta,
+  .sharing-governance-main .connector-config-meta,
   .channel-create-grid,
   .agent-management-workspace,
   .agent-directory-grid,
@@ -11066,6 +11116,7 @@ button:focus-visible {
   .learning-row,
   .artifact-row,
   .channel-management-row,
+  .channel-sharing-governance,
   .connector-job-row,
   .gate-list,
   .structured-list div {
