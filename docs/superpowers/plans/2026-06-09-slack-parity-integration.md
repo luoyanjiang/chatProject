@@ -37,3 +37,6 @@
 - [x] Add Slack-style channel-header Huddle start and more-options entry points.
 - [x] Add safe Huddle preview with mic/video/device/screen choices and handoff to existing meeting-note generation.
 - [x] Add UI regression tests for header Huddle preview, options, and generated note status.
+- [x] Add Slack-style member profile cards from the channel participants roster.
+- [x] Add profile actions for DM draft, Huddle start intent, and member ID copy while preserving governance controls.
+- [x] Add UI regression tests for member profile actions and existing permission profile access.

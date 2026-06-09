@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, RotateCcw, Search, ShieldCheck, UserCheck, Users, X } from 'lucide-react';
+import { Bot, Copy, MessageCircle, Phone, RotateCcw, Search, ShieldCheck, User, UserCheck, Users, X } from 'lucide-react';
 
 import { Badge } from './commonUi';
 import { MemberGovernanceProfileCard } from './MemberGovernanceProfileCard';
@@ -49,6 +49,14 @@ function canShowActiveMemberControls(member: ChannelMember) {
 const uniqueExternalOrgRefs = (members: ChannelMember[]) =>
   Array.from(new Set(members.map((member) => member.externalOrgRef).filter((value): value is string => Boolean(value))));
 
+function formatSlackMemberPresence(member: ChannelMember) {
+  if (member.kind === 'ai') {
+    return member.presence === 'online' ? 'AI 角色在线，可参与频道协作' : 'AI 角色离线，保留上下文';
+  }
+
+  return member.presence === 'online' ? '在线，可接收私信和 Huddle 邀请' : '离线，可稍后提醒';
+}
+
 export function ChannelParticipantsCard({
   channelAiMode,
   governancePolicy,
@@ -79,6 +87,8 @@ export function ChannelParticipantsCard({
   const [aiRoleEditorMemberId, setAiRoleEditorMemberId] = useState<string | undefined>();
   const [roleDraft, setRoleDraft] = useState('');
   const [roleEditorMemberId, setRoleEditorMemberId] = useState<string | undefined>();
+  const [slackProfileMemberId, setSlackProfileMemberId] = useState<string | undefined>();
+  const [slackProfileStatus, setSlackProfileStatus] = useState('');
   const [memberActionError, setMemberActionError] = useState<{ memberId: string; message: string } | undefined>();
   const [memberActionTargetId, setMemberActionTargetId] = useState<string | undefined>();
   const memberRosterSummary = summarizeChannelMemberRoster(participants);
@@ -121,6 +131,7 @@ export function ChannelParticipantsCard({
   const openRoleEditor = (member: ChannelMember) => {
     setRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setAiRoleEditorMemberId(undefined);
+    setSlackProfileMemberId(undefined);
     setRoleDraft(member.role);
     setMemberActionError(undefined);
   };
@@ -128,9 +139,32 @@ export function ChannelParticipantsCard({
   const openAiRoleEditor = (member: ChannelMember) => {
     setAiRoleEditorMemberId((current) => (current === member.id ? undefined : member.id));
     setRoleEditorMemberId(undefined);
+    setSlackProfileMemberId(undefined);
     setAiRoleDraft(member.role);
     setAiModeDraft(member.aiMode ?? channelAiMode);
     setMemberActionError(undefined);
+  };
+
+  const openSlackProfile = (member: ChannelMember) => {
+    setSlackProfileMemberId((current) => (current === member.id ? undefined : member.id));
+    setRoleEditorMemberId(undefined);
+    setAiRoleEditorMemberId(undefined);
+    setMemberActionError(undefined);
+    setSlackProfileStatus('');
+  };
+
+  const handleSlackProfileAction = (member: ChannelMember, action: 'dm' | 'huddle' | 'copy') => {
+    if (action === 'dm') {
+      setSlackProfileStatus(`已准备给 ${member.name} 的私信草稿。`);
+      return;
+    }
+
+    if (action === 'huddle') {
+      setSlackProfileStatus(`已准备和 ${member.name} 开始一对一 Huddle。`);
+      return;
+    }
+
+    setSlackProfileStatus(`已复制成员 ID：${member.id}`);
   };
 
   const submitRoleChange = async (member: ChannelMember) => {
@@ -244,7 +278,68 @@ export function ChannelParticipantsCard({
                     <ShieldCheck size={13} aria-hidden="true" />
                     权限
                   </button>
+                  <button
+                    aria-label={`${member.name} 用户资料`}
+                    className="member-control-button"
+                    onClick={() => openSlackProfile(member)}
+                    title="查看 Slack 式个人资料"
+                    type="button"
+                  >
+                    <User size={13} aria-hidden="true" />
+                    资料
+                  </button>
                 </div>
+                {slackProfileMemberId === member.id && (
+                  <section
+                    aria-label={`${member.name} 的 Slack 式资料卡`}
+                    className="member-slack-profile-card"
+                    role="dialog"
+                  >
+                    <div className="member-slack-profile-heading">
+                      <span className={member.kind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{member.name.slice(0, 1)}</span>
+                      <div>
+                        <strong>{member.name}</strong>
+                        <span>{formatSlackMemberPresence(member)}</span>
+                      </div>
+                      <button
+                        aria-label={`关闭 ${member.name} 资料卡`}
+                        className="member-profile-close"
+                        onClick={() => setSlackProfileMemberId(undefined)}
+                        type="button"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="member-slack-profile-meta" aria-label={`${member.name} 资料摘要`}>
+                      <span>{member.kind === 'ai' ? 'AI 成员' : '频道成员'}</span>
+                      <span>{member.isAdmin ? '频道管理员' : member.role}</span>
+                      <span>{member.invitationStatus ?? 'accepted'}</span>
+                      {member.externalOrgRef && <span>{member.externalOrgRef}</span>}
+                    </div>
+                    <p>
+                      资料卡复用频道成员状态和治理信息，只准备协作意图；正式成员、权限和外部共享变更仍由下方治理控件处理。
+                    </p>
+                    <div className="member-slack-profile-actions" aria-label={`${member.name} Slack 式资料动作`}>
+                      <button onClick={() => handleSlackProfileAction(member, 'dm')} type="button">
+                        <MessageCircle size={14} aria-hidden="true" />
+                        发送私信
+                      </button>
+                      <button onClick={() => handleSlackProfileAction(member, 'huddle')} type="button">
+                        <Phone size={14} aria-hidden="true" />
+                        开始抱团
+                      </button>
+                      <button onClick={() => handleSlackProfileAction(member, 'copy')} type="button">
+                        <Copy size={14} aria-hidden="true" />
+                        复制成员 ID
+                      </button>
+                    </div>
+                    {slackProfileStatus && (
+                      <p className="member-slack-profile-status" role="status">
+                        {slackProfileStatus}
+                      </p>
+                    )}
+                  </section>
+                )}
                 {isPendingInvitation && (
                   <div className="member-controls" aria-label={`${member.name} 邀请处理`}>
                     <button
