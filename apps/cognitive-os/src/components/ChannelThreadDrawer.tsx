@@ -1,5 +1,5 @@
 import { type FormEvent } from 'react';
-import { Send, Sparkles, X } from 'lucide-react';
+import { FileText, ListPlus, Send, Sparkles, X } from 'lucide-react';
 
 import type { ChannelMessage, ChannelThread } from '../domain/types';
 import type { ChannelThreadSummary } from '../domain/channelThreads';
@@ -13,7 +13,10 @@ export function ChannelThreadDrawer({
   summary,
   thread,
   onClose,
+  onCreateCanvasBlock,
+  onCreateListItem,
   onGenerateSummary,
+  onMarkOpportunity,
   onReplyDraftChange,
   onSubmit,
   onToggleFollow,
@@ -26,7 +29,10 @@ export function ChannelThreadDrawer({
   summary?: ChannelThreadSummary;
   thread: ChannelThread | undefined;
   onClose: () => void;
+  onCreateCanvasBlock?: () => void;
+  onCreateListItem?: () => void;
   onGenerateSummary?: () => void;
+  onMarkOpportunity?: () => void;
   onReplyDraftChange: (draft: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onToggleFollow?: () => void;
@@ -69,6 +75,28 @@ export function ChannelThreadDrawer({
           </button>
         )}
       </div>
+      {(onCreateCanvasBlock || onCreateListItem || onMarkOpportunity) && (
+        <div className="channel-thread-link-actions" aria-label="线程关联动作">
+          {onCreateCanvasBlock && (
+            <button className="ghost-action compact-action" onClick={onCreateCanvasBlock} type="button">
+              写入文档
+              <FileText size={14} aria-hidden="true" />
+            </button>
+          )}
+          {onCreateListItem && (
+            <button className="ghost-action compact-action" onClick={onCreateListItem} type="button">
+              加入 List
+              <ListPlus size={14} aria-hidden="true" />
+            </button>
+          )}
+          {onMarkOpportunity && (
+            <button className="ghost-action compact-action" onClick={onMarkOpportunity} type="button">
+              标记为机会
+              <Sparkles size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
       {onGenerateSummary && (
         <section className="channel-thread-ai-summary-panel">
           <button className="ghost-action compact-action" onClick={onGenerateSummary} type="button">

@@ -1405,6 +1405,93 @@ describe('App channel collaboration suite', () => {
     expect(within(threadDrawer).getByText(threadReply.content)).toBeTruthy();
   });
 
+  it('links a thread to documents, Lists, and opportunity signals without copying replies into the stream', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner', 'member-cs'],
+      followerIds: ['member-sales-owner', 'member-cs'],
+      replyCount: 1,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:12:00.000Z',
+    };
+    const threadReply: ChannelMessage = {
+      id: `message-${suiteMessage.id}-thread-reply-1`,
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: '我补充一个客户现场例子，champion 需要能复述的短材料。',
+      createdAt: '2026-05-24T08:12:00.000Z',
+      kind: 'message',
+      replyToAuthorName: suiteMessage.authorName,
+      replyToContentPreview: suiteMessage.content,
+      replyToMessageId: suiteMessage.id,
+    };
+
+    const messageBubble = await renderChannelSuiteApp({
+      channelMessages: [threadReply],
+      channelThreads: [existingThread],
+    });
+
+    expect(screen.queryByRole('article', { name: `频道消息：${threadReply.content}` })).toBeNull();
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '查看 1 条线程回复' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+
+    await userEvent.click(within(threadDrawer).getByRole('button', { name: '写入文档' }));
+    const documentPicker = await screen.findByRole('dialog', { name: `选择文档：线程：${suiteMessage.content}` });
+    await userEvent.click(within(documentPicker).getByRole('button', { name: '写入 Idea 验证文档' }));
+
+    await userEvent.click(within(threadDrawer).getByRole('button', { name: '加入 List' }));
+    const listPicker = await screen.findByRole('dialog', { name: `选择 List：线程：${suiteMessage.content}` });
+    await userEvent.click(within(listPicker).getByRole('button', { name: '加入 项目任务表' }));
+
+    await userEvent.click(within(threadDrawer).getByRole('button', { name: '标记为机会' }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelCanvasBlocks?: ChannelCanvasBlock[];
+        channelListItems?: ChannelListItem[];
+        channelMessages?: ChannelMessage[];
+        signals?: Signal[];
+      };
+      const expectedRefs = [
+        `thread:${existingThread.id}`,
+        `message:${suiteMessage.id}`,
+        `message:${threadReply.id}`,
+      ];
+
+      expect(
+        saved.channelCanvasBlocks?.some((block) =>
+          expectedRefs.every((sourceRef) => block.sourceRefs.includes(sourceRef)),
+        ),
+      ).toBe(true);
+      expect(
+        saved.channelListItems?.some((item) =>
+          expectedRefs.every((sourceRef) => item.sourceRefs.includes(sourceRef)),
+        ),
+      ).toBe(true);
+      expect(
+        saved.signals?.some(
+          (signal) =>
+            signal.sourceRef.type === 'channel_thread' &&
+            signal.sourceRef.id === existingThread.id &&
+            expectedRefs.every((sourceRef) => signal.evidenceRefs.includes(sourceRef)),
+        ),
+      ).toBe(true);
+      expect(saved.channelMessages?.some((message) => message.id === threadReply.id)).toBe(true);
+    });
+    expect(screen.queryByRole('article', { name: `频道消息：${threadReply.content}` })).toBeNull();
+  });
+
   it('creates a discussion from a message and renders it in the channel workspace', async () => {
     const messageBubble = await renderChannelSuiteApp();
 

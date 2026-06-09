@@ -7,8 +7,10 @@ import type {
   ChannelListField,
   ChannelListItem,
   ChannelMessage,
+  ChannelThread,
   ChannelTemplateKind,
 } from './types';
+import { buildChannelThreadSourceRefs } from './channelThreads';
 
 export interface MaterializeChannelWorkArtifactsInput {
   actorId: string;
@@ -36,6 +38,19 @@ export interface CreateChannelListItemFromMessageInput {
   now: string;
 }
 
+export interface CreateChannelListItemFromThreadInput {
+  actorId: string;
+  actorName: string;
+  existingItems: ChannelListItem[];
+  linkedIdeaIds?: string[];
+  linkedSignalIds?: string[];
+  list: ChannelList;
+  replies: ChannelMessage[];
+  rootMessage: ChannelMessage;
+  thread: ChannelThread;
+  now: string;
+}
+
 export interface ChannelListItemCreationResult {
   auditEvent?: AuditEvent;
   created: boolean;
@@ -59,6 +74,19 @@ export interface CreateChannelCanvasBlockFromMessageInput {
   linkedIdeaIds?: string[];
   linkedSignalIds?: string[];
   message: ChannelMessage;
+  now: string;
+}
+
+export interface CreateChannelCanvasBlockFromThreadInput {
+  actorId: string;
+  actorName: string;
+  canvas: ChannelCanvas;
+  existingBlocks: ChannelCanvasBlock[];
+  linkedIdeaIds?: string[];
+  linkedSignalIds?: string[];
+  replies: ChannelMessage[];
+  rootMessage: ChannelMessage;
+  thread: ChannelThread;
   now: string;
 }
 
@@ -147,6 +175,17 @@ const truncateTitle = (value: string, maxLength = 32) => {
 
   return `${trimmed.slice(0, maxLength)}...`;
 };
+
+const formatThreadArtifactTitle = (rootMessage: ChannelMessage) => `线程：${truncateTitle(rootMessage.content, 48)}`;
+
+const formatThreadArtifactBody = (rootMessage: ChannelMessage, replies: ChannelMessage[]) =>
+  [
+    `${rootMessage.authorName}：${rootMessage.content}`,
+    ...replies
+      .slice()
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .map((reply) => `${reply.authorName}：${reply.content}`),
+  ].join('\n');
 
 const baseCanvas = ({
   actorId,
@@ -689,6 +728,91 @@ export function createChannelListItemFromMessage({
   };
 }
 
+export function createChannelListItemFromThread({
+  actorId,
+  actorName,
+  existingItems,
+  linkedIdeaIds = [],
+  linkedSignalIds = [],
+  list,
+  replies,
+  rootMessage,
+  thread,
+  now,
+}: CreateChannelListItemFromThreadInput): ChannelListItemCreationResult {
+  const threadRef = `thread:${thread.id}`;
+  const id = `list-item-${list.id}-thread-${thread.id}`;
+  const existingItem = existingItems.find(
+    (item) => item.id === id || (item.listId === list.id && item.sourceRefs.includes(threadRef)),
+  );
+
+  if (existingItem) {
+    return {
+      created: false,
+      item: existingItem,
+    };
+  }
+
+  const threadSourceRefs = buildChannelThreadSourceRefs({ replies, rootMessage, thread });
+  const sourceRefs = uniqueStrings([...list.sourceRefs, `channel:${rootMessage.channelId}`, `list:${list.id}`, ...threadSourceRefs]);
+  const title = formatThreadArtifactTitle(rootMessage);
+  const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
+  const defaultFieldValues: ChannelListItem['fieldValues'] = {
+    metric: `共 ${replies.length} 条线程回复`,
+    owner: actorId,
+  };
+  const fieldValues = Object.fromEntries(
+    list.fields.map((field) => {
+      if (field.id === primaryField?.id) {
+        return [field.id, title];
+      }
+      if (field.type === 'status' || field.type === 'select') {
+        return [field.id, defaultFieldValues[field.id] ?? field.options?.[0] ?? null];
+      }
+
+      return [field.id, defaultFieldValues[field.id] ?? null];
+    }),
+  ) as ChannelListItem['fieldValues'];
+  const order =
+    Math.max(0, ...existingItems.filter((item) => item.listId === list.id).map((item) => item.order)) + 1;
+  const item: ChannelListItem = {
+    id,
+    channelId: rootMessage.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    fieldValues,
+    linkedIdeaIds: uniqueStrings([...linkedIdeaIds, ...thread.linkedIdeaIds]),
+    linkedSignalIds: uniqueStrings([...linkedSignalIds, ...thread.linkedSignalIds]),
+    listId: list.id,
+    order,
+    sourceRefs,
+    status: 'open',
+    title,
+    updatedAt: now,
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-channel-list-item-thread-created-${item.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: 'channel_list.item_created',
+      actor: actorName,
+      createdAt: now,
+      metadata: {
+        channelId: item.channelId,
+        listId: list.id,
+        rootMessageId: rootMessage.id,
+        sourceRefs,
+        threadId: thread.id,
+      },
+      summary: `${actorName} 将频道线程沉淀到工作表：${list.title}`,
+      targetId: item.id,
+      targetType: 'ChannelListItem',
+    },
+    created: true,
+    item,
+  };
+}
+
 export function createChannelCanvasBlockFromDiscussion({
   actorId,
   actorName,
@@ -815,6 +939,78 @@ export function createChannelCanvasBlockFromMessage({
         sourceRefs,
       },
       summary: `${actorName} 将频道消息写入文档：${canvas.title}`,
+      targetId: block.id,
+      targetType: 'ChannelCanvasBlock',
+    },
+    block,
+    created: true,
+  };
+}
+
+export function createChannelCanvasBlockFromThread({
+  actorId,
+  actorName,
+  canvas,
+  existingBlocks,
+  linkedIdeaIds = [],
+  linkedSignalIds = [],
+  replies,
+  rootMessage,
+  thread,
+  now,
+}: CreateChannelCanvasBlockFromThreadInput): ChannelCanvasBlockCreationResult {
+  const threadRef = `thread:${thread.id}`;
+  const id = `canvas-block-${canvas.id}-thread-${thread.id}`;
+  const existingBlock = existingBlocks.find(
+    (block) => block.id === id || (block.canvasId === canvas.id && block.sourceRefs.includes(threadRef)),
+  );
+
+  if (existingBlock) {
+    return {
+      block: existingBlock,
+      created: false,
+    };
+  }
+
+  const threadSourceRefs = buildChannelThreadSourceRefs({ replies, rootMessage, thread });
+  const sourceRefs = uniqueStrings([
+    ...canvas.sourceRefs,
+    `channel:${rootMessage.channelId}`,
+    `canvas:${canvas.id}`,
+    ...threadSourceRefs,
+  ]);
+  const order =
+    Math.max(0, ...existingBlocks.filter((block) => block.canvasId === canvas.id).map((block) => block.order)) + 1;
+  const block: ChannelCanvasBlock = {
+    id,
+    body: formatThreadArtifactBody(rootMessage, replies),
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actorId,
+    kind: 'evidence',
+    linkedIdeaIds: uniqueStrings([...linkedIdeaIds, ...thread.linkedIdeaIds]),
+    linkedSignalIds: uniqueStrings([...linkedSignalIds, ...thread.linkedSignalIds]),
+    order,
+    sourceRefs,
+    title: formatThreadArtifactTitle(rootMessage),
+    updatedAt: now,
+  };
+
+  return {
+    auditEvent: {
+      id: `audit-channel-canvas-block-thread-created-${block.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+      action: 'channel_canvas.block_created',
+      actor: actorName,
+      createdAt: now,
+      metadata: {
+        canvasId: canvas.id,
+        channelId: canvas.channelId,
+        rootMessageId: rootMessage.id,
+        sourceRefs,
+        threadId: thread.id,
+      },
+      summary: `${actorName} 将频道线程写入文档：${canvas.title}`,
       targetId: block.id,
       targetType: 'ChannelCanvasBlock',
     },

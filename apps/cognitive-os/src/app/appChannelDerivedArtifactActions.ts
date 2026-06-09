@@ -8,7 +8,9 @@ import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
   createChannelCanvasBlockFromDiscussion,
   createChannelCanvasBlockFromMessage,
+  createChannelCanvasBlockFromThread,
   createChannelListItemFromMessage,
+  createChannelListItemFromThread,
 } from '../domain/channelWorkArtifacts';
 import type {
   AuditEvent,
@@ -19,6 +21,7 @@ import type {
   ChannelListItem,
   ChannelMember,
   ChannelMessage,
+  ChannelThread,
   ChannelWorkspace,
   Signal,
 } from '../domain/types';
@@ -72,6 +75,11 @@ export function createChannelDerivedArtifactActions({
   const resolveLinkedSignalIds = (messageId: string) =>
     signalRows
       .filter((signal) => signal.sourceRef.type === 'channel_message' && signal.sourceRef.id === messageId)
+      .map((signal) => signal.id);
+
+  const resolveLinkedSignalIdsFromThread = (threadId: string) =>
+    signalRows
+      .filter((signal) => signal.sourceRef.type === 'channel_thread' && signal.sourceRef.id === threadId)
       .map((signal) => signal.id);
 
   const resolveValidationCanvas = () =>
@@ -135,6 +143,61 @@ export function createChannelDerivedArtifactActions({
 
     setPendingChannelListFocusItemId(result.item.id);
     setActiveChannelTab('lists');
+  };
+
+  const handleCreateExperimentListItemFromThread = (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+    listId?: string,
+  ) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const targetList =
+      channelWorkspace.lists.find((list) => list.id === listId && list.status === 'active') ??
+      channelWorkspace.lists.find((list) => list.kind === 'experiment_tracker' && list.status === 'active') ??
+      channelWorkspace.lists.find((list) => list.status === 'active');
+    if (!targetList) {
+      return;
+    }
+
+    const linkedSignalIds = resolveLinkedSignalIdsFromThread(thread.id);
+    const linkedIdeaIds = Array.from(
+      new Set(targetList.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+    );
+    const result = createChannelListItemFromThread({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      existingItems: channelListItems,
+      linkedIdeaIds,
+      linkedSignalIds,
+      list: targetList,
+      replies,
+      rootMessage,
+      thread,
+      now: new Date().toISOString(),
+    });
+
+    if (result.created) {
+      setChannelListItems((current) =>
+        current.some((item) => item.id === result.item.id) ? current : [...current, result.item],
+      );
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelListItem>('channel_list_items', result.item, result.item.id),
+        {
+          operation: 'channel_list_item.create_from_thread',
+          resourceId: result.item.id,
+          resourceTable: 'channel_list_items',
+        },
+      );
+      if (result.auditEvent) {
+        addAuditEvent(result.auditEvent, { openPanel: false });
+      }
+    }
+
+    setPendingChannelListFocusItemId(result.item.id);
   };
 
   const handleCreateCanvasBlockFromDiscussion = (discussion: ChannelDiscussion) => {
@@ -258,9 +321,95 @@ export function createChannelDerivedArtifactActions({
     setActiveChannelTab('canvas');
   };
 
+  const handleCreateCanvasBlockFromThread = (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+    canvasId?: string,
+  ) => {
+    if (!channelActor) {
+      return;
+    }
+
+    const canvas =
+      channelWorkspace.canvases.find((candidate) => candidate.id === canvasId && candidate.status === 'active') ??
+      resolveValidationCanvas();
+    if (!canvas) {
+      return;
+    }
+
+    const linkedSignalIds = resolveLinkedSignalIdsFromThread(thread.id);
+    const linkedIdeaIds = Array.from(
+      new Set(canvas.sourceRefs.filter((ref) => ref.startsWith('idea:')).map((ref) => ref.slice('idea:'.length))),
+    );
+    const now = new Date().toISOString();
+    const result = createChannelCanvasBlockFromThread({
+      actorId: channelActor.id,
+      actorName: channelActor.name,
+      canvas,
+      existingBlocks: channelCanvasBlocks,
+      linkedIdeaIds,
+      linkedSignalIds,
+      replies,
+      rootMessage,
+      thread,
+      now,
+    });
+    const nextCanvasSourceRefs = Array.from(
+      new Set([
+        ...canvas.sourceRefs,
+        ...result.block.sourceRefs.filter((ref) => ref.startsWith('thread:') || ref.startsWith('message:')),
+      ]),
+    );
+
+    if (result.created) {
+      setChannelCanvasBlocks((current) =>
+        current.some((block) => block.id === result.block.id) ? current : [...current, result.block],
+      );
+      persistBackendResourceMutation(
+        (api) => api.upsertResource<ChannelCanvasBlock>('channel_canvas_blocks', result.block, result.block.id),
+        {
+          operation: 'channel_canvas_block.create_from_thread',
+          resourceId: result.block.id,
+          resourceTable: 'channel_canvas_blocks',
+        },
+      );
+      if (result.auditEvent) {
+        addAuditEvent(result.auditEvent, { openPanel: false });
+      }
+    }
+
+    setChannelCanvases((current) =>
+      current.map((item) =>
+        item.id === canvas.id
+          ? {
+              ...item,
+              sourceRefs: nextCanvasSourceRefs,
+              updatedAt: now,
+            }
+          : item,
+      ),
+    );
+    persistBackendResourceMutation(
+      (api) => api.patchResource<ChannelCanvas>('channel_canvases', canvas.id, {
+        sourceRefs: nextCanvasSourceRefs,
+        updatedAt: now,
+      }),
+      {
+        operation: 'channel_canvas.source_refs.add_thread',
+        resourceId: canvas.id,
+        resourceTable: 'channel_canvases',
+      },
+    );
+
+    setPendingChannelCanvasFocusCanvasId(canvas.id);
+  };
+
   return {
     handleCreateCanvasBlockFromDiscussion,
     handleCreateCanvasBlockFromMessage,
+    handleCreateCanvasBlockFromThread,
     handleCreateExperimentListItemFromMessage,
+    handleCreateExperimentListItemFromThread,
   };
 }

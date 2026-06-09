@@ -11,7 +11,7 @@ import {
   materializeChannelWorkArtifactsForTemplate,
   resolveChannelListFieldChangeSet,
 } from './channelWorkArtifacts';
-import type { ChannelCanvasBlock, ChannelDiscussion, ChannelMessage } from './types';
+import type { ChannelCanvasBlock, ChannelDiscussion, ChannelMessage, ChannelThread } from './types';
 
 describe('channel work artifacts', () => {
   it('materializes opportunity discovery canvas and signal list defaults', () => {
@@ -226,6 +226,131 @@ describe('channel work artifacts', () => {
     expect(duplicate).toEqual({
       block: result.block,
       created: false,
+    });
+  });
+
+  it('turns a thread into idempotent document and List artifacts with source refs', async () => {
+    const workArtifactModule = await import('./channelWorkArtifacts') as typeof import('./channelWorkArtifacts') & {
+      createChannelCanvasBlockFromThread?: (input: {
+        actorId: string;
+        actorName: string;
+        canvas: ReturnType<typeof materializeChannelWorkArtifactsForTemplate>['canvases'][number];
+        existingBlocks: ChannelCanvasBlock[];
+        now: string;
+        replies: ChannelMessage[];
+        rootMessage: ChannelMessage;
+        thread: ChannelThread;
+      }) => {
+        block: ChannelCanvasBlock;
+        created: boolean;
+      };
+      createChannelListItemFromThread?: (input: {
+        actorId: string;
+        actorName: string;
+        existingItems: ReturnType<typeof materializeChannelWorkArtifactsForTemplate>['listItems'];
+        list: ReturnType<typeof materializeChannelWorkArtifactsForTemplate>['lists'][number];
+        now: string;
+        replies: ChannelMessage[];
+        rootMessage: ChannelMessage;
+        thread: ChannelThread;
+      }) => {
+        created: boolean;
+        item: ReturnType<typeof materializeChannelWorkArtifactsForTemplate>['listItems'][number];
+      };
+    };
+    expect(workArtifactModule.createChannelCanvasBlockFromThread).toBeTypeOf('function');
+    expect(workArtifactModule.createChannelListItemFromThread).toBeTypeOf('function');
+
+    const artifacts = materializeChannelWorkArtifactsForTemplate({
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      now: '2026-05-28T10:00:00.000Z',
+      sourceRefs: ['idea:idea-roi'],
+      templateKind: 'idea_validation',
+    });
+    const canvas = artifacts.canvases[0];
+    const list = artifacts.lists.find((candidate) => candidate.kind === 'experiment_tracker') ?? artifacts.lists[0];
+    const rootMessage: ChannelMessage = {
+      id: 'message-root',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '预算委员会需要一页可转述 ROI 材料。',
+      createdAt: '2026-05-28T10:05:00.000Z',
+      kind: 'message',
+    };
+    const reply: ChannelMessage = {
+      id: 'message-reply',
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: '制造业客户也需要 champion 能直接复述。',
+      createdAt: '2026-05-28T10:06:00.000Z',
+      kind: 'message',
+      replyToMessageId: rootMessage.id,
+    };
+    const thread: ChannelThread = {
+      id: 'thread-message-root',
+      channelId: 'channel-sales',
+      rootMessageId: rootMessage.id,
+      title: rootMessage.content,
+      participantIds: ['member-sales-owner', 'member-cs'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 1,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-28T10:05:00.000Z',
+      updatedAt: '2026-05-28T10:06:00.000Z',
+    };
+
+    const blockResult = workArtifactModule.createChannelCanvasBlockFromThread?.({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      canvas,
+      existingBlocks: artifacts.canvasBlocks,
+      now: '2026-05-28T10:07:00.000Z',
+      replies: [reply],
+      rootMessage,
+      thread,
+    });
+    const itemResult = workArtifactModule.createChannelListItemFromThread?.({
+      actorId: 'member-sales-owner',
+      actorName: '销售负责人',
+      existingItems: artifacts.listItems,
+      list,
+      now: '2026-05-28T10:07:00.000Z',
+      replies: [reply],
+      rootMessage,
+      thread,
+    });
+
+    expect(blockResult?.created).toBe(true);
+    expect(blockResult?.block).toMatchObject({
+      id: 'canvas-block-canvas-channel-sales-idea_validation-thread-thread-message-root',
+      kind: 'evidence',
+      sourceRefs: expect.arrayContaining([
+        'thread:thread-message-root',
+        'message:message-root',
+        'message:message-reply',
+      ]),
+      title: '线程：预算委员会需要一页可转述 ROI 材料。',
+    });
+    expect(blockResult?.block.body).toContain(reply.content);
+    expect(itemResult?.created).toBe(true);
+    expect(itemResult?.item).toMatchObject({
+      id: 'list-item-list-channel-sales-experiment_tracker-thread-thread-message-root',
+      sourceRefs: expect.arrayContaining([
+        'thread:thread-message-root',
+        'message:message-root',
+        'message:message-reply',
+      ]),
+      title: '线程：预算委员会需要一页可转述 ROI 材料。',
     });
   });
 

@@ -339,18 +339,44 @@ git diff --check: passed
 Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> generate AI summary -> inspect citations
 ```
 
+## 14. Thread Work Artifact Link Slice Update
+
+Completed in the next continuation:
+
+- Added thread source refs that preserve `thread:*`, root `message:*`, and visible reply `message:*` evidence.
+- Added idempotent thread-to-document evidence blocks for channel Canvases.
+- Added idempotent thread-to-List items for channel Lists.
+- Added manually marked `channel_thread` Signal records with thread evidence refs and target-admin confirmation.
+- Added thread drawer actions for `写入文档`, `加入 List`, and `标记为机会`.
+- Kept thread replies out of the main message stream while preserving them as source messages for traceability.
+
+Verification from this slice:
+
+```text
+npm test -- src/domain/channelThreads.test.ts -t "builds thread source refs": passed
+npm test -- src/domain/channelWorkArtifacts.test.ts -t "turns a thread into idempotent": passed
+npm test -- src/domain/opportunitySignals.test.ts -t "turns manually marked channel threads": passed
+npm test -- src/App.channelSuite.test.tsx -t "links a thread to documents": passed
+npm test: passed, 119 files, 855 tests
+npm run build: passed, with the existing Vite chunk warning
+npm run lint: passed
+git diff --check: passed
+Local Playwright smoke on http://127.0.0.1:5180/: passed for create thread reply -> write document -> add List -> mark opportunity
+```
+
 Remaining next Slack-gap slice:
 
-- Link a thread to docs, Lists, and opportunity drafts without duplicating thread replies in the main stream.
+- Continue Slack-gap polish from the product plan: tighten artifact navigation/focus affordances, decide whether thread artifact linking needs backend command endpoints, and keep Scanner/OntoCore/DeliveryHub boundaries explicit.
 
-## 14. Suggested Prompt For The Next Session
+## 15. Suggested Prompt For The Next Session
 
 ```text
 继续 /Users/luowd/Documents/chatProject 的 SignalHub Slack gap 开发。
 先阅读 AGENTS.md、docs/signalhub-requirements/13-slack-gap-product-plan.md、
 docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md、
 docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md。
-当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations。
+当前 main 已包含频道消息附件、线程关注/未读、消息更多菜单键盘 polish、AI thread summary with citations、
+以及线程到文档/List/机会信号的来源引用沉淀。
 不要使用 subagent。每完成一个开发增量就提交并合回 main。
-下一步优先把线程链接到 docs、Lists 和机会草稿，同时不要把 thread replies 重复进主消息流。
+下一步继续 Slack-gap polish：优先检查 artifact 导航/聚焦体验和 thread artifact backend command 是否需要生产化。
 ```

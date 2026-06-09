@@ -1,6 +1,7 @@
 import type {
   Channel,
   ChannelMessage,
+  ChannelThread,
   ExternalInformationScanRun,
   ExternalInformationSource,
   Opportunity,
@@ -11,6 +12,7 @@ import type {
   SignalType,
   Topic,
 } from './types';
+import { buildChannelThreadSourceRefs } from './channelThreads';
 
 export interface BuildSignalsFromChannelMessagesInput {
   channels: Channel[];
@@ -29,6 +31,16 @@ export interface CreateManualSignalFromChannelMessageInput {
   actor?: string;
   channels: Channel[];
   message: ChannelMessage;
+  now?: string;
+  topics: Topic[];
+}
+
+export interface CreateManualSignalFromChannelThreadInput {
+  actor?: string;
+  channels: Channel[];
+  replies: ChannelMessage[];
+  rootMessage: ChannelMessage;
+  thread: ChannelThread;
   now?: string;
   topics: Topic[];
 }
@@ -177,6 +189,24 @@ const evidenceRefsFromMessage = (message: ChannelMessage) =>
     message.sharedPost?.url ? `shared-post:${message.sharedPost.url}` : '',
   ]);
 
+const signalTextFromThread = (rootMessage: ChannelMessage, replies: ChannelMessage[]) =>
+  [rootMessage, ...replies]
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+    .map((message) => [message.content, message.sharedPost?.title, message.sharedPost?.sourceLabel].filter(Boolean).join(' '))
+    .join(' ');
+
+const summaryFromThread = (rootMessage: ChannelMessage, replies: ChannelMessage[]) =>
+  [
+    `根消息：${rootMessage.content}`,
+    ...replies
+      .slice()
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .map((reply) => `${reply.authorName}：${reply.content}`),
+  ].join('\n');
+
+const evidenceRefsFromThread = (thread: ChannelThread, rootMessage: ChannelMessage, replies: ChannelMessage[]) =>
+  buildChannelThreadSourceRefs({ replies, rootMessage, thread });
+
 const confidenceFromMessage = (message: ChannelMessage, signalType: SignalType) => {
   const authorBoost = message.authorKind === 'ai' ? 0.04 : 0.08;
   const typeBoost = signalType === 'customer_pain' || signalType === 'idea_seed' ? 0.08 : 0.02;
@@ -272,6 +302,53 @@ export function createManualSignalFromChannelMessage({
     },
     tags: unique([signalType, channel?.type ?? 'channel', 'manual', message.sharedPost ? 'shared_post' : '']),
     relatedIdeaIds: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function createManualSignalFromChannelThread({
+  actor,
+  channels,
+  replies,
+  rootMessage,
+  thread,
+  now = new Date(0).toISOString(),
+  topics,
+}: CreateManualSignalFromChannelThreadInput): Signal {
+  const channel = channels.find((item) => item.id === rootMessage.channelId);
+  const signalText = signalTextFromThread(rootMessage, replies);
+  const signalType = classifySignalType(signalText);
+  const confidence = clampScore(Math.max(confidenceFromMessage(rootMessage, signalType), 0.82));
+
+  return {
+    id: `signal-manual-channel-thread-${compactId(thread.id)}`,
+    title: summarizeTitle(channel?.name ?? rootMessage.channelId, thread.title || rootMessage.content),
+    summary: summaryFromThread(rootMessage, replies),
+    signalType,
+    sourceRef: {
+      type: 'channel_thread',
+      id: thread.id,
+      label: actor ?? thread.title ?? rootMessage.authorName,
+      parentId: rootMessage.id,
+      occurredAt: thread.createdAt,
+    },
+    channelIds: [rootMessage.channelId],
+    evidenceRefs: evidenceRefsFromThread(thread, rootMessage, replies),
+    ontologyRefs: deriveOntologyRefs(signalText, topics),
+    confidence,
+    heat: confidence,
+    status: 'new',
+    recommendedAction: recommendedActionFor(signalType, confidence),
+    sensitivity: 'internal',
+    permission: {
+      visibility: 'channel_members',
+      sourceChannelId: rootMessage.channelId,
+      requiresSourceChannelAdminConfirmation: false,
+      requiresTargetChannelAdminConfirmation: true,
+    },
+    tags: unique([signalType, channel?.type ?? 'channel', 'manual', 'thread']),
+    relatedIdeaIds: unique(thread.linkedIdeaIds),
     createdAt: now,
     updatedAt: now,
   };

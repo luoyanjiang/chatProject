@@ -3,7 +3,10 @@ import { buildChannelDiscussion } from '../domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
 import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
-import { createManualSignalFromChannelMessage } from '../domain/opportunitySignals';
+import {
+  createManualSignalFromChannelMessage,
+  createManualSignalFromChannelThread,
+} from '../domain/opportunitySignals';
 import type {
   AuditEvent,
   Channel,
@@ -88,6 +91,54 @@ export function createChannelMessageQuickActions({
 
   const handleMarkChannelMessageAsSignal = (message: ChannelMessage) => {
     markChannelMessageAsSignal(message);
+  };
+
+  const markChannelThreadAsSignal = (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+    now = new Date().toISOString(),
+  ) => {
+    const actorName = channelWorkspaceAdmins[0]?.name ?? '频道管理员';
+    const signal = createManualSignalFromChannelThread({
+      actor: actorName,
+      channels: channelRows,
+      replies,
+      rootMessage,
+      thread,
+      now,
+      topics: topicRows,
+    });
+
+    setSignalRows((current) =>
+      current.some(
+        (item) =>
+          item.id === signal.id ||
+          (item.sourceRef.type === 'channel_thread' && item.sourceRef.id === thread.id && item.tags.includes('manual')),
+      )
+        ? current
+        : [signal, ...current],
+    );
+    addAuditEvent(
+      {
+        id: `audit-signal-manual-thread-marked-${signal.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        action: 'signal.manual_marked',
+        actor: actorName,
+        targetId: signal.id,
+        targetType: 'Signal',
+        summary: `${actorName} 将频道线程标记为机会信号：${signal.title}`,
+        createdAt: now,
+      },
+      { openPanel: false },
+    );
+  };
+
+  const handleMarkChannelThreadAsSignal = (
+    thread: ChannelThread,
+    rootMessage: ChannelMessage,
+    replies: ChannelMessage[],
+  ) => {
+    markChannelThreadAsSignal(thread, rootMessage, replies);
   };
 
   const handleCreateChannelThread = (message: ChannelMessage) => {
@@ -378,11 +429,13 @@ export function createChannelMessageQuickActions({
     handleDeleteChannelMessage,
     handleEditChannelMessage,
     handleMarkChannelMessageAsSignal,
+    handleMarkChannelThreadAsSignal,
     handleMarkChannelThreadRead,
     handleToggleChannelThreadFollow,
     handlePinChannelMessage,
     handleToggleChannelMessageReaction,
     handleToggleChannelMessageUserFlag,
     markChannelMessageAsSignal,
+    markChannelThreadAsSignal,
   };
 }

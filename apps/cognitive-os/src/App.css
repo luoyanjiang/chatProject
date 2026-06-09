@@ -8566,6 +8566,20 @@
   outline: none;
 }
 
+.channel-thread-link-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.channel-thread-link-actions .compact-action {
+  justify-content: center;
+  min-height: 34px;
+  padding-inline: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .channel-thread-ai-summary-panel {
   display: grid;
   gap: 8px;

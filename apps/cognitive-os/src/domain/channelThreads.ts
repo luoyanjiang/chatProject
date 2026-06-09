@@ -27,6 +27,12 @@ export interface BuildChannelThreadSummaryInput {
   replies: ChannelMessage[];
 }
 
+export interface BuildChannelThreadSourceRefsInput {
+  replies?: ChannelMessage[];
+  rootMessage: ChannelMessage;
+  thread: ChannelThread;
+}
+
 const normalizeExcerpt = (content: string) => content.trim().replace(/\s+/g, ' ');
 
 const pickThreadFocus = (messages: ChannelMessage[]) => {
@@ -63,6 +69,14 @@ export function buildChannelThread({ actorId, now, rootMessage }: BuildChannelTh
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export function buildChannelThreadSourceRefs({
+  replies = [],
+  rootMessage,
+  thread,
+}: BuildChannelThreadSourceRefsInput): string[] {
+  return unique([`thread:${thread.id}`, `message:${rootMessage.id}`, ...replies.map((reply) => `message:${reply.id}`)]);
 }
 
 export function buildChannelThreadSummary({ rootMessage, replies }: BuildChannelThreadSummaryInput): ChannelThreadSummary {

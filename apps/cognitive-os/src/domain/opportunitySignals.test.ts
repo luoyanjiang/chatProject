@@ -8,6 +8,7 @@ import {
   promoteSignalsToOpportunity,
   summarizeSignalForChannel,
 } from './opportunitySignals';
+import type { ChannelMessage, ChannelThread, Signal } from './types';
 
 describe('opportunity signal spine', () => {
   it('turns opportunity-bearing channel messages into permission-scoped signals', () => {
@@ -118,6 +119,86 @@ describe('opportunity signal spine', () => {
     });
     expect(signal.confidence).toBeGreaterThanOrEqual(0.78);
     expect(signal.recommendedAction).toBe('promote_opportunity');
+  });
+
+  it('turns manually marked channel threads into signal records with thread evidence', async () => {
+    const signalModule = await import('./opportunitySignals') as typeof import('./opportunitySignals') & {
+      createManualSignalFromChannelThread?: (input: {
+        actor?: string;
+        channels: ReturnType<typeof createInitialCognitiveOsSnapshot>['channels'];
+        replies: ChannelMessage[];
+        rootMessage: ChannelMessage;
+        thread: ChannelThread;
+        topics: ReturnType<typeof createInitialCognitiveOsSnapshot>['topics'];
+        now?: string;
+      }) => Signal;
+    };
+    expect(signalModule.createManualSignalFromChannelThread).toBeTypeOf('function');
+
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-23T08:00:00.000Z');
+    const rootMessage: ChannelMessage = {
+      id: 'message-thread-root',
+      authorId: 'member-sales-owner',
+      authorKind: 'human',
+      authorName: '销售负责人',
+      authorRole: '频道创建者',
+      channelId: 'channel-sales',
+      content: '预算委员会需要一页可转述 ROI 材料。',
+      createdAt: '2026-05-23T07:45:00.000Z',
+      kind: 'message',
+    };
+    const reply: ChannelMessage = {
+      id: 'message-thread-reply',
+      authorId: 'member-cs',
+      authorKind: 'human',
+      authorName: '客户成功',
+      authorRole: '客户场景专家',
+      channelId: 'channel-sales',
+      content: '制造业客户也出现过这个模式，champion 很难推动预算会。',
+      createdAt: '2026-05-23T07:48:00.000Z',
+      kind: 'message',
+      replyToMessageId: rootMessage.id,
+    };
+    const thread: ChannelThread = {
+      id: 'thread-message-thread-root',
+      channelId: 'channel-sales',
+      rootMessageId: rootMessage.id,
+      title: rootMessage.content,
+      participantIds: ['member-sales-owner', 'member-cs'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 1,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-23T07:45:00.000Z',
+      updatedAt: '2026-05-23T07:48:00.000Z',
+    };
+
+    const signal = signalModule.createManualSignalFromChannelThread?.({
+      actor: '频道管理员',
+      channels: snapshot.channels,
+      replies: [reply],
+      rootMessage,
+      thread,
+      topics: snapshot.topics,
+      now: '2026-05-23T08:10:00.000Z',
+    });
+
+    expect(signal).toMatchObject({
+      id: 'signal-manual-channel-thread-thread-message-thread-root',
+      channelIds: ['channel-sales'],
+      evidenceRefs: ['thread:thread-message-thread-root', 'message:message-thread-root', 'message:message-thread-reply'],
+      sourceRef: {
+        id: 'thread-message-thread-root',
+        parentId: 'message-thread-root',
+        type: 'channel_thread',
+      },
+      status: 'new',
+      tags: expect.arrayContaining(['manual', 'thread']),
+    });
+    expect(signal?.summary).toContain(reply.content);
+    expect(signal?.recommendedAction).toBe('promote_opportunity');
   });
 
   it('turns successful external scan run signals into deduplicated signal records', () => {
