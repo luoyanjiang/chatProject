@@ -9846,6 +9846,7 @@
 }
 
 .message {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
@@ -9866,7 +9867,101 @@
 }
 
 .message-body {
+  position: relative;
   min-width: 0;
+}
+
+.message-slack-toolbar {
+  position: absolute;
+  top: -24px;
+  right: 0;
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+  padding: 3px;
+  border: 1px solid #dbe5e0;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  pointer-events: none;
+}
+
+.message:hover .message-slack-toolbar,
+.message:focus-within .message-slack-toolbar,
+.message-slack-toolbar:has([aria-expanded='true']) {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.message-slack-toolbar > button,
+.message-slack-toolbar > .message-reaction-picker > button,
+.message-slack-toolbar > .message-more-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+}
+
+.message-slack-toolbar > button:hover,
+.message-slack-toolbar > button:focus-visible,
+.message-slack-toolbar > button.active,
+.message-slack-toolbar > .message-reaction-picker > button:hover,
+.message-slack-toolbar > .message-reaction-picker > button:focus-visible,
+.message-slack-toolbar > .message-reaction-picker > button.active,
+.message-slack-toolbar > .message-more-actions > button:hover,
+.message-slack-toolbar > .message-more-actions > button:focus-visible,
+.message-slack-toolbar > .message-more-actions > button.active {
+  border-color: #bde8df;
+  background: #edf8f6;
+  color: #0f766e;
+  outline: none;
+}
+
+.message-slack-toolbar .message-reaction-picker,
+.message-slack-toolbar .message-more-actions {
+  display: inline-flex;
+}
+
+.message-slack-toolbar .slack-toolbar-menu {
+  top: calc(100% + 6px);
+}
+
+.message-slack-toolbar .message-reaction-menu.slack-toolbar-menu {
+  right: auto;
+  left: 0;
+}
+
+.message-slack-toolbar .message-more-menu.slack-toolbar-menu {
+  right: 0;
+  left: auto;
+}
+
+.message-slack-toolbar-status {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 28px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 0 9px;
+  border: 1px solid #b7e4d6;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 760;
 }
 
 .message-meta {
@@ -12873,6 +12968,19 @@ button:focus-visible {
   .slack-canvas-popover {
     right: auto;
     left: 0;
+  }
+
+  .message-slack-toolbar {
+    position: static;
+    width: fit-content;
+    margin: 0 0 8px auto;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .message-slack-toolbar .message-more-menu.slack-toolbar-menu {
+    right: 0;
   }
 
   .slack-canvas-directory {

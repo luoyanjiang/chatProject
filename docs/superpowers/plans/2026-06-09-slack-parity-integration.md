@@ -25,3 +25,6 @@
 - [x] Add Slack-style Canvas share, comment dock, and document more-action entry layer.
 - [x] Add Slack-style List action strip and field/view configuration side panel.
 - [x] Add UI regression tests for Canvas and List integration.
+- [x] Add Slack-style floating message toolbar for reactions, reply/thread, saved, later, and more actions.
+- [x] Preserve SignalHub advanced message actions for discussion, document, List, signal, and audit-backed workflows.
+- [x] Add UI regression tests for message toolbar integration.
