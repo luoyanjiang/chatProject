@@ -9,6 +9,24 @@ export interface AuditExportFilters {
   to?: string;
 }
 
+export interface GovernanceAuditRow {
+  id: string;
+  action: AuditEvent['action'];
+  actor: string;
+  category: 'external_member_change' | 'cross_channel_evidence_approval';
+  categoryLabel: string;
+  createdAt: string;
+  summary: string;
+  targetId: string;
+  targetType: AuditEvent['targetType'];
+}
+
+export interface GovernanceAuditSummary {
+  crossChannelEvidenceApprovalCount: number;
+  externalMemberChangeCount: number;
+  recentRows: GovernanceAuditRow[];
+}
+
 export type RoleBindingStatus = NonNullable<EnterpriseRoleBinding['status']>;
 export type JiraConnectorSettings = NonNullable<ProjectManagementConnectorConfig['jira']>;
 
@@ -44,6 +62,97 @@ const parseAuditExportDate = (value?: string) => {
   const timestamp = Date.parse(value.trim());
 
   return Number.isFinite(timestamp) ? timestamp : undefined;
+};
+
+const externalMemberAuditActions = new Set<AuditEvent['action']>([
+  'channel.member_invited',
+  'channel.member_invitation_accepted',
+  'channel.member_invitation_rejected',
+  'channel.member_invitation_revoked',
+  'channel.member_role_updated',
+  'channel.member_removed',
+]);
+
+const externalCollaborationHints = [
+  '外部',
+  'external',
+  'external-org',
+  'guest',
+  '客户',
+  '合作方',
+  '供应商',
+  'partner',
+  'vendor',
+  'customer',
+];
+
+const crossChannelHints = ['跨频道', 'cross-channel', 'cross_channel', 'approved_cross_channel'];
+const evidenceHints = ['证据', 'evidence', '引用', '复用', 'recommend'];
+
+const searchableAuditText = (event: AuditEvent) =>
+  [event.action, event.actor, event.targetId, event.targetType, event.summary].join(' ').toLowerCase();
+
+const hasAnyHint = (text: string, hints: string[]) => hints.some((hint) => text.includes(hint.toLowerCase()));
+
+const isExternalMemberAuditEvent = (event: AuditEvent) =>
+  event.targetType === 'ChannelMember' &&
+  externalMemberAuditActions.has(event.action) &&
+  hasAnyHint(searchableAuditText(event), externalCollaborationHints);
+
+const isCrossChannelEvidenceApprovalAuditEvent = (event: AuditEvent) => {
+  if (event.action !== 'governance.approval_approved') {
+    return false;
+  }
+
+  const text = searchableAuditText(event);
+  return hasAnyHint(text, crossChannelHints) && hasAnyHint(text, evidenceHints);
+};
+
+const auditEventTimestamp = (event: { createdAt: string }) => parseAuditExportDate(event.createdAt) ?? 0;
+
+export const buildGovernanceAuditSummary = (events: AuditEvent[], limit = 6): GovernanceAuditSummary => {
+  const rows = events.flatMap<GovernanceAuditRow>((event) => {
+    if (isExternalMemberAuditEvent(event)) {
+      return [
+        {
+          id: event.id,
+          action: event.action,
+          actor: event.actor,
+          category: 'external_member_change',
+          categoryLabel: '外部成员变更',
+          createdAt: event.createdAt,
+          summary: event.summary,
+          targetId: event.targetId,
+          targetType: event.targetType,
+        },
+      ];
+    }
+
+    if (isCrossChannelEvidenceApprovalAuditEvent(event)) {
+      return [
+        {
+          id: event.id,
+          action: event.action,
+          actor: event.actor,
+          category: 'cross_channel_evidence_approval',
+          categoryLabel: '跨频道证据审批',
+          createdAt: event.createdAt,
+          summary: event.summary,
+          targetId: event.targetId,
+          targetType: event.targetType,
+        },
+      ];
+    }
+
+    return [];
+  });
+  const sortedRows = [...rows].sort((left, right) => auditEventTimestamp(right) - auditEventTimestamp(left));
+
+  return {
+    crossChannelEvidenceApprovalCount: rows.filter((row) => row.category === 'cross_channel_evidence_approval').length,
+    externalMemberChangeCount: rows.filter((row) => row.category === 'external_member_change').length,
+    recentRows: sortedRows.slice(0, limit),
+  };
 };
 
 export const filterAuditEventsForExport = (events: AuditEvent[], filters: AuditExportFilters = {}) => {
