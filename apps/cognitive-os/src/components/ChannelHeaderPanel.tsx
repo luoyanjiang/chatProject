@@ -498,51 +498,59 @@ export function ChannelHeaderPanel({
           </p>
         )}
         {isInvitePanelOpen && (
-          <form className="invite-panel" onSubmit={handleInviteSubmit}>
-            <p className="governance-inline-note">
-              成员邀请由 {channelAdminNames} 确认；未授权请求会进入后台人工审批。
-            </p>
-            <div className="invite-grid">
-              <label className="invite-field">
-                <span>成员姓名</span>
-                <input
-                  aria-label="成员姓名"
-                  onChange={(event) => {
-                    setInviteName(event.target.value);
+          <div className="channel-header-invite-modal-backdrop">
+            <form
+              aria-label="邀请成员"
+              aria-modal="true"
+              className="invite-panel invite-modal"
+              onSubmit={handleInviteSubmit}
+              role="dialog"
+            >
+              <p className="governance-inline-note">
+                成员邀请由 {channelAdminNames} 确认；未授权请求会进入后台人工审批。
+              </p>
+              <div className="invite-grid">
+                <label className="invite-field">
+                  <span>成员姓名</span>
+                  <input
+                    aria-label="成员姓名"
+                    onChange={(event) => {
+                      setInviteName(event.target.value);
+                      setInviteError(undefined);
+                    }}
+                    placeholder="例如：运营负责人"
+                    value={inviteName}
+                  />
+                </label>
+                <label className="invite-field">
+                  <span>协作角色</span>
+                  <input
+                    aria-label="协作角色"
+                    onChange={(event) => setInviteRole(event.target.value)}
+                    placeholder="例如：运营协同"
+                    value={inviteRole}
+                  />
+                </label>
+              </div>
+              {inviteError && <p className="invite-error">{inviteError}</p>}
+              <div className="package-actions">
+                <button className="primary-action" disabled={!canInvite || isInviteSubmitting} type="submit">
+                  {isInviteSubmitting ? '发送中' : '发送邀请'}
+                  <UserPlus size={15} aria-hidden="true" />
+                </button>
+                <button
+                  className="ghost-action"
+                  onClick={() => {
+                    setIsInvitePanelOpen(false);
                     setInviteError(undefined);
                   }}
-                  placeholder="例如：运营负责人"
-                  value={inviteName}
-                />
-              </label>
-              <label className="invite-field">
-                <span>协作角色</span>
-                <input
-                  aria-label="协作角色"
-                  onChange={(event) => setInviteRole(event.target.value)}
-                  placeholder="例如：运营协同"
-                  value={inviteRole}
-                />
-              </label>
-            </div>
-            {inviteError && <p className="invite-error">{inviteError}</p>}
-            <div className="package-actions">
-              <button className="primary-action" disabled={!canInvite || isInviteSubmitting} type="submit">
-                {isInviteSubmitting ? '发送中' : '发送邀请'}
-                <UserPlus size={15} aria-hidden="true" />
-              </button>
-              <button
-                className="ghost-action"
-                onClick={() => {
-                  setIsInvitePanelOpen(false);
-                  setInviteError(undefined);
-                }}
-                type="button"
-              >
-                取消
-              </button>
-            </div>
-          </form>
+                  type="button"
+                >
+                  取消
+                </button>
+              </div>
+            </form>
+          </div>
         )}
         {isAiRolePanelOpen && (
           <form className="invite-panel ai-role-panel" onSubmit={handleAiRoleSubmit}>
