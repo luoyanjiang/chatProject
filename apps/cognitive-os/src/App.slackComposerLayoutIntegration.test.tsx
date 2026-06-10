@@ -41,7 +41,16 @@ describe('App Slack composer layout integration', () => {
     const composerQueries = within(composer as HTMLElement);
     const toolGroup = composerQueries.getByRole('group', { name: 'Slack 式消息工具' });
     const sendingGroup = composerQueries.getByRole('group', { name: '消息发送控制' });
+    const actionBar = (composer as HTMLElement).querySelector('.composer-action-bar');
+    const statusHint = (composer as HTMLElement).querySelector('.composer-status-hint');
 
+    expect(actionBar).not.toBeNull();
+    expect(statusHint).not.toBeNull();
+    expect(Array.from(actionBar?.children ?? []).map((child) => child.className)).toEqual([
+      'composer-action-left',
+      'composer-action-right',
+    ]);
+    expect(statusHint?.parentElement).toBe(composer);
     expect(toolGroup.compareDocumentPosition(sendingGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(toolGroup).getByRole('button', { name: '添加内容' })).toBeTruthy();
     expect(within(toolGroup).getByRole('button', { name: '表情' })).toBeTruthy();

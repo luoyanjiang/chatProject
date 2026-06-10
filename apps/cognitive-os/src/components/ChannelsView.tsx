@@ -2333,9 +2333,6 @@ export function ChannelsView({
                     />
                   </label>
                 </div>
-                <span className="composer-status-hint">
-                  {draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}
-                </span>
                 <div className="composer-action-right" role="group" aria-label="消息发送控制">
                   <button
                     aria-expanded={activeComposerToolPanel === 'send-later'}
@@ -2358,6 +2355,9 @@ export function ChannelsView({
                   </button>
                 </div>
               </div>
+              <span className="composer-status-hint">
+                {draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}
+              </span>
             </form>
           </>
         )}

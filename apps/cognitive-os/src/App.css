@@ -4048,7 +4048,7 @@
   gap: 6px;
   padding: 18px 12px;
   border-right: 1px solid #d8dee4;
-  background: #1d1c1d;
+  background: #f8fafc;
 }
 
 .slack-workflow-builder-sidebar button {
@@ -4057,10 +4057,10 @@
   align-items: center;
   gap: 9px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: #d1d5db;
+  color: var(--text);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -4071,8 +4071,9 @@
 .slack-workflow-builder-sidebar button:hover,
 .slack-workflow-builder-sidebar button:focus-visible,
 .slack-workflow-builder-sidebar button.active {
-  background: #eef5f3;
-  color: #1d1c1d;
+  border-color: #b7ddd6;
+  background: #eef8f6;
+  color: #0f766e;
   outline: none;
 }
 
@@ -11160,9 +11161,15 @@
 }
 
 .composer-action-left {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
   justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.composer-action-left::-webkit-scrollbar {
+  display: none;
 }
 
 .composer-action-right {
@@ -11172,13 +11179,14 @@
 }
 
 .composer-status-hint {
-  flex: 0 1 auto;
+  grid-column: 1 / -1;
+  justify-self: start;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.35;
-  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
