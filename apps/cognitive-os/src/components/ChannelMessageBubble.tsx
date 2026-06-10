@@ -139,8 +139,10 @@ export function ChannelMessageBubble({
   const [reactionSearchQuery, setReactionSearchQuery] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
   const messageRef = useRef<HTMLElement | null>(null);
+  const reactionButtonRef = useRef<HTMLButtonElement | null>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const moreActionsMenuRef = useRef<HTMLSpanElement | null>(null);
+  const slackReactionButtonRef = useRef<HTMLButtonElement | null>(null);
+  const slackMoreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
@@ -292,14 +294,49 @@ export function ChannelMessageBubble({
   }, [isMoreActionsOpen, isReactionPickerOpen, isSlackMoreActionsOpen, isSlackReactionPickerOpen]);
 
   useEffect(() => {
-    if (!isMoreActionsOpen) {
+    if (!isMoreActionsOpen && !isReactionPickerOpen && !isSlackMoreActionsOpen && !isSlackReactionPickerOpen) {
       return undefined;
     }
 
     const getMenuItems = () =>
       Array.from(
-        moreActionsMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
+        messageRef.current?.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]:not(:disabled)') ?? [],
       );
+
+    const focusOpenMenuTrigger = () => {
+      if (isSlackMoreActionsOpen) {
+        slackMoreActionsButtonRef.current?.focus();
+        return;
+      }
+
+      if (isSlackReactionPickerOpen) {
+        slackReactionButtonRef.current?.focus();
+        return;
+      }
+
+      if (isMoreActionsOpen) {
+        moreActionsButtonRef.current?.focus();
+        return;
+      }
+
+      if (isReactionPickerOpen) {
+        reactionButtonRef.current?.focus();
+      }
+    };
+
+    const closeOpenMenus = () => {
+      setIsMoreActionsOpen(false);
+      setIsReactionPickerOpen(false);
+      setIsSlackMoreActionsOpen(false);
+      setIsSlackReactionPickerOpen(false);
+      focusOpenMenuTrigger();
+    };
+
+    const isEditableTarget = (target: EventTarget | null) =>
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLElement && target.isContentEditable);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
@@ -309,12 +346,15 @@ export function ChannelMessageBubble({
 
       if (event.key === 'Escape') {
         event.preventDefault();
-        setIsMoreActionsOpen(false);
-        moreActionsButtonRef.current?.focus();
+        closeOpenMenus();
         return;
       }
 
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        return;
+      }
+
+      if (isEditableTarget(target)) {
         return;
       }
 
@@ -350,7 +390,7 @@ export function ChannelMessageBubble({
     document.addEventListener('keydown', handleKeyDown);
 
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isMoreActionsOpen]);
+  }, [isMoreActionsOpen, isReactionPickerOpen, isSlackMoreActionsOpen, isSlackReactionPickerOpen]);
 
   return (
     <article
@@ -382,9 +422,12 @@ export function ChannelMessageBubble({
                     aria-label="打开消息表情反应"
                     className={isSlackReactionPickerOpen ? 'active' : undefined}
                     onClick={() => {
-                      setIsSlackReactionPickerOpen((current) => !current);
+                      setIsSlackReactionPickerOpen(!isSlackReactionPickerOpen);
+                      setIsMoreActionsOpen(false);
+                      setIsReactionPickerOpen(false);
                       setIsSlackMoreActionsOpen(false);
                     }}
+                    ref={slackReactionButtonRef}
                     type="button"
                   >
                     <Sparkles size={14} aria-hidden="true" />
@@ -431,9 +474,12 @@ export function ChannelMessageBubble({
                   aria-label="打开消息更多操作"
                   className={isSlackMoreActionsOpen ? 'active' : undefined}
                   onClick={() => {
-                    setIsSlackMoreActionsOpen((current) => !current);
+                    setIsSlackMoreActionsOpen(!isSlackMoreActionsOpen);
+                    setIsMoreActionsOpen(false);
+                    setIsReactionPickerOpen(false);
                     setIsSlackReactionPickerOpen(false);
                   }}
+                  ref={slackMoreActionsButtonRef}
                   type="button"
                 >
                   <MoreHorizontal size={14} aria-hidden="true" />
@@ -695,7 +741,13 @@ export function ChannelMessageBubble({
                   <button
                     aria-expanded={isReactionPickerOpen}
                     className="message-suite-action"
-                    onClick={() => setIsReactionPickerOpen((current) => !current)}
+                    onClick={() => {
+                      setIsReactionPickerOpen(!isReactionPickerOpen);
+                      setIsMoreActionsOpen(false);
+                      setIsSlackMoreActionsOpen(false);
+                      setIsSlackReactionPickerOpen(false);
+                    }}
+                    ref={reactionButtonRef}
                     type="button"
                   >
                     添加反应
@@ -715,7 +767,12 @@ export function ChannelMessageBubble({
                 <button
                   aria-expanded={isMoreActionsOpen}
                   className="message-suite-action"
-                  onClick={() => setIsMoreActionsOpen((current) => !current)}
+                  onClick={() => {
+                    setIsMoreActionsOpen(!isMoreActionsOpen);
+                    setIsReactionPickerOpen(false);
+                    setIsSlackMoreActionsOpen(false);
+                    setIsSlackReactionPickerOpen(false);
+                  }}
                   ref={moreActionsButtonRef}
                   type="button"
                 >
@@ -725,7 +782,6 @@ export function ChannelMessageBubble({
                   <span
                     aria-label={`消息更多操作：${message.content}`}
                     className="message-more-menu"
-                    ref={moreActionsMenuRef}
                     role="menu"
                   >
                     {onPin && (

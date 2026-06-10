@@ -1353,6 +1353,19 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('closes a message reaction picker with Escape and returns focus to the trigger', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+    const reactionButton = within(messageBubble).getByRole('button', { name: '添加反应' });
+
+    await userEvent.click(reactionButton);
+    await within(messageBubble).findByRole('menu', { name: `消息反应：${suiteMessage.content}` });
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(within(messageBubble).queryByRole('menu', { name: `消息反应：${suiteMessage.content}` })).toBeNull();
+    expect(document.activeElement).toBe(reactionButton);
+  });
+
   it('resolves member mentions from channel messages and routes them to the inbox', async () => {
     await renderChannelSuiteApp();
 
