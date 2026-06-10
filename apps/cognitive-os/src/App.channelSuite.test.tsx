@@ -1237,9 +1237,14 @@ describe('App channel collaboration suite', () => {
 
     const moreMenu = await openMessageMoreMenu(messageBubble);
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑' }));
+    const editForm = within(messageBubble).getByRole('form', { name: 'Slack 式消息编辑器' });
     const editor = within(messageBubble).getByRole('textbox', {
       name: `编辑消息：${suiteMessage.content}`,
     });
+    const editActions = within(editForm).getByRole('group', { name: '消息编辑操作' });
+    expect(editor.compareDocumentPosition(editActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(editActions.classList.contains('message-edit-footer-actions')).toBe(true);
+    expect(within(messageBubble).queryByRole('button', { name: '引用' })).toBeNull();
     await userEvent.clear(editor);
     await userEvent.type(editor, updatedContent);
     await userEvent.click(within(messageBubble).getByRole('button', { name: '保存编辑' }));

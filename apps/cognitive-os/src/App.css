@@ -13674,17 +13674,22 @@
 .message-edit-panel {
   display: grid;
   gap: 8px;
+  width: min(720px, 100%);
+  padding: 8px;
+  border: 1px solid #d8dee4;
+  border-radius: 8px;
+  background: #ffffff;
 }
 
 .message-edit-panel textarea {
   width: 100%;
   min-height: 76px;
   resize: vertical;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 8px;
   color: var(--text-strong);
-  background: #ffffff;
+  background: #f8fafc;
   font: inherit;
   font-size: 13px;
   line-height: 1.45;
@@ -13692,7 +13697,6 @@
 }
 
 .message-edit-panel textarea:focus {
-  border-color: #0f766e;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
 }
 
@@ -13700,6 +13704,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.message-edit-footer-actions {
+  justify-content: flex-end;
+  padding-top: 2px;
 }
 
 .message-delete-confirm {

@@ -584,26 +584,30 @@ export function ChannelMessageBubble({
           </div>
         )}
         {isEditing ? (
-          <div className="message-edit-panel">
+          <form
+            aria-label="Slack 式消息编辑器"
+            className="message-edit-panel"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!canSaveEdit) {
+                return;
+              }
+
+              onEdit?.(editDraft);
+              setIsEditing(false);
+            }}
+          >
             <textarea
               aria-label={`编辑消息：${message.content}`}
               onChange={(event) => setEditDraft(event.target.value)}
               rows={3}
               value={editDraft}
             />
-            <div className="message-edit-actions">
+            <div className="message-edit-actions message-edit-footer-actions" role="group" aria-label="消息编辑操作">
               <button
                 className="primary-action compact-action"
                 disabled={!canSaveEdit}
-                onClick={() => {
-                  if (!canSaveEdit) {
-                    return;
-                  }
-
-                  onEdit?.(editDraft);
-                  setIsEditing(false);
-                }}
-                type="button"
+                type="submit"
               >
                 保存编辑
               </button>
@@ -618,7 +622,7 @@ export function ChannelMessageBubble({
                 取消编辑
               </button>
             </div>
-          </div>
+          </form>
         ) : (
           <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
         )}
@@ -696,7 +700,7 @@ export function ChannelMessageBubble({
             {slackToolbarStatus}
           </span>
         )}
-        {hasActions && (
+        {hasActions && !isEditing && (
           <div className="message-actions">
             {canOpenSummary && (
               <button className="ghost-action" onClick={onOpenSummary} type="button">
