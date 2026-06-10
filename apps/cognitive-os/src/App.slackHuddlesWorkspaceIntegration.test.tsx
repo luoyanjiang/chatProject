@@ -45,7 +45,8 @@ describe('App Slack standalone Huddles workspace integration', () => {
     expect(within(channelTargets).getAllByRole('button').length).toBeGreaterThan(0);
 
     await userEvent.click(within(huddlesWorkspace).getByRole('button', { name: '启动 Huddle' }));
-    const launcher = await within(huddlesWorkspace).findByRole('region', { name: 'Slack 式 Huddle 启动器' });
+    const launcher = await screen.findByRole('dialog', { name: 'Slack 式 Huddle 启动器' });
+    expect(within(huddlesWorkspace).queryByRole('region', { name: 'Slack 式 Huddle 启动器' })).toBeNull();
     fireEvent.change(within(launcher).getByLabelText('搜索 Huddle 邀请目标'), { target: { value: 'B2C' } });
     await userEvent.click(within(launcher).getByRole('button', { name: /B2C/ }));
     await userEvent.click(within(launcher).getByRole('button', { name: /当前文档/ }));

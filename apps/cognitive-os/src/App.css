@@ -3659,6 +3659,25 @@
   background: #f0fdfa;
 }
 
+.huddle-launcher-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(15 23 42 / 0.32);
+}
+
+.signalhub-huddle-launcher.huddle-launcher-modal {
+  width: min(720px, calc(100vw - 48px));
+  max-height: min(720px, calc(100vh - 48px));
+  overflow: auto;
+  border-color: #b7ddd6;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgb(15 23 42 / 0.2);
+}
+
 .huddle-launcher-heading button {
   display: grid;
   place-items: center;
