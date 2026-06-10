@@ -38,6 +38,7 @@ export interface CognitiveOsNodeServerOptions {
   knowledgeIntegrationUserRoles?: string[];
   openAiApiKey?: string;
   openAiBaseUrl?: string;
+  openAiChatCompletionsUrl?: string;
   openAiModel?: string;
   planeBaseUrl?: string;
   planeWorkspaceSlug?: string;
@@ -224,6 +225,10 @@ export async function startCognitiveOsServer(options: CognitiveOsNodeServerOptio
   const openAiDocumentAgent = {
     apiKey: options.openAiApiKey ?? process.env.OPENAI_API_KEY,
     baseUrl: options.openAiBaseUrl ?? process.env.OPENAI_BASE_URL,
+    chatCompletionsUrl:
+      options.openAiChatCompletionsUrl ??
+      process.env.DOCUMENT_AGENT_CHAT_COMPLETIONS_URL ??
+      process.env.OPENAI_CHAT_COMPLETIONS_URL,
     model: options.openAiModel ?? process.env.OPENAI_MODEL,
   };
   const enterpriseAccess = resolveEnterpriseAccess(options.enterpriseAccess);

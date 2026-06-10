@@ -12590,6 +12590,76 @@ describe('cognitive os backend service', () => {
     expect(JSON.stringify(openAiRequests[0].body)).toContain('验证假设');
   });
 
+  it('proxies document role agent prompts to OpenAI-compatible Chat Completions endpoints', async () => {
+    const chatCompletionRequests: Array<{ body: { messages?: Array<{ content?: string; role?: string }>; model?: string }; headers: Headers; url: string }> = [];
+    const service = createCognitiveOsBackendService({
+      now: () => '2026-05-21T15:00:00.000Z',
+      openAiDocumentAgent: {
+        apiKey: 'fallback-openai-key',
+        chatCompletionsUrl: 'https://llm-agent-api.test/chat/completions?api_key=test-agent-key',
+        fetchFn: async (input, init) => {
+          chatCompletionRequests.push({
+            body: JSON.parse(String(init?.body ?? '{}')) as {
+              messages?: Array<{ content?: string; role?: string }>;
+              model?: string;
+            },
+            headers: new Headers(init?.headers),
+            url: String(input),
+          });
+
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: '<p><strong>千问 Agent 产出：</strong>补齐预算委员会复述材料。</p>',
+                  },
+                },
+              ],
+            }),
+            { headers: { 'content-type': 'application/json' } },
+          );
+        },
+        model: 'qwen3.6-plus',
+      },
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-qwen-agent/agent-chatgpt/document-draft', {
+        contextBlocks: [
+          {
+            body: '明确待验证假设、目标用户、关键证据和退出标准。',
+            title: '验证假设',
+          },
+        ],
+        documentTitle: 'Idea 验证文档',
+        roleFocus: '补充用户、场景、成功指标和决策口径',
+        roleLabel: '产品经理 Agent',
+        userPrompt: '补充预算委员会复述材料',
+      }),
+    );
+    const payload = await readJson<{ content: string; model: string; provider: string }>(response);
+
+    expect(response.status).toBe(200);
+    expect(payload).toMatchObject({
+      content: '<p><strong>千问 Agent 产出：</strong>补齐预算委员会复述材料。</p>',
+      model: 'qwen3.6-plus',
+      provider: 'openai-compatible-chat',
+    });
+    expect(chatCompletionRequests).toHaveLength(1);
+    expect(chatCompletionRequests[0].url).toBe(
+      'https://llm-agent-api.test/chat/completions?api_key=test-agent-key',
+    );
+    expect(chatCompletionRequests[0].headers.get('authorization')).toBeNull();
+    expect(chatCompletionRequests[0].body.model).toBe('qwen3.6-plus');
+    expect(chatCompletionRequests[0].body.messages?.[0]).toMatchObject({
+      role: 'user',
+    });
+    expect(chatCompletionRequests[0].body.messages?.[0]?.content).toContain('产品经理 Agent');
+    expect(chatCompletionRequests[0].body.messages?.[0]?.content).toContain('补充预算委员会复述材料');
+    expect(chatCompletionRequests[0].body.messages?.[0]?.content).toContain('验证假设');
+  });
+
   it('tries backup OpenAI models when the primary document role agent model returns a server error', async () => {
     const openAiRequests: Array<{ body: { model?: string }; url: string }> = [];
     const service = createCognitiveOsBackendService({

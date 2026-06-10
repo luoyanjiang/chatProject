@@ -205,6 +205,7 @@ export interface CognitiveOsBackendServiceOptions {
   openAiDocumentAgent?: {
     apiKey?: string;
     baseUrl?: string;
+    chatCompletionsUrl?: string;
     fetchFn?: typeof fetch;
     model?: string;
   };
@@ -310,6 +311,14 @@ type OpenAiResponsesApiPayload = {
   output_text?: unknown;
 };
 
+type OpenAiChatCompletionsApiPayload = {
+  choices?: Array<{
+    message?: {
+      content?: unknown;
+    };
+  }>;
+};
+
 const openAiDocumentAgentDefaultModels = ['gpt-5.2', 'gpt-5.2-chat-latest', 'gpt-4o-mini', 'gpt-4.1-mini'];
 
 const normalizeDocumentAgentText = (value: unknown, fallback = '') =>
@@ -398,6 +407,27 @@ const extractOpenAiResponsesText = (payload: OpenAiResponsesApiPayload) => {
   return text || undefined;
 };
 
+const extractOpenAiChatCompletionsText = (payload: OpenAiChatCompletionsApiPayload) => {
+  const text = payload.choices
+    ?.map((choice) => (typeof choice.message?.content === 'string' ? choice.message.content : ''))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+
+  return text || undefined;
+};
+
+const shouldRetryDocumentAgentModel = (status: number, attemptedModels: string[], models: string[]) =>
+  status >= 500 && attemptedModels.length < models.length;
+
+const hasDocumentAgentQueryApiKey = (value: string) => {
+  try {
+    return Boolean(new URL(value).searchParams.get('api_key'));
+  } catch {
+    return value.includes('api_key=');
+  }
+};
+
 const generateOpenAiDocumentAgentDraft = async ({
   body,
   options,
@@ -406,7 +436,8 @@ const generateOpenAiDocumentAgentDraft = async ({
   options: CognitiveOsBackendServiceOptions;
 }) => {
   const apiKey = options.openAiDocumentAgent?.apiKey?.trim();
-  if (!apiKey) {
+  const chatCompletionsUrl = options.openAiDocumentAgent?.chatCompletionsUrl?.trim();
+  if (!apiKey && !chatCompletionsUrl) {
     return jsonResponse({ error: 'OPENAI_API_KEY is required for ChatGPT document agent generation.' }, 503);
   }
 
@@ -414,51 +445,84 @@ const generateOpenAiDocumentAgentDraft = async ({
   const models = resolveOpenAiDocumentAgentModels(options.openAiDocumentAgent?.model);
   const fetchFn = options.openAiDocumentAgent?.fetchFn ?? fetch;
   const attemptedModels: string[] = [];
-  let lastErrorMessage = 'OpenAI Responses API request failed.';
+  const prompt = buildDocumentAgentPrompt(body);
+  const provider = chatCompletionsUrl ? 'openai-compatible-chat' : 'openai';
+  const shouldSendAuthorizationHeader = Boolean(apiKey && !(
+    chatCompletionsUrl && hasDocumentAgentQueryApiKey(chatCompletionsUrl)
+  ));
+  let lastErrorMessage = chatCompletionsUrl
+    ? 'OpenAI-compatible Chat Completions request failed.'
+    : 'OpenAI Responses API request failed.';
 
   for (const model of models) {
     attemptedModels.push(model);
     let response: Response;
     try {
-      response = await fetchFn(`${baseUrl}/responses`, {
+      const requestUrl = chatCompletionsUrl || `${baseUrl}/responses`;
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+      };
+      if (shouldSendAuthorizationHeader && apiKey) {
+        headers.authorization = `Bearer ${apiKey}`;
+      }
+      response = await fetchFn(requestUrl, {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          input: buildDocumentAgentPrompt(body),
-          model,
-        }),
+        headers,
+        body: JSON.stringify(
+          chatCompletionsUrl
+            ? {
+                messages: [
+                  {
+                    content: prompt,
+                    role: 'user',
+                  },
+                ],
+                model,
+              }
+            : {
+                input: prompt,
+                model,
+              },
+        ),
       });
     } catch (error) {
-      lastErrorMessage = error instanceof Error ? error.message : 'OpenAI Responses API request failed.';
+      lastErrorMessage = error instanceof Error ? error.message : lastErrorMessage;
       continue;
     }
 
     if (!response.ok) {
-      let errorMessage = `OpenAI Responses API failed with HTTP ${response.status}`;
+      let errorMessage = chatCompletionsUrl
+        ? `OpenAI-compatible Chat Completions failed with HTTP ${response.status}`
+        : `OpenAI Responses API failed with HTTP ${response.status}`;
       try {
         const errorPayload = (await response.clone().json()) as { error?: { message?: unknown } };
         if (typeof errorPayload.error?.message === 'string') {
-          errorMessage = `OpenAI Responses API: ${errorPayload.error.message}`;
+          errorMessage = chatCompletionsUrl
+            ? `OpenAI-compatible Chat Completions: ${errorPayload.error.message}`
+            : `OpenAI Responses API: ${errorPayload.error.message}`;
         }
       } catch {
-        errorMessage = `OpenAI Responses API failed with HTTP ${response.status}`;
+        errorMessage = chatCompletionsUrl
+          ? `OpenAI-compatible Chat Completions failed with HTTP ${response.status}`
+          : `OpenAI Responses API failed with HTTP ${response.status}`;
       }
 
       lastErrorMessage = errorMessage;
-      if (response.status >= 500 && attemptedModels.length < models.length) {
+      if (shouldRetryDocumentAgentModel(response.status, attemptedModels, models)) {
         continue;
       }
 
       return jsonResponse({ attemptedModels, error: errorMessage, model }, 502);
     }
 
-    const payload = (await response.json()) as OpenAiResponsesApiPayload;
-    const content = extractOpenAiResponsesText(payload);
+    const payload = await response.json();
+    const content = chatCompletionsUrl
+      ? extractOpenAiChatCompletionsText(payload as OpenAiChatCompletionsApiPayload)
+      : extractOpenAiResponsesText(payload as OpenAiResponsesApiPayload);
     if (!content) {
-      lastErrorMessage = 'OpenAI Responses API returned no document content.';
+      lastErrorMessage = chatCompletionsUrl
+        ? 'OpenAI-compatible Chat Completions returned no document content.'
+        : 'OpenAI Responses API returned no document content.';
       continue;
     }
 
@@ -466,7 +530,7 @@ const generateOpenAiDocumentAgentDraft = async ({
       attemptedModels,
       content,
       model,
-      provider: 'openai',
+      provider,
     });
   }
 
