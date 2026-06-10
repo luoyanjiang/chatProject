@@ -54,6 +54,7 @@ describe('App Slack message toolbar integration', () => {
 
     await userEvent.click(within(toolbar).getByRole('button', { name: '打开消息表情反应' }));
     const reactionMenu = await within(toolbar).findByRole('menu', { name: `消息反应：${targetMessage.content}` });
+    expect(reactionMenu.className).toContain('slack-toolbar-popover-surface');
     await userEvent.click(within(reactionMenu).getByRole('menuitem', { name: '疑问' }));
     expect(await within(messageBubble).findByText('已切换疑问反应')).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '消息反应 疑问，当前 1' })).toBeTruthy();
@@ -68,6 +69,7 @@ describe('App Slack message toolbar integration', () => {
 
     await userEvent.click(within(toolbar).getByRole('button', { name: '打开消息更多操作' }));
     const moreMenu = await within(toolbar).findByRole('menu', { name: `消息更多操作：${targetMessage.content}` });
+    expect(moreMenu.className).toContain('slack-toolbar-popover-surface');
     await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '复制链接' }));
     expect(await within(messageBubble).findAllByText('已复制消息链接')).toHaveLength(2);
   }, 10000);

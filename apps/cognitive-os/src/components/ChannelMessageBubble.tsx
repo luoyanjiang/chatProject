@@ -441,7 +441,7 @@ export function ChannelMessageBubble({
                   </button>
                   {isSlackReactionPickerOpen && (
                     renderReactionMenu(
-                      'message-reaction-menu message-reaction-menu-above slack-toolbar-menu',
+                      'message-reaction-menu slack-toolbar-menu slack-toolbar-popover-surface',
                       () => setIsSlackReactionPickerOpen(false),
                       true,
                     )
@@ -494,7 +494,7 @@ export function ChannelMessageBubble({
                 {isSlackMoreActionsOpen && (
                   <span
                     aria-label={`消息更多操作：${message.content}`}
-                    className="message-more-menu slack-toolbar-menu"
+                    className="message-more-menu slack-toolbar-menu slack-toolbar-popover-surface"
                     role="menu"
                   >
                     {onPin && (
