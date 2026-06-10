@@ -17,6 +17,8 @@ interface AppChannelsRouteProps {
   models: ReturnType<typeof useAppWorkspaceModels>;
   onCloseChannelToolDraft?: () => void;
   onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
+  onThreadFocusSettled?: (rootMessageId: string) => void;
+  pendingThreadRootMessageId?: string;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -28,6 +30,8 @@ export function AppChannelsRoute({
   models,
   onCloseChannelToolDraft,
   onOpenChannelToolDraft,
+  onThreadFocusSettled,
+  pendingThreadRootMessageId,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -217,6 +221,7 @@ export function AppChannelsRoute({
       pendingCanvasFocusCanvasId={pendingChannelCanvasFocusCanvasId}
       pendingListFocusListId={pendingChannelListFocusListId}
       pendingListFocusItemId={pendingChannelListFocusItemId}
+      pendingThreadRootMessageId={pendingThreadRootMessageId}
       workflowTemplates={workflowTemplateRegistry}
       onCanvasFocusSettled={(canvasId) => {
         setPendingChannelCanvasFocusCanvasId((current) => (current === canvasId ? undefined : current));
@@ -227,6 +232,7 @@ export function AppChannelsRoute({
       onListFocusSettled={(itemId) => {
         setPendingChannelListFocusItemId((current) => (current === itemId ? undefined : current));
       }}
+      onThreadFocusSettled={onThreadFocusSettled}
       showTabbar={false}
     />
   );

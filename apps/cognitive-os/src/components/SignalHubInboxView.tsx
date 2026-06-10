@@ -145,12 +145,14 @@ export function SignalHubInboxView({
   handledItemIds,
   items,
   onFilterChange,
+  onOpenItem,
   onMarkHandled,
 }: {
   activeFilter: SignalHubInboxFilterKey;
   handledItemIds: string[];
   items: SignalHubInboxItem[];
   onFilterChange: (filter: SignalHubInboxFilterKey) => void;
+  onOpenItem?: (item: SignalHubInboxItem) => void;
   onMarkHandled: (itemId: string) => void;
 }) {
   const handledIdSet = new Set(handledItemIds);
@@ -234,7 +236,11 @@ export function SignalHubInboxView({
                   </div>
                 </div>
                 <div className="signalhub-inbox-actions">
-                  <button className="secondary-action compact-action" type="button">
+                  <button
+                    className="secondary-action compact-action"
+                    onClick={() => onOpenItem?.(item)}
+                    type="button"
+                  >
                     {item.actionLabel}
                   </button>
                   {!isHandled && (

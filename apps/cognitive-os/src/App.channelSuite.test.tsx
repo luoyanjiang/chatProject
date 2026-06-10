@@ -1435,10 +1435,7 @@ describe('App channel collaboration suite', () => {
     expect(within(inbox).getByText('线程有新回复')).toBeTruthy();
     expect(within(inbox).getByText(threadReply.content)).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: '频道' }));
-    const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
-
+    await userEvent.click(within(inbox).getByRole('button', { name: '打开线程' }));
     const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
     expect(within(threadDrawer).getByRole('heading', { name: '线程' })).toBeTruthy();
     expect(within(threadDrawer).getByText(suiteMessage.content)).toBeTruthy();

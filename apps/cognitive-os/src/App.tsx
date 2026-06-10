@@ -29,6 +29,7 @@ function App() {
   const snapshotState = useAppSnapshotState();
   const [activeChannelToolDraft, setActiveChannelToolDraft] = useState<ChannelToolDraftKey | undefined>();
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [pendingChannelThreadRootMessageId, setPendingChannelThreadRootMessageId] = useState<string | undefined>();
   const [workspaceHistory, setWorkspaceHistory] = useState<SlackWorkspaceHistoryState>(
     createEmptySlackWorkspaceHistory,
   );
@@ -137,6 +138,11 @@ function App() {
   const handleOpenGlobalSearch = (query = '') => {
     setGlobalSearchQuery(query);
     handleOpenPrimaryWorkspaceFromCommand('search');
+  };
+  const handleOpenChannelThreadFromInbox = (channelId: string, rootMessageId: string) => {
+    setActiveChannelToolDraft(undefined);
+    setPendingChannelThreadRootMessageId(rootMessageId);
+    handleChannelSelect(channelId);
   };
 
   useEffect(() => {
@@ -276,6 +282,7 @@ function App() {
           channelWorkspaceActions={channelWorkspaceActions}
           globalSearchQuery={globalSearchQuery}
           models={models}
+          onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
           runtimeActions={runtimeActions}
           signalHubActions={signalHubActions}
           snapshotState={snapshotState}
@@ -287,6 +294,12 @@ function App() {
             models={models}
             onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
             onOpenChannelToolDraft={handleOpenChannelToolDraft}
+            onThreadFocusSettled={(rootMessageId) => {
+              setPendingChannelThreadRootMessageId((current) =>
+                current === rootMessageId ? undefined : current,
+              );
+            }}
+            pendingThreadRootMessageId={pendingChannelThreadRootMessageId}
             runtimeActions={runtimeActions}
             signalHubActions={signalHubActions}
             snapshotState={snapshotState}

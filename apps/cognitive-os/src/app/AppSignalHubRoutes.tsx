@@ -7,7 +7,7 @@ import { OpportunityRadarView } from '../components/OpportunityRadarView';
 import { SignalHubDirectoryView } from '../components/SignalHubDirectoryView';
 import { SignalHubDirectMessagesView } from '../components/SignalHubDirectMessagesView';
 import { SignalHubHuddlesView } from '../components/SignalHubHuddlesView';
-import { SignalHubInboxView } from '../components/SignalHubInboxView';
+import { SignalHubInboxView, type SignalHubInboxItem } from '../components/SignalHubInboxView';
 import { SignalHubSearchView } from '../components/SignalHubSearchView';
 import type {
   AuditEvent,
@@ -23,6 +23,7 @@ interface AppSignalHubRoutesProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   globalSearchQuery?: string;
   models: ReturnType<typeof useAppWorkspaceModels>;
+  onOpenChannelThreadFromInbox: (channelId: string, rootMessageId: string) => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -32,6 +33,7 @@ export function AppSignalHubRoutes({
   channelWorkspaceActions,
   globalSearchQuery = '',
   models,
+  onOpenChannelThreadFromInbox,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -95,6 +97,26 @@ export function AppSignalHubRoutes({
     handleGenerateHuddleOpportunityDraft,
     handleInsertSearchResultToDocument,
   } = channelWorkspaceActions;
+
+  const handleOpenInboxItem = (item: SignalHubInboxItem) => {
+    const threadId =
+      item.kind === 'thread_reply'
+        ? item.id.slice('inbox-thread-'.length)
+        : item.kind === 'thread_artifact'
+          ? item.id.slice('inbox-thread-artifact-'.length)
+          : undefined;
+
+    if (!threadId) {
+      return;
+    }
+
+    const thread = channelWorkspace.threads.find((candidate) => candidate.id === threadId);
+    if (!thread) {
+      return;
+    }
+
+    onOpenChannelThreadFromInbox(thread.channelId, thread.rootMessageId);
+  };
 
   const handleForwardDirectMessageToChannel = (content: string) => {
     const now = new Date().toISOString();
@@ -172,6 +194,7 @@ export function AppSignalHubRoutes({
               current.includes(itemId) ? current : [...current, itemId],
             );
           }}
+          onOpenItem={handleOpenInboxItem}
         />
       )}
       {activeView === 'search' && (

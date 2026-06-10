@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AtSign,
   Bell,
@@ -366,9 +366,11 @@ export function ChannelsView({
   pendingCanvasFocusCanvasId,
   pendingListFocusListId,
   pendingListFocusItemId,
+  pendingThreadRootMessageId,
   onCanvasFocusSettled,
   onListFocusListSettled,
   onListFocusSettled,
+  onThreadFocusSettled,
   workflowTemplates,
   showTabbar = true,
 }: {
@@ -483,10 +485,12 @@ export function ChannelsView({
   pendingCanvasFocusCanvasId?: string;
   pendingListFocusListId?: string;
   pendingListFocusItemId?: string;
+  pendingThreadRootMessageId?: string;
   workflowTemplates: WorkflowTemplateDefinition[];
   onCanvasFocusSettled?: (canvasId: string) => void;
   onListFocusListSettled?: (listId: string) => void;
   onListFocusSettled?: (itemId: string) => void;
+  onThreadFocusSettled?: (rootMessageId: string) => void;
   showTabbar?: boolean;
 }) {
   const getLinkedMessageIdFromHash = () => {
@@ -546,7 +550,10 @@ export function ChannelsView({
   const [listInsertionThreadRootMessageId, setListInsertionThreadRootMessageId] = useState<string | undefined>();
   const [copiedMessageId, setCopiedMessageId] = useState<string | undefined>();
   const [linkedMessageId, setLinkedMessageId] = useState<string | undefined>(() => getLinkedMessageIdFromHash());
-  const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>();
+  const [activeThreadRootMessageId, setActiveThreadRootMessageId] = useState<string | undefined>(
+    pendingThreadRootMessageId,
+  );
+  const settledPendingThreadRootMessageIdRef = useRef<string | undefined>(undefined);
   const [threadSummaryRootMessageId, setThreadSummaryRootMessageId] = useState<string | undefined>();
   const [threadReplyDraft, setThreadReplyDraft] = useState('');
   const [activeDiscussionGroupId, setActiveDiscussionGroupId] = useState('budget-narrative');
@@ -998,6 +1005,18 @@ export function ChannelsView({
   }, [activeThread?.id, onReadThread]);
 
   useEffect(() => {
+    if (
+      !pendingThreadRootMessageId ||
+      settledPendingThreadRootMessageIdRef.current === pendingThreadRootMessageId
+    ) {
+      return;
+    }
+
+    settledPendingThreadRootMessageIdRef.current = pendingThreadRootMessageId;
+    onThreadFocusSettled?.(pendingThreadRootMessageId);
+  }, [onThreadFocusSettled, pendingThreadRootMessageId]);
+
+  useEffect(() => {
     const handleHashChange = () => {
       setLinkedMessageId(getLinkedMessageIdFromHash());
     };
@@ -1097,13 +1116,13 @@ export function ChannelsView({
     }
   };
 
-  const handleOpenThread = (message: ChannelMessage) => {
+  const handleOpenThread = useCallback((message: ChannelMessage) => {
     if (activeThreadRootMessageId !== message.id) {
       setThreadSummaryRootMessageId(undefined);
     }
     setActiveThreadRootMessageId(message.id);
     onCreateThread(message);
-  };
+  }, [activeThreadRootMessageId, onCreateThread]);
 
   const handleDraftMessageChange = (value: string) => {
     setDraftMessage(value);
