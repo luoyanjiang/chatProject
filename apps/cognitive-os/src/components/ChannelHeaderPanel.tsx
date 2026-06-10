@@ -553,67 +553,75 @@ export function ChannelHeaderPanel({
           </div>
         )}
         {isAiRolePanelOpen && (
-          <form className="invite-panel ai-role-panel" onSubmit={handleAiRoleSubmit}>
-            <p className="governance-inline-note">
-              AI 角色加入后按频道权限参与讨论；高风险动作仍需 {channelAdminNames} 审批。
-            </p>
-            <div className="invite-grid">
-              <label className="invite-field">
-                <span>AI 名称</span>
-                <input
-                  aria-label="AI 名称"
-                  onChange={(event) => {
-                    setAiName(event.target.value);
+          <div className="channel-header-ai-role-modal-backdrop">
+            <form
+              aria-label="添加 AI 角色"
+              aria-modal="true"
+              className="invite-panel ai-role-panel ai-role-modal"
+              onSubmit={handleAiRoleSubmit}
+              role="dialog"
+            >
+              <p className="governance-inline-note">
+                AI 角色加入后按频道权限参与讨论；高风险动作仍需 {channelAdminNames} 审批。
+              </p>
+              <div className="invite-grid">
+                <label className="invite-field">
+                  <span>AI 名称</span>
+                  <input
+                    aria-label="AI 名称"
+                    onChange={(event) => {
+                      setAiName(event.target.value);
+                      setAiRoleError(undefined);
+                    }}
+                    placeholder="默认：AI 研究员"
+                    value={aiName}
+                  />
+                </label>
+                <label className="invite-field">
+                  <span>角色定位</span>
+                  <input
+                    aria-label="AI 角色定位"
+                    onChange={(event) => {
+                      setAiRole(event.target.value);
+                      setAiRoleError(undefined);
+                    }}
+                    placeholder="例如：增长分析"
+                    value={aiRole}
+                  />
+                </label>
+                <label className="invite-field">
+                  <span>参与模式</span>
+                  <select
+                    aria-label="AI 参与模式"
+                    onChange={(event) => setAiMode(event.target.value as Channel['aiMode'])}
+                    value={aiMode}
+                  >
+                    <option value="观察">观察</option>
+                    <option value="响应">响应</option>
+                    <option value="协作">协作</option>
+                    <option value="主持">主持</option>
+                  </select>
+                </label>
+              </div>
+              {aiRoleError && <p className="invite-error">{aiRoleError}</p>}
+              <div className="package-actions">
+                <button className="primary-action" disabled={!canAddAiRole || isAiRoleSubmitting} type="submit">
+                  {isAiRoleSubmitting ? '添加中' : '确认添加'}
+                  <Bot size={15} aria-hidden="true" />
+                </button>
+                <button
+                  className="ghost-action"
+                  onClick={() => {
+                    setIsAiRolePanelOpen(false);
                     setAiRoleError(undefined);
                   }}
-                  placeholder="默认：AI 研究员"
-                  value={aiName}
-                />
-              </label>
-              <label className="invite-field">
-                <span>角色定位</span>
-                <input
-                  aria-label="AI 角色定位"
-                  onChange={(event) => {
-                    setAiRole(event.target.value);
-                    setAiRoleError(undefined);
-                  }}
-                  placeholder="例如：增长分析"
-                  value={aiRole}
-                />
-              </label>
-              <label className="invite-field">
-                <span>参与模式</span>
-                <select
-                  aria-label="AI 参与模式"
-                  onChange={(event) => setAiMode(event.target.value as Channel['aiMode'])}
-                  value={aiMode}
+                  type="button"
                 >
-                  <option value="观察">观察</option>
-                  <option value="响应">响应</option>
-                  <option value="协作">协作</option>
-                  <option value="主持">主持</option>
-                </select>
-              </label>
-            </div>
-            {aiRoleError && <p className="invite-error">{aiRoleError}</p>}
-            <div className="package-actions">
-              <button className="primary-action" disabled={!canAddAiRole || isAiRoleSubmitting} type="submit">
-                {isAiRoleSubmitting ? '添加中' : '确认添加'}
-                <Bot size={15} aria-hidden="true" />
-              </button>
-              <button
-                className="ghost-action"
-                onClick={() => {
-                  setIsAiRolePanelOpen(false);
-                  setAiRoleError(undefined);
-                }}
-                type="button"
-              >
-                取消
-              </button>
-            </div>
-          </form>
+                  取消
+                </button>
+              </div>
+            </form>
+          </div>
         )}
       </div>
     </div>

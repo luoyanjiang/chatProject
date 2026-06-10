@@ -5395,7 +5395,8 @@
   background: #f8fafc;
 }
 
-.channel-header-invite-modal-backdrop {
+.channel-header-invite-modal-backdrop,
+.channel-header-ai-role-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 72;
@@ -5405,7 +5406,8 @@
   background: rgb(15 23 42 / 0.42);
 }
 
-.invite-panel.invite-modal {
+.invite-panel.invite-modal,
+.invite-panel.ai-role-modal {
   width: min(460px, calc(100vw - 40px));
   max-height: min(620px, calc(100vh - 40px));
   overflow-y: auto;
