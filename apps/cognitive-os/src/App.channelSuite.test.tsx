@@ -849,6 +849,9 @@ describe('App channel collaboration suite', () => {
   it('creates Huddle meeting notes and turns outcomes into List items and opportunity drafts', async () => {
     await renderChannelSuiteApp();
 
+    expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: '抱团' }));
+
     const huddleRegion = await screen.findByRole('region', { name: 'Huddle 会议记录' });
     expect(within(huddleRegion).getByRole('heading', { name: '会议记录' })).toBeTruthy();
 

@@ -118,10 +118,12 @@ function findQueuedWorkflowTemplateAction(actions: ActionItem[], templateId: Wor
 
 export function SignalHubWorkflowTemplates({
   actions,
+  onOpenBuilder,
   templates,
   onQueueTemplate,
 }: {
   actions: ActionItem[];
+  onOpenBuilder?: () => void;
   templates: WorkflowTemplateDefinition[];
   onQueueTemplate: (templateId: WorkflowTemplateId) => void;
 }) {
@@ -171,6 +173,11 @@ export function SignalHubWorkflowTemplates({
         <button
           className="secondary-action compact"
           onClick={() => {
+            if (onOpenBuilder) {
+              onOpenBuilder();
+              return;
+            }
+
             setIsBuilderOpen((current) => !current);
             setBuilderPanel('canvas');
           }}

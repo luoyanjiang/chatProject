@@ -99,8 +99,6 @@ export function AppChannelsRoute({
     handleDeleteChannelCanvasBlock,
     handleDeleteChannelListItem,
     handleExecuteChannelWorkflowCommand,
-    handleGenerateHuddleListItems,
-    handleGenerateHuddleOpportunityDraft,
     handleIdeaCandidateFeedback,
     handleInviteChannelMember,
     handleMarkChannelMessageAsSignal,
@@ -145,7 +143,6 @@ export function AppChannelsRoute({
       externalScannerJobs={channelExternalScannerJobs}
       externalSources={channelExternalSources}
       governancePolicy={channelGovernancePolicy}
-      huddleNotes={channelWorkspace.huddleNotes}
       ideaCandidateFeedbackCounts={
         channelIdeaCandidateFeedbackCounts[channelIdeaCandidate.id] ?? emptyIdeaCandidateFeedbackCounts
       }
@@ -197,8 +194,6 @@ export function AppChannelsRoute({
       onQueueExternalScanJob={handleQueueChannelExternalScanJob}
       onReadThread={handleMarkChannelThreadRead}
       onToggleThreadFollow={handleToggleChannelThreadFollow}
-      onGenerateHuddleListItems={handleGenerateHuddleListItems}
-      onGenerateHuddleOpportunityDraft={handleGenerateHuddleOpportunityDraft}
       onPromoteApprovedActionToIdea={handlePromoteApprovedActionToIdea}
       onPromoteDailyDiffAction={handlePromoteDailyDiffAction}
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}

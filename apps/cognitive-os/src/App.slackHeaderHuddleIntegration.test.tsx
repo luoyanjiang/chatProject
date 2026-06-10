@@ -56,7 +56,11 @@ describe('App Slack header huddle integration', () => {
     await userEvent.click(within(huddlePreview).getByRole('button', { name: '发起抱团并生成会议记录' }));
 
     expect(await screen.findByText(/Huddle 预览已确认，会议记录/)).toBeTruthy();
-    const huddleNotes = await screen.findByRole('region', { name: 'Huddle 会议记录' });
+    expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '抱团' }));
+    const huddleWorkspace = await screen.findByRole('region', { name: 'SignalHub 抱团' });
+    const huddleNotes = within(huddleWorkspace).getByRole('region', { name: 'Huddle 会议记录' });
     expect(within(huddleNotes).getByRole('heading', { name: '客户 ROI 对齐会' })).toBeTruthy();
   }, 10000);
 });

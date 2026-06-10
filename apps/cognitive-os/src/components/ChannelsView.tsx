@@ -47,7 +47,6 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { Badge } from './commonUi';
-import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
@@ -82,7 +81,6 @@ import type {
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelGovernancePolicy,
-  ChannelHuddleNote,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
@@ -296,7 +294,6 @@ export function ChannelsView({
   externalScannerJobs,
   externalSources,
   governancePolicy,
-  huddleNotes,
   ideaCandidate,
   ideaCandidateFeedbackCounts,
   knowledgeCandidates,
@@ -342,8 +339,6 @@ export function ChannelsView({
   onQueueExternalScanJob,
   onReadThread,
   onToggleThreadFollow,
-  onGenerateHuddleListItems,
-  onGenerateHuddleOpportunityDraft,
   onPromoteApprovedActionToIdea,
   onPromoteDailyDiffAction,
   onQueueWorkflowTemplate,
@@ -384,7 +379,6 @@ export function ChannelsView({
   externalScannerJobs: ExternalScannerJob[];
   externalSources: ExternalInformationSource[];
   governancePolicy: ChannelGovernancePolicy;
-  huddleNotes: ChannelHuddleNote[];
   ideaCandidate: ChannelIdeaCandidate;
   ideaCandidateFeedbackCounts: IdeaCandidateFeedbackCounts;
   knowledgeCandidates: KnowledgeCandidate[];
@@ -452,8 +446,6 @@ export function ChannelsView({
   onQueueExternalScanJob: (sourceId?: string) => void;
   onReadThread: (threadId: string) => void;
   onToggleThreadFollow: (threadId: string) => void;
-  onGenerateHuddleListItems: (noteId: string) => void;
-  onGenerateHuddleOpportunityDraft: (noteId: string) => void;
   onPromoteApprovedActionToIdea: (actionId: string) => void;
   onPromoteDailyDiffAction: (diffId: string) => void;
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
@@ -1564,21 +1556,9 @@ export function ChannelsView({
 
             <SignalHubWorkflowTemplates
               actions={actions}
+              onOpenBuilder={() => onOpenToolDraft?.('workflow')}
               templates={workflowTemplates}
               onQueueTemplate={onQueueWorkflowTemplate}
-            />
-            <SignalHubHuddleNotesView
-              activeListCount={activeLists.length}
-              channelName={channelDisplayName}
-              notes={huddleNotes}
-              onCreateNote={onCreateHuddleNote}
-              onGenerateListItems={onGenerateHuddleListItems}
-              onGenerateOpportunityDraft={onGenerateHuddleOpportunityDraft}
-              participantNames={[
-                ...workspace.admins.map((member) => member.name),
-                ...workspace.participants.map((member) => member.name),
-                ...workspace.aiParticipants.map((member) => member.name),
-              ]}
             />
             <div className="message-stream im-stream">
               {channelStreamMessages.map((message) => {
