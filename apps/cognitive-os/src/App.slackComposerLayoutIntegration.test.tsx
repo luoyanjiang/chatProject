@@ -1,0 +1,59 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
+
+describe('App Slack composer layout integration', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-composer-layout-integration');
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    window.localStorage.clear();
+  });
+
+  it('keeps Slack composer tools on the left and isolates sending controls on the right', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-10T10:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByLabelText('频道消息输入');
+    const composer = composerInput.closest('form');
+    expect(composer).not.toBeNull();
+
+    const composerQueries = within(composer as HTMLElement);
+    const toolGroup = composerQueries.getByRole('group', { name: 'Slack 式消息工具' });
+    const sendingGroup = composerQueries.getByRole('group', { name: '消息发送控制' });
+
+    expect(toolGroup.compareDocumentPosition(sendingGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '添加内容' })).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '表情' })).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '提及某个成员' })).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '录制视频片段' })).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '录制音频片段' })).toBeTruthy();
+    expect(within(toolGroup).getByRole('button', { name: '运行捷径' })).toBeTruthy();
+
+    expect(within(sendingGroup).getByRole('button', { name: '稍后安排' })).toBeTruthy();
+    expect(within(sendingGroup).getByRole('button', { name: '发送' })).toBeTruthy();
+    expect(within(sendingGroup).queryByRole('button', { name: '表情' })).toBeNull();
+    expect(within(sendingGroup).queryByRole('button', { name: '提及某个成员' })).toBeNull();
+    expect(within(sendingGroup).queryByRole('button', { name: '录制视频片段' })).toBeNull();
+  }, 10000);
+});

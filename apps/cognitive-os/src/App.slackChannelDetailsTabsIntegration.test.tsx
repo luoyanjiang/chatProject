@@ -60,6 +60,8 @@ describe('App Slack channel details tabs integration', () => {
     expect(within(tabsPanel).getByRole('button', { name: /打开 Canvas/ })).toBeTruthy();
     expect(within(tabsPanel).getByRole('button', { name: /打开 Lists/ })).toBeTruthy();
     await userEvent.click(within(tabsPanel).getByRole('button', { name: /打开 Workflow/ }));
-    expect(await screen.findByRole('region', { name: '工作流程构建器草稿' })).toBeTruthy();
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    expect(within(workflowBuilder).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '工作流程构建器草稿' })).toBeNull();
   }, 10000);
 });

@@ -1,5 +1,7 @@
 import { ChannelsView } from '../components/ChannelsView';
+import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilderWorkspace';
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
+import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
 import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
@@ -112,6 +114,17 @@ export function AppChannelsRoute({
     handleUpdateChannelListItem,
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
+
+  if (activeChannelToolDraft === 'workflow') {
+    return (
+      <SlackWorkflowBuilderWorkspace
+        activeCanvasCount={channelWorkspace.canvases.length}
+        activeListCount={channelWorkspace.lists.length}
+        channelName={getChannelNavigationLabel(channelWorkspace.channel)}
+        onClose={onCloseChannelToolDraft}
+      />
+    );
+  }
 
   return (
     <ChannelsView

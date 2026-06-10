@@ -359,117 +359,131 @@ export function ChannelHeaderPanel({
           </section>
         )}
         {isHuddleOptionsOpen && (
-          <section className="channel-header-huddle-options" aria-label="更多 Huddle 选项">
-            <button
-              onClick={() => {
-                setIsHuddleMicOn(true);
-                setIsHuddleVideoOn(false);
-                setIsHuddlePreviewOpen(true);
-                setIsHuddleOptionsOpen(false);
-              }}
-              type="button"
+          <div className="channel-header-huddle-modal-backdrop">
+            <section
+              aria-label="更多 Huddle 选项"
+              aria-modal="true"
+              className="channel-header-huddle-options"
+              role="dialog"
             >
-              <Mic size={15} aria-hidden="true" />
-              <strong>仅音频</strong>
-              <small>进入预览后保持摄像头关闭</small>
-            </button>
-            <button
-              onClick={() => {
-                setSelectedHuddleScreenSource('窗口');
-                setIsHuddlePreviewOpen(true);
-                setIsHuddleOptionsOpen(false);
-              }}
-              type="button"
-            >
-              <MonitorUp size={15} aria-hidden="true" />
-              <strong>共享屏幕</strong>
-              <small>选择屏幕、窗口或浏览器标签页</small>
-            </button>
-            <button
-              onClick={() => {
-                setIsHuddlePreviewOpen(true);
-                setIsHuddleOptionsOpen(false);
-              }}
-              type="button"
-            >
-              <MoreHorizontal size={15} aria-hidden="true" />
-              <strong>更多选项</strong>
-              <small>查看设备、AI 笔记和消息列设置</small>
-            </button>
-          </section>
-        )}
-        {isHuddlePreviewOpen && (
-          <section className="channel-header-huddle-preview" aria-label="Slack Huddle 预览">
-            <div className="channel-header-huddle-preview-heading">
-              <div>
-                <span>Slack - 抱团预览</span>
-                <h3>{`开始在 # ${channelDisplayName} 中抱团`}</h3>
-              </div>
-              <button aria-label="关闭 Huddle 预览" className="icon-button" onClick={closeHuddlePanels} type="button">
-                <X size={15} aria-hidden="true" />
-              </button>
-            </div>
-            <div className={isHuddleVideoOn ? 'huddle-preview-stage video-on' : 'huddle-preview-stage'}>
-              {isHuddleVideoOn ? (
-                <span>视频预览</span>
-              ) : (
-                <strong>{huddleActorName.slice(0, 1)}</strong>
-              )}
-            </div>
-            <div className="huddle-preview-toggles" aria-label="Huddle 设备开关">
               <button
-                className={isHuddleMicOn ? 'active' : undefined}
-                onClick={() => setIsHuddleMicOn((isOn) => !isOn)}
+                onClick={() => {
+                  setIsHuddleMicOn(true);
+                  setIsHuddleVideoOn(false);
+                  setIsHuddlePreviewOpen(true);
+                  setIsHuddleOptionsOpen(false);
+                }}
                 type="button"
               >
                 <Mic size={15} aria-hidden="true" />
-                {isHuddleMicOn ? '麦克风开' : '麦克风关'}
+                <strong>仅音频</strong>
+                <small>进入预览后保持摄像头关闭</small>
               </button>
               <button
-                className={isHuddleVideoOn ? 'active' : undefined}
-                onClick={() => setIsHuddleVideoOn((isOn) => !isOn)}
+                onClick={() => {
+                  setSelectedHuddleScreenSource('窗口');
+                  setIsHuddlePreviewOpen(true);
+                  setIsHuddleOptionsOpen(false);
+                }}
                 type="button"
               >
-                <Video size={15} aria-hidden="true" />
-                {isHuddleVideoOn ? '视频开' : '视频关'}
+                <MonitorUp size={15} aria-hidden="true" />
+                <strong>共享屏幕</strong>
+                <small>选择屏幕、窗口或浏览器标签页</small>
               </button>
-            </div>
-            <div className="huddle-preview-device-grid">
-              <div>
-                <span>音频设备</span>
-                <strong>{huddleDeviceLabel}</strong>
+              <button
+                onClick={() => {
+                  setIsHuddlePreviewOpen(true);
+                  setIsHuddleOptionsOpen(false);
+                }}
+                type="button"
+              >
+                <MoreHorizontal size={15} aria-hidden="true" />
+                <strong>更多选项</strong>
+                <small>查看设备、AI 笔记和消息列设置</small>
+              </button>
+            </section>
+          </div>
+        )}
+        {isHuddlePreviewOpen && (
+          <div className="channel-header-huddle-modal-backdrop">
+            <section
+              aria-label="Slack Huddle 预览"
+              aria-modal="true"
+              className="channel-header-huddle-preview"
+              role="dialog"
+            >
+              <div className="channel-header-huddle-preview-heading">
+                <div>
+                  <span>Slack - 抱团预览</span>
+                  <h3>{`开始在 # ${channelDisplayName} 中抱团`}</h3>
+                </div>
+                <button aria-label="关闭 Huddle 预览" className="icon-button" onClick={closeHuddlePanels} type="button">
+                  <X size={15} aria-hidden="true" />
+                </button>
               </div>
-              <div>
-                <span>摄像头</span>
-                <strong>FaceTime 高清相机</strong>
+              <div className={isHuddleVideoOn ? 'huddle-preview-stage video-on' : 'huddle-preview-stage'}>
+                {isHuddleVideoOn ? (
+                  <span>视频预览</span>
+                ) : (
+                  <strong>{huddleActorName.slice(0, 1)}</strong>
+                )}
               </div>
-            </div>
-            <div className="huddle-preview-screen-picker" aria-label="Huddle 屏幕共享选择">
-              {['整个屏幕', '窗口', 'Chrome 标签页'].map((source) => (
+              <div className="huddle-preview-toggles" aria-label="Huddle 设备开关">
                 <button
-                  className={selectedHuddleScreenSource === source ? 'active' : undefined}
-                  key={source}
-                  onClick={() => setSelectedHuddleScreenSource(source)}
+                  className={isHuddleMicOn ? 'active' : undefined}
+                  onClick={() => setIsHuddleMicOn((isOn) => !isOn)}
                   type="button"
                 >
-                  <MonitorUp size={15} aria-hidden="true" />
-                  {source}
+                  <Mic size={15} aria-hidden="true" />
+                  {isHuddleMicOn ? '麦克风开' : '麦克风关'}
                 </button>
-              ))}
-            </div>
-            <p className="governance-inline-note">
-              预览层只生成本地会议记录草稿，不请求麦克风、摄像头或屏幕共享权限。
-            </p>
-            <div className="huddle-preview-actions">
-              <button className="ghost-action compact-action" onClick={closeHuddlePanels} type="button">
-                取消
-              </button>
-              <button className="primary-action compact" onClick={handleStartHeaderHuddle} type="button">
-                <Phone size={14} aria-hidden="true" />
-                发起抱团并生成会议记录
-              </button>
-            </div>
-          </section>
+                <button
+                  className={isHuddleVideoOn ? 'active' : undefined}
+                  onClick={() => setIsHuddleVideoOn((isOn) => !isOn)}
+                  type="button"
+                >
+                  <Video size={15} aria-hidden="true" />
+                  {isHuddleVideoOn ? '视频开' : '视频关'}
+                </button>
+              </div>
+              <div className="huddle-preview-device-grid">
+                <div>
+                  <span>音频设备</span>
+                  <strong>{huddleDeviceLabel}</strong>
+                </div>
+                <div>
+                  <span>摄像头</span>
+                  <strong>FaceTime 高清相机</strong>
+                </div>
+              </div>
+              <div className="huddle-preview-screen-picker" aria-label="Huddle 屏幕共享选择">
+                {['整个屏幕', '窗口', 'Chrome 标签页'].map((source) => (
+                  <button
+                    className={selectedHuddleScreenSource === source ? 'active' : undefined}
+                    key={source}
+                    onClick={() => setSelectedHuddleScreenSource(source)}
+                    type="button"
+                  >
+                    <MonitorUp size={15} aria-hidden="true" />
+                    {source}
+                  </button>
+                ))}
+              </div>
+              <p className="governance-inline-note">
+                预览层只生成本地会议记录草稿，不请求麦克风、摄像头或屏幕共享权限。
+              </p>
+              <div className="huddle-preview-actions">
+                <button className="ghost-action compact-action" onClick={closeHuddlePanels} type="button">
+                  取消
+                </button>
+                <button className="primary-action compact" onClick={handleStartHeaderHuddle} type="button">
+                  <Phone size={14} aria-hidden="true" />
+                  发起抱团并生成会议记录
+                </button>
+              </div>
+            </section>
+          </div>
         )}
         {headerHuddleStatus && (
           <p className="channel-header-huddle-status" role="status">

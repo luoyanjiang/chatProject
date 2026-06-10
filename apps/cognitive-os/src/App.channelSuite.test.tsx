@@ -236,13 +236,14 @@ describe('App channel collaboration suite', () => {
     const workflowMenu = await screen.findByRole('menu', { name: '添加到此频道' });
     await userEvent.click(within(workflowMenu).getByRole('menuitem', { name: '添加工作流程' }));
 
-    const workflowDraft = await screen.findByRole('region', { name: '工作流程构建器草稿' });
-    expect(within(workflowDraft).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
-    expect(within(workflowDraft).getByRole('button', { name: '选择事件' })).toBeTruthy();
-    expect(within(workflowDraft).getByRole('button', { name: '增加步骤' })).toBeTruthy();
-    expect(within(workflowDraft).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
-    await userEvent.click(within(workflowDraft).getByRole('button', { name: '按时间表' }));
-    expect(within(workflowDraft).getByText('已选择触发器：按时间表')).toBeTruthy();
+    const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    expect(within(workflowBuilder).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '工作流程构建器草稿' })).toBeNull();
+    expect(within(workflowBuilder).getByRole('button', { name: '选择事件' })).toBeTruthy();
+    expect(within(workflowBuilder).getByRole('button', { name: '增加步骤' })).toBeTruthy();
+    expect(within(workflowBuilder).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();
+    await userEvent.click(within(workflowBuilder).getByRole('button', { name: '按时间表' }));
+    expect(within(workflowBuilder).getByText('已选择触发器：按时间表')).toBeTruthy();
   });
 
   it('opens Slack-style composer slash shortcuts for canvas list workflow reminders and polls', async () => {

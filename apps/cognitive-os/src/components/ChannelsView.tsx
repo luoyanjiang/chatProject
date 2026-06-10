@@ -175,8 +175,6 @@ const composerShortcutOptions: Array<{
 const getComposerShortcutQuery = (value: string) =>
   value.trimStart().replace(/^[、/]+/, '').trim().toLowerCase();
 
-const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
-
 type ComposerFormatId =
   | 'bold'
   | 'italic'
@@ -537,9 +535,6 @@ export function ChannelsView({
       title: '附件与来源',
     },
   ]);
-  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
-  const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
-  const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
   const [replyToMessageId, setReplyToMessageId] = useState<string | undefined>();
   const [pendingAttachments, setPendingAttachments] = useState<ChannelMessageAttachmentInput[]>([]);
   const [isSharedPostPanelOpen, setIsSharedPostPanelOpen] = useState(false);
@@ -995,13 +990,6 @@ export function ChannelsView({
 
     setSlackFilesStatus(`已选中：${item.title}`);
   };
-  const handleAddWorkflowBuilderStep = () => {
-    setWorkflowBuilderSteps((current) => [
-      ...current,
-      current.length === 0 ? '选择目标模板' : `步骤 ${current.length + 1}`,
-    ]);
-  };
-
   useEffect(() => {
     if (activeThread?.id) {
       onReadThread(activeThread.id);
@@ -1551,66 +1539,6 @@ export function ChannelsView({
                     </article>
                   ))}
                 </div>
-              </section>
-            )}
-
-            {activeToolDraft === 'workflow' && (
-              <section className="channel-tool-draft-panel" aria-label="工作流程构建器草稿">
-                <div className="channel-tool-draft-heading">
-                  <div>
-                    <span>添加到此频道</span>
-                    <h3>工作流程构建器</h3>
-                  </div>
-                  {onCloseToolDraft && (
-                    <button
-                      aria-label="关闭工作流程构建器草稿"
-                      className="icon-button"
-                      onClick={onCloseToolDraft}
-                      type="button"
-                    >
-                      <X size={15} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <div className="channel-tool-draft-actions">
-                  <button className="ghost-action" type="button">
-                    选择事件
-                  </button>
-                  <button className="ghost-action" onClick={handleAddWorkflowBuilderStep} type="button">
-                    增加步骤
-                  </button>
-                  <button
-                    className="primary-action"
-                    onClick={() => setWorkflowBuilderSaveStatus('草稿已保存到此频道')}
-                    type="button"
-                  >
-                    保存工作流程草稿
-                  </button>
-                </div>
-                <div className="channel-workflow-trigger-grid" aria-label="工作流程触发器">
-                  {workflowBuilderTriggerOptions.map((trigger) => (
-                    <button
-                      className={selectedWorkflowBuilderTrigger === trigger ? 'active' : undefined}
-                      key={trigger}
-                      onClick={() => setSelectedWorkflowBuilderTrigger(trigger)}
-                      type="button"
-                    >
-                      {trigger}
-                    </button>
-                  ))}
-                </div>
-                <p className="channel-tool-draft-status">已选择触发器：{selectedWorkflowBuilderTrigger}</p>
-                <ol className="channel-workflow-step-list">
-                  {workflowBuilderSteps.map((step, index) => (
-                    <li key={`${step}-${index}`}>
-                      <span>{index + 1}</span>
-                      <strong>{step}</strong>
-                    </li>
-                  ))}
-                </ol>
-                {workflowBuilderSaveStatus && (
-                  <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
-                )}
               </section>
             )}
 
@@ -2306,9 +2234,8 @@ export function ChannelsView({
                   onSelect={handleSelectComposerAddMenuAction}
                 />
               )}
-              <div className="composer-tools">
-                <span>{draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}</span>
-                <div className="composer-slack-tools" aria-label="Slack 式消息工具">
+              <div className="composer-action-bar">
+                <div className="composer-action-left" role="group" aria-label="Slack 式消息工具">
                   <button
                     aria-expanded={activeComposerToolPanel === 'add'}
                     aria-label="添加内容"
@@ -2373,57 +2300,63 @@ export function ChannelsView({
                   >
                     <Workflow size={15} aria-hidden="true" />
                   </button>
-                </div>
-                <button
-                  className={isSharedPostPanelOpen ? 'ghost-action active' : 'ghost-action'}
-                  onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
-                  type="button"
-                >
-                  分享帖子
-                  <FileText size={15} aria-hidden="true" />
-                </button>
-                <label className="composer-attachment-button">
-                  添加附件
-                  <Paperclip size={15} aria-hidden="true" />
-                  <input
-                    aria-label="添加附件"
-                    multiple
-                    onChange={(event) => {
-                      const files = Array.from(event.currentTarget.files ?? []);
-                      if (files.length === 0) {
-                        return;
-                      }
+                  <button
+                    aria-label="分享帖子"
+                    className={isSharedPostPanelOpen ? 'active' : undefined}
+                    onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
+                    title="分享帖子"
+                    type="button"
+                  >
+                    <FileText size={15} aria-hidden="true" />
+                  </button>
+                  <label className="composer-attachment-button" title="添加附件">
+                    <span className="sr-only">添加附件</span>
+                    <Paperclip size={15} aria-hidden="true" />
+                    <input
+                      aria-label="添加附件"
+                      multiple
+                      onChange={(event) => {
+                        const files = Array.from(event.currentTarget.files ?? []);
+                        if (files.length === 0) {
+                          return;
+                        }
 
-                      setPendingAttachments((current) => [
-                        ...current,
-                        ...files.map((file, index) =>
-                          fileToChannelMessageAttachmentInput(file, current.length + index),
-                        ),
-                      ]);
-                      event.currentTarget.value = '';
-                    }}
-                    type="file"
-                  />
-                </label>
-                <button
-                  aria-expanded={activeComposerToolPanel === 'send-later'}
-                  aria-label="稍后安排"
-                  className={
-                    activeComposerToolPanel === 'send-later'
-                      ? 'secondary-action compact active'
-                      : 'secondary-action compact'
-                  }
-                  disabled={!canScheduleMessage}
-                  onClick={() => handleOpenComposerToolPanel('send-later')}
-                  type="button"
-                >
-                  <CalendarClock size={15} aria-hidden="true" />
-                  稍后安排
-                </button>
-                <button className="primary-action" disabled={!canSend} type="submit">
-                  {submitButtonLabel}
-                  <Send size={15} aria-hidden="true" />
-                </button>
+                        setPendingAttachments((current) => [
+                          ...current,
+                          ...files.map((file, index) =>
+                            fileToChannelMessageAttachmentInput(file, current.length + index),
+                          ),
+                        ]);
+                        event.currentTarget.value = '';
+                      }}
+                      type="file"
+                    />
+                  </label>
+                </div>
+                <span className="composer-status-hint">
+                  {draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}
+                </span>
+                <div className="composer-action-right" role="group" aria-label="消息发送控制">
+                  <button
+                    aria-expanded={activeComposerToolPanel === 'send-later'}
+                    aria-label="稍后安排"
+                    className={
+                      activeComposerToolPanel === 'send-later'
+                        ? 'secondary-action compact active'
+                        : 'secondary-action compact'
+                    }
+                    disabled={!canScheduleMessage}
+                    onClick={() => handleOpenComposerToolPanel('send-later')}
+                    type="button"
+                  >
+                    <CalendarClock size={15} aria-hidden="true" />
+                    <span>稍后安排</span>
+                  </button>
+                  <button className="primary-action" disabled={!canSend} type="submit">
+                    {submitButtonLabel}
+                    <Send size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </form>
           </>
@@ -2656,7 +2589,7 @@ export function ChannelsView({
                 >
                   <Workflow size={15} aria-hidden="true" />
                   <strong>打开 Workflow</strong>
-                  <small>复用现有工作流程构建器草稿。</small>
+                  <small>进入独立工作流程构建器。</small>
                 </button>
                 <button
                   onClick={() => {

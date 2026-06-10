@@ -39,10 +39,10 @@ describe('App Slack header huddle integration', () => {
     const headerHuddleActions = await screen.findByLabelText('Slack 式频道 Huddle');
     await userEvent.click(within(headerHuddleActions).getByRole('button', { name: '更多抱团选项' }));
 
-    const huddleOptions = await screen.findByRole('region', { name: '更多 Huddle 选项' });
+    const huddleOptions = await screen.findByRole('dialog', { name: '更多 Huddle 选项' });
     await userEvent.click(within(huddleOptions).getByRole('button', { name: /共享屏幕/ }));
 
-    const huddlePreview = await screen.findByRole('region', { name: 'Slack Huddle 预览' });
+    const huddlePreview = await screen.findByRole('dialog', { name: 'Slack Huddle 预览' });
     expect(within(huddlePreview).getByRole('heading', { name: '开始在 # B2C业务 中抱团' })).toBeTruthy();
     expect(within(huddlePreview).getByText('MacBook Pro 麦克风 / 扬声器（系统默认）')).toBeTruthy();
 
