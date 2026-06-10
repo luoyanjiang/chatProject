@@ -11573,10 +11573,38 @@
   white-space: nowrap;
 }
 
-.composer-action-right .secondary-action.compact,
 .composer-action-right .primary-action {
   min-height: 32px;
   padding-inline: 10px;
+}
+
+.composer-action-right .composer-schedule-button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.composer-action-right .composer-schedule-button:hover,
+.composer-action-right .composer-schedule-button:focus-visible,
+.composer-action-right .composer-schedule-button.active {
+  border-color: #0f766e;
+  background: #edf8f6;
+  color: #0f766e;
+  outline: none;
+}
+
+.composer-action-right .composer-schedule-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .composer-attachment-button {
@@ -16960,7 +16988,7 @@ button:focus-visible {
   }
 
   .composer-action-right .primary-action,
-  .composer-action-right .secondary-action {
+  .composer-action-right .composer-schedule-button {
     justify-content: center;
   }
 

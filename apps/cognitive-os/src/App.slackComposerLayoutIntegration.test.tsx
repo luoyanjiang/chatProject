@@ -63,6 +63,12 @@ describe('App Slack composer layout integration', () => {
 
     expect(within(sendingGroup).getByRole('button', { name: '稍后安排' })).toBeTruthy();
     expect(within(sendingGroup).getByRole('button', { name: '发送' })).toBeTruthy();
+    expect(
+      Array.from(sendingGroup.querySelectorAll('button')).map(
+        (button) => button.getAttribute('aria-label') ?? button.textContent?.trim(),
+      ),
+    ).toEqual(['发送', '稍后安排']);
+    expect(within(sendingGroup).getByRole('button', { name: '稍后安排' }).textContent?.trim()).toBe('');
     expect(within(sendingGroup).queryByRole('button', { name: '表情' })).toBeNull();
     expect(within(sendingGroup).queryByRole('button', { name: '提及某个成员' })).toBeNull();
     expect(within(sendingGroup).queryByRole('button', { name: '录制视频片段' })).toBeNull();

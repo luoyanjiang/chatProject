@@ -5,6 +5,7 @@ import {
   Bold,
   CalendarClock,
   CheckSquare2,
+  ChevronDown,
   Code2,
   ExternalLink,
   FileText,
@@ -2349,24 +2350,24 @@ export function ChannelsView({
                   </label>
                 </div>
                 <div className="composer-action-right" role="group" aria-label="消息发送控制">
+                  <button className="primary-action" disabled={!canSend} type="submit">
+                    {submitButtonLabel}
+                    <Send size={15} aria-hidden="true" />
+                  </button>
                   <button
                     aria-expanded={activeComposerToolPanel === 'send-later'}
                     aria-label="稍后安排"
                     className={
                       activeComposerToolPanel === 'send-later'
-                        ? 'secondary-action compact active'
-                        : 'secondary-action compact'
+                        ? 'composer-schedule-button active'
+                        : 'composer-schedule-button'
                     }
                     disabled={!canScheduleMessage}
                     onClick={() => handleOpenComposerToolPanel('send-later')}
+                    title="稍后安排"
                     type="button"
                   >
-                    <CalendarClock size={15} aria-hidden="true" />
-                    <span>稍后安排</span>
-                  </button>
-                  <button className="primary-action" disabled={!canSend} type="submit">
-                    {submitButtonLabel}
-                    <Send size={15} aria-hidden="true" />
+                    <ChevronDown size={15} aria-hidden="true" />
                   </button>
                 </div>
               </div>
