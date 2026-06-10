@@ -11057,6 +11057,23 @@
   gap: 12px;
 }
 
+.slack-clip-recorder-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(15 23 42 / 0.34);
+}
+
+.slack-clip-recorder-modal {
+  width: min(720px, calc(100vw - 48px));
+  max-height: min(760px, calc(100vh - 48px));
+  overflow-y: auto;
+  box-shadow: 0 24px 72px rgb(15 23 42 / 0.24);
+}
+
 .slack-clip-recorder-heading h3 {
   margin: 0;
   color: var(--text-strong);
@@ -16528,6 +16545,16 @@ button:focus-visible {
 
   .slack-command-overlay {
     padding: 24px 12px;
+  }
+
+  .slack-clip-recorder-modal-backdrop {
+    align-items: start;
+    padding: 16px 12px;
+  }
+
+  .slack-clip-recorder-modal {
+    width: min(100%, calc(100vw - 24px));
+    max-height: calc(100vh - 32px);
   }
 
   .slack-command-action-list button > span,

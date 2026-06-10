@@ -85,7 +85,13 @@ export function SlackClipRecorderPanel({
   };
 
   return (
-    <section className="composer-slack-tool-panel wide slack-clip-recorder" aria-label="Slack 式片段录制器">
+    <div className="slack-clip-recorder-modal-backdrop">
+      <section
+        aria-label="Slack 式片段录制器"
+        aria-modal="true"
+        className="composer-slack-tool-panel wide slack-clip-recorder slack-clip-recorder-modal"
+        role="dialog"
+      >
       <div className="composer-slack-tool-heading slack-clip-recorder-heading">
         <div>
           <h3>{kind === 'video' ? '录制视频片段' : '录制音频片段'}</h3>
@@ -267,6 +273,7 @@ export function SlackClipRecorderPanel({
           </div>
         </>
       )}
-    </section>
+      </section>
+    </div>
   );
 }

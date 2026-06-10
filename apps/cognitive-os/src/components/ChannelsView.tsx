@@ -2127,7 +2127,9 @@ export function ChannelsView({
                   </div>
                 </div>
               )}
-              {activeComposerToolPanel && (
+              {activeComposerToolPanel &&
+                activeComposerToolPanel !== 'video' &&
+                activeComposerToolPanel !== 'audio' && (
                 <div className="composer-popover-layer">
                   {activeComposerToolPanel === 'emoji' && (
                     <section className="composer-slack-tool-panel compact" aria-label="选择表情">
@@ -2215,18 +2217,6 @@ export function ChannelsView({
                       </div>
                     </section>
                   )}
-                  {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
-                    <SlackClipRecorderPanel
-                      key={activeComposerToolPanel}
-                      kind={activeComposerToolPanel}
-                      onClose={() => setActiveComposerToolPanel(null)}
-                      onInsert={(draftToken) => {
-                        appendToDraftMessage(`\n${draftToken}`);
-                        setActiveComposerToolPanel(null);
-                      }}
-                      screenSources={screenShareSources}
-                    />
-                  )}
                   {activeComposerToolPanel === 'send-later' && (
                     <SlackSendLaterPanel
                       canSchedule={canScheduleMessage}
@@ -2241,6 +2231,18 @@ export function ChannelsView({
                     />
                   )}
                 </div>
+              )}
+              {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
+                <SlackClipRecorderPanel
+                  key={activeComposerToolPanel}
+                  kind={activeComposerToolPanel}
+                  onClose={() => setActiveComposerToolPanel(null)}
+                  onInsert={(draftToken) => {
+                    appendToDraftMessage(`\n${draftToken}`);
+                    setActiveComposerToolPanel(null);
+                  }}
+                  screenSources={screenShareSources}
+                />
               )}
               <div className="composer-action-bar">
                 <div className="composer-action-left" role="group" aria-label="Slack 式消息工具">

@@ -18,7 +18,7 @@ describe('App Slack clip composer integration', () => {
     window.localStorage.clear();
   });
 
-  it('previews video and audio clips locally before inserting draft tokens into the composer', async () => {
+  it('opens video and audio clip recorders as Slack-style modals before inserting draft tokens into the composer', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-10T10:00:00.000Z');
     window.localStorage.setItem(
       COGNITIVE_OS_STORAGE_KEY,
@@ -37,7 +37,9 @@ describe('App Slack clip composer integration', () => {
 
     const composerInput = await screen.findByLabelText('频道消息输入');
     await userEvent.click(screen.getByRole('button', { name: '录制视频片段' }));
-    const videoRecorder = await screen.findByRole('region', { name: 'Slack 式片段录制器' });
+    const videoRecorder = await screen.findByRole('dialog', { name: 'Slack 式片段录制器' });
+    expect(videoRecorder.getAttribute('aria-modal')).toBe('true');
+    expect(videoRecorder.closest('.composer-popover-layer')).toBeNull();
     expect(within(videoRecorder).getByRole('heading', { name: '录制视频片段' })).toBeTruthy();
     expect(within(videoRecorder).getByText('看看它们的工作原理')).toBeTruthy();
 
@@ -53,7 +55,9 @@ describe('App Slack clip composer integration', () => {
     expect((composerInput as HTMLTextAreaElement).value).toContain('[视频片段草稿：仅屏幕 / Chrome 标签页]');
 
     await userEvent.click(screen.getByRole('button', { name: '录制音频片段' }));
-    const audioRecorder = await screen.findByRole('region', { name: 'Slack 式片段录制器' });
+    const audioRecorder = await screen.findByRole('dialog', { name: 'Slack 式片段录制器' });
+    expect(audioRecorder.getAttribute('aria-modal')).toBe('true');
+    expect(audioRecorder.closest('.composer-popover-layer')).toBeNull();
     expect(within(audioRecorder).getByRole('heading', { name: '录制音频片段' })).toBeTruthy();
     expect(within(audioRecorder).getByText('麦克风预检')).toBeTruthy();
     await userEvent.click(within(audioRecorder).getByRole('button', { name: '插入片段' }));
