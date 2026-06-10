@@ -1,7 +1,88 @@
-import { CalendarClock, CheckCircle2, ChevronLeft, Plus, Workflow, X, Zap } from 'lucide-react';
+import {
+  CalendarClock,
+  CheckCircle2,
+  ChevronLeft,
+  FileText,
+  Hash,
+  Link2,
+  MessageSquare,
+  Plus,
+  Search,
+  Send,
+  Smile,
+  Workflow,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useState } from 'react';
 
 const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
+
+type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'form-step' | null;
+
+const workflowBuilderTriggerRows = [
+  {
+    category: 'Slack',
+    label: '来自快捷方式',
+    value: '来自快捷方式',
+    description: '用户从频道快捷方式手动启动流程。',
+    icon: Workflow,
+  },
+  {
+    category: '日程',
+    label: '按时间表',
+    value: '按时间表',
+    description: '按固定日期、时间或重复周期自动运行。',
+    icon: CalendarClock,
+  },
+  {
+    category: 'Slack',
+    label: '当有人使用表情回应',
+    value: '当有人使用表情回应',
+    description: '通过频道消息上的 emoji 反应触发后续步骤。',
+    icon: Smile,
+  },
+  {
+    category: '外部',
+    label: '从 webhook',
+    value: 'Webhook 传入',
+    description: '从外部系统事件接收数据并启动工作流程。',
+    icon: Link2,
+  },
+] as const;
+
+const workflowBuilderStepRows = [
+  {
+    category: '消息',
+    label: '向频道发送消息',
+    description: '将格式化消息发送到当前频道或指定对话。',
+    icon: Send,
+  },
+  {
+    category: '探索',
+    label: '在表单中收集信息',
+    description: '像 Slack 表单步骤一样收集结构化输入。',
+    icon: FileText,
+  },
+  {
+    category: 'SignalHub',
+    label: '更新 List 项',
+    description: '保留现有 List 能力，把自动化结果写入表格列表。',
+    icon: CheckCircle2,
+  },
+  {
+    category: 'SignalHub',
+    label: '写入画板',
+    description: '把摘要、证据或机会片段插入频道 Canvas。',
+    icon: Hash,
+  },
+  {
+    category: '审批',
+    label: '请求审批',
+    description: '生成决策草案并等待负责人确认。',
+    icon: MessageSquare,
+  },
+] as const;
 
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
@@ -19,12 +100,314 @@ export function SlackWorkflowBuilderWorkspace({
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
+  const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
+    useState<WorkflowBuilderModal>(null);
+  const [workflowFormTitle, setWorkflowFormTitle] = useState('');
+  const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
 
-  const handleAddWorkflowBuilderStep = () => {
-    setWorkflowBuilderSteps((current) => [
-      ...current,
-      current.length === 0 ? '选择目标模板' : `步骤 ${current.length + 1}`,
-    ]);
+  const addWorkflowBuilderStep = (step: string) => {
+    setWorkflowBuilderSteps((current) => [...current, step]);
+  };
+
+  const handleSelectTrigger = (trigger: (typeof workflowBuilderTriggerRows)[number]) => {
+    if (trigger.label === '从 webhook') {
+      setActiveWorkflowBuilderModal('webhook-trigger');
+      return;
+    }
+
+    setSelectedWorkflowBuilderTrigger(trigger.value);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleSelectStep = (step: (typeof workflowBuilderStepRows)[number]) => {
+    if (step.label === '在表单中收集信息') {
+      setWorkflowFormTitle('');
+      setWorkflowFormQuestionAdded(false);
+      setActiveWorkflowBuilderModal('form-step');
+      return;
+    }
+
+    addWorkflowBuilderStep(step.label);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleSaveFormStep = () => {
+    addWorkflowBuilderStep('在表单中收集信息');
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const renderWorkflowBuilderModal = () => {
+    if (activeWorkflowBuilderModal === 'trigger-picker') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="如何开始"
+            aria-modal="true"
+            className="slack-workflow-picker-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Workflow Builder</span>
+                <h2>如何开始</h2>
+              </div>
+              <button
+                aria-label="关闭触发器选择"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-picker-body">
+              <aside className="slack-workflow-picker-sidebar" aria-label="触发条件分类">
+                <button className="active" type="button">Slack</button>
+                <button type="button">外部服务</button>
+                <button type="button">日程</button>
+              </aside>
+              <div className="slack-workflow-picker-content">
+                <label className="slack-workflow-search">
+                  <Search size={15} aria-hidden="true" />
+                  <input aria-label="搜索触发条件" placeholder="搜索触发条件" type="search" />
+                </label>
+                <div className="slack-workflow-picker-list" aria-label="触发条件">
+                  {workflowBuilderTriggerRows.map((trigger) => {
+                    const TriggerIcon = trigger.icon;
+
+                    return (
+                      <button
+                        className="slack-workflow-picker-row"
+                        key={trigger.label}
+                        onClick={() => handleSelectTrigger(trigger)}
+                        type="button"
+                      >
+                        <span className="slack-workflow-picker-row-icon">
+                          <TriggerIcon size={17} aria-hidden="true" />
+                        </span>
+                        <span>
+                          <strong>{trigger.label}</strong>
+                          <small>{trigger.description}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'webhook-trigger') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="从 webhook"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>触发器</span>
+                <h2>从 webhook</h2>
+              </div>
+              <button
+                aria-label="关闭 webhook 配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>数据变量</span>
+                <p>工作流程启动时会把外部请求中的字段作为变量传给后续步骤。</p>
+                <div className="slack-workflow-variable-row">
+                  <code>signal_id</code>
+                  <small>字符串</small>
+                </div>
+                <div className="slack-workflow-variable-row">
+                  <code>source_url</code>
+                  <small>链接</small>
+                </div>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>网络请求网址</span>
+                <p>复制该 URL 给外部扫描器或业务系统，收到 POST 后会启动流程。</p>
+                <code>https://signalhub.local/workflows/channel/{channelName}/webhook</code>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button
+                className="primary-action compact"
+                onClick={() => {
+                  setSelectedWorkflowBuilderTrigger('Webhook 传入');
+                  setActiveWorkflowBuilderModal(null);
+                }}
+                type="button"
+              >
+                继续
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'step-picker') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="操作"
+            aria-modal="true"
+            className="slack-workflow-picker-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>步骤</span>
+                <h2>操作</h2>
+              </div>
+              <button
+                aria-label="关闭步骤选择"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-picker-body">
+              <aside className="slack-workflow-picker-sidebar" aria-label="步骤分类">
+                <button className="active" type="button">探索</button>
+                <button type="button">消息</button>
+                <button type="button">SignalHub</button>
+                <button type="button">审批</button>
+              </aside>
+              <div className="slack-workflow-picker-content">
+                <label className="slack-workflow-search">
+                  <Search size={15} aria-hidden="true" />
+                  <input aria-label="搜索步骤" placeholder="搜索步骤" type="search" />
+                </label>
+                <div className="slack-workflow-picker-list" aria-label="工作流程步骤">
+                  {workflowBuilderStepRows.map((step) => {
+                    const StepIcon = step.icon;
+
+                    return (
+                      <button
+                        className="slack-workflow-picker-row"
+                        key={step.label}
+                        onClick={() => handleSelectStep(step)}
+                        type="button"
+                      >
+                        <span className="slack-workflow-picker-row-icon">
+                          <StepIcon size={17} aria-hidden="true" />
+                        </span>
+                        <span>
+                          <strong>{step.label}</strong>
+                          <small>{step.description}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'form-step') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="在表单中收集信息"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>操作</span>
+                <h2>在表单中收集信息</h2>
+              </div>
+              <button
+                aria-label="关闭表单步骤配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <div className="slack-workflow-form-tabs" role="tablist" aria-label="表单模板">
+                <button aria-selected="true" className="active" role="tab" type="button">
+                  构建你自己的
+                </button>
+                <button aria-selected="false" role="tab" type="button">
+                  从模板开始
+                </button>
+              </div>
+              <label className="slack-workflow-form-field">
+                <span>表单标题</span>
+                <input
+                  aria-label="表单标题"
+                  onChange={(event) => setWorkflowFormTitle(event.target.value)}
+                  placeholder="例如：机会收集表单"
+                  value={workflowFormTitle}
+                />
+              </label>
+              <section className="slack-workflow-detail-card">
+                <span>问题</span>
+                <p>添加字段后，表单结果可以继续写入 List、Canvas 或审批队列。</p>
+                {workflowFormQuestionAdded ? (
+                  <div className="slack-workflow-question-preview">
+                    <strong>你想提交什么机会或线索？</strong>
+                    <small>简短回答</small>
+                  </div>
+                ) : null}
+                <button
+                  className="ghost-action compact-action"
+                  onClick={() => setWorkflowFormQuestionAdded(true)}
+                  type="button"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  添加问题
+                </button>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button className="primary-action compact" onClick={handleSaveFormStep} type="button">
+                保存
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    return null;
   };
 
   return (
@@ -59,10 +442,18 @@ export function SlackWorkflowBuilderWorkspace({
             <p>#{channelName} · 可使用 {activeCanvasCount} 个 Canvas 和 {activeListCount} 个 List 作为上下文。</p>
           </div>
           <div className="slack-workflow-builder-actions">
-            <button className="ghost-action compact-action" type="button">
+            <button
+              className="ghost-action compact-action"
+              onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+              type="button"
+            >
               选择事件
             </button>
-            <button className="ghost-action compact-action" onClick={handleAddWorkflowBuilderStep} type="button">
+            <button
+              className="ghost-action compact-action"
+              onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+              type="button"
+            >
               <Plus size={14} aria-hidden="true" />
               增加步骤
             </button>
@@ -117,6 +508,7 @@ export function SlackWorkflowBuilderWorkspace({
           </section>
         </div>
       </section>
+      {renderWorkflowBuilderModal()}
     </main>
   );
 }

@@ -43,11 +43,30 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Slack 式工作流程构建器' })).toBeNull();
 
-    await userEvent.click(within(builderWorkspace).getByRole('button', { name: /Webhook 传入/ }));
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '选择事件' }));
+    const triggerPicker = await screen.findByRole('dialog', { name: '如何开始' });
+    expect(within(triggerPicker).getByRole('searchbox', { name: '搜索触发条件' })).toBeTruthy();
+    expect(within(triggerPicker).getByRole('button', { name: 'Slack' })).toBeTruthy();
+    await userEvent.click(within(triggerPicker).getByRole('button', { name: /从 webhook/ }));
+
+    const webhookConfig = await screen.findByRole('dialog', { name: '从 webhook' });
+    expect(within(webhookConfig).getByText('数据变量')).toBeTruthy();
+    expect(within(webhookConfig).getByText('网络请求网址')).toBeTruthy();
+    await userEvent.click(within(webhookConfig).getByRole('button', { name: '继续' }));
     expect(within(builderWorkspace).getByText('已选择触发器：Webhook 传入')).toBeTruthy();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
-    expect(within(builderWorkspace).getByText('步骤 3')).toBeTruthy();
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    expect(within(stepPicker).getByRole('searchbox', { name: '搜索步骤' })).toBeTruthy();
+    expect(within(stepPicker).getByRole('button', { name: '探索' })).toBeTruthy();
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /在表单中收集信息/ }));
+
+    const formConfig = await screen.findByRole('dialog', { name: '在表单中收集信息' });
+    expect(within(formConfig).getByRole('tab', { name: '构建你自己的' })).toBeTruthy();
+    await userEvent.type(within(formConfig).getByRole('textbox', { name: '表单标题' }), '机会收集表单');
+    await userEvent.click(within(formConfig).getByRole('button', { name: '添加问题' }));
+    await userEvent.click(within(formConfig).getByRole('button', { name: '保存' }));
+    expect(within(builderWorkspace).getByText('在表单中收集信息')).toBeTruthy();
   }, 10000);
 
   it('launches channel Huddle from a modal preview without pinning the notes workbench in the message stream', async () => {
