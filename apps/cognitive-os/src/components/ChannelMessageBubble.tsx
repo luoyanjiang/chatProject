@@ -391,7 +391,7 @@ export function ChannelMessageBubble({
                   </button>
                   {isSlackReactionPickerOpen && (
                     renderReactionMenu(
-                      'message-reaction-menu slack-toolbar-menu',
+                      'message-reaction-menu message-reaction-menu-above slack-toolbar-menu',
                       () => setIsSlackReactionPickerOpen(false),
                       true,
                     )
@@ -701,7 +701,11 @@ export function ChannelMessageBubble({
                     添加反应
                   </button>
                   {isReactionPickerOpen && (
-                    renderReactionMenu('message-reaction-menu', () => setIsReactionPickerOpen(false), false)
+                    renderReactionMenu(
+                      'message-reaction-menu message-reaction-menu-above',
+                      () => setIsReactionPickerOpen(false),
+                      false,
+                    )
                   )}
                 </span>
               </>

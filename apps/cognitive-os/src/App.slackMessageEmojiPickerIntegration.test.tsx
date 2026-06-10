@@ -49,6 +49,7 @@ describe('App Slack message emoji picker integration', () => {
 
     await userEvent.click(within(toolbar).getByRole('button', { name: '打开消息表情反应' }));
     const reactionMenu = await within(toolbar).findByRole('menu', { name: `消息反应：${targetMessage.content}` });
+    expect(reactionMenu.className).toContain('message-reaction-menu-above');
     expect(within(reactionMenu).getByRole('searchbox', { name: '搜索消息表情反应' })).toBeTruthy();
     expect(within(reactionMenu).getByRole('group', { name: '消息表情分类' })).toBeTruthy();
 

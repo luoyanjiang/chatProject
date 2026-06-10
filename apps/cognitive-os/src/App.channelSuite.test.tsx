@@ -1334,6 +1334,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(messageBubble).getByRole('button', { name: '添加反应' }));
     const reactionMenu = await within(messageBubble).findByRole('menu', { name: `消息反应：${suiteMessage.content}` });
+    expect(reactionMenu.className).toContain('message-reaction-menu-above');
     await userEvent.click(within(reactionMenu).getByRole('menuitem', { name: '疑问' }));
 
     expect(within(messageBubble).getByRole('button', { name: '消息反应 疑问，当前 1' })).toBeTruthy();
