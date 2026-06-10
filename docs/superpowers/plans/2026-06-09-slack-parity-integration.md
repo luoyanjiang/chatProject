@@ -70,3 +70,6 @@
 - [x] Add Slack-style Help menu with docs, contact, and keyboard shortcut resources.
 - [x] Keep Help, assistant, command search, and recent-location popovers mutually exclusive.
 - [x] Add UI regression tests for Help menu resources and top-rail popover coexistence.
+- [x] Add Slack-style channel notification menu with frequency, mentions, digest, and mute choices.
+- [x] Preserve existing notification reminder copy while avoiding browser permission prompts.
+- [x] Add UI regression tests for channel notification preference selection and close behavior.

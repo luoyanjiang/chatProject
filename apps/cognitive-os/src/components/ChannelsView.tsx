@@ -51,6 +51,7 @@ import { SignalHubHuddleNotesView } from './SignalHubHuddleNotesView';
 import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
+import { SlackChannelNotificationMenu } from './SlackChannelNotificationMenu';
 import {
   SlackSendLaterPanel,
   type SlackScheduledComposerDraft,
@@ -508,7 +509,7 @@ export function ChannelsView({
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
-  const [isNotificationBannerOpen, setIsNotificationBannerOpen] = useState(false);
+  const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
   const [folderDraftName, setFolderDraftName] = useState('频道资料');
   const [channelFolders, setChannelFolders] = useState([
@@ -1276,7 +1277,7 @@ export function ChannelsView({
             onSelectTab('discussion');
             setIsSlackFilesOpen(true);
           }}
-          onOpenNotifications={() => setIsNotificationBannerOpen(true)}
+          onOpenNotifications={() => setIsNotificationMenuOpen(true)}
           onInviteMember={onInviteMember}
           onSelectChannelTool={(tab) => onSelectTab(tab)}
         />
@@ -1313,8 +1314,8 @@ export function ChannelsView({
               {isSlackDetailPanelOpen ? '关闭频道详情' : '打开频道详情'}
             </button>
             <button
-              className={isNotificationBannerOpen ? 'active' : undefined}
-              onClick={() => setIsNotificationBannerOpen((current) => !current)}
+              className={isNotificationMenuOpen ? 'active' : undefined}
+              onClick={() => setIsNotificationMenuOpen((current) => !current)}
               type="button"
             >
               <Bell size={15} aria-hidden="true" />
@@ -2579,22 +2580,11 @@ export function ChannelsView({
         </div>
       )}
 
-      {isNotificationBannerOpen && (
-        <div className="channel-notification-banner" role="status">
-          <Bell size={16} aria-hidden="true" />
-          <span>为此频道开启通知后，SignalHub 会优先提醒新信号、审批和 AI 介入。</span>
-          <button className="ghost-action compact-action" type="button">
-            启用通知
-          </button>
-          <button
-            aria-label="关闭通知提醒"
-            className="icon-button"
-            onClick={() => setIsNotificationBannerOpen(false)}
-            type="button"
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
+      {isNotificationMenuOpen && (
+        <SlackChannelNotificationMenu
+          channelDisplayName={channelDisplayName}
+          onClose={() => setIsNotificationMenuOpen(false)}
+        />
       )}
     </section>
   );
