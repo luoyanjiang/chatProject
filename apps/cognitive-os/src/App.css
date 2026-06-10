@@ -18,6 +18,11 @@
   color: var(--text);
 }
 
+.app-shell.standalone-workspace-shell {
+  grid-template-columns: minmax(0, 1fr);
+  background: #f6f7f8;
+}
+
 .product-rail {
   min-height: 100vh;
   display: grid;
@@ -94,6 +99,13 @@
 .workspace {
   min-width: 0;
   padding: 24px;
+}
+
+.workspace.standalone-workspace {
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 0;
+  background: #f6f7f8;
 }
 
 .brand,
@@ -4054,11 +4066,16 @@
 
 .slack-workflow-builder-page {
   min-height: 0;
+  height: 100%;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   overflow: hidden;
   background: #f6f7f8;
   color: var(--text);
+}
+
+.standalone-workspace .slack-workflow-builder-page {
+  min-height: 100vh;
 }
 
 .slack-workflow-builder-sidebar {

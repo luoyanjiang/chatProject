@@ -41,6 +41,8 @@ describe('App Slack workflow builder and huddle integration', () => {
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
     expect(within(builderWorkspace).getByRole('complementary', { name: 'Workflow Builder 工具' })).toBeTruthy();
     expect(within(builderWorkspace).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
+    expect(screen.queryByLabelText('NexaOS 应用切换')).toBeNull();
+    expect(screen.queryByLabelText('主导航')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Slack 式工作流程构建器' })).toBeNull();
 
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '选择事件' }));

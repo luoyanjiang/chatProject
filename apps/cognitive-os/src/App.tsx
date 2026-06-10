@@ -232,61 +232,70 @@ function App() {
     runtimeActions,
     snapshotState,
   });
+  const isStandaloneChannelToolWorkspace = activeView === 'channels' && activeChannelToolDraft === 'workflow';
 
   return (
-    <div className="app-shell">
-      <AppSidebar
-        activePrimaryWorkspace={activePrimaryWorkspace}
-        channelNavigationGroup={channelNavigationGroup}
-        channelNavigationTree={channelNavigationTree}
-        channelTreeExpansion={channelTreeExpansion}
-        selectedChannelId={selectedChannelId}
-        onChannelSelect={handleChannelSelect}
-        onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
-        onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
-        onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
-      />
+    <div className={isStandaloneChannelToolWorkspace ? 'app-shell standalone-workspace-shell' : 'app-shell'}>
+      {!isStandaloneChannelToolWorkspace && (
+        <AppSidebar
+          activePrimaryWorkspace={activePrimaryWorkspace}
+          channelNavigationGroup={channelNavigationGroup}
+          channelNavigationTree={channelNavigationTree}
+          channelTreeExpansion={channelTreeExpansion}
+          selectedChannelId={selectedChannelId}
+          onChannelSelect={handleChannelSelect}
+          onChannelTreeBranchToggle={handleToggleChannelTreeBranch}
+          onOpenChannelManagement={() => openWorkspaceView('channelManagement')}
+          onPrimaryWorkspaceSelect={handlePrimaryWorkspaceSelect}
+        />
+      )}
 
-      <main className="workspace">
-        <AppWorkspaceChrome
-          activeChannelLifecycleStage={activeChannelLifecycleStage}
-          activeChannelTab={activeChannelTabForView}
-          activeView={activeView}
-          activeWorkspaceLabel={activeWorkspaceLabel}
-          aiEventCount={aiEventPanelState.triggerCount}
-          channelWorkspace={channelWorkspace}
-          signalHubSearchIndex={models.signalHubSearchIndex}
-          selectedChannel={selectedChannel}
-          selectedIdea={activeWorkflowIdea}
-          shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
-          shouldShowOpportunitySpine={shouldShowOpportunityLifecycleSpine}
-          spine={opportunityLifecycleSpine}
-          onAdvanceOpportunityLifecycle={handleAdvanceOpportunityLifecycle}
-          onOpenAiEvents={() => {
-            setIsAiEventPanelOpen(true);
-            setIsAiEventPanelDismissed(false);
-          }}
-          onOpenGlobalSearch={handleOpenGlobalSearch}
-          onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
-          onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
-          onNavigateWorkspaceHistory={handleNavigateWorkspaceHistory}
-          onPrepareProject={() => openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })}
-          onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
-          onCreateChannelList={handleCreateChannelListFromTabs}
-          onOpenChannelToolDraft={handleOpenChannelToolDraft}
-          onSelectChannelTab={handleChannelTabSelectFromChrome}
-          workspaceHistoryEntries={workspaceHistory.entries}
-          workspaceHistoryIndex={workspaceHistory.currentIndex}
-        />
-        <AppSignalHubRoutes
-          channelWorkspaceActions={channelWorkspaceActions}
-          globalSearchQuery={globalSearchQuery}
-          models={models}
-          onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
-          runtimeActions={runtimeActions}
-          signalHubActions={signalHubActions}
-          snapshotState={snapshotState}
-        />
+      <main className={isStandaloneChannelToolWorkspace ? 'workspace standalone-workspace' : 'workspace'}>
+        {!isStandaloneChannelToolWorkspace && (
+          <>
+            <AppWorkspaceChrome
+              activeChannelLifecycleStage={activeChannelLifecycleStage}
+              activeChannelTab={activeChannelTabForView}
+              activeView={activeView}
+              activeWorkspaceLabel={activeWorkspaceLabel}
+              aiEventCount={aiEventPanelState.triggerCount}
+              channelWorkspace={channelWorkspace}
+              signalHubSearchIndex={models.signalHubSearchIndex}
+              selectedChannel={selectedChannel}
+              selectedIdea={activeWorkflowIdea}
+              shouldShowChannelTabs={activePrimaryWorkspace === 'channels' && !isChannelManagementView}
+              shouldShowOpportunitySpine={shouldShowOpportunityLifecycleSpine}
+              spine={opportunityLifecycleSpine}
+              onAdvanceOpportunityLifecycle={handleAdvanceOpportunityLifecycle}
+              onOpenAiEvents={() => {
+                setIsAiEventPanelOpen(true);
+                setIsAiEventPanelDismissed(false);
+              }}
+              onOpenGlobalSearch={handleOpenGlobalSearch}
+              onOpenOpportunityStep={handleOpenOpportunityLifecycleView}
+              onOpenPrimaryWorkspace={handleOpenPrimaryWorkspaceFromCommand}
+              onNavigateWorkspaceHistory={handleNavigateWorkspaceHistory}
+              onPrepareProject={() =>
+                openWorkspaceView('package', { preserveOrganizationScope: activeView !== 'channels' })
+              }
+              onCreateChannelCanvas={handleCreateChannelCanvasFromTabs}
+              onCreateChannelList={handleCreateChannelListFromTabs}
+              onOpenChannelToolDraft={handleOpenChannelToolDraft}
+              onSelectChannelTab={handleChannelTabSelectFromChrome}
+              workspaceHistoryEntries={workspaceHistory.entries}
+              workspaceHistoryIndex={workspaceHistory.currentIndex}
+            />
+            <AppSignalHubRoutes
+              channelWorkspaceActions={channelWorkspaceActions}
+              globalSearchQuery={globalSearchQuery}
+              models={models}
+              onOpenChannelThreadFromInbox={handleOpenChannelThreadFromInbox}
+              runtimeActions={runtimeActions}
+              signalHubActions={signalHubActions}
+              snapshotState={snapshotState}
+            />
+          </>
+        )}
         {activeView === 'channels' && (
           <AppChannelsRoute
             activeChannelToolDraft={activeChannelToolDraft}
@@ -305,55 +314,61 @@ function App() {
             snapshotState={snapshotState}
           />
         )}
-        <AppIdeaRoute
-          channelWorkspaceActions={channelWorkspaceActions}
-          models={models}
-          projectDeliveryActions={projectDeliveryActions}
-          runtimeActions={runtimeActions}
-          snapshotState={snapshotState}
-        />
-        <AppKnowledgeRoute
-          models={models}
-          projectDeliveryActions={projectDeliveryActions}
-          runtimeActions={runtimeActions}
-          signalHubActions={signalHubActions}
-          snapshotState={snapshotState}
-        />
-        <AppProjectRoutes
-          models={models}
-          projectDeliveryActions={projectDeliveryActions}
-          runtimeActions={runtimeActions}
-          snapshotState={snapshotState}
-        />
-        <AppOperationsRoute
-          models={models}
-          operationsAdminActions={operationsAdminActions}
-          projectDeliveryActions={projectDeliveryActions}
-          runtimeActions={runtimeActions}
-          snapshotState={snapshotState}
-        />
+        {!isStandaloneChannelToolWorkspace && (
+          <>
+            <AppIdeaRoute
+              channelWorkspaceActions={channelWorkspaceActions}
+              models={models}
+              projectDeliveryActions={projectDeliveryActions}
+              runtimeActions={runtimeActions}
+              snapshotState={snapshotState}
+            />
+            <AppKnowledgeRoute
+              models={models}
+              projectDeliveryActions={projectDeliveryActions}
+              runtimeActions={runtimeActions}
+              signalHubActions={signalHubActions}
+              snapshotState={snapshotState}
+            />
+            <AppProjectRoutes
+              models={models}
+              projectDeliveryActions={projectDeliveryActions}
+              runtimeActions={runtimeActions}
+              snapshotState={snapshotState}
+            />
+            <AppOperationsRoute
+              models={models}
+              operationsAdminActions={operationsAdminActions}
+              projectDeliveryActions={projectDeliveryActions}
+              runtimeActions={runtimeActions}
+              snapshotState={snapshotState}
+            />
+          </>
+        )}
       </main>
 
-      <AiEventLayer
-        auditEvents={auditEvents}
-        eventContext={aiEventPanelContext}
-        isDrawerVisible={shouldShowAiEventDrawer}
-        isToastVisible={shouldShowAiEventToast}
-        qualityGate={qualityGate}
-        readiness={readiness}
-        selectedChannel={selectedChannel}
-        selectedIdea={activeWorkflowIdea}
-        triggerCount={aiEventPanelState.triggerCount}
-        onClose={() => {
-          setIsAiEventPanelOpen(false);
-          setIsAiEventPanelDismissed(true);
-        }}
-        onOpen={() => {
-          setIsAiEventPanelOpen(true);
-          setIsAiEventPanelDismissed(false);
-        }}
-        onOpenContext={openAiEventContext}
-      />
+      {!isStandaloneChannelToolWorkspace && (
+        <AiEventLayer
+          auditEvents={auditEvents}
+          eventContext={aiEventPanelContext}
+          isDrawerVisible={shouldShowAiEventDrawer}
+          isToastVisible={shouldShowAiEventToast}
+          qualityGate={qualityGate}
+          readiness={readiness}
+          selectedChannel={selectedChannel}
+          selectedIdea={activeWorkflowIdea}
+          triggerCount={aiEventPanelState.triggerCount}
+          onClose={() => {
+            setIsAiEventPanelOpen(false);
+            setIsAiEventPanelDismissed(true);
+          }}
+          onOpen={() => {
+            setIsAiEventPanelOpen(true);
+            setIsAiEventPanelDismissed(false);
+          }}
+          onOpenContext={openAiEventContext}
+        />
+      )}
     </div>
   );
 }
