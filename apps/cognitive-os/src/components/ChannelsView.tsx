@@ -57,7 +57,6 @@ import { ChannelWorkspaceTabs } from './ChannelWorkspaceTabs';
 import { ChannelCanvasSurface, ChannelListsSurface, type ChannelCanvasBlockPatch, type ChannelCanvasPatch, type ChannelListCreateOptions, type ChannelListItemPatch, type ChannelListPatch } from './ChannelWorkArtifacts';
 import { ChannelSmartPanel } from './ChannelInsightPanels';
 import { Badge } from './commonUi';
-import { SignalHubWorkflowTemplates } from './SignalHubWorkflowTemplates';
 import { SlackComposerAddMenuPanel, type SlackComposerAddMenuAction } from './SlackComposerAddMenuPanel';
 import { SlackClipRecorderPanel, type SlackClipScreenSource } from './SlackClipRecorderPanel';
 import { SlackChannelNotificationMenu } from './SlackChannelNotificationMenu';
@@ -1421,6 +1420,10 @@ export function ChannelsView({
               <Bell size={15} aria-hidden="true" />
               通知提醒
             </button>
+            <button aria-label="打开工作流程构建器" onClick={() => onOpenToolDraft?.('workflow')} type="button">
+              <Workflow size={15} aria-hidden="true" />
+              工作流
+            </button>
           </section>
         )}
 
@@ -1630,12 +1633,6 @@ export function ChannelsView({
               </section>
             )}
 
-            <SignalHubWorkflowTemplates
-              actions={actions}
-              onOpenBuilder={() => onOpenToolDraft?.('workflow')}
-              templates={workflowTemplates}
-              onQueueTemplate={onQueueWorkflowTemplate}
-            />
             <div className="message-stream im-stream">
               {channelStreamMessages.map((message) => {
                 const isSignalLinked = signalLinkedChannelMessageIds.has(message.id);

@@ -323,6 +323,20 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(workflowPicker).getByRole('button', { name: '选择模板：机会接收' }));
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     expect(await screen.findByRole('article', { name: '频道消息：运行工作流程：机会接收' })).toBeTruthy();
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        actions?: Array<{ id?: string; origin?: { type?: string; sourceRefs?: string[] }; status?: string; title?: string }>;
+      };
+      expect(saved.actions?.find((action) => action.id === 'action-workflow-template-channel-sales-opportunity_intake'))
+        .toMatchObject({
+          origin: expect.objectContaining({
+            sourceRefs: expect.arrayContaining(['workflow-template:opportunity_intake']),
+            type: 'WorkflowTemplate',
+          }),
+          status: 'Suggested',
+          title: '工作流模板：机会接收',
+        });
+    });
   });
 
   it('turns search results into document blocks, List items, and opportunity drafts', async () => {
@@ -808,42 +822,12 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('shows workflow templates in a channel and queues a selected template intent', async () => {
+  it('keeps workflow template gallery out of the channel discussion surface', async () => {
     await renderChannelSuiteApp();
 
-    const templateGallery = await screen.findByRole('region', { name: 'SignalHub 工作流模板' });
-    expect(within(templateGallery).getByRole('heading', { name: '工作流模板' })).toBeTruthy();
-    expect(within(templateGallery).getByText('每日洞察发布')).toBeTruthy();
-    expect(within(templateGallery).getByText('机会接收')).toBeTruthy();
-    expect(within(templateGallery).getByText('交付回调复盘')).toBeTruthy();
-
-    await userEvent.click(within(templateGallery).getByRole('button', { name: '启动模板：交付回调复盘' }));
-
-    expect(within(templateGallery).getByText('已排队：交付回调复盘')).toBeTruthy();
-    await waitFor(() => {
-      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
-        actions?: Array<{ id?: string; origin?: { type?: string; sourceRefs?: string[] }; status?: string; title?: string }>;
-        auditEvents?: Array<{ action?: string; targetId?: string }>;
-        workflowOutboxItems?: Array<{ idempotencyKey?: string; sourceId?: string; status?: string }>;
-      };
-      const actionId = 'action-workflow-template-channel-sales-delivery_callback_review';
-      expect(saved.actions?.find((action) => action.id === actionId)).toMatchObject({
-        origin: expect.objectContaining({
-          sourceRefs: expect.arrayContaining(['workflow-template:delivery_callback_review']),
-          type: 'WorkflowTemplate',
-        }),
-        status: 'NeedsHuman',
-        title: '工作流模板：交付回调复盘',
-      });
-      expect(saved.auditEvents?.[0]).toMatchObject({
-        action: 'workflow_template.intent_queued',
-        targetId: actionId,
-      });
-      expect(saved.workflowOutboxItems?.find((item) => item.sourceId === actionId)).toMatchObject({
-        idempotencyKey: `human_approval:${actionId}:approve`,
-        status: 'queued',
-      });
-    });
+    expect(screen.queryByRole('region', { name: 'SignalHub 工作流模板' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: '工作流模板' })).toBeNull();
+    expect(await screen.findByRole('button', { name: '打开工作流程构建器' })).toBeTruthy();
   });
 
   it('creates Huddle meeting notes and turns outcomes into List items and opportunity drafts', async () => {
