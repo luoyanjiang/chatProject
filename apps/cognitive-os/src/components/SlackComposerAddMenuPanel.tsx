@@ -1,7 +1,7 @@
-import { Code2, FileUp, PenLine, Workflow, X, type LucideIcon } from 'lucide-react';
+import { Code2, FileText, FileUp, PenLine, Workflow, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
-export type SlackComposerAddMenuAction = 'canvas' | 'workflow' | 'snippet';
+export type SlackComposerAddMenuAction = 'canvas' | 'workflow' | 'snippet' | 'shared-post';
 
 const addMenuOptions: Array<{
   action?: SlackComposerAddMenuAction;
@@ -13,6 +13,12 @@ const addMenuOptions: Array<{
     description: '沿用 SignalHub 的附件草稿和文件目录能力',
     icon: FileUp,
     label: '上传文件',
+  },
+  {
+    action: 'shared-post',
+    description: '附加标题和链接，发送为频道共享帖子',
+    icon: FileText,
+    label: '分享帖子',
   },
   {
     action: 'canvas',

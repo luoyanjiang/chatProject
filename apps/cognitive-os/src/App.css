@@ -11321,6 +11321,8 @@
 
 .slack-composer-add-menu {
   gap: 12px;
+  max-height: min(360px, var(--composer-popover-max-height, 360px));
+  overflow: hidden;
 }
 
 .slack-composer-add-heading h3 {
@@ -11333,6 +11335,9 @@
 .slack-composer-add-options {
   display: grid;
   gap: 7px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .slack-composer-add-options button {
@@ -11522,7 +11527,6 @@
 .composer-popover-layer {
   position: absolute;
   left: 18px;
-  bottom: calc(100% - 2px);
   z-index: 55;
   width: min(620px, calc(100% - 36px));
   display: grid;
@@ -11530,8 +11534,22 @@
   pointer-events: none;
 }
 
+.composer-popover-layer.above {
+  bottom: calc(100% - 2px);
+}
+
+.composer-popover-layer.below {
+  top: calc(100% + 8px);
+}
+
 .composer-popover-layer > * {
+  max-height: var(--composer-popover-max-height, 420px);
   pointer-events: auto;
+}
+
+.composer-popover-layer .composer-slack-tool-panel,
+.composer-popover-layer .composer-share-panel {
+  overflow-y: auto;
 }
 
 .composer-action-left,
@@ -16929,8 +16947,15 @@ button:focus-visible {
 
   .composer-popover-layer {
     left: 12px;
-    bottom: calc(100% - 2px);
     width: calc(100% - 24px);
+  }
+
+  .composer-popover-layer.above {
+    bottom: calc(100% - 2px);
+  }
+
+  .composer-popover-layer.below {
+    top: calc(100% + 8px);
   }
 
   .composer-status-hint {

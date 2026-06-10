@@ -60,6 +60,7 @@ describe('App Slack composer layout integration', () => {
     expect(within(toolGroup).getByRole('button', { name: '录制视频片段' })).toBeTruthy();
     expect(within(toolGroup).getByRole('button', { name: '录制音频片段' })).toBeTruthy();
     expect(within(toolGroup).getByRole('button', { name: '运行捷径' })).toBeTruthy();
+    expect(within(toolGroup).queryByRole('button', { name: '分享帖子' })).toBeNull();
 
     expect(within(sendingGroup).getByRole('button', { name: '稍后安排' })).toBeTruthy();
     expect(within(sendingGroup).getByRole('button', { name: '发送' })).toBeTruthy();
@@ -132,7 +133,9 @@ describe('App Slack composer layout integration', () => {
     const composer = composerInput.closest('form');
     expect(composer).not.toBeNull();
 
-    await userEvent.click(within(composer as HTMLElement).getByRole('button', { name: '分享帖子' }));
+    await userEvent.click(within(composer as HTMLElement).getByRole('button', { name: '添加内容' }));
+    const addMenu = await screen.findByRole('region', { name: 'Slack 式添加内容' });
+    await userEvent.click(within(addMenu).getByRole('button', { name: '分享帖子' }));
 
     const sharePanel = await screen.findByRole('group', { name: '分享帖子' });
     const popoverLayer = sharePanel.closest('.composer-popover-layer');

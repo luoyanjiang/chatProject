@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react';
 import {
   AtSign,
   Bell,
@@ -500,8 +509,16 @@ export function ChannelsView({
     return window.location.hash.slice(messageHashPrefix.length);
   };
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerFormRef = useRef<HTMLFormElement | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
+  const [composerPopoverLayout, setComposerPopoverLayout] = useState<{
+    maxHeight: number;
+    placement: 'above' | 'below';
+  }>({
+    maxHeight: 360,
+    placement: 'above',
+  });
   const [activeComposerFormats, setActiveComposerFormats] = useState<ComposerFormatId[]>([]);
   const [isComposerFormattingVisible, setIsComposerFormattingVisible] = useState(true);
   const [selectedComposerShortcutId, setSelectedComposerShortcutId] = useState<ComposerShortcutId | undefined>();
@@ -938,6 +955,57 @@ export function ChannelsView({
   const canScheduleMessage = draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
+  const isComposerPopoverVisible =
+    isSharedPostPanelOpen ||
+    Boolean(activeComposerToolPanel && activeComposerToolPanel !== 'video' && activeComposerToolPanel !== 'audio');
+  const composerPopoverStyle = {
+    '--composer-popover-max-height': `${composerPopoverLayout.maxHeight}px`,
+  } as CSSProperties;
+
+  useLayoutEffect(() => {
+    if (!isComposerPopoverVisible) {
+      return undefined;
+    }
+
+    const updateComposerPopoverLayout = () => {
+      const composerForm = composerFormRef.current;
+
+      if (!composerForm || typeof window === 'undefined') {
+        return;
+      }
+
+      const rect = composerForm.getBoundingClientRect();
+      const viewportHeight = window.innerHeight || 720;
+      const gutter = 12;
+      const spaceAbove = Math.max(0, rect.top - gutter);
+      const spaceBelow = Math.max(0, viewportHeight - rect.bottom - gutter);
+      const placement = spaceAbove < 280 && spaceBelow > spaceAbove ? 'below' : 'above';
+      const availableSpace = placement === 'below' ? spaceBelow : spaceAbove;
+      const maxHeight = Math.max(96, Math.min(420, Math.floor(availableSpace)));
+
+      setComposerPopoverLayout((current) =>
+        current.placement === placement && current.maxHeight === maxHeight
+          ? current
+          : {
+              maxHeight,
+              placement,
+            },
+      );
+    };
+
+    updateComposerPopoverLayout();
+    const animationFrameId = window.requestAnimationFrame(updateComposerPopoverLayout);
+    const timeoutId = window.setTimeout(updateComposerPopoverLayout, 120);
+    window.addEventListener('resize', updateComposerPopoverLayout);
+    window.addEventListener('scroll', updateComposerPopoverLayout, true);
+
+    return () => {
+      window.cancelAnimationFrame(animationFrameId);
+      window.clearTimeout(timeoutId);
+      window.removeEventListener('resize', updateComposerPopoverLayout);
+      window.removeEventListener('scroll', updateComposerPopoverLayout, true);
+    };
+  }, [isComposerPopoverVisible]);
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
@@ -1220,6 +1288,12 @@ export function ChannelsView({
     if (action === 'workflow') {
       handleSelectComposerShortcut('workflow');
       setActiveComposerToolPanel(null);
+      return;
+    }
+
+    if (action === 'shared-post') {
+      setActiveComposerToolPanel(null);
+      setIsSharedPostPanelOpen(true);
       return;
     }
 
@@ -1887,6 +1961,7 @@ export function ChannelsView({
 
             <form
               className="composer"
+              ref={composerFormRef}
               onSubmit={(event) => {
                 event.preventDefault();
                 handleSubmit();
@@ -2107,11 +2182,11 @@ export function ChannelsView({
                   </div>
                 </div>
               )}
-              {(isSharedPostPanelOpen ||
-                (activeComposerToolPanel &&
-                  activeComposerToolPanel !== 'video' &&
-                  activeComposerToolPanel !== 'audio')) && (
-                <div className="composer-popover-layer">
+              {isComposerPopoverVisible && (
+                <div
+                  className={`composer-popover-layer ${composerPopoverLayout.placement}`}
+                  style={composerPopoverStyle}
+                >
                   {isSharedPostPanelOpen && (
                     <div className="composer-share-panel" role="group" aria-label="分享帖子">
                       <label>
@@ -2312,18 +2387,6 @@ export function ChannelsView({
                     type="button"
                   >
                     <Workflow size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    aria-label="分享帖子"
-                    className={isSharedPostPanelOpen ? 'active' : undefined}
-                    onClick={() => {
-                      setActiveComposerToolPanel(null);
-                      setIsSharedPostPanelOpen((isOpen) => !isOpen);
-                    }}
-                    title="分享帖子"
-                    type="button"
-                  >
-                    <FileText size={15} aria-hidden="true" />
                   </button>
                   <label className="composer-attachment-button" title="添加附件">
                     <span className="sr-only">添加附件</span>
