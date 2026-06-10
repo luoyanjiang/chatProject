@@ -82,6 +82,7 @@ export function ChannelMessageBubble({
   isMarkedForLater = false,
   isSaved = false,
   isSignalMarked = false,
+  isThreadFollowed = false,
   isThreadUnread = false,
   message,
   mentionedMembers = [],
@@ -99,6 +100,8 @@ export function ChannelMessageBubble({
   onToggleLater,
   onToggleReaction,
   onToggleSaved,
+  onToggleThreadFollow,
+  threadFollowerCount,
   onOpenThreadSummary,
   threadReplyCount = 0,
 }: {
@@ -108,6 +111,7 @@ export function ChannelMessageBubble({
   isMarkedForLater?: boolean;
   isSaved?: boolean;
   isSignalMarked?: boolean;
+  isThreadFollowed?: boolean;
   isThreadUnread?: boolean;
   message: ChannelMessage;
   mentionedMembers?: ChannelMember[];
@@ -125,7 +129,9 @@ export function ChannelMessageBubble({
   onToggleLater?: () => void;
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
+  onToggleThreadFollow?: () => void;
   onOpenThreadSummary?: () => void;
+  threadFollowerCount?: number;
   threadReplyCount?: number;
 }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -168,6 +174,7 @@ export function ChannelMessageBubble({
       count: reaction.userIds.length,
     }));
   const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
+  const hasThread = typeof threadFollowerCount === 'number';
   const hasSecondaryActions =
     Boolean(onCopyLink) ||
     Boolean(onDelete) ||
@@ -649,6 +656,16 @@ export function ChannelMessageBubble({
             {isThreadUnread ? `查看 ${threadReplyCount} 条线程回复，未读` : `查看 ${threadReplyCount} 条线程回复`}
           </button>
         )}
+        {hasThread && (
+          <div className="message-thread-follow-row" aria-label="消息线程关注状态">
+            <span>{`${threadFollowerCount} 人关注`}</span>
+            {onToggleThreadFollow && (
+              <button className="message-thread-follow-action" onClick={onToggleThreadFollow} type="button">
+                {isThreadFollowed ? '取消关注线程' : '关注线程'}
+              </button>
+            )}
+          </div>
+        )}
         {isDeleteConfirmOpen && (
           <div className="message-delete-confirm" role="dialog" aria-label={`确认删除消息：${message.content}`}>
             <strong>删除这条消息？</strong>
@@ -693,7 +710,7 @@ export function ChannelMessageBubble({
             )}
             {onCreateThread && (
               <button className="message-suite-action" onClick={onCreateThread} type="button">
-                创建线程
+                {hasThread ? '打开线程' : '创建线程'}
               </button>
             )}
             {onCreateDiscussion && (

@@ -872,7 +872,8 @@ export function ChannelsView({
     workspace.canvasBlocks,
     workspace.listItems,
   ]);
-  const threadRootMessageIds = new Set(workspace.threads.map((thread) => thread.rootMessageId));
+  const threadsByRootMessageId = new Map(workspace.threads.map((thread) => [thread.rootMessageId, thread]));
+  const threadRootMessageIds = new Set(threadsByRootMessageId.keys());
   const channelStreamMessages = workspace.messages.filter(
     (message) => !message.replyToMessageId || !threadRootMessageIds.has(message.replyToMessageId),
   );
@@ -1567,6 +1568,7 @@ export function ChannelsView({
                 const isMessageInAllLists =
                   activeLists.length > 0 && activeLists.every((list) => linkedListIds.has(list.id));
                 const threadReplyCount = threadReplyCountsByRootMessageId.get(message.id) ?? 0;
+                const messageThread = threadsByRootMessageId.get(message.id);
 
                 return (
                   <ChannelMessageBubble
@@ -1576,6 +1578,7 @@ export function ChannelsView({
                     isMarkedForLater={message.laterByUserIds?.includes(currentActorId) ?? false}
                     isSaved={message.savedByUserIds?.includes(currentActorId) ?? false}
                     isSignalMarked={isSignalLinked}
+                    isThreadFollowed={messageThread?.followerIds.includes(currentActorId) ?? false}
                     isThreadUnread={unreadThreadRootMessageIds.has(message.id)}
                     message={message}
                     mentionedMembers={(message.mentionedUserIds ?? [])
@@ -1604,7 +1607,9 @@ export function ChannelsView({
                     onToggleLater={() => onToggleMessageLater(message)}
                     onToggleReaction={(reactionKey) => onToggleMessageReaction(message, reactionKey)}
                     onToggleSaved={() => onToggleMessageSaved(message)}
+                    onToggleThreadFollow={messageThread ? () => onToggleThreadFollow(messageThread.id) : undefined}
                     onOpenThreadSummary={threadReplyCount > 0 ? () => handleOpenThread(message) : undefined}
+                    threadFollowerCount={messageThread?.followerIds.length}
                     threadReplyCount={threadReplyCount}
                   />
                 );

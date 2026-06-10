@@ -13297,6 +13297,40 @@
   outline: none;
 }
 
+.message-thread-follow-row {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.message-thread-follow-action {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #dbe5e0;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 780;
+  letter-spacing: 0;
+}
+
+.message-thread-follow-action:hover,
+.message-thread-follow-action:focus-visible {
+  border-color: #99f6e4;
+  background: #ecfdf5;
+  color: #115e59;
+  outline: none;
+}
+
 .message-mention {
   display: inline;
   padding: 1px 4px;

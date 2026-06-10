@@ -1437,7 +1437,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '频道' }));
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建线程' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
 
     const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
     expect(within(threadDrawer).getByRole('heading', { name: '线程' })).toBeTruthy();
@@ -1511,6 +1511,16 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '频道' }));
     const messageBubble = await screen.findByRole('article', { name: `频道消息：${suiteMessage.content}` });
+    expect(within(messageBubble).queryByRole('button', { name: '创建线程' })).toBeNull();
+    expect(within(messageBubble).getByRole('button', { name: '打开线程' })).toBeTruthy();
+    expect(within(messageBubble).getByText('1 人关注')).toBeTruthy();
+    expect(within(messageBubble).getByRole('button', { name: '关注线程' })).toBeTruthy();
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '关注线程' }));
+    expect(within(messageBubble).getByRole('button', { name: '取消关注线程' })).toBeTruthy();
+    expect(within(messageBubble).getByText('2 人关注')).toBeTruthy();
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '取消关注线程' }));
+    expect(within(messageBubble).getByRole('button', { name: '关注线程' })).toBeTruthy();
+    expect(within(messageBubble).getByText('1 人关注')).toBeTruthy();
     expect(within(messageBubble).getByRole('button', { name: '查看 1 条线程回复，未读' })).toBeTruthy();
     await userEvent.click(within(messageBubble).getByRole('button', { name: '查看 1 条线程回复，未读' }));
 
@@ -5036,8 +5046,8 @@ describe('App channel collaboration suite', () => {
       channelThreads: [existingThread],
     });
 
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建线程' }));
-    await userEvent.click(within(messageBubble).getByRole('button', { name: '创建线程' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
     await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
     await userEvent.click(within(messageBubble).getByRole('button', { name: '创建讨论' }));
 
