@@ -1205,6 +1205,7 @@ export function ChannelsView({
   };
 
   const handleOpenComposerToolPanel = (panel: Exclude<ComposerToolPanel, null>) => {
+    setIsSharedPostPanelOpen(false);
     setActiveComposerToolPanel((current) => (current === panel ? null : panel));
   };
 
@@ -1906,28 +1907,6 @@ export function ChannelsView({
                   </button>
                 </div>
               )}
-              {isSharedPostPanelOpen && (
-                <div className="composer-share-panel" role="group" aria-label="分享帖子">
-                  <label>
-                    <span>帖子标题</span>
-                    <input
-                      aria-label="帖子标题"
-                      onChange={(event) => setSharedPostTitle(event.target.value)}
-                      placeholder="例如：预算审批场景案例"
-                      value={sharedPostTitle}
-                    />
-                  </label>
-                  <label>
-                    <span>帖子链接</span>
-                    <input
-                      aria-label="帖子链接"
-                      onChange={(event) => setSharedPostUrl(event.target.value)}
-                      placeholder="https://..."
-                      value={sharedPostUrl}
-                    />
-                  </label>
-                </div>
-              )}
               {pendingAttachments.length > 0 && (
                 <div aria-label="已选附件" className="composer-attachments" role="status">
                   {pendingAttachments.map((attachment) => (
@@ -2127,10 +2106,33 @@ export function ChannelsView({
                   </div>
                 </div>
               )}
-              {activeComposerToolPanel &&
-                activeComposerToolPanel !== 'video' &&
-                activeComposerToolPanel !== 'audio' && (
+              {(isSharedPostPanelOpen ||
+                (activeComposerToolPanel &&
+                  activeComposerToolPanel !== 'video' &&
+                  activeComposerToolPanel !== 'audio')) && (
                 <div className="composer-popover-layer">
+                  {isSharedPostPanelOpen && (
+                    <div className="composer-share-panel" role="group" aria-label="分享帖子">
+                      <label>
+                        <span>帖子标题</span>
+                        <input
+                          aria-label="帖子标题"
+                          onChange={(event) => setSharedPostTitle(event.target.value)}
+                          placeholder="例如：预算审批场景案例"
+                          value={sharedPostTitle}
+                        />
+                      </label>
+                      <label>
+                        <span>帖子链接</span>
+                        <input
+                          aria-label="帖子链接"
+                          onChange={(event) => setSharedPostUrl(event.target.value)}
+                          placeholder="https://..."
+                          value={sharedPostUrl}
+                        />
+                      </label>
+                    </div>
+                  )}
                   {activeComposerToolPanel === 'emoji' && (
                     <section className="composer-slack-tool-panel compact" aria-label="选择表情">
                       <div className="composer-slack-tool-heading">
@@ -2313,7 +2315,10 @@ export function ChannelsView({
                   <button
                     aria-label="分享帖子"
                     className={isSharedPostPanelOpen ? 'active' : undefined}
-                    onClick={() => setIsSharedPostPanelOpen((isOpen) => !isOpen)}
+                    onClick={() => {
+                      setActiveComposerToolPanel(null);
+                      setIsSharedPostPanelOpen((isOpen) => !isOpen);
+                    }}
                     title="分享帖子"
                     type="button"
                   >

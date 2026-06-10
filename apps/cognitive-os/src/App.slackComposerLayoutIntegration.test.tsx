@@ -104,4 +104,41 @@ describe('App Slack composer layout integration', () => {
     ]);
     expect((composer as HTMLElement).querySelector('.composer-slack-tool-panel')).toBe(emojiPanel);
   }, 10000);
+
+  it('opens shared post fields as a floating composer popover instead of an inline composer block', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-10T10:30:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByLabelText('频道消息输入');
+    const composer = composerInput.closest('form');
+    expect(composer).not.toBeNull();
+
+    await userEvent.click(within(composer as HTMLElement).getByRole('button', { name: '分享帖子' }));
+
+    const sharePanel = await screen.findByRole('group', { name: '分享帖子' });
+    const popoverLayer = sharePanel.closest('.composer-popover-layer');
+    const actionBar = (composer as HTMLElement).querySelector('.composer-action-bar');
+
+    expect(popoverLayer).not.toBeNull();
+    expect(popoverLayer?.parentElement).toBe(composer);
+    expect(sharePanel.parentElement).not.toBe(composer);
+    expect(actionBar).not.toBeNull();
+    expect(Array.from(actionBar?.children ?? []).map((child) => child.className)).toEqual([
+      'composer-action-left',
+      'composer-action-right',
+    ]);
+  }, 10000);
 });
