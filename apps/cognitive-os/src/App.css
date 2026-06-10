@@ -10297,8 +10297,9 @@
 }
 
 .composer {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 14px 18px;
   border-top: 1px solid var(--border);
@@ -10577,6 +10578,7 @@
 }
 
 .composer-shortcut-anchor {
+  grid-column: 1 / -1;
   position: relative;
   min-width: 0;
 }
@@ -10814,10 +10816,10 @@
 }
 
 .composer-slack-tool-panel {
-  grid-column: 1 / -1;
   display: grid;
   gap: 10px;
   min-width: 0;
+  width: min(440px, 100%);
   padding: 12px;
   border: 1px solid #dbe3df;
   border-radius: 8px;
@@ -10830,7 +10832,7 @@
 }
 
 .composer-slack-tool-panel.wide {
-  width: min(620px, 100%);
+  width: min(620px, calc(100vw - 72px), 100%);
 }
 
 .composer-slack-tool-heading {
@@ -11458,6 +11460,21 @@
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
+}
+
+.composer-popover-layer {
+  position: absolute;
+  left: 18px;
+  bottom: calc(100% - 2px);
+  z-index: 55;
+  width: min(620px, calc(100% - 36px));
+  display: grid;
+  justify-items: start;
+  pointer-events: none;
+}
+
+.composer-popover-layer > * {
+  pointer-events: auto;
 }
 
 .composer-action-left,
@@ -16805,6 +16822,12 @@ button:focus-visible {
 
   .composer-action-left {
     flex-basis: 100%;
+  }
+
+  .composer-popover-layer {
+    left: 12px;
+    bottom: calc(100% - 2px);
+    width: calc(100% - 24px);
   }
 
   .composer-status-hint {

@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
@@ -14,6 +15,7 @@ describe('App Slack composer layout integration', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    cleanup();
     window.localStorage.clear();
   });
 
@@ -64,5 +66,42 @@ describe('App Slack composer layout integration', () => {
     expect(within(sendingGroup).queryByRole('button', { name: '表情' })).toBeNull();
     expect(within(sendingGroup).queryByRole('button', { name: '提及某个成员' })).toBeNull();
     expect(within(sendingGroup).queryByRole('button', { name: '录制视频片段' })).toBeNull();
+  }, 10000);
+
+  it('opens composer tools as a floating popover instead of pushing the message input layout', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-10T10:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByLabelText('频道消息输入');
+    const composer = composerInput.closest('form');
+    expect(composer).not.toBeNull();
+
+    await userEvent.click(within(composer as HTMLElement).getByRole('button', { name: '表情' }));
+
+    const emojiPanel = await screen.findByRole('region', { name: '选择表情' });
+    const popoverLayer = emojiPanel.closest('.composer-popover-layer');
+    const actionBar = (composer as HTMLElement).querySelector('.composer-action-bar');
+
+    expect(popoverLayer).not.toBeNull();
+    expect(popoverLayer?.parentElement).toBe(composer);
+    expect(actionBar).not.toBeNull();
+    expect(Array.from(actionBar?.children ?? []).map((child) => child.className)).toEqual([
+      'composer-action-left',
+      'composer-action-right',
+    ]);
+    expect((composer as HTMLElement).querySelector('.composer-slack-tool-panel')).toBe(emojiPanel);
   }, 10000);
 });

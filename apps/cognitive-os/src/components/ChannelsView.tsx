@@ -2127,116 +2127,120 @@ export function ChannelsView({
                   </div>
                 </div>
               )}
-              {activeComposerToolPanel === 'emoji' && (
-                <section className="composer-slack-tool-panel compact" aria-label="选择表情">
-                  <div className="composer-slack-tool-heading">
-                    <strong>表情</strong>
-                    <button aria-label="关闭表情面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="composer-emoji-grid">
-                    {composerEmojiOptions.map((emoji) => (
-                      <button
-                        aria-label={`插入表情 ${emoji}`}
-                        key={emoji}
-                        onClick={() => {
-                          appendToDraftMessage(emoji);
-                          setActiveComposerToolPanel(null);
-                        }}
-                        type="button"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {activeComposerToolPanel === 'mention' && (
-                <section className="composer-slack-tool-panel" aria-label="提及成员">
-                  <div className="composer-slack-tool-heading">
-                    <strong>提及成员</strong>
-                    <button aria-label="关闭提及面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="composer-mention-list">
-                    {composerMentionOptions.map((mention) => (
-                      <button
-                        key={mention.id}
-                        onClick={() => {
-                          appendToDraftMessage(mention.label);
-                          setActiveComposerToolPanel(null);
-                        }}
-                        type="button"
-                      >
-                        <span>{mention.label.slice(1, 2)}</span>
-                        <strong>{mention.label}</strong>
-                        <small>{mention.detail}</small>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {activeComposerToolPanel === 'shortcut' && (
-                <section className="composer-slack-tool-panel" aria-label="运行捷径">
-                  <div className="composer-slack-tool-heading">
-                    <strong>运行捷径</strong>
-                    <button aria-label="关闭捷径面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="composer-shortcut-menu-options embedded">
-                    {composerShortcutOptions.map((option) => {
-                      const Icon = option.icon;
-
-                      return (
-                        <button
-                          aria-label={option.label}
-                          key={option.id}
-                          onClick={() => {
-                            handleSelectComposerShortcut(option.id);
-                            setActiveComposerToolPanel(null);
-                          }}
-                          type="button"
-                        >
-                          <span className="composer-shortcut-icon">
-                            <Icon size={16} aria-hidden="true" />
-                          </span>
-                          <span>
-                            <strong>{option.label}</strong>
-                            <small>{option.description}</small>
-                          </span>
+              {activeComposerToolPanel && (
+                <div className="composer-popover-layer">
+                  {activeComposerToolPanel === 'emoji' && (
+                    <section className="composer-slack-tool-panel compact" aria-label="选择表情">
+                      <div className="composer-slack-tool-heading">
+                        <strong>表情</strong>
+                        <button aria-label="关闭表情面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                          <X size={14} aria-hidden="true" />
                         </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-              {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
-                <SlackClipRecorderPanel
-                  key={activeComposerToolPanel}
-                  kind={activeComposerToolPanel}
-                  onClose={() => setActiveComposerToolPanel(null)}
-                  onInsert={(draftToken) => {
-                    appendToDraftMessage(`\n${draftToken}`);
-                    setActiveComposerToolPanel(null);
-                  }}
-                  screenSources={screenShareSources}
-                />
-              )}
-              {activeComposerToolPanel === 'send-later' && (
-                <SlackSendLaterPanel
-                  canSchedule={canScheduleMessage}
-                  onClose={() => setActiveComposerToolPanel(null)}
-                  onSchedule={handleScheduleComposerDraft}
-                />
-              )}
-              {activeComposerToolPanel === 'add' && (
-                <SlackComposerAddMenuPanel
-                  onClose={() => setActiveComposerToolPanel(null)}
-                  onSelect={handleSelectComposerAddMenuAction}
-                />
+                      </div>
+                      <div className="composer-emoji-grid">
+                        {composerEmojiOptions.map((emoji) => (
+                          <button
+                            aria-label={`插入表情 ${emoji}`}
+                            key={emoji}
+                            onClick={() => {
+                              appendToDraftMessage(emoji);
+                              setActiveComposerToolPanel(null);
+                            }}
+                            type="button"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {activeComposerToolPanel === 'mention' && (
+                    <section className="composer-slack-tool-panel" aria-label="提及成员">
+                      <div className="composer-slack-tool-heading">
+                        <strong>提及成员</strong>
+                        <button aria-label="关闭提及面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="composer-mention-list">
+                        {composerMentionOptions.map((mention) => (
+                          <button
+                            key={mention.id}
+                            onClick={() => {
+                              appendToDraftMessage(mention.label);
+                              setActiveComposerToolPanel(null);
+                            }}
+                            type="button"
+                          >
+                            <span>{mention.label.slice(1, 2)}</span>
+                            <strong>{mention.label}</strong>
+                            <small>{mention.detail}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {activeComposerToolPanel === 'shortcut' && (
+                    <section className="composer-slack-tool-panel" aria-label="运行捷径">
+                      <div className="composer-slack-tool-heading">
+                        <strong>运行捷径</strong>
+                        <button aria-label="关闭捷径面板" onClick={() => setActiveComposerToolPanel(null)} type="button">
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="composer-shortcut-menu-options embedded">
+                        {composerShortcutOptions.map((option) => {
+                          const Icon = option.icon;
+
+                          return (
+                            <button
+                              aria-label={option.label}
+                              key={option.id}
+                              onClick={() => {
+                                handleSelectComposerShortcut(option.id);
+                                setActiveComposerToolPanel(null);
+                              }}
+                              type="button"
+                            >
+                              <span className="composer-shortcut-icon">
+                                <Icon size={16} aria-hidden="true" />
+                              </span>
+                              <span>
+                                <strong>{option.label}</strong>
+                                <small>{option.description}</small>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                  {(activeComposerToolPanel === 'video' || activeComposerToolPanel === 'audio') && (
+                    <SlackClipRecorderPanel
+                      key={activeComposerToolPanel}
+                      kind={activeComposerToolPanel}
+                      onClose={() => setActiveComposerToolPanel(null)}
+                      onInsert={(draftToken) => {
+                        appendToDraftMessage(`\n${draftToken}`);
+                        setActiveComposerToolPanel(null);
+                      }}
+                      screenSources={screenShareSources}
+                    />
+                  )}
+                  {activeComposerToolPanel === 'send-later' && (
+                    <SlackSendLaterPanel
+                      canSchedule={canScheduleMessage}
+                      onClose={() => setActiveComposerToolPanel(null)}
+                      onSchedule={handleScheduleComposerDraft}
+                    />
+                  )}
+                  {activeComposerToolPanel === 'add' && (
+                    <SlackComposerAddMenuPanel
+                      onClose={() => setActiveComposerToolPanel(null)}
+                      onSelect={handleSelectComposerAddMenuAction}
+                    />
+                  )}
+                </div>
               )}
               <div className="composer-action-bar">
                 <div className="composer-action-left" role="group" aria-label="Slack 式消息工具">
