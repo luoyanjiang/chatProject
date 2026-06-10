@@ -294,7 +294,7 @@ export function ChannelHeaderPanel({
           </button>
         </div>
         {isChannelMoreOpen && (
-          <section className="channel-header-more-menu" aria-label="Slack 式频道更多操作">
+          <section className="channel-header-more-menu">
             <div className="channel-header-more-heading">
               <div>
                 <span>更多频道操作</span>
@@ -304,37 +304,39 @@ export function ChannelHeaderPanel({
                 <X size={14} aria-hidden="true" />
               </button>
             </div>
-            <div className="channel-header-more-list">
-              <button onClick={() => handleChannelMoreAction('details')} type="button">
+            <div aria-label="Slack 式频道更多操作" className="channel-header-more-list" role="menu">
+              <button onClick={() => handleChannelMoreAction('details')} role="menuitem" type="button">
                 <FileText size={15} aria-hidden="true" />
                 <strong>频道详情</strong>
                 <small>打开右侧详情栏和常用入口</small>
               </button>
-              <button onClick={() => handleChannelMoreAction('notifications')} type="button">
+              <button onClick={() => handleChannelMoreAction('notifications')} role="menuitem" type="button">
                 <Bell size={15} aria-hidden="true" />
                 <strong>通知设置</strong>
                 <small>配置频道通知优先级</small>
               </button>
               <button
                 aria-expanded={isChannelTabManagerOpen}
+                aria-haspopup="menu"
                 onClick={() => setIsChannelTabManagerOpen((isOpen) => !isOpen)}
+                role="menuitem"
                 type="button"
               >
                 <Folder size={15} aria-hidden="true" />
                 <strong>管理标签页和文件</strong>
                 <small>打开 Canvas、Lists 或文件目录</small>
               </button>
-              <button onClick={() => handleChannelMoreAction('copy')} type="button">
+              <button onClick={() => handleChannelMoreAction('copy')} role="menuitem" type="button">
                 <Copy size={15} aria-hidden="true" />
                 <strong>复制频道链接</strong>
                 <small>生成 SignalHub 本地引用链接</small>
               </button>
-              <button onClick={() => handleChannelMoreAction('move')} type="button">
+              <button onClick={() => handleChannelMoreAction('move')} role="menuitem" type="button">
                 <MonitorUp size={15} aria-hidden="true" />
                 <strong>移动频道</strong>
                 <small>保留为管理员治理意图</small>
               </button>
-              <button onClick={() => handleChannelMoreAction('leave')} type="button">
+              <button onClick={() => handleChannelMoreAction('leave')} role="menuitem" type="button">
                 <LogOut size={15} aria-hidden="true" />
                 <strong>离开频道</strong>
                 <small>成员变更仍走参与人治理</small>
