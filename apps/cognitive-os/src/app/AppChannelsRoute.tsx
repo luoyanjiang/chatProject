@@ -14,6 +14,7 @@ interface AppChannelsRouteProps {
   channelWorkspaceActions: ReturnType<typeof useAppChannelWorkspaceActions>;
   models: ReturnType<typeof useAppWorkspaceModels>;
   onCloseChannelToolDraft?: () => void;
+  onOpenChannelToolDraft?: (draft: ChannelToolDraftKey) => void;
   runtimeActions: ReturnType<typeof useAppNavigationRuntimeActions>;
   signalHubActions: ReturnType<typeof useAppSignalHubActions>;
   snapshotState: ReturnType<typeof useAppSnapshotState>;
@@ -24,6 +25,7 @@ export function AppChannelsRoute({
   channelWorkspaceActions,
   models,
   onCloseChannelToolDraft,
+  onOpenChannelToolDraft,
   runtimeActions,
   signalHubActions,
   snapshotState,
@@ -185,6 +187,7 @@ export function AppChannelsRoute({
       onQueueWorkflowTemplate={handleQueueWorkflowTemplateIntent}
       onRemoveMember={handleRemoveChannelMember}
       onCloseToolDraft={onCloseChannelToolDraft}
+      onOpenToolDraft={onOpenChannelToolDraft}
       onSelectTab={handleChannelTabSelect}
       onReviewIdeaCandidate={handleChannelIdeaCandidateReview}
       onReviewKnowledgePacket={handleChannelKnowledgePacketReview}

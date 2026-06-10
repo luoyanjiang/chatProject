@@ -11146,10 +11146,205 @@
   gap: 8px;
 }
 
+.channel-slack-detail-tablist {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.channel-slack-detail-tablist button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 31px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.channel-slack-detail-tablist button:hover,
+.channel-slack-detail-tablist button:focus-visible,
+.channel-slack-detail-tablist button.active {
+  background: #ffffff;
+  color: var(--text-strong);
+  outline: none;
+  box-shadow: inset 0 0 0 1px #c9d7d2;
+}
+
 .channel-slack-detail-panel section {
   display: grid;
   gap: 9px;
   min-width: 0;
+}
+
+.channel-slack-detail-tab-panel {
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.channel-slack-detail-copy,
+.channel-slack-detail-summary-copy {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.channel-slack-detail-summary-copy {
+  color: var(--text);
+}
+
+.channel-slack-detail-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.channel-slack-detail-meta div,
+.channel-slack-detail-member-list article,
+.channel-slack-detail-integration-list article {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.channel-slack-detail-meta dt,
+.channel-slack-detail-meta dd {
+  margin: 0;
+}
+
+.channel-slack-detail-meta dt {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 780;
+  line-height: 1.3;
+}
+
+.channel-slack-detail-meta dd {
+  margin-top: 3px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 820;
+  line-height: 1.3;
+}
+
+.channel-slack-detail-member-list,
+.channel-slack-detail-integration-list,
+.channel-slack-detail-settings-list,
+.channel-slack-detail-tool-grid {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.channel-slack-detail-member-list article {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.channel-slack-detail-member-list article > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #dff7f3;
+  color: #22534c;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.channel-slack-detail-member-list article > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.channel-slack-detail-member-list strong,
+.channel-slack-detail-integration-list strong,
+.channel-slack-detail-tool-grid strong {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-slack-detail-member-list small,
+.channel-slack-detail-member-list em,
+.channel-slack-detail-integration-list small,
+.channel-slack-detail-tool-grid small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+.channel-slack-detail-member-list em {
+  grid-column: 2;
+}
+
+.channel-slack-detail-tool-grid button,
+.channel-slack-detail-settings-list button {
+  min-width: 0;
+  border: 1px solid #dbe3df;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.channel-slack-detail-tool-grid button {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 3px 8px;
+  padding: 10px;
+}
+
+.channel-slack-detail-tool-grid button svg {
+  grid-row: span 2;
+  margin-top: 1px;
+  color: #28786c;
+}
+
+.channel-slack-detail-settings-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.channel-slack-detail-tool-grid button:hover,
+.channel-slack-detail-tool-grid button:focus-visible,
+.channel-slack-detail-settings-list button:hover,
+.channel-slack-detail-settings-list button:focus-visible {
+  border-color: #9bd8cc;
+  background: #edf8f6;
+  outline: none;
 }
 
 .channel-slack-detail-card {
@@ -15641,6 +15836,9 @@ button:focus-visible {
   .huddle-launcher-screens,
   .channel-search-results button,
   .channel-slack-detail-card,
+  .channel-slack-detail-meta,
+  .channel-slack-detail-member-list article,
+  .channel-slack-detail-tool-grid button,
   .channel-files-directory-toolbar,
   .channel-files-directory-body,
   .channel-files-directory-list button,
@@ -15667,6 +15865,20 @@ button:focus-visible {
   .channel-files-directory-list em {
     grid-row: auto;
     justify-self: flex-start;
+  }
+
+  .channel-slack-detail-tablist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .channel-slack-detail-tablist button {
+    justify-content: flex-start;
+  }
+
+  .channel-slack-detail-member-list em,
+  .channel-slack-detail-tool-grid button svg {
+    grid-column: auto;
+    grid-row: auto;
   }
 
   .slack-canvas-library-layout {

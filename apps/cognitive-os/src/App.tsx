@@ -286,6 +286,7 @@ function App() {
             channelWorkspaceActions={channelWorkspaceActions}
             models={models}
             onCloseChannelToolDraft={() => setActiveChannelToolDraft(undefined)}
+            onOpenChannelToolDraft={handleOpenChannelToolDraft}
             runtimeActions={runtimeActions}
             signalHubActions={signalHubActions}
             snapshotState={snapshotState}

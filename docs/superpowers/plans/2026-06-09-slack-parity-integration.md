@@ -73,3 +73,6 @@
 - [x] Add Slack-style channel notification menu with frequency, mentions, digest, and mute choices.
 - [x] Preserve existing notification reminder copy while avoiding browser permission prompts.
 - [x] Add UI regression tests for channel notification preference selection and close behavior.
+- [x] Upgrade Slack-style channel detail panel with About, Members, Tabs, Integrations, and Settings sections.
+- [x] Reuse existing SignalHub member governance, Canvas, List, Workflow, search, notification, and governance routes from detail tabs.
+- [x] Add UI regression tests for channel detail tabs and Workflow draft routing.

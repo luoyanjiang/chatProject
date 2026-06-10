@@ -189,6 +189,8 @@ type ComposerFormatId =
 
 type ComposerToolPanel = 'emoji' | 'mention' | 'video' | 'audio' | 'shortcut' | 'send-later' | 'add' | null;
 
+type SlackDetailTabKey = 'about' | 'members' | 'tabs' | 'integrations' | 'settings';
+
 type SlackFileDirectoryKind = 'attachment' | 'shared_post' | 'document' | 'list' | 'folder';
 
 type SlackFileDirectoryItem = {
@@ -211,6 +213,14 @@ const slackFileDirectoryKindLabels: Record<SlackFileDirectoryKind | 'all', strin
   list: 'Lists',
   folder: '文件夹',
 };
+
+const slackDetailTabs: Array<{ icon: LucideIcon; id: SlackDetailTabKey; label: string }> = [
+  { icon: FileText, id: 'about', label: '关于' },
+  { icon: AtSign, id: 'members', label: '成员' },
+  { icon: Table2, id: 'tabs', label: '标签页' },
+  { icon: Workflow, id: 'integrations', label: '集成' },
+  { icon: SlidersHorizontal, id: 'settings', label: '设置' },
+];
 
 const composerFormatOptions: Array<{
   after: string;
@@ -341,6 +351,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate,
   onRemoveMember,
   onCloseToolDraft,
+  onOpenToolDraft,
   onSelectTab,
   onReviewIdeaCandidate,
   onReviewKnowledgePacket,
@@ -448,6 +459,7 @@ export function ChannelsView({
   onQueueWorkflowTemplate: (templateId: WorkflowTemplateId) => void;
   onRemoveMember: (memberId: string) => string | undefined | Promise<string | undefined>;
   onCloseToolDraft?: () => void;
+  onOpenToolDraft?: (draft: ChannelToolDraftKey) => void;
   onSelectTab: (tab: ChannelWorkspaceTabKey) => void;
   onReviewIdeaCandidate: (decision: 'accept' | 'reject') => void;
   onReviewKnowledgePacket: (decision: 'approve' | 'reject') => void;
@@ -509,6 +521,7 @@ export function ChannelsView({
   const [selectedSlackFileId, setSelectedSlackFileId] = useState<string | undefined>();
   const [slackFilesStatus, setSlackFilesStatus] = useState('');
   const [isSlackDetailPanelOpen, setIsSlackDetailPanelOpen] = useState(false);
+  const [activeSlackDetailTab, setActiveSlackDetailTab] = useState<SlackDetailTabKey>('about');
   const [isNotificationMenuOpen, setIsNotificationMenuOpen] = useState(false);
   const [localPendingListFocusListId, setLocalPendingListFocusListId] = useState<string | undefined>();
   const [folderDraftName, setFolderDraftName] = useState('频道资料');
@@ -549,9 +562,19 @@ export function ChannelsView({
   const relatedTopics = workspace.relatedTopics;
   const activeLists = workspace.lists.filter((list) => list.status === 'active');
   const activeCanvases = workspace.canvases.filter((canvas) => canvas.status === 'active');
-  const channelMembersById = new Map(
-    [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants].map((member) => [member.id, member]),
+  const slackDetailMembers = useMemo(
+    () =>
+      Array.from(
+        new Map(
+          [...workspace.admins, ...workspace.participants, ...workspace.aiParticipants].map((member) => [
+            member.id,
+            member,
+          ]),
+        ).values(),
+      ),
+    [workspace.admins, workspace.aiParticipants, workspace.participants],
   );
+  const channelMembersById = new Map(slackDetailMembers.map((member) => [member.id, member]));
   const channelDiscussionGroups = [
     { id: 'budget-narrative', label: '预算审批叙事', count: workspace.discussions.length + 1 },
     { id: 'customer-samples', label: '客户样本', count: workspace.messages.filter((message) => message.content.includes('客户')).length },
@@ -1253,6 +1276,7 @@ export function ChannelsView({
           workspace={workspace}
           onCreateCanvas={onCreateCanvas}
           onCreateList={onCreateList}
+          onOpenToolDraft={onOpenToolDraft}
           onSelectTab={onSelectTab}
         />
       )}
@@ -2488,54 +2512,224 @@ export function ChannelsView({
             <strong>{activeLists.length}</strong>
             <span>List</span>
           </div>
-          <div className="channel-slack-detail-actions">
-            <button onClick={() => onCreateCanvas()} type="button">
-              <PenLine size={15} aria-hidden="true" />
-              新建画板
-            </button>
-            <button onClick={() => onCreateList({ preserveActiveTab: true })} type="button">
-              <Table2 size={15} aria-hidden="true" />
-              新建 List
-            </button>
-            <button onClick={() => setIsChannelSearchOpen(true)} type="button">
-              <Search size={15} aria-hidden="true" />
-              搜索资料
-            </button>
+          <div className="channel-slack-detail-tablist" role="tablist" aria-label="频道详情分栏">
+            {slackDetailTabs.map((tab) => {
+              const TabIcon = tab.icon;
+
+              return (
+                <button
+                  aria-controls={`channel-slack-detail-${tab.id}`}
+                  aria-selected={activeSlackDetailTab === tab.id}
+                  className={activeSlackDetailTab === tab.id ? 'active' : undefined}
+                  id={`channel-slack-detail-tab-${tab.id}`}
+                  key={tab.id}
+                  onClick={() => setActiveSlackDetailTab(tab.id)}
+                  role="tab"
+                  type="button"
+                >
+                  <TabIcon size={14} aria-hidden="true" />
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
-          <section>
-            <h4>常用入口</h4>
-            <button
-              className="channel-slack-detail-card"
-              onClick={() => {
-                onSelectTab('canvas');
-                if (activeCanvases[0]) {
-                  onOpenCanvasArtifact(activeCanvases[0].id);
-                }
-              }}
-              type="button"
+
+          {activeSlackDetailTab === 'about' && (
+            <section
+              aria-labelledby="channel-slack-detail-tab-about"
+              className="channel-slack-detail-tab-panel"
+              id="channel-slack-detail-about"
+              role="tabpanel"
+              tabIndex={0}
             >
-              <span>📝</span>
-              <strong>{activeCanvases[0] ? formatChannelDocumentTitle(activeCanvases[0].title) : '频道画板'}</strong>
-              <small>沉淀背景、证据、表格和 AI 协作记录</small>
-            </button>
-            <button
-              className="channel-slack-detail-card"
-              onClick={() => {
-                onSelectTab('lists');
-                const firstListItem = activeLists[0]
-                  ? workspace.listItems.find((item) => item.listId === activeLists[0].id)
-                  : undefined;
-                if (firstListItem) {
-                  onOpenListItemArtifact(firstListItem.id);
-                }
-              }}
-              type="button"
+              <p className="channel-slack-detail-copy">
+                SignalHub 仍保留频道信号、AI 协作和治理上下文。
+              </p>
+              <p className="channel-slack-detail-summary-copy">{workspace.channel.summary}</p>
+              <dl className="channel-slack-detail-meta">
+                <div>
+                  <dt>频道类型</dt>
+                  <dd>{workspace.channel.type}</dd>
+                </div>
+                <div>
+                  <dt>当前状态</dt>
+                  <dd>{workspace.channel.status}</dd>
+                </div>
+                <div>
+                  <dt>AI 模式</dt>
+                  <dd>{workspace.channel.aiMode}</dd>
+                </div>
+                <div>
+                  <dt>可见性</dt>
+                  <dd>{workspace.channel.visibility ?? 'public'}</dd>
+                </div>
+              </dl>
+              <div className="channel-slack-detail-actions">
+                <button onClick={() => onCreateCanvas()} type="button">
+                  <PenLine size={15} aria-hidden="true" />
+                  新建画板
+                </button>
+                <button onClick={() => onCreateList({ preserveActiveTab: true })} type="button">
+                  <Table2 size={15} aria-hidden="true" />
+                  新建 List
+                </button>
+                <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+                  <Search size={15} aria-hidden="true" />
+                  搜索资料
+                </button>
+              </div>
+            </section>
+          )}
+
+          {activeSlackDetailTab === 'members' && (
+            <section
+              aria-labelledby="channel-slack-detail-tab-members"
+              className="channel-slack-detail-tab-panel"
+              id="channel-slack-detail-members"
+              role="tabpanel"
+              tabIndex={0}
             >
-              <span>✅</span>
-              <strong>{activeLists[0]?.title.trim() || '频道 List'}</strong>
-              <small>跟踪任务、实验、负责人和来源引用</small>
-            </button>
-          </section>
+              <p className="channel-slack-detail-copy">频道成员来自现有 SignalHub 参与人治理表。</p>
+              <div className="channel-slack-detail-member-list" role="list">
+                {slackDetailMembers.map((member) => (
+                  <article key={member.id} role="listitem">
+                    <span>{member.kind === 'ai' ? 'AI' : member.name.slice(0, 1)}</span>
+                    <div>
+                      <strong>{member.name}</strong>
+                      <small>{member.role}</small>
+                    </div>
+                    <em>
+                      {member.kind === 'ai' ? 'AI 角色' : '成员'} · {member.presence === 'online' ? '在线' : '离线'}
+                      {member.isAdmin ? ' · 管理员' : ''}
+                    </em>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeSlackDetailTab === 'tabs' && (
+            <section
+              aria-labelledby="channel-slack-detail-tab-tabs"
+              className="channel-slack-detail-tab-panel"
+              id="channel-slack-detail-tabs"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              <p className="channel-slack-detail-copy">标签页复用现有频道工具，不新建 Slack-only 数据层。</p>
+              <div className="channel-slack-detail-tool-grid">
+                <button
+                  onClick={() => {
+                    onSelectTab('canvas');
+                    if (activeCanvases[0]) {
+                      onOpenCanvasArtifact(activeCanvases[0].id);
+                    }
+                  }}
+                  type="button"
+                >
+                  <PenLine size={15} aria-hidden="true" />
+                  <strong>打开 Canvas · {activeCanvases.length}</strong>
+                  <small>保留文档、表格和 AI 协作记录。</small>
+                </button>
+                <button
+                  onClick={() => {
+                    onSelectTab('lists');
+                    const firstListItem = activeLists[0]
+                      ? workspace.listItems.find((item) => item.listId === activeLists[0].id)
+                      : undefined;
+                    if (firstListItem) {
+                      onOpenListItemArtifact(firstListItem.id);
+                    }
+                  }}
+                  type="button"
+                >
+                  <Table2 size={15} aria-hidden="true" />
+                  <strong>打开 Lists · {activeLists.length}</strong>
+                  <small>继续使用 SignalHub 的结构化跟踪表。</small>
+                </button>
+                <button
+                  onClick={() => {
+                    onSelectTab('discussion');
+                    onOpenToolDraft?.('workflow');
+                  }}
+                  type="button"
+                >
+                  <Workflow size={15} aria-hidden="true" />
+                  <strong>打开 Workflow</strong>
+                  <small>复用现有工作流程构建器草稿。</small>
+                </button>
+                <button
+                  onClick={() => {
+                    onSelectTab('discussion');
+                    setIsSlackFilesOpen(true);
+                  }}
+                  type="button"
+                >
+                  <Folder size={15} aria-hidden="true" />
+                  <strong>打开文件目录</strong>
+                  <small>查看附件、链接、Canvas、Lists 和文件夹。</small>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {activeSlackDetailTab === 'integrations' && (
+            <section
+              aria-labelledby="channel-slack-detail-tab-integrations"
+              className="channel-slack-detail-tab-panel"
+              id="channel-slack-detail-integrations"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              <p className="channel-slack-detail-copy">集成入口只展示 SignalHub 已拥有的安全连接。</p>
+              <div className="channel-slack-detail-integration-list">
+                <article>
+                  <strong>Workflow 模板</strong>
+                  <small>{workflowTemplates.length} 个模板可从频道消息或快捷入口排队。</small>
+                </article>
+                <article>
+                  <strong>AI 专家同事</strong>
+                  <small>{workspace.aiParticipants.length} 个 AI 角色可参与讨论、总结和证据整理。</small>
+                </article>
+                <article>
+                  <strong>外部扫描器</strong>
+                  <small>{externalScannerJobs.length} 个扫描任务沿治理入口进入频道信号。</small>
+                </article>
+              </div>
+            </section>
+          )}
+
+          {activeSlackDetailTab === 'settings' && (
+            <section
+              aria-labelledby="channel-slack-detail-tab-settings"
+              className="channel-slack-detail-tab-panel"
+              id="channel-slack-detail-settings"
+              role="tabpanel"
+              tabIndex={0}
+            >
+              <p className="channel-slack-detail-copy">设置动作保留为可审计意图，不直接改写成员或权限。</p>
+              <div className="channel-slack-detail-settings-list">
+                <button onClick={() => setIsNotificationMenuOpen(true)} type="button">
+                  <Bell size={15} aria-hidden="true" />
+                  通知设置
+                </button>
+                <button onClick={() => setIsChannelSearchOpen(true)} type="button">
+                  <Search size={15} aria-hidden="true" />
+                  搜索频道资料
+                </button>
+                <button
+                  onClick={() => {
+                    onSelectTab('governance');
+                    setActiveSmartLink('governance');
+                  }}
+                  type="button"
+                >
+                  <SlidersHorizontal size={15} aria-hidden="true" />
+                  打开治理视图
+                </button>
+              </div>
+            </section>
+          )}
         </aside>
       )}
       </div>
