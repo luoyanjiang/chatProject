@@ -76,3 +76,6 @@
 - [x] Upgrade Slack-style channel detail panel with About, Members, Tabs, Integrations, and Settings sections.
 - [x] Reuse existing SignalHub member governance, Canvas, List, Workflow, search, notification, and governance routes from detail tabs.
 - [x] Add UI regression tests for channel detail tabs and Workflow draft routing.
+- [x] Add Slack-style message emoji reaction picker with search, categories, and emoji reaction persistence.
+- [x] Preserve existing semantic reactions such as like, seen, question, idea, and risk while supporting pure emoji keys.
+- [x] Add UI regression tests for emoji reaction search, selection, and persistence.

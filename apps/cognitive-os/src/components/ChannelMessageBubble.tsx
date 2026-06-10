@@ -17,13 +17,19 @@ import { Badge } from './commonUi';
 import type { ChannelMember, ChannelMessage } from '../domain/types';
 
 const channelMessageReactionOptions = [
-  { key: 'like', label: '赞' },
-  { key: 'eyes', label: '已看' },
-  { key: 'agree', label: '同意' },
-  { key: 'question', label: '疑问' },
-  { key: 'idea', label: '好点子' },
-  { key: 'risk', label: '风险' },
+  { aliases: ['like', 'thumbs up'], category: '常用', emoji: '👍', key: 'like', label: '赞' },
+  { aliases: ['seen', 'watch'], category: '常用', emoji: '👀', key: 'eyes', label: '已看' },
+  { aliases: ['agree', 'yes'], category: '工作', emoji: '✅', key: 'agree', label: '同意' },
+  { aliases: ['question', 'help'], category: '工作', emoji: '❓', key: 'question', label: '疑问' },
+  { aliases: ['idea', 'lightbulb'], category: '工作', emoji: '💡', key: 'idea', label: '好点子' },
+  { aliases: ['risk', 'warning'], category: '工作', emoji: '⚠️', key: 'risk', label: '风险' },
+  { aliases: ['celebrate', 'party'], ariaLabel: '庆祝 🎉', category: '庆祝', emoji: '🎉', key: '🎉', label: '庆祝' },
+  { aliases: ['clap', 'applause'], ariaLabel: '鼓掌 👏', category: '庆祝', emoji: '👏', key: '👏', label: '鼓掌' },
+  { aliases: ['rocket', 'launch'], ariaLabel: '推进 🚀', category: '庆祝', emoji: '🚀', key: '🚀', label: '推进' },
+  { aliases: ['pin'], ariaLabel: '标记 📌', category: '常用', emoji: '📌', key: '📌', label: '标记' },
 ];
+
+const channelMessageReactionCategories = ['全部', '常用', '工作', '庆祝'];
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -129,6 +135,8 @@ export function ChannelMessageBubble({
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const [isSlackMoreActionsOpen, setIsSlackMoreActionsOpen] = useState(false);
   const [isSlackReactionPickerOpen, setIsSlackReactionPickerOpen] = useState(false);
+  const [reactionCategory, setReactionCategory] = useState('全部');
+  const [reactionSearchQuery, setReactionSearchQuery] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
   const messageRef = useRef<HTMLElement | null>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -138,13 +146,25 @@ export function ChannelMessageBubble({
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
   const reactionsByKey = new Map((message.reactionSummary ?? []).map((reaction) => [reaction.key, reaction]));
   const likeReactionCount = reactionsByKey.get('like')?.userIds.length ?? 0;
-  const visibleNonLikeReactions = channelMessageReactionOptions
-    .filter((option) => option.key !== 'like')
-    .map((option) => ({
-      ...option,
-      count: reactionsByKey.get(option.key)?.userIds.length ?? 0,
-    }))
-    .filter((option) => option.count > 0);
+  const normalizedReactionSearchQuery = reactionSearchQuery.trim().toLowerCase();
+  const filteredReactionOptions = channelMessageReactionOptions.filter((reaction) => {
+    const matchesCategory = reactionCategory === '全部' || reaction.category === reactionCategory;
+    const matchesQuery =
+      !normalizedReactionSearchQuery ||
+      [reaction.label, reaction.emoji, reaction.key, ...reaction.aliases]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedReactionSearchQuery);
+
+    return matchesCategory && matchesQuery;
+  });
+  const visibleNonLikeReactions = (message.reactionSummary ?? [])
+    .filter((reaction) => reaction.key !== 'like' && reaction.userIds.length > 0)
+    .map((reaction) => ({
+      key: reaction.key,
+      label: reaction.label,
+      count: reaction.userIds.length,
+    }));
   const canSaveEdit = editDraft.trim().length > 0 && editDraft.trim() !== message.content;
   const hasSecondaryActions =
     Boolean(onCopyLink) ||
@@ -193,6 +213,60 @@ export function ChannelMessageBubble({
   const handleSlackQuickReaction = () => {
     handleSlackToolbarAction('已添加反应', () => onToggleReaction?.('like'));
   };
+  const handleReactionSelect = (
+    reaction: (typeof channelMessageReactionOptions)[number],
+    onClose: () => void,
+    shouldUpdateToolbarStatus: boolean,
+  ) => {
+    onToggleReaction?.(reaction.key);
+    if (shouldUpdateToolbarStatus) {
+      setSlackToolbarStatus(`已切换${reaction.label}反应`);
+    }
+    onClose();
+  };
+  const renderReactionMenu = (className: string, onClose: () => void, shouldUpdateToolbarStatus: boolean) => (
+    <span className={className} role="menu" aria-label={`消息反应：${message.content}`}>
+      <label className="message-reaction-search">
+        <span>搜索</span>
+        <input
+          aria-label="搜索消息表情反应"
+          onChange={(event) => setReactionSearchQuery(event.target.value)}
+          placeholder="搜索表情或含义"
+          type="search"
+          value={reactionSearchQuery}
+        />
+      </label>
+      <span className="message-reaction-categories" role="group" aria-label="消息表情分类">
+        {channelMessageReactionCategories.map((category) => (
+          <button
+            aria-pressed={reactionCategory === category}
+            className={reactionCategory === category ? 'active' : undefined}
+            key={category}
+            onClick={() => setReactionCategory(category)}
+            type="button"
+          >
+            {category}
+          </button>
+        ))}
+      </span>
+      <span className="message-reaction-results">
+        {filteredReactionOptions.map((reaction) => (
+          <button
+            aria-label={reaction.ariaLabel ?? reaction.label}
+            className={reactionsByKey.has(reaction.key) ? 'active' : undefined}
+            key={reaction.key}
+            onClick={() => handleReactionSelect(reaction, onClose, shouldUpdateToolbarStatus)}
+            role="menuitem"
+            type="button"
+          >
+            <span aria-hidden="true">{reaction.emoji}</span>
+            <strong>{reaction.label}</strong>
+          </button>
+        ))}
+        {filteredReactionOptions.length === 0 && <em>没有匹配的表情</em>}
+      </span>
+    </span>
+  );
 
   useEffect(() => {
     if (!isMoreActionsOpen && !isReactionPickerOpen && !isSlackMoreActionsOpen && !isSlackReactionPickerOpen) {
@@ -316,23 +390,11 @@ export function ChannelMessageBubble({
                     <Sparkles size={14} aria-hidden="true" />
                   </button>
                   {isSlackReactionPickerOpen && (
-                    <span className="message-reaction-menu slack-toolbar-menu" role="menu" aria-label={`消息反应：${message.content}`}>
-                      {channelMessageReactionOptions.map((reaction) => (
-                        <button
-                          className={reactionsByKey.has(reaction.key) ? 'active' : undefined}
-                          key={reaction.key}
-                          onClick={() => {
-                            onToggleReaction(reaction.key);
-                            setSlackToolbarStatus(`已切换${reaction.label}反应`);
-                            setIsSlackReactionPickerOpen(false);
-                          }}
-                          role="menuitem"
-                          type="button"
-                        >
-                          {reaction.label}
-                        </button>
-                      ))}
-                    </span>
+                    renderReactionMenu(
+                      'message-reaction-menu slack-toolbar-menu',
+                      () => setIsSlackReactionPickerOpen(false),
+                      true,
+                    )
                   )}
                 </span>
               </>
@@ -639,22 +701,7 @@ export function ChannelMessageBubble({
                     添加反应
                   </button>
                   {isReactionPickerOpen && (
-                    <span className="message-reaction-menu" role="menu" aria-label={`消息反应：${message.content}`}>
-                      {channelMessageReactionOptions.map((reaction) => (
-                        <button
-                          className={reactionsByKey.has(reaction.key) ? 'active' : undefined}
-                          key={reaction.key}
-                          onClick={() => {
-                            onToggleReaction(reaction.key);
-                            setIsReactionPickerOpen(false);
-                          }}
-                          role="menuitem"
-                          type="button"
-                        >
-                          {reaction.label}
-                        </button>
-                      ))}
-                    </span>
+                    renderReactionMenu('message-reaction-menu', () => setIsReactionPickerOpen(false), false)
                   )}
                 </span>
               </>
