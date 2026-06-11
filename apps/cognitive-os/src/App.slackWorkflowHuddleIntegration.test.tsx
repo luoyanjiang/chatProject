@@ -567,6 +567,172 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(activityLog).getByText('重试 1 次')).toBeTruthy();
   }, 10000);
 
+  it('submits waiting Workflow Builder form responses through the backend command boundary', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-form-response');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T11:00:00.000Z');
+    const formStep = {
+      id: 'step-collect-form-opportunity',
+      config: {
+        form: {
+          questions: [
+            {
+              id: 'question-opportunity-lead',
+              label: '你想提交什么机会或线索？',
+              required: true,
+              type: 'short_text',
+            },
+          ],
+          title: '机会收集表单',
+        },
+      },
+      label: '在表单中收集信息',
+      type: 'collect_form',
+    };
+    const draft = {
+      id: 'workflow-draft-channel-sales-form',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-11T11:05:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'channel-workflow-draft:workflow-draft-channel-sales-form'],
+      status: 'draft',
+      stepDetails: [formStep],
+      steps: ['在表单中收集信息', '向频道发送消息'],
+      title: 'B2C业务 工作流程草稿',
+      trigger: '从链接启动',
+      updatedAt: '2026-06-11T11:05:00.000Z',
+    };
+    const waitingRun = {
+      id: 'workflow-run-channel-sales-form-1',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: draft.id,
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${draft.id}`],
+      startedAt: '2026-06-11T11:06:00.000Z',
+      status: 'awaiting_user_action',
+      stepResults: [
+        { completedAt: '2026-06-11T11:06:01.000Z', status: 'awaiting_user_action', step: '在表单中收集信息' },
+        { status: 'skipped', step: '向频道发送消息' },
+      ],
+      title: draft.title,
+      trigger: draft.trigger,
+    };
+    const completedRun = {
+      ...waitingRun,
+      completedAt: '2026-06-11T11:08:00.000Z',
+      formResponses: [
+        {
+          id: 'workflow-form-response-channel-sales-form-1',
+          answers: [
+            {
+              label: '你想提交什么机会或线索？',
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          formTitle: '机会收集表单',
+          respondentId: 'member-sales-owner',
+          respondentName: '销售负责人',
+          sourceRefs: ['channel:channel-sales', `channel-workflow-run:${waitingRun.id}`],
+          stepId: formStep.id,
+          submittedAt: '2026-06-11T11:08:00.000Z',
+        },
+      ],
+      status: 'complete',
+      stepResults: waitingRun.stepResults.map((step) => ({ ...step, completedAt: '2026-06-11T11:08:00.000Z', status: 'complete' })),
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-form-response/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          channelWorkflowDrafts: [draft],
+          channelWorkflowRuns: [waitingRun],
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-form-response/channels/channel-sales/workflow-runs/workflow-run-channel-sales-form-1/form-responses',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-form-submitted',
+            action: 'channel_workflow.form_submitted',
+            actor: '销售负责人',
+            targetId: waitingRun.id,
+            targetType: 'ChannelWorkflowRun',
+            summary: '销售负责人提交 B2C业务 工作流程草稿 表单。',
+            createdAt: '2026-06-11T11:08:00.000Z',
+          },
+          createdMessages: [],
+          formResponse: completedRun.formResponses[0],
+          run: completedRun,
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [draft],
+            channelWorkflowRuns: [completedRun],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByText('等待人工操作')).toBeTruthy();
+    await userEvent.click(within(activityLog).getByRole('button', { name: '填写表单响应' }));
+    const responseForm = await screen.findByRole('dialog', { name: '提交工作流表单' });
+    await userEvent.type(
+      within(responseForm).getByRole('textbox', { name: '你想提交什么机会或线索？' }),
+      '预算委员会开始要求 ROI 证明链路。',
+    );
+    await userEvent.click(within(responseForm).getByRole('button', { name: '提交表单响应' }));
+
+    await waitFor(() => {
+      expect(
+        requests.find((request) => request.url.endsWith('/workflow-runs/workflow-run-channel-sales-form-1/form-responses'))
+          ?.body,
+      ).toEqual({
+        actorId: 'member-sales-owner',
+        answers: [
+          {
+            questionId: 'question-opportunity-lead',
+            value: '预算委员会开始要求 ROI 证明链路。',
+          },
+        ],
+        stepId: 'step-collect-form-opportunity',
+      });
+    });
+    expect(within(activityLog).getByText('完成')).toBeTruthy();
+  }, 10000);
+
   it('launches channel Huddle from a modal preview without pinning the notes workbench in the message stream', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T09:00:00.000Z');
     window.localStorage.setItem(

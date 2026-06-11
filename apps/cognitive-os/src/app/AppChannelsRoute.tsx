@@ -156,6 +156,26 @@ export function AppChannelsRoute({
           snapshotState.applySnapshotToState(response.snapshot);
         }
       : undefined;
+  const handleSubmitWorkflowFormResponse =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          input: {
+            answers: Array<{
+              questionId: string;
+              value: string;
+            }>;
+            stepId?: string;
+          },
+        ) => {
+          const response = await commandApi.submitChannelWorkflowFormResponse(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+            answers: input.answers,
+            stepId: input.stepId,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
 
   if (activeChannelToolDraft === 'workflow') {
     return (
@@ -168,6 +188,7 @@ export function AppChannelsRoute({
         onClose={onCloseChannelToolDraft}
         onRecordRun={handleRecordWorkflowRun}
         onRetryRun={handleRetryWorkflowRun}
+        onSubmitFormResponse={handleSubmitWorkflowFormResponse}
         onSaveDraft={handleSaveWorkflowDraft}
       />
     );

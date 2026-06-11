@@ -35,9 +35,17 @@ const workflowBuilderTriggerOptions = [
   '当有人使用表情回应',
 ];
 
-type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'send-message-step' | 'form-step' | null;
+type WorkflowBuilderModal =
+  | 'trigger-picker'
+  | 'webhook-trigger'
+  | 'step-picker'
+  | 'send-message-step'
+  | 'form-step'
+  | 'form-response'
+  | null;
 type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
+type WorkflowFormResponseDraft = Record<string, string>;
 
 const workflowBuilderMessageVariables = [
   { label: '频道名称', value: 'channel_name' },
@@ -157,6 +165,16 @@ interface SlackWorkflowBuilderWorkspaceProps {
   onClose?: () => void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
   onRetryRun?: (runId: string) => Promise<void> | void;
+  onSubmitFormResponse?: (
+    runId: string,
+    input: {
+      answers: Array<{
+        questionId: string;
+        value: string;
+      }>;
+      stepId?: string;
+    },
+  ) => Promise<void> | void;
   onSaveDraft?: (draft: {
     stepDetails?: ChannelWorkflowStepDetail[];
     steps: string[];
@@ -173,6 +191,7 @@ export function SlackWorkflowBuilderWorkspace({
   onClose,
   onRecordRun,
   onRetryRun,
+  onSubmitFormResponse,
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
@@ -191,11 +210,34 @@ export function SlackWorkflowBuilderWorkspace({
   const [sendMessageButtonValue, setSendMessageButtonValue] = useState('');
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
+  const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
+  const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
   const latestWorkflowDraft = workflowDrafts[0];
   const filteredWorkflowRuns =
     workflowActivityFilter === 'all'
       ? workflowRuns
       : workflowRuns.filter((run) => run.status === workflowActivityFilter);
+  const selectedWorkflowFormRun = workflowRuns.find((run) => run.id === selectedWorkflowFormRunId);
+
+  const getWorkflowFormStepForRun = (run: ChannelWorkflowRun) => {
+    const draft = workflowDrafts.find((workflowDraft) => workflowDraft.id === run.draftId);
+    const collectFormSteps = draft?.stepDetails?.filter(
+      (step) => step.type === 'collect_form' && step.config.form,
+    );
+
+    if (!collectFormSteps?.length) {
+      return undefined;
+    }
+
+    return (
+      collectFormSteps.find((step) =>
+        run.stepResults.some((stepResult) => stepResult.step === step.label && stepResult.status === 'awaiting_user_action'),
+      ) ?? collectFormSteps[0]
+    );
+  };
+  const selectedWorkflowFormStep = selectedWorkflowFormRun
+    ? getWorkflowFormStepForRun(selectedWorkflowFormRun)
+    : undefined;
 
   const addWorkflowBuilderStep = (step: string, detail?: ChannelWorkflowStepDetail) => {
     setWorkflowBuilderSteps((current) => [...current, step]);
@@ -330,6 +372,56 @@ export function SlackWorkflowBuilderWorkspace({
       .catch(() => setWorkflowActivityStatus('重试失败，请稍后再试'));
   };
 
+  const handleOpenWorkflowFormResponse = (run: ChannelWorkflowRun) => {
+    const formStep = getWorkflowFormStepForRun(run);
+    const questions = formStep?.config.form?.questions ?? [];
+
+    setSelectedWorkflowFormRunId(run.id);
+    setWorkflowFormResponseDraft(
+      questions.reduce<WorkflowFormResponseDraft>((draft, question) => {
+        draft[question.id] = '';
+        return draft;
+      }, {}),
+    );
+    setWorkflowActivityStatus('');
+    setActiveWorkflowBuilderModal('form-response');
+  };
+
+  const handleSubmitWorkflowFormResponse = () => {
+    if (!selectedWorkflowFormRun || !selectedWorkflowFormStep?.config.form || !onSubmitFormResponse) {
+      setWorkflowActivityStatus('表单响应提交入口暂不可用');
+      return;
+    }
+
+    const questions = selectedWorkflowFormStep.config.form.questions;
+    const requiredMissingQuestion = questions.find(
+      (question) => question.required && !(workflowFormResponseDraft[question.id] ?? '').trim(),
+    );
+
+    if (requiredMissingQuestion) {
+      setWorkflowActivityStatus(`请填写：${requiredMissingQuestion.label}`);
+      return;
+    }
+
+    setWorkflowActivityStatus('正在提交表单响应...');
+    Promise.resolve(
+      onSubmitFormResponse(selectedWorkflowFormRun.id, {
+        answers: questions.map((question) => ({
+          questionId: question.id,
+          value: (workflowFormResponseDraft[question.id] ?? '').trim(),
+        })),
+        stepId: selectedWorkflowFormStep.id,
+      }),
+    )
+      .then(() => {
+        setActiveWorkflowBuilderModal(null);
+        setSelectedWorkflowFormRunId(null);
+        setWorkflowActivityFilter('all');
+        setWorkflowActivityStatus('表单响应已提交');
+      })
+      .catch(() => setWorkflowActivityStatus('表单响应提交失败，请稍后重试'));
+  };
+
   const renderWorkflowActivityLog = () => (
     <div className="slack-workflow-builder-canvas">
       <section className="slack-workflow-builder-card slack-workflow-activity-card" aria-label="工作流程活动日志">
@@ -365,40 +457,54 @@ export function SlackWorkflowBuilderWorkspace({
         </div>
         <div className="slack-workflow-activity-list">
           {filteredWorkflowRuns.length > 0 ? (
-            filteredWorkflowRuns.map((run) => (
-              <article className="slack-workflow-activity-row" key={run.id}>
-                <div className="slack-workflow-activity-row-main">
-                  <span className={`slack-workflow-run-status ${run.status}`}>
-                    状态：{workflowRunStatusLabels[run.status]}
-                  </span>
-                  <h3>{run.title}</h3>
-                  <p>
-                    {run.trigger} · {run.startedAt}
-                  </p>
-                  {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
-                  <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
-                    {run.stepResults.map((step, index) => (
-                      <span key={`${run.id}-${step.step}-${index}`}>
-                        {index + 1}. {step.step}
-                      </span>
-                    ))}
+            filteredWorkflowRuns.map((run) => {
+              const formStep = getWorkflowFormStepForRun(run);
+
+              return (
+                <article className="slack-workflow-activity-row" key={run.id}>
+                  <div className="slack-workflow-activity-row-main">
+                    <span className={`slack-workflow-run-status ${run.status}`}>
+                      状态：{workflowRunStatusLabels[run.status]}
+                    </span>
+                    <h3>{run.title}</h3>
+                    <p>
+                      {run.trigger} · {run.startedAt}
+                    </p>
+                    {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
+                    <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
+                      {run.stepResults.map((step, index) => (
+                        <span key={`${run.id}-${step.step}-${index}`}>
+                          {index + 1}. {step.step}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <div className="slack-workflow-activity-row-side">
-                  <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
-                  {run.retryAvailable ? (
-                    <button
-                      className="ghost-action compact-action"
-                      onClick={() => handleRetryWorkflowRun(run.id)}
-                      type="button"
-                    >
-                      <RotateCcw size={14} aria-hidden="true" />
-                      重试失败运行
-                    </button>
-                  ) : null}
-                </div>
-              </article>
-            ))
+                  <div className="slack-workflow-activity-row-side">
+                    <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
+                    {run.status === 'awaiting_user_action' && formStep ? (
+                      <button
+                        className="primary-action compact"
+                        onClick={() => handleOpenWorkflowFormResponse(run)}
+                        type="button"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        填写表单响应
+                      </button>
+                    ) : null}
+                    {run.retryAvailable ? (
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => handleRetryWorkflowRun(run.id)}
+                        type="button"
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                        重试失败运行
+                      </button>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })
           ) : (
             <div className="slack-workflow-activity-empty">
               <History size={18} aria-hidden="true" />
@@ -603,6 +709,103 @@ export function SlackWorkflowBuilderWorkspace({
                 </div>
               </div>
             </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'form-response' && selectedWorkflowFormRun && selectedWorkflowFormStep?.config.form) {
+      const formConfig = selectedWorkflowFormStep.config.form;
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="提交工作流表单"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>表单响应</span>
+                <h2>{formConfig.title}</h2>
+              </div>
+              <button
+                aria-label="关闭工作流表单"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>{selectedWorkflowFormRun.title}</span>
+                <p>此工作流程正在等待成员补充表单信息，提交后会继续进入后续步骤并写入频道记录。</p>
+              </section>
+              {formConfig.questions.map((question) => (
+                <label className="slack-workflow-form-field" key={question.id}>
+                  <span>
+                    {question.label}
+                    {question.required ? ' *' : ''}
+                  </span>
+                  {question.type === 'long_text' ? (
+                    <textarea
+                      aria-label={question.label}
+                      onChange={(event) =>
+                        setWorkflowFormResponseDraft((current) => ({
+                          ...current,
+                          [question.id]: event.target.value,
+                        }))
+                      }
+                      value={workflowFormResponseDraft[question.id] ?? ''}
+                    />
+                  ) : question.type === 'single_select' ? (
+                    <select
+                      aria-label={question.label}
+                      onChange={(event) =>
+                        setWorkflowFormResponseDraft((current) => ({
+                          ...current,
+                          [question.id]: event.target.value,
+                        }))
+                      }
+                      value={workflowFormResponseDraft[question.id] ?? ''}
+                    >
+                      <option value="">选择一个选项</option>
+                      {(question.options ?? []).map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      aria-label={question.label}
+                      onChange={(event) =>
+                        setWorkflowFormResponseDraft((current) => ({
+                          ...current,
+                          [question.id]: event.target.value,
+                        }))
+                      }
+                      value={workflowFormResponseDraft[question.id] ?? ''}
+                    />
+                  )}
+                </label>
+              ))}
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                取消
+              </button>
+              <button className="primary-action compact" onClick={handleSubmitWorkflowFormResponse} type="button">
+                提交表单响应
+              </button>
+            </footer>
           </section>
         </div>
       );
