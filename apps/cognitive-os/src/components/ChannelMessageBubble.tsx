@@ -160,6 +160,7 @@ export function ChannelMessageBubble({
   const [reactionSearchQuery, setReactionSearchQuery] = useState('');
   const [slackToolbarStatus, setSlackToolbarStatus] = useState('');
   const messageRef = useRef<HTMLElement | null>(null);
+  const editFormRef = useRef<HTMLFormElement | null>(null);
   const editInputRef = useRef<HTMLDivElement | null>(null);
   const reactionButtonRef = useRef<HTMLButtonElement | null>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -627,6 +628,7 @@ export function ChannelMessageBubble({
               onEdit?.(normalizedEditDraft);
               setIsEditing(false);
             }}
+            ref={editFormRef}
           >
             <div
               aria-label={`编辑消息：${messageAccessibleText}`}
@@ -640,6 +642,24 @@ export function ChannelMessageBubble({
                   event.currentTarget.innerHTML = nextDraft;
                 }
                 setEditDraft(nextDraft);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || !event.ctrlKey) {
+                  return;
+                }
+
+                event.preventDefault();
+                const editForm = editFormRef.current;
+                if (!editForm) {
+                  return;
+                }
+
+                if (typeof editForm.requestSubmit === 'function') {
+                  editForm.requestSubmit();
+                  return;
+                }
+
+                editForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
               }}
               ref={editInputRef}
               role="textbox"

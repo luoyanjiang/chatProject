@@ -1253,6 +1253,35 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('saves inline message edits with Ctrl+Enter while Enter stays in the editor', async () => {
+    const messageBubble = await renderChannelSuiteApp();
+    const updatedContent = '编辑第一行<br>编辑第二行';
+    const updatedAccessibleText = '编辑第一行编辑第二行';
+
+    const moreMenu = await openMessageMoreMenu(messageBubble);
+    await userEvent.click(within(moreMenu).getByRole('menuitem', { name: '编辑' }));
+    const editor = within(messageBubble).getByRole('textbox', {
+      name: `编辑消息：${suiteMessage.content}`,
+    });
+    const saveButton = within(messageBubble).getByRole('button', { name: '保存编辑' });
+
+    editor.innerHTML = updatedContent;
+    fireEvent.input(editor);
+    await waitFor(() => {
+      expect(saveButton.hasAttribute('disabled')).toBe(false);
+    });
+
+    fireEvent.keyDown(editor, { code: 'Enter', key: 'Enter' });
+
+    expect(screen.queryByRole('article', { name: `频道消息：${updatedAccessibleText}` })).toBeNull();
+    expect(within(messageBubble).getByRole('button', { name: '保存编辑' })).toBeTruthy();
+
+    fireEvent.keyDown(editor, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+
+    expect(await screen.findByRole('article', { name: `频道消息：${updatedAccessibleText}` })).toBeTruthy();
+    expect(within(messageBubble).getByText('已编辑')).toBeTruthy();
+  });
+
   it('deletes a user-owned channel message only after confirmation', async () => {
     const messageBubble = await renderChannelSuiteApp();
 
