@@ -10,6 +10,12 @@ Published schema/example handoff artifacts are indexed at:
 
 `docs/contracts/production-contract-artifacts.json`
 
+The next Slack Workflow Builder + Agent orchestration design contract is:
+
+`docs/contracts/channel-workflow-agent-orchestration-v1.md`
+
+It is intentionally not listed in the machine-readable artifact manifest yet because the manifest currently indexes JSON schemas and examples only. Split it into JSON schemas when the workflow-agent backend commands are implemented.
+
 Core endpoint groups:
 
 - `operations`: health, readiness, and generated contract catalog for deployment probes and handoff discovery.
@@ -21,6 +27,14 @@ Core endpoint groups:
 - `identity`: channel context and scoped admin approval tokens.
 - `connectors`: Plane validation and connector job execution.
 - `post-launch-review`: analysis model, SQL metric model, review session, and knowledge intake bundle.
+
+Planned Workflow Builder + Agent orchestration command surface:
+
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs` will start or queue one governed workflow Agent node. It should wrap or enqueue the existing `agent-runtime/run` boundary rather than executing model calls in the request path.
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision` will close human checkpoints, route approved local outputs, and block or hold downstream steps for rejected or needs-changes decisions.
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations` will collect user ratings, critiques, recommendations and improvement suggestions for the workflow Agent run.
+
+These endpoints must not bypass the current Agent Runtime, resource mutation, outbox, RBAC, audit, OntoCore, DeliveryHub, or connector receipt boundaries.
 
 The snapshot API remains a compatibility boundary for the current frontend, but new integrations should prefer resource and command endpoints. In enterprise mode, `GET /api/workspaces/:workspaceId/snapshot` requires `audit.read` on `audit:snapshot:{workspaceId}` because it exposes a full workspace view, while `PUT|PATCH /api/workspaces/:workspaceId/snapshot` requires `operations.manage` on `operations:snapshot:{workspaceId}` because it can replace or patch cross-domain state.
 

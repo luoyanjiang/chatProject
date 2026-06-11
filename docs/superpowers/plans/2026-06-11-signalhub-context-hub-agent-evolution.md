@@ -12,7 +12,7 @@
 
 ## 0. Current Execution Status
 
-This plan is now the primary next-stage development plan for the current continuation branch.
+This plan remains the next-stage Context Hub / Agent Evolution plan, but it is no longer the immediate primary lane. The latest product direction is to finish Slack-like parity first, especially Workflow Builder + Agent orchestration. Resume this plan after the Slack parity slices in `docs/signalhub-requirements/13-slack-gap-product-plan.md` section 14 are stable.
 
 Current branch:
 
@@ -22,8 +22,9 @@ codex/slack-composer-richtext-stability
 
 Recent baseline before starting this plan:
 
-- Slack parity work is no longer the main development lane; keep it as a maintenance/backlog lane.
 - Workflow Builder now persists form steps, pauses runs for form response, submits responses through the backend command boundary, continues into follow-up `send_message` steps, and exposes form response variables in the send-message UI.
+- Slack parity work is back on the main development lane until the Workflow Builder, Huddle, Composer, modal/standalone workspace, and workflow-agent contract gaps are closed.
+- Workflow Builder + Agent orchestration contract is tracked in `docs/contracts/channel-workflow-agent-orchestration-v1.md`.
 - Huddle notes now treat opportunity draft generation as a human-confirmed derived action rather than automatic meeting-note output.
 - Current verified baseline:
   - `npm test`: passed, 148 files, 945 tests
@@ -31,11 +32,11 @@ Recent baseline before starting this plan:
   - `npm run lint`: passed
   - `git diff --check`: passed
 
-Execution priorities:
+Execution priorities after Slack parity resumes this plan:
 
 | Priority | Task | Dependency | Notes |
 | --- | --- | --- | --- |
-| P0 | Task 1: Context Fabric Domain Model | none | Start here. Pure domain first, no UI dependency. |
+| P0 | Task 1: Context Fabric Domain Model | Slack Workflow + Agent contract stable | Start here after the Slack parity lane. Pure domain first, no UI dependency. |
 | P0 | Task 2: Channel Context Subscription And Context Panel | Task 1 | Keep it as a right-side/context panel entry first to avoid top-tab density. |
 | P1 | Task 3: Context Hub Workspace And Search/Inbox Integration | Tasks 1-2 | Expose Context Hub through search/channel context before adding new primary navigation. |
 | P1 | Task 4: Agent Usage Domain, Output Evaluation, And Recommendations | Task 1 useful, not blocking | Keep evaluation local to SignalHub. |

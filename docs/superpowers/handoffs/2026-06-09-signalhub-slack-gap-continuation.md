@@ -61,13 +61,14 @@ Working preference from the user:
 
 ## 3. Current Branch Focus
 
-Historical branch focus was Slack gap closure for SignalHub channels. As of the June 11 continuation, Slack parity is treated as a maintenance/backlog lane, and the primary next-stage plan is:
+Historical branch focus was Slack gap closure for SignalHub channels. The June 11 Context Hub plan remains valid, but the latest product direction has moved the immediate branch focus back to Slack parity closure, especially Workflow Builder + Agent orchestration.
 
 ```text
-docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
+docs/signalhub-requirements/13-slack-gap-product-plan.md
+docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-The next development lane is SignalHub as an AI-native organizational context hub: Context Fabric, channel context panel, Context Hub workspace, agent usage/evaluation/recommendation, agent marketplace, personal agent workflow drafts, and SignalHub-local backend contracts.
+The next development lane is Slack-like Workflow Builder completion: Agent orchestration nodes, human checkpoints, output routing, external action receipts, Agent evaluation collection, Huddle/Composer polish, and floating/standalone interactions that match Slack's product patterns. Resume the Context Hub / Agent Evolution plan after the Slack parity lane is stable.
 
 Recent commits on the branch:
 
@@ -184,35 +185,32 @@ Browser smoke from the same channel-message work:
 - Message more menu opened.
 - Clicking outside closed the message menu.
 
-For this handoff document itself, no app code changed. Re-run `git diff --check` before committing the document. Full app tests are not necessary for the document-only commit unless new code changes are added after it.
+For this handoff update itself, no app code changed. Re-run `git diff --check` before committing the document. Full app tests are not necessary for the document-only commit unless new code changes are added after it.
 
 ## 7. Recommended Next Development Slice
 
-The best next development slice is no longer a Slack-gap UI polish item. Start Task 1 from the Context Hub / Agent Evolution plan:
+The best next development slice is no longer Context Fabric. Start from the Slack Workflow Builder + Agent orchestration lane:
 
 ```text
-docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
+docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-Recommended first slice: Context Fabric Domain Model.
+Recommended first slice: Workflow Agent domain model.
 
 Suggested TDD entry:
 
-1. Create `apps/cognitive-os/src/domain/contextFabric.test.ts` with failing tests:
-   - `builds permission-scoped context snapshots from topic signals`
-   - `links context signals to SignalHub work artifacts without copying external truth`
-   - `summarizes subscription health by source and topic`
-2. Implement `apps/cognitive-os/src/domain/contextFabric.ts` with focused SignalHub-local types and selectors.
-3. Keep context records as projections with `sourceRefs`, `permissionScope`, `sourceSystem`, and source record ids; do not create OntoCore or DeliveryHub truth.
-4. Run `npm test -- src/domain/contextFabric.test.ts`.
-5. Commit the completed increment as `Add SignalHub context fabric domain model`.
+1. Add failing tests in `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts` for saving and normalizing `context_injector`, `agent_caller`, `human_checkpoint`, `output_router`, `external_action_request`, and `evaluation_collector` step details.
+2. Extend `ChannelWorkflowStepDetail` in `apps/cognitive-os/src/domain/types.ts` with contract-shaped Agent node configs while preserving existing `send_message`, `collect_form`, `update_list_item`, `write_canvas`, and `request_approval` behavior.
+3. Extend `normalizeChannelWorkflowStepDetails` in `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts` so invalid Agent node configs are dropped or sanitized without breaking existing drafts.
+4. Run `npm test -- src/domain/channelWorkflowDrafts.test.ts`.
+5. Commit the completed increment as `Add workflow agent node contracts`.
 
 Acceptance target:
 
-- Context topics, subscriptions, signals, and snapshots are modeled in a focused domain file.
-- Permission filtering prevents signals outside the current scope from entering snapshots.
-- Linked context signals keep external source truth by reference instead of copying canonical objects.
-- Subscription health summarizes active/paused/error states by topic and source.
+- Workflow Agent step details are modeled in the existing workflow draft domain without breaking current Slack-like send-message and collect-form flows.
+- Agent nodes preserve `sourceRefs`, `permissionScope`, `riskLevel`, and human checkpoint requirements.
+- High-risk or external-output configs require a checkpoint before routing writes or action intents.
+- Invalid Agent node configs are sanitized instead of corrupting draft persistence.
 
 ## 8. Other Near-Term Slack Gap Work
 

@@ -233,6 +233,8 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - Workflow Builder 步骤必须保存结构化配置，例如发送消息步骤的消息内容、变量和按钮，不能只保留步骤名称。
 - Workflow Builder 表单步骤必须保存表单标题和问题，并在运行时进入等待用户填写状态，不能被记录成普通完成步骤。
 - 表单响应提交后必须完成等待中的工作流运行，把回答写入 run、频道消息和审计事件，保留 draft/run/step 来源引用。
+- Agent 编排步骤必须先按 `docs/contracts/channel-workflow-agent-orchestration-v1.md` 实现契约，包括 `context_injector`、`agent_caller`、`human_checkpoint`、`output_router`、`external_action_request` 和 `evaluation_collector`。
+- 高风险或跨系统动作必须暂停在人工确认节点，不能由 Agent 节点直接写入 OntoCore、DeliveryHub、外部项目系统或 Agent 管理系统。
 
 ### 10.4 验收标准
 
@@ -240,6 +242,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - Workflow Builder 保存草稿时必须落到 SignalHub 后端草稿边界，保留触发器、步骤、频道、操作者、来源引用和审计。
 - 每次工作流执行都有状态、失败原因、重试和审计；Workflow Builder 需要像 Slack activity log 一样按状态筛选最近运行。
 - 跨系统写入不绕过 OntoCore 策略。
+- Agent 工作流节点能保存、运行、暂停确认、路由输出、记录回执和收集评价，且每一步都有 run id、source refs、permission scope 和 audit event。
 
 ### 10.5 当前实现状态（2026-06-11）
 
@@ -249,7 +252,8 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 collect-form 步骤在运行时进入 `awaiting_user_action`，前端从 activity log 打开悬浮表单响应 modal 后提交。
 - 已支持表单响应写入 run、频道消息和审计事件，并保留 draft/run/step source refs。
 - 已支持表单响应后继续执行后续 `send_message` 步骤，且 send-message UI 可插入表单问题、表单提交人、表单标题和表单响应摘要变量。
-- 未实现项仍包括复杂条件分支、跨系统 ActionRequest 执行、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
+- 已补充 Workflow Builder + Agent 编排设计契约，明确 SignalHub 工作流、Agent Runtime、人工确认、输出路由、外部回执和 Agent 评价之间的边界。
+- 未实现项仍包括 Agent 编排节点落地、复杂条件分支、跨系统 ActionRequest 执行、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
 
 ## 11. P1 Huddle / 会议沉淀
 
@@ -290,21 +294,12 @@ Huddle 不优先实现音视频底层，而是先实现会议沉淀契约：会�
 
 ## 14. 实施顺序
 
-当前 Slack parity 大部分交互已进入维护线。下一阶段主开发计划以 `docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md` 为准，顺序调整为：
+当前主线按最新指令切回 Slack parity closure。先把 Slack-like 的频道、Workflow Builder、Huddle、Composer、弹窗/独立工作区体验补完整，再恢复 Context Hub / Agent Evolution 计划。
 
-1. Context Fabric 领域模型：主题、订阅、信号、快照、权限过滤和来源链接。
-2. 频道上下文面板：在频道内查看主题订阅、外部来源信号、快照和注入 Agent 的入口。
-3. Context Hub 工作区：按主题、领域、机会、人员/角色和工作流组织上下文投影。
-4. 搜索 / Inbox 集成：索引 context topic/signal/snapshot、agent output、recommendation，并展示关键上下文信号和订阅错误。
-5. Agent 使用评价：Agent output card、评价、改进建议、推荐、人工确认动作。
-6. Agent 广场 / 外部 Agent 使用：只做 SignalHub 使用与接入界面，不做 canonical lifecycle 管理。
-7. 个人 Agent 工作流草稿：草稿、沙箱测试、提交到 Agent 管理系统，不直接发布生产 Agent。
-8. Context / Agent 后端合同：SignalHub-local projections、proposal、feedback、recommendation、receipt endpoints。
-9. 审计与治理可见性：展示 context/agent/personal-agent 事件和跨系统提交回执。
-
-Slack parity 后续只保留维护/backlog：
-
-- Thread unread/follow polish。
-- 附件/文件与 Activity 搜索深化。
-- Workflow Builder 条件分支、外部连接器步骤和调度执行。
-- 外部协作频道与企业治理增强。
+1. Workflow Builder + Agent 编排契约：以 `docs/contracts/channel-workflow-agent-orchestration-v1.md` 为准，先固定节点、运行态、人工确认、输出路由、外部回执和评价契约。
+2. Workflow Agent 领域模型：扩展 `ChannelWorkflowStepDetail`、normalize、run step result 和 focused tests，先让草稿能保存/恢复 Agent 节点。
+3. Workflow Builder 独立工作区：补 `context_injector`、`agent_caller`、`human_checkpoint`、`output_router`、`external_action_request`、`evaluation_collector` 的节点选择与配置 UI。
+4. Backend workflow-agent 命令：新增 agent-run、checkpoint decision、agent evaluation command surface，复用 `agent-runtime/run`、outbox、resource mutation、RBAC 和 audit。
+5. Output routing 与 receipts：本地路由写消息、Canvas、List、opportunity draft；跨系统只提交 ActionRequest / agent-management submission intent 并展示回执。
+6. Slack 交互补齐：继续修复弹窗必须悬浮、Workflow 单独工作区、Huddle modal、Composer 底部按钮密度、WYSIWYG 编辑器、线程/Activity 未读等体验差距。
+7. Context Hub / Agent Evolution 计划恢复：在 Slack parity 主线稳定后，再继续 `docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md` 的 Context Fabric、Agent 使用评价、Agent 广场和个人 Agent 草稿。
