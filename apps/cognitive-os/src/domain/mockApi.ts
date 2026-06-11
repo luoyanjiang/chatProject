@@ -45,6 +45,7 @@ import type {
   ChannelList,
   ChannelListItem,
   ChannelWorkflowDraft,
+  ChannelWorkflowRun,
   ChannelIdeaCandidate,
   ChannelKnowledgePacket,
   ChannelMember,
@@ -127,6 +128,7 @@ export interface CognitiveOsSnapshot {
   channelListItems: ChannelListItem[];
   channelHuddleNotes: ChannelHuddleNote[];
   channelWorkflowDrafts: ChannelWorkflowDraft[];
+  channelWorkflowRuns: ChannelWorkflowRun[];
   channelMembers: ChannelMember[];
   channelMessages: ChannelMessage[];
   topics: Topic[];
@@ -496,6 +498,7 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     channelListItems: initialWorkArtifacts.listItems,
     channelHuddleNotes: [],
     channelWorkflowDrafts: [],
+    channelWorkflowRuns: [],
     channelMembers,
     channelMessages,
     topics,
@@ -560,6 +563,7 @@ export function normalizeCognitiveOsSnapshot(
     channelListItems: arrayOr<ChannelListItem>(input.channelListItems, []),
     channelHuddleNotes: arrayOr<ChannelHuddleNote>(input.channelHuddleNotes, []).map(normalizeChannelHuddleNote),
     channelWorkflowDrafts: arrayOr<ChannelWorkflowDraft>(input.channelWorkflowDrafts, []),
+    channelWorkflowRuns: arrayOr<ChannelWorkflowRun>(input.channelWorkflowRuns, []),
     channelMembers: arrayOr<ChannelMember>(input.channelMembers, base.channelMembers),
     channelMessages: arrayOr<ChannelMessage>(input.channelMessages, base.channelMessages),
     topics: arrayOr<Topic>(input.topics, base.topics),

@@ -276,6 +276,37 @@ export interface ChannelWorkflowDraft {
   updatedAt: string;
 }
 
+export type ChannelWorkflowRunStatus =
+  | 'complete'
+  | 'in_progress'
+  | 'workflow_error'
+  | 'canceled'
+  | 'awaiting_user_action';
+
+export interface ChannelWorkflowRunStep {
+  step: string;
+  status: ChannelWorkflowRunStatus | 'skipped';
+  completedAt?: string;
+  error?: string;
+}
+
+export interface ChannelWorkflowRun {
+  id: string;
+  channelId: string;
+  draftId: string;
+  title: string;
+  trigger: string;
+  status: ChannelWorkflowRunStatus;
+  stepResults: ChannelWorkflowRunStep[];
+  sourceRefs: string[];
+  actorId: string;
+  startedAt: string;
+  completedAt?: string;
+  failureReason?: string;
+  retryCount: number;
+  retryAvailable: boolean;
+}
+
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
@@ -1365,6 +1396,8 @@ export interface AuditEvent {
 	    | 'review_knowledge_intake.sync_requested'
 	    | 'workflow_template.intent_queued'
     | 'channel_workflow.draft_saved'
+    | 'channel_workflow.run_recorded'
+    | 'channel_workflow.run_retried'
 	    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
@@ -1390,6 +1423,7 @@ export interface AuditEvent {
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
     | 'ChannelWorkflowDraft'
+    | 'ChannelWorkflowRun'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'

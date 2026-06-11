@@ -118,6 +118,12 @@ export function AppChannelsRoute({
   } = channelWorkspaceActions;
   const commandApi = cognitiveOsCommandApi;
   const workflowDraftActor = channelActor;
+  const workflowDrafts = snapshotState.channelWorkflowDrafts.filter(
+    (draft) => draft.channelId === channelWorkspace.channel.id,
+  );
+  const workflowRuns = snapshotState.channelWorkflowRuns.filter(
+    (run) => run.channelId === channelWorkspace.channel.id,
+  );
   const handleSaveWorkflowDraft =
     commandApi && workflowDraftActor
       ? async (draft: { steps: string[]; trigger: string }) => {
@@ -129,6 +135,25 @@ export function AppChannelsRoute({
           snapshotState.applySnapshotToState(response.snapshot);
         }
       : undefined;
+  const handleRecordWorkflowRun =
+    commandApi && workflowDraftActor
+      ? async (draftId: string) => {
+          const response = await commandApi.recordChannelWorkflowRun(channelWorkspace.channel.id, draftId, {
+            actorId: workflowDraftActor.id,
+            status: 'complete',
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleRetryWorkflowRun =
+    commandApi && workflowDraftActor
+      ? async (runId: string) => {
+          const response = await commandApi.retryChannelWorkflowRun(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
 
   if (activeChannelToolDraft === 'workflow') {
     return (
@@ -136,7 +161,11 @@ export function AppChannelsRoute({
         activeCanvasCount={channelWorkspace.canvases.length}
         activeListCount={channelWorkspace.lists.length}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
+        workflowDrafts={workflowDrafts}
+        workflowRuns={workflowRuns}
         onClose={onCloseChannelToolDraft}
+        onRecordRun={handleRecordWorkflowRun}
+        onRetryRun={handleRetryWorkflowRun}
         onSaveDraft={handleSaveWorkflowDraft}
       />
     );

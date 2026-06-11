@@ -132,6 +132,9 @@ export function useAppSnapshotState() {
   const [channelWorkflowDrafts, setChannelWorkflowDrafts] = useState<CognitiveOsSnapshot['channelWorkflowDrafts']>(
     initialSnapshot.channelWorkflowDrafts,
   );
+  const [channelWorkflowRuns, setChannelWorkflowRuns] = useState<CognitiveOsSnapshot['channelWorkflowRuns']>(
+    initialSnapshot.channelWorkflowRuns,
+  );
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
   const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
@@ -302,6 +305,7 @@ export function useAppSnapshotState() {
     channelListItems,
     channelHuddleNotes,
     channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,
@@ -358,6 +362,7 @@ export function useAppSnapshotState() {
     channelDiscussions,
     channelHuddleNotes,
     channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -414,6 +419,7 @@ export function useAppSnapshotState() {
       setChannelListItems(snapshot.channelListItems);
       setChannelHuddleNotes(snapshot.channelHuddleNotes);
       setChannelWorkflowDrafts(snapshot.channelWorkflowDrafts);
+      setChannelWorkflowRuns(snapshot.channelWorkflowRuns);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -561,6 +567,7 @@ export function useAppSnapshotState() {
     channelDiscussions,
     channelHuddleNotes,
     channelWorkflowDrafts,
+    channelWorkflowRuns,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -634,6 +641,7 @@ export function useAppSnapshotState() {
     setChannelCanvases,
     setChannelDiscussions,
     setChannelHuddleNotes,
+    setChannelWorkflowRuns,
     setChannelIdeaCandidateFeedbackCounts,
     setChannelIdeaCandidateStatuses,
     setChannelKnowledgePacketStatuses,

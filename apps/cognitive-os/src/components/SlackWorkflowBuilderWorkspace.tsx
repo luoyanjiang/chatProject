@@ -4,9 +4,12 @@ import {
   ChevronLeft,
   FileText,
   Hash,
+  History,
   Link2,
   MessageSquare,
+  PlayCircle,
   Plus,
+  RotateCcw,
   Search,
   Send,
   Smile,
@@ -15,10 +18,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
+import type { ChannelWorkflowDraft, ChannelWorkflowRun, ChannelWorkflowRunStatus } from '../domain/types';
 
 const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
 
 type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'form-step' | null;
+type WorkflowBuilderView = 'workflow' | 'activity';
+type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 
 const workflowBuilderTriggerRows = [
   {
@@ -84,11 +90,33 @@ const workflowBuilderStepRows = [
   },
 ] as const;
 
+const workflowActivityFilters: WorkflowActivityFilter[] = [
+  'all',
+  'complete',
+  'in_progress',
+  'workflow_error',
+  'canceled',
+  'awaiting_user_action',
+];
+
+const workflowRunStatusLabels: Record<WorkflowActivityFilter, string> = {
+  all: '全部',
+  complete: '完成',
+  in_progress: '运行中',
+  workflow_error: '工作流错误',
+  canceled: '已取消',
+  awaiting_user_action: '等待人工操作',
+};
+
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
   channelName: string;
+  workflowDrafts?: ChannelWorkflowDraft[];
+  workflowRuns?: ChannelWorkflowRun[];
   onClose?: () => void;
+  onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
+  onRetryRun?: (runId: string) => Promise<void> | void;
   onSaveDraft?: (draft: { steps: string[]; trigger: string }) => Promise<void> | void;
 }
 
@@ -96,16 +124,28 @@ export function SlackWorkflowBuilderWorkspace({
   activeCanvasCount,
   activeListCount,
   channelName,
+  workflowDrafts = [],
+  workflowRuns = [],
   onClose,
+  onRecordRun,
+  onRetryRun,
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
+  const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
+  const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
+  const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
+  const latestWorkflowDraft = workflowDrafts[0];
+  const filteredWorkflowRuns =
+    workflowActivityFilter === 'all'
+      ? workflowRuns
+      : workflowRuns.filter((run) => run.status === workflowActivityFilter);
 
   const addWorkflowBuilderStep = (step: string) => {
     setWorkflowBuilderSteps((current) => [...current, step]);
@@ -149,6 +189,110 @@ export function SlackWorkflowBuilderWorkspace({
       .then(() => setWorkflowBuilderSaveStatus('草稿已保存到此频道'))
       .catch(() => setWorkflowBuilderSaveStatus('草稿保存失败，请稍后重试'));
   };
+
+  const handleRecordWorkflowRun = () => {
+    if (!latestWorkflowDraft) {
+      setWorkflowActivityStatus('请先保存工作流程草稿');
+      return;
+    }
+
+    setWorkflowActivityStatus('正在记录测试运行...');
+    Promise.resolve(onRecordRun?.(latestWorkflowDraft.id, 'complete'))
+      .then(() => setWorkflowActivityStatus('测试运行已记录'))
+      .catch(() => setWorkflowActivityStatus('测试运行记录失败，请稍后重试'));
+  };
+
+  const handleRetryWorkflowRun = (runId: string) => {
+    setWorkflowActivityStatus('正在重试失败运行...');
+    Promise.resolve(onRetryRun?.(runId))
+      .then(() => {
+        setWorkflowActivityFilter('all');
+        setWorkflowActivityStatus('重试请求已记录');
+      })
+      .catch(() => setWorkflowActivityStatus('重试失败，请稍后再试'));
+  };
+
+  const renderWorkflowActivityLog = () => (
+    <div className="slack-workflow-builder-canvas">
+      <section className="slack-workflow-builder-card slack-workflow-activity-card" aria-label="工作流程活动日志">
+        <div className="slack-workflow-builder-card-heading">
+          <span>Activity log</span>
+          <h2>工作流程活动日志</h2>
+        </div>
+        <div className="slack-workflow-activity-summary">
+          <div>
+            <strong>{workflowRuns.length}</strong>
+            <span>最近运行</span>
+          </div>
+          <div>
+            <strong>{workflowRuns.filter((run) => run.status === 'workflow_error').length}</strong>
+            <span>错误</span>
+          </div>
+          <div>
+            <strong>{workflowRuns.filter((run) => run.retryAvailable).length}</strong>
+            <span>可重试</span>
+          </div>
+        </div>
+        <div className="slack-workflow-activity-toolbar" aria-label="工作流程活动状态筛选">
+          {workflowActivityFilters.map((filter) => (
+            <button
+              className={workflowActivityFilter === filter ? 'active' : undefined}
+              key={filter}
+              onClick={() => setWorkflowActivityFilter(filter)}
+              type="button"
+            >
+              {workflowRunStatusLabels[filter]}
+            </button>
+          ))}
+        </div>
+        <div className="slack-workflow-activity-list">
+          {filteredWorkflowRuns.length > 0 ? (
+            filteredWorkflowRuns.map((run) => (
+              <article className="slack-workflow-activity-row" key={run.id}>
+                <div className="slack-workflow-activity-row-main">
+                  <span className={`slack-workflow-run-status ${run.status}`}>
+                    状态：{workflowRunStatusLabels[run.status]}
+                  </span>
+                  <h3>{run.title}</h3>
+                  <p>
+                    {run.trigger} · {run.startedAt}
+                  </p>
+                  {run.failureReason ? <p className="slack-workflow-run-error">{run.failureReason}</p> : null}
+                  <div className="slack-workflow-run-steps" aria-label={`${run.title} 步骤状态`}>
+                    {run.stepResults.map((step, index) => (
+                      <span key={`${run.id}-${step.step}-${index}`}>
+                        {index + 1}. {step.step}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="slack-workflow-activity-row-side">
+                  <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
+                  {run.retryAvailable ? (
+                    <button
+                      className="ghost-action compact-action"
+                      onClick={() => handleRetryWorkflowRun(run.id)}
+                      type="button"
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      重试失败运行
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            ))
+          ) : (
+            <div className="slack-workflow-activity-empty">
+              <History size={18} aria-hidden="true" />
+              <strong>暂无匹配的活动记录</strong>
+              <span>运行或重试工作流程后，会在这里看到状态、错误和审计线索。</span>
+            </div>
+          )}
+        </div>
+        {workflowActivityStatus ? <p className="channel-tool-draft-status">{workflowActivityStatus}</p> : null}
+      </section>
+    </div>
+  );
 
   const renderWorkflowBuilderModal = () => {
     if (activeWorkflowBuilderModal === 'trigger-picker') {
@@ -427,9 +571,21 @@ export function SlackWorkflowBuilderWorkspace({
   return (
     <main className="slack-workflow-builder-page" aria-label="Slack Workflow Builder 工作区">
       <aside className="slack-workflow-builder-sidebar" aria-label="Workflow Builder 工具">
-        <button className="active" type="button">
+        <button
+          className={activeWorkflowBuilderView === 'workflow' ? 'active' : undefined}
+          onClick={() => setActiveWorkflowBuilderView('workflow')}
+          type="button"
+        >
           <Workflow size={16} aria-hidden="true" />
           工作流程
+        </button>
+        <button
+          className={activeWorkflowBuilderView === 'activity' ? 'active' : undefined}
+          onClick={() => setActiveWorkflowBuilderView('activity')}
+          type="button"
+        >
+          <History size={16} aria-hidden="true" />
+          活动日志
         </button>
         <button type="button">
           <Zap size={16} aria-hidden="true" />
@@ -456,34 +612,44 @@ export function SlackWorkflowBuilderWorkspace({
             <p>#{channelName} · 可使用 {activeCanvasCount} 个 Canvas 和 {activeListCount} 个 List 作为上下文。</p>
           </div>
           <div className="slack-workflow-builder-actions">
-            <button
-              className="ghost-action compact-action"
-              onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
-              type="button"
-            >
-              选择事件
-            </button>
-            <button
-              className="ghost-action compact-action"
-              onClick={() => setActiveWorkflowBuilderModal('step-picker')}
-              type="button"
-            >
-              <Plus size={14} aria-hidden="true" />
-              增加步骤
-            </button>
-            <button
-              className="primary-action compact"
-              onClick={handleSaveWorkflowDraft}
-              type="button"
-            >
-              保存工作流程草稿
-            </button>
+            {activeWorkflowBuilderView === 'activity' ? (
+              <button className="ghost-action compact-action" onClick={handleRecordWorkflowRun} type="button">
+                <PlayCircle size={14} aria-hidden="true" />
+                测试运行
+              </button>
+            ) : (
+              <>
+                <button
+                  className="ghost-action compact-action"
+                  onClick={() => setActiveWorkflowBuilderModal('trigger-picker')}
+                  type="button"
+                >
+                  选择事件
+                </button>
+                <button
+                  className="ghost-action compact-action"
+                  onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                  type="button"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  增加步骤
+                </button>
+                <button
+                  className="primary-action compact"
+                  onClick={handleSaveWorkflowDraft}
+                  type="button"
+                >
+                  保存工作流程草稿
+                </button>
+              </>
+            )}
             <button aria-label="关闭 Workflow Builder" className="icon-button" onClick={onClose} type="button">
               <X size={15} aria-hidden="true" />
             </button>
           </div>
         </header>
-        <div className="slack-workflow-builder-canvas">
+        {activeWorkflowBuilderView === 'activity' ? renderWorkflowActivityLog() : (
+          <div className="slack-workflow-builder-canvas">
           <section className="slack-workflow-builder-card" aria-label="工作流程触发器">
             <div className="slack-workflow-builder-card-heading">
               <span>触发器</span>
@@ -520,7 +686,8 @@ export function SlackWorkflowBuilderWorkspace({
               <p className="channel-tool-draft-status">{workflowBuilderSaveStatus}</p>
             )}
           </section>
-        </div>
+          </div>
+        )}
       </section>
       {renderWorkflowBuilderModal()}
     </main>

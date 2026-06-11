@@ -11451,6 +11451,121 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-runs': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        steps: ['筛选频道消息', '写入审批队列', '在表单中收集信息'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: { id: string };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          failureReason: 'Webhook 返回 500，未能写入审批队列。',
+          status: 'workflow_error',
+        },
+      ),
+    );
+    const runPayload = await readJson<{
+      auditEvent: { action: string; metadata?: { failureReason?: string; status?: string }; targetType: string };
+      run: {
+        failureReason?: string;
+        id: string;
+        retryAvailable: boolean;
+        retryCount: number;
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowRuns: Array<{ id: string; status: string }>;
+      };
+    }>(runResponse);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const retryResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-runs/channels/channel-sales/workflow-runs/${runPayload.run.id}/retry`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const retryPayload = await readJson<{
+      auditEvent: { action: string; metadata?: { previousFailureReason?: string; retryCount?: number } };
+      run: {
+        failureReason?: string;
+        id: string;
+        retryAvailable: boolean;
+        retryCount: number;
+        startedAt: string;
+        status: string;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowRuns: Array<{ id: string; retryCount: number; status: string }>;
+      };
+    }>(retryResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-runs');
+
+    expect(runResponse.status).toBe(200);
+    expect(runPayload.run).toMatchObject({
+      failureReason: 'Webhook 返回 500，未能写入审批队列。',
+      retryAvailable: true,
+      retryCount: 0,
+      status: 'workflow_error',
+    });
+    expect(runPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.run_recorded',
+      targetType: 'ChannelWorkflowRun',
+    });
+    expect(runPayload.auditEvent.metadata).toMatchObject({
+      failureReason: 'Webhook 返回 500，未能写入审批队列。',
+      status: 'workflow_error',
+    });
+    expect(retryResponse.status).toBe(200);
+    expect(retryPayload.run).toMatchObject({
+      id: runPayload.run.id,
+      retryAvailable: false,
+      retryCount: 1,
+      startedAt: '2026-06-11T10:08:00.000Z',
+      status: 'in_progress',
+    });
+    expect(retryPayload.run).not.toHaveProperty('failureReason');
+    expect(retryPayload.auditEvent).toMatchObject({
+      action: 'channel_workflow.run_retried',
+      metadata: {
+        previousFailureReason: 'Webhook 返回 500，未能写入审批队列。',
+        retryCount: 1,
+      },
+    });
+    expect(retryPayload.snapshot.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      retryPayload.run,
+    );
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(retryPayload.run);
+    expect(persisted.auditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel_workflow.run_recorded', 'channel_workflow.run_retried']),
+    );
+  });
+
   it('creates channel list items from huddle notes through a huddle command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:10:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

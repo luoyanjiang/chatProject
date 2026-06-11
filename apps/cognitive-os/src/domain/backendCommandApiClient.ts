@@ -9,6 +9,8 @@ import {
   channelHuddleNotePath,
   channelHuddleOpportunityDraftsPath,
   channelWorkflowDraftPath,
+  channelWorkflowDraftRunPath,
+  channelWorkflowRunRetryPath,
   channelInvitationDecisionPath,
   channelInvitationPath,
   channelListItemFromMessagePath,
@@ -40,6 +42,7 @@ import type {
   CognitiveOsBackendChannelHuddleNoteResponse,
   CognitiveOsBackendChannelHuddleOpportunityDraftsResponse,
   CognitiveOsBackendChannelWorkflowDraftResponse,
+  CognitiveOsBackendChannelWorkflowRunResponse,
   CognitiveOsBackendChannelInvitationResponse,
   CognitiveOsBackendChannelListItemResponse,
   CognitiveOsBackendChannelMessageDeletionResponse,
@@ -238,6 +241,36 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendChannelWorkflowDraftResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(channelWorkflowDraftPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    recordChannelWorkflowRun: async (channelId, draftId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowDraftRunPath(options.baseUrl, workspaceId, channelId, draftId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    retryChannelWorkflowRun: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunRetryPath(options.baseUrl, workspaceId, channelId, runId), {
           method: 'POST',
           ...writeJson(input),
         }),

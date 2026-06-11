@@ -191,6 +191,136 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
   }, 10000);
 
+  it('shows Workflow Builder activity logs and retries failed runs through the backend command boundary', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-activity');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const draft = {
+      id: 'workflow-draft-channel-sales-webhook',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-11T10:05:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'channel-workflow-draft:workflow-draft-channel-sales-webhook'],
+      status: 'draft',
+      steps: ['筛选频道消息', '写入审批队列', '在表单中收集信息'],
+      title: 'B2C业务 工作流程草稿',
+      trigger: 'Webhook 传入',
+      updatedAt: '2026-06-11T10:05:00.000Z',
+    };
+    const failedRun = {
+      id: 'workflow-run-channel-sales-webhook-1',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T10:06:10.000Z',
+      draftId: draft.id,
+      failureReason: 'Webhook 返回 500，未能写入审批队列。',
+      retryAvailable: true,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${draft.id}`],
+      startedAt: '2026-06-11T10:06:00.000Z',
+      status: 'workflow_error',
+      stepResults: [
+        { completedAt: '2026-06-11T10:06:02.000Z', status: 'complete', step: '筛选频道消息' },
+        { error: 'Webhook 返回 500，未能写入审批队列。', status: 'workflow_error', step: '写入审批队列' },
+      ],
+      title: draft.title,
+      trigger: draft.trigger,
+    };
+    const retriedRun = {
+      ...failedRun,
+      completedAt: undefined,
+      failureReason: undefined,
+      retryAvailable: false,
+      retryCount: 1,
+      startedAt: '2026-06-11T10:08:00.000Z',
+      status: 'in_progress',
+      stepResults: failedRun.stepResults.map((step) => ({ ...step, error: undefined, status: 'in_progress' })),
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-activity/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          channelWorkflowDrafts: [draft],
+          channelWorkflowRuns: [failedRun],
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-activity/channels/channel-sales/workflow-runs/workflow-run-channel-sales-webhook-1/retry',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-run-retry',
+            action: 'channel_workflow.run_retried',
+            actor: '销售负责人',
+            targetId: failedRun.id,
+            targetType: 'ChannelWorkflowRun',
+            summary: '销售负责人重试 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-11T10:08:00.000Z',
+          },
+          run: retriedRun,
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [draft],
+            channelWorkflowRuns: [retriedRun],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByRole('button', { name: '工作流错误' })).toBeTruthy();
+    expect(within(activityLog).getByText('Webhook 返回 500，未能写入审批队列。')).toBeTruthy();
+    expect(within(activityLog).getByText('工作流错误')).toBeTruthy();
+    await userEvent.click(within(activityLog).getByRole('button', { name: '工作流错误' }));
+    expect(within(activityLog).getByText('B2C业务 工作流程草稿')).toBeTruthy();
+
+    await userEvent.click(within(activityLog).getByRole('button', { name: '重试失败运行' }));
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url.endsWith(
+              '/api/workspaces/ws-app-slack-workflow-activity/channels/channel-sales/workflow-runs/workflow-run-channel-sales-webhook-1/retry',
+            ) &&
+            JSON.stringify(request.body).includes('member-sales-owner'),
+        ),
+      ).toBe(true);
+    });
+    expect(within(activityLog).getByText('运行中')).toBeTruthy();
+    expect(within(activityLog).getByText('重试 1 次')).toBeTruthy();
+  }, 10000);
+
   it('launches channel Huddle from a modal preview without pinning the notes workbench in the message stream', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T09:00:00.000Z');
     window.localStorage.setItem(

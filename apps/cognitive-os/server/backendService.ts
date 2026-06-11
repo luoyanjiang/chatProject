@@ -128,7 +128,11 @@ import {
   buildChannelListItemsFromHuddleNote,
   buildOpportunitiesFromHuddleNote,
 } from '../src/domain/channelHuddleNotes';
-import { buildChannelWorkflowDraftSave } from '../src/domain/channelWorkflowDrafts';
+import {
+  buildChannelWorkflowDraftSave,
+  buildChannelWorkflowRunRecord,
+  retryChannelWorkflowRun,
+} from '../src/domain/channelWorkflowDrafts';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -9002,6 +9006,194 @@ export function createCognitiveOsBackendService(
         return jsonResponse({
           auditEvent,
           draft,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const channelWorkflowRunCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-drafts\/([^/]+)\/runs$/,
+      );
+      if (channelWorkflowRunCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          failureReason?: string;
+          status?: string;
+        }>(request);
+        const allowedStatuses = ['complete', 'in_progress', 'workflow_error', 'canceled', 'awaiting_user_action'];
+
+        if (!body?.actorId || (body.status && !allowedStatuses.includes(body.status))) {
+          return jsonResponse({ error: 'actorId and a valid workflow status are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, draftId] = [
+          channelWorkflowRunCreateMatch[1],
+          channelWorkflowRunCreateMatch[2],
+          decodeURIComponent(channelWorkflowRunCreateMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const draft = snapshot.channelWorkflowDrafts.find(
+          (item) => item.id === draftId && item.channelId === channelId,
+        );
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!draft) {
+          return jsonResponse({ error: `Workflow draft ${draftId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `channel-workflow-run:${workspaceId}:${channelId}:${draftId}:${body.actorId}:${body.status ?? 'complete'}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-workflow-draft:${draftId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+        const { auditEvent, run } = buildChannelWorkflowRunRecord({
+          actor,
+          draft,
+          existingRuns: snapshot.channelWorkflowRuns,
+          failureReason: body.failureReason,
+          now: eventTime,
+          status: (body.status ?? 'complete') as Parameters<typeof buildChannelWorkflowRunRecord>[0]['status'],
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          channelWorkflowRuns: [
+            run,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== run.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          run,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const channelWorkflowRunRetryMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/retry$/,
+      );
+      if (channelWorkflowRunRetryMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, runId] = [
+          channelWorkflowRunRetryMatch[1],
+          channelWorkflowRunRetryMatch[2],
+          decodeURIComponent(channelWorkflowRunRetryMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const run = snapshot.channelWorkflowRuns.find((item) => item.id === runId && item.channelId === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!run) {
+          return jsonResponse({ error: `Workflow run ${runId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (run.status !== 'workflow_error' || !run.retryAvailable) {
+          return jsonResponse({ error: 'Only retryable workflow errors can be retried.' }, 400);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `channel-workflow-run-retry:${workspaceId}:${channelId}:${runId}:${body.actorId}:${run.retryCount}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: run.sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+        const { auditEvent, run: retriedRun } = retryChannelWorkflowRun({
+          actor,
+          now: eventTime,
+          run,
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          channelWorkflowRuns: [
+            retriedRun,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== retriedRun.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          run: retriedRun,
           snapshot: nextSnapshot,
         });
       }
