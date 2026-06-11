@@ -161,7 +161,7 @@ export function SlackWorkflowBuilderWorkspace({
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
-  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
+  const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');

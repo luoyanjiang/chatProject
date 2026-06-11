@@ -219,6 +219,17 @@ describe('App channel collaboration suite', () => {
     );
   });
 
+  it('renders the channel plus menu as a floating overlay so the workflow entry is not clipped by the tab strip', async () => {
+    await renderChannelSuiteShell();
+
+    const channelTabs = screen.getByLabelText('频道工作区导航');
+    await userEvent.click(within(channelTabs).getByRole('button', { name: '添加工具' }));
+
+    const addMenu = await screen.findByRole('menu', { name: '添加到此频道' });
+    expect(channelTabs.contains(addMenu)).toBe(false);
+    expect(within(addMenu).getByRole('menuitem', { name: '添加工作流程' })).toBeTruthy();
+  });
+
   it('opens functional Slack-style folder and workflow builder drafts from the channel plus menu', async () => {
     await renderChannelSuiteShell();
 
@@ -241,6 +252,7 @@ describe('App channel collaboration suite', () => {
     const workflowBuilder = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
     expect(within(workflowBuilder).getByRole('heading', { name: '工作流程构建器' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '工作流程构建器草稿' })).toBeNull();
+    expect(within(workflowBuilder).getByText('已选择触发器：从链接启动')).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '选择事件' })).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '增加步骤' })).toBeTruthy();
     expect(within(workflowBuilder).getByRole('button', { name: '保存工作流程草稿' })).toBeTruthy();

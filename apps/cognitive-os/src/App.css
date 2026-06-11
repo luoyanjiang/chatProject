@@ -3915,11 +3915,11 @@
 }
 
 .channel-add-tool-menu {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  left: 0;
+  position: fixed;
+  z-index: 5000;
   width: min(300px, calc(100vw - 48px));
+  max-height: min(420px, calc(100vh - 24px));
+  overflow-y: auto;
   display: grid;
   gap: 4px;
   padding: 8px;
