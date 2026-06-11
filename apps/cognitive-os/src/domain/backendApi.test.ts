@@ -865,6 +865,32 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/threads/thread-message-sales-1/follow')) {
+          return jsonResponse({
+            snapshot,
+            thread: {
+              id: 'thread-message-sales-1',
+              channelId: 'channel-sales',
+              followerIds: ['member-sales-owner'],
+              rootMessageId: 'message-sales-1',
+            },
+            auditEvent: { id: 'audit-thread-followed', action: 'channel.thread_followed' },
+          });
+        }
+
+        if (String(input).endsWith('/threads/thread-message-sales-1/read')) {
+          return jsonResponse({
+            snapshot,
+            thread: {
+              id: 'thread-message-sales-1',
+              channelId: 'channel-sales',
+              rootMessageId: 'message-sales-1',
+              unreadByUserIds: [],
+            },
+            auditEvent: { id: 'audit-thread-read', action: 'channel.thread_read' },
+          });
+        }
+
         if (String(input).endsWith('/discussions')) {
           return jsonResponse({
             snapshot,
@@ -996,6 +1022,12 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       rootMessageId: 'message-sales-1',
     });
+    const followedThread = await commandApi.toggleChannelThreadFollow('channel-sales', 'thread-message-sales-1', {
+      actorId: 'member-sales-owner',
+    });
+    const readThread = await commandApi.markChannelThreadRead('channel-sales', 'thread-message-sales-1', {
+      actorId: 'member-sales-owner',
+    });
     const discussion = await commandApi.createChannelDiscussion('channel-sales', {
       actorId: 'member-sales-owner',
       participantIds: ['member-ai-expert'],
@@ -1050,6 +1082,14 @@ describe('cognitive os backend api client', () => {
       id: 'thread-message-sales-1',
       rootMessageId: 'message-sales-1',
     });
+    expect(followedThread.thread).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      id: 'thread-message-sales-1',
+    });
+    expect(readThread.thread).toMatchObject({
+      id: 'thread-message-sales-1',
+      unreadByUserIds: [],
+    });
     expect(discussion.discussion).toMatchObject({
       id: 'discussion-channel-sales-thread-thread-message-sales-1',
       title: '预算委员会 ROI 证明',
@@ -1099,6 +1139,20 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
           rootMessageId: 'message-sales-1',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/threads/thread-message-sales-1/follow',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/threads/thread-message-sales-1/read',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
         },
       },
       {

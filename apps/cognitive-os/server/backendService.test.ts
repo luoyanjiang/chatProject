@@ -11171,6 +11171,102 @@ describe('cognitive os backend service', () => {
     );
   });
 
+  it('persists channel thread follow and read state through backend command endpoints', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T14:10:00.000Z');
+    const rootMessage = snapshot.channelMessages.find((message) => message.id === 'message-sales-1')!;
+    const thread: ChannelThread = {
+      id: `thread-${rootMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: rootMessage.id,
+      title: rootMessage.content.slice(0, 48),
+      participantIds: [rootMessage.authorId],
+      followerIds: [],
+      replyCount: 1,
+      unreadByUserIds: ['member-sales-owner'],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-25T14:05:00.000Z',
+      updatedAt: '2026-05-25T14:05:00.000Z',
+    };
+    const workspaceSnapshot = {
+      ...snapshot,
+      channelThreads: [thread],
+    };
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-thread-state', workspaceSnapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-thread-state': workspaceSnapshot,
+        },
+      }),
+      now: () => '2026-05-25T14:10:00.000Z',
+    });
+
+    const followResponse = await service.handle(
+      jsonRequest(`/api/workspaces/ws-channel-thread-state/channels/channel-sales/threads/${thread.id}/follow`, {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const followPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      thread: ChannelThread;
+    }>(followResponse);
+    const readResponse = await service.handle(
+      jsonRequest(`/api/workspaces/ws-channel-thread-state/channels/channel-sales/threads/${thread.id}/read`, {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const readPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      thread: ChannelThread;
+    }>(readResponse);
+    const resourceThreads = await resourceRepository.list('ws-channel-thread-state', 'channel_threads');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-thread-state', 'audit_events');
+
+    expect(followResponse.status).toBe(200);
+    expect(followPayload.thread.followerIds).toContain('member-sales-owner');
+    expect(followPayload.auditEvent).toMatchObject({
+      action: 'channel.thread_followed',
+      targetId: thread.id,
+      targetType: 'ChannelThread',
+    });
+    expect(followPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-thread-follow-${thread.id}`,
+      status: 'succeeded',
+    });
+    expect(readResponse.status).toBe(200);
+    expect(readPayload.thread.unreadByUserIds).not.toContain('member-sales-owner');
+    expect(readPayload.auditEvent).toMatchObject({
+      action: 'channel.thread_read',
+      targetId: thread.id,
+      targetType: 'ChannelThread',
+    });
+    expect(readPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-thread-read-${thread.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceThreads.find((item) => item.id === thread.id)).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      unreadByUserIds: [],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel.thread_followed', 'channel.thread_read']),
+    );
+    expect(readPayload.snapshot.channelThreads.find((item) => item.id === thread.id)).toMatchObject({
+      followerIds: ['member-sales-owner'],
+      unreadByUserIds: [],
+    });
+  });
+
   it('creates channel list items from messages through a list command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T15:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

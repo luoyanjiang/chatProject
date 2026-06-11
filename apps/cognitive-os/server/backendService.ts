@@ -122,7 +122,7 @@ import {
 } from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
-import { buildChannelThread } from '../src/domain/channelThreads';
+import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
   createChannelCanvasBlockFromDiscussion,
   createChannelListItemFromMessage,
@@ -2426,6 +2426,47 @@ const persistChannelThreadResources = async ({
   await persistResourceMutationReceipt(repository, workspaceId, receipt);
 
   return { receipt };
+};
+
+const persistChannelThreadStateResources = async ({
+  auditEvent,
+  batchAction,
+  operation,
+  repository,
+  thread,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  batchAction: string;
+  operation: string;
+  repository: CognitiveOsResourceRepository;
+  thread: ChannelThread;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-thread-${batchAction}-${thread.id}`,
+    idempotencyKey: `resource-batch:channel-thread-${batchAction}:${workspaceId}:${thread.id}:${auditEvent.id}`,
+    operation,
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-thread-${batchAction}-${thread.id}`,
+        'channel_threads',
+        thread,
+        thread.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-thread-${batchAction}-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
 };
 
 const persistChannelDiscussionResources = async ({
@@ -8845,6 +8886,246 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel thread creation failed.' }, 400);
+        }
+      }
+
+      const channelThreadFollowMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/threads\/([^/]+)\/follow$/,
+      );
+      if (channelThreadFollowMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, threadId] = [
+          channelThreadFollowMatch[1],
+          channelThreadFollowMatch[2],
+          channelThreadFollowMatch[3],
+        ];
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const thread = snapshot.channelThreads.find(
+          (candidate) => candidate.id === threadId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!thread) {
+          return jsonResponse({ error: `Channel thread ${threadId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `channel-thread-follow:${threadId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-thread:${threadId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const result = toggleChannelThreadFollow(thread, actor.id, eventTime);
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-thread-${result.status}-${thread.id}-${compactResourceBatchId(eventTime)}`,
+              action:
+                result.status === 'followed' ? 'channel.thread_followed' : 'channel.thread_unfollowed',
+              actor: actor.name,
+              targetId: thread.id,
+              targetType: 'ChannelThread',
+              summary:
+                result.status === 'followed'
+                  ? `${actor.name} 关注了 ${channel.name} 的线程「${thread.title ?? thread.id}」`
+                  : `${actor.name} 取消关注 ${channel.name} 的线程「${thread.title ?? thread.id}」`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-thread:${thread.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelThreadStateResources({
+            auditEvent,
+            batchAction: 'follow',
+            operation: '切换频道线程关注',
+            repository: resourceRepository,
+            thread: result.thread,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            receipt,
+            thread: result.thread,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelThreads: [
+                result.thread,
+                ...snapshot.channelThreads.filter((candidate) => candidate.id !== result.thread.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel thread follow failed.' }, 400);
+        }
+      }
+
+      const channelThreadReadMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/threads\/([^/]+)\/read$/,
+      );
+      if (channelThreadReadMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, threadId] = [
+          channelThreadReadMatch[1],
+          channelThreadReadMatch[2],
+          channelThreadReadMatch[3],
+        ];
+        const snapshot = await loadChannelCollaborationMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const thread = snapshot.channelThreads.find(
+          (candidate) => candidate.id === threadId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!thread) {
+          return jsonResponse({ error: `Channel thread ${threadId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.read',
+          body,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `channel-thread-read:${threadId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-thread:${threadId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const readThread = markChannelThreadRead(thread, actor.id, eventTime);
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-thread-read-${thread.id}-${compactResourceBatchId(eventTime)}`,
+              action: 'channel.thread_read',
+              actor: actor.name,
+              targetId: thread.id,
+              targetType: 'ChannelThread',
+              summary: `${actor.name} 已读 ${channel.name} 的线程「${thread.title ?? thread.id}」`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-thread:${thread.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelThreadStateResources({
+            auditEvent,
+            batchAction: 'read',
+            operation: '标记频道线程已读',
+            repository: resourceRepository,
+            thread: readThread,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            receipt,
+            thread: readThread,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelThreads: [
+                readThread,
+                ...snapshot.channelThreads.filter((candidate) => candidate.id !== readThread.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel thread read failed.' }, 400);
         }
       }
 

@@ -13,7 +13,9 @@ import {
   channelMessageUserFlagPath,
   channelMemberPath,
   channelPinPath,
+  channelThreadFollowPath,
   channelThreadPath,
+  channelThreadReadPath,
   channelWorkflowCommandPath,
   commandPath,
   connectorJobRunPath,
@@ -146,6 +148,32 @@ export function createCognitiveOsBackendCommandApi(
     createChannelThread: async (channelId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelThreadPath(options.baseUrl, workspaceId, channelId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    toggleChannelThreadFollow: async (channelId, threadId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelThreadFollowPath(options.baseUrl, workspaceId, channelId, threadId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    markChannelThreadRead: async (channelId, threadId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelThreadResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelThreadReadPath(options.baseUrl, workspaceId, channelId, threadId), {
           method: 'POST',
           ...writeJson(input),
         }),

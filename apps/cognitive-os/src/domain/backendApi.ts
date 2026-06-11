@@ -537,6 +537,20 @@ export interface CognitiveOsBackendCommandApi {
       rootMessageId: string;
     },
   ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  toggleChannelThreadFollow: (
+    channelId: string,
+    threadId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelThreadResponse>;
+  markChannelThreadRead: (
+    channelId: string,
+    threadId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelThreadResponse>;
   createChannelDiscussion: (
     channelId: string,
     input: {

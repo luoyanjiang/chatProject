@@ -8,7 +8,7 @@ import {
   toggleChannelMessageUserFlag,
 } from '../domain/channelMessages';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
-import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
+import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import {
   createManualSignalFromChannelMessage,
@@ -190,14 +190,22 @@ export function createChannelMessageQuickActions({
 
         didChange = true;
 
-        return {
-          ...thread,
-          unreadByUserIds: thread.unreadByUserIds.filter((userId) => userId !== channelActor.id),
-        };
+        return markChannelThreadRead(thread, channelActor.id, new Date().toISOString());
       });
 
       return didChange ? nextThreads : current;
     });
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .markChannelThreadRead(selectedChannel.id, threadId, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleChannelThreadFollow = (threadId: string) => {
@@ -213,11 +221,20 @@ export function createChannelMessageQuickActions({
           return thread;
         }
 
-        return thread.followerIds.includes(channelActor.id)
-          ? unfollowChannelThread(thread, channelActor.id, now)
-          : followChannelThread(thread, channelActor.id, now);
+        return toggleChannelThreadFollow(thread, channelActor.id, now).thread;
       }),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelThreadFollow(selectedChannel.id, threadId, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleCreateChannelDiscussion = (message: ChannelMessage) => {

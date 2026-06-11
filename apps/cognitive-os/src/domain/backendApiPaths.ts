@@ -145,6 +145,26 @@ export const channelThreadPath = (baseUrl: string, workspaceId: string, channelI
     channelId,
   )}/threads`;
 
+export const channelThreadFollowPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  threadId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads/${encodeURIComponent(threadId)}/follow`;
+
+export const channelThreadReadPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  threadId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/threads/${encodeURIComponent(threadId)}/read`;
+
 export const channelDiscussionPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,
