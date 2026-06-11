@@ -10736,19 +10736,22 @@
   color: var(--text-muted);
 }
 
-.composer-rich-input:empty::before {
+.composer-rich-input:empty::before,
+.message-edit-rich-input:empty::before {
   color: var(--text-muted);
   content: attr(data-placeholder);
   pointer-events: none;
 }
 
-.composer-rich-input:focus {
+.composer-rich-input:focus,
+.message-edit-rich-input:focus {
   border-color: #5eead4;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
   outline: none;
 }
 
 .composer-rich-input a,
+.message-edit-rich-input a,
 .message-rich-content a {
   color: #047b74;
   text-decoration: underline;
@@ -10756,6 +10759,7 @@
 }
 
 .composer-rich-input blockquote,
+.message-edit-rich-input blockquote,
 .message-rich-content blockquote {
   margin: 2px 0;
   padding-left: 10px;
@@ -10764,6 +10768,7 @@
 }
 
 .composer-rich-input code,
+.message-edit-rich-input code,
 .message-rich-content code {
   padding: 1px 4px;
   border: 1px solid #dbe3df;
@@ -10776,6 +10781,8 @@
 
 .composer-rich-input ul,
 .composer-rich-input ol,
+.message-edit-rich-input ul,
+.message-edit-rich-input ol,
 .message-rich-content ul,
 .message-rich-content ol {
   margin: 2px 0 2px 18px;
@@ -10783,6 +10790,7 @@
 }
 
 .composer-rich-input li,
+.message-edit-rich-input li,
 .message-rich-content li {
   margin: 1px 0;
 }
@@ -13906,10 +13914,11 @@
   background: #ffffff;
 }
 
-.message-edit-panel textarea {
+.message-edit-rich-input {
   width: 100%;
   min-height: 76px;
-  resize: vertical;
+  max-height: 220px;
+  overflow-y: auto;
   border: 0;
   border-radius: 6px;
   padding: 7px 8px;
@@ -13919,10 +13928,7 @@
   font-size: 13px;
   line-height: 1.45;
   outline: 0;
-}
-
-.message-edit-panel textarea:focus {
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+  white-space: pre-wrap;
 }
 
 .message-edit-actions {
