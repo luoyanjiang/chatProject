@@ -55,6 +55,7 @@ export function Header({
   activeView,
   activeWorkspaceLabel,
   aiEventCount,
+  isCompactChannelChrome = false,
   selectedChannel,
   selectedIdea,
   signalHubSearchIndex,
@@ -70,6 +71,7 @@ export function Header({
   activeView: WorkspaceViewKey;
   activeWorkspaceLabel: string;
   aiEventCount: number;
+  isCompactChannelChrome?: boolean;
   selectedChannel: Channel;
   selectedIdea: IdeaRecord;
   signalHubSearchIndex: SignalHubSearchRecord[];
@@ -300,37 +302,39 @@ export function Header({
   }, []);
 
   return (
-    <header className="topbar">
-      <div>
-        <h1>
-          {isChannelWorkspace
-            ? 'SignalHub 频道工作台'
-            : isInboxWorkspace
-              ? 'SignalHub 收件箱'
-            : isSearchWorkspace
-              ? 'SignalHub 搜索'
-              : isAgentWorkspace
-                ? 'SignalHub Agent 工作台'
-                : 'SignalHub 机会工作台'}
-        </h1>
-        <p>
-          {isChannelManagementView
-            ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
-            : isChannelWorkspace
-              ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
+    <header className={isCompactChannelChrome ? 'topbar channel-compact' : 'topbar'}>
+      {!isCompactChannelChrome && (
+        <div>
+          <h1>
+            {isChannelWorkspace
+              ? 'SignalHub 频道工作台'
               : isInboxWorkspace
-                ? '集中处理提及、线程回复、文档批注、List 分配、Agent 请求、机会待判断和系统审批。'
+                ? 'SignalHub 收件箱'
               : isSearchWorkspace
-                ? '在权限范围内搜索消息、线程、文档、Lists、机会和 Agent 输出，并生成可追溯的引用回答。'
-              : isOpportunityWorkspace
-                ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
+                ? 'SignalHub 搜索'
                 : isAgentWorkspace
-                  ? '创建、配置和管理可进入频道、讨论群与文档的 AI Agent，也可以接入外部 Agent。'
-                  : activeView === 'settings'
-                    ? '配置连接器、AI 角色、权限边界和数据源。'
-                    : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
-        </p>
-      </div>
+                  ? 'SignalHub Agent 工作台'
+                  : 'SignalHub 机会工作台'}
+          </h1>
+          <p>
+            {isChannelManagementView
+              ? '系统管理人员维护领域频道、部门频道、成员关系和频道默认治理规则。'
+              : isChannelWorkspace
+                ? '先选频道，再在频道内完成讨论、文档、Lists、洞察、机会、立项交接和复盘学习。'
+                : isInboxWorkspace
+                  ? '集中处理提及、线程回复、文档批注、List 分配、Agent 请求、机会待判断和系统审批。'
+                : isSearchWorkspace
+                  ? '在权限范围内搜索消息、线程、文档、Lists、机会和 Agent 输出，并生成可追溯的引用回答。'
+                : isOpportunityWorkspace
+                  ? '跨频道查看机会热度、证据强度、知识支持和下一步动作。'
+                  : isAgentWorkspace
+                    ? '创建、配置和管理可进入频道、讨论群与文档的 AI Agent，也可以接入外部 Agent。'
+                    : activeView === 'settings'
+                      ? '配置连接器、AI 角色、权限边界和数据源。'
+                      : '查看 worker、connector、outbox 和 dead-letter 的运行状态。'}
+          </p>
+        </div>
+      )}
       <div className="topbar-actions">
         <div className="slack-history-nav" aria-label="Slack 式历史导航">
           <button
@@ -459,11 +463,13 @@ export function Header({
           </button>
         )}
       </div>
-      <div className="context-strip">
-        <ContextStat label={primaryContextLabel} value={primaryContextValue} />
-        <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
-        <ContextStat label={thirdContextLabel} value={thirdContextValue} />
-      </div>
+      {!isCompactChannelChrome && (
+        <div className="context-strip">
+          <ContextStat label={primaryContextLabel} value={primaryContextValue} />
+          <ContextStat label={secondaryContextLabel} value={secondaryContextValue} />
+          <ContextStat label={thirdContextLabel} value={thirdContextValue} />
+        </div>
+      )}
       {isCommandSearchOpen && (
         <div className="slack-command-overlay" onClick={closeCommandSearch} role="presentation">
           <div

@@ -118,7 +118,7 @@ export function ChannelWorkspaceTabs({
   };
 
   return (
-    <div className="channel-workspace-navigation" aria-label="频道工作区导航">
+    <div className="channel-workspace-navigation compact" aria-label="频道工作区导航">
       <button
         aria-label="讨论"
         className={activeTab === 'discussion' ? 'channel-tab channel-home-tab active' : 'channel-tab channel-home-tab'}

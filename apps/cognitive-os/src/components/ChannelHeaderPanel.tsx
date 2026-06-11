@@ -223,6 +223,7 @@ export function ChannelHeaderPanel({
         </div>
         <div className="channel-header-huddle-actions" aria-label="Slack 式频道 Huddle">
           <button
+            aria-label={`开始在 ${channelDisplayName} 中抱团`}
             className="secondary-action"
             onClick={() => {
               setIsHuddlePreviewOpen(true);
@@ -234,7 +235,7 @@ export function ChannelHeaderPanel({
             type="button"
           >
             <Headphones size={15} aria-hidden="true" />
-            {`开始在 ${channelDisplayName} 中抱团`}
+            抱团
           </button>
           <button
             aria-label="更多抱团选项"

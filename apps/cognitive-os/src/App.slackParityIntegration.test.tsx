@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
@@ -14,6 +14,7 @@ describe('App Slack parity channel interactions', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllEnvs();
     window.localStorage.clear();
   });
@@ -63,5 +64,37 @@ describe('App Slack parity channel interactions', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '通知提醒' }));
     expect(await screen.findByText(/为此频道开启通知后/)).toBeTruthy();
+  }, 10000);
+
+  it('uses a compact Slack-like chrome for channel workspaces', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T08:30:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          activeChannelTab: 'discussion',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    const { container } = render(<App />);
+
+    expect(screen.queryByRole('heading', { name: 'SignalHub 频道工作台' })).toBeNull();
+    expect(screen.queryByText(/先选频道，再在频道内完成讨论/)).toBeNull();
+    expect(container.querySelector('.context-strip')).toBeNull();
+    expect(container.querySelector('.topbar')?.classList.contains('channel-compact')).toBe(true);
+
+    const channelNavigation = await screen.findByLabelText('频道工作区导航');
+    expect(channelNavigation.classList.contains('compact')).toBe(true);
+    expect(await screen.findByRole('heading', { name: 'B2C业务' })).toBeTruthy();
+    const huddleButton = screen.getByRole('button', { name: '开始在 B2C业务 中抱团' });
+    expect(huddleButton.textContent).toBe('抱团');
+    expect(screen.getByRole('button', { name: '打开 Slack 式全局搜索' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开 AI 事件' })).toBeTruthy();
   }, 10000);
 });

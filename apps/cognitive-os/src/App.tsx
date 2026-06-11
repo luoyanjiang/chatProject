@@ -233,6 +233,11 @@ function App() {
     snapshotState,
   });
   const isStandaloneChannelToolWorkspace = activeView === 'channels' && activeChannelToolDraft === 'workflow';
+  const workspaceClassName = isStandaloneChannelToolWorkspace
+    ? 'workspace standalone-workspace'
+    : activePrimaryWorkspace === 'channels' && !isChannelManagementView
+      ? 'workspace channel-workspace-page'
+      : 'workspace';
 
   return (
     <div className={isStandaloneChannelToolWorkspace ? 'app-shell standalone-workspace-shell' : 'app-shell'}>
@@ -250,7 +255,7 @@ function App() {
         />
       )}
 
-      <main className={isStandaloneChannelToolWorkspace ? 'workspace standalone-workspace' : 'workspace'}>
+      <main className={workspaceClassName}>
         {!isStandaloneChannelToolWorkspace && (
           <>
             <AppWorkspaceChrome

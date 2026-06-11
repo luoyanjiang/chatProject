@@ -75,6 +75,7 @@ export function AppWorkspaceChrome({
         activeView={activeView}
         activeWorkspaceLabel={activeWorkspaceLabel}
         aiEventCount={aiEventCount}
+        isCompactChannelChrome={shouldShowChannelTabs}
         selectedChannel={selectedChannel}
         selectedIdea={selectedIdea}
         signalHubSearchIndex={signalHubSearchIndex}

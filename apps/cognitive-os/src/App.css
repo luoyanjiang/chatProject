@@ -101,6 +101,10 @@
   padding: 24px;
 }
 
+.workspace.channel-workspace-page {
+  padding: 12px 16px 16px;
+}
+
 .workspace.standalone-workspace {
   min-height: 100vh;
   overflow: hidden;
@@ -546,6 +550,26 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
+}
+
+.topbar.channel-compact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 40px;
+  margin-bottom: 8px;
+}
+
+.topbar.channel-compact .topbar-actions {
+  width: 100%;
+  align-self: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.topbar.channel-compact .slack-command-trigger {
+  min-width: min(300px, 34vw);
 }
 
 .topbar h1 {
@@ -3793,6 +3817,16 @@
   background: var(--surface);
 }
 
+.channel-workspace-navigation.compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
 .channel-nav-group {
   min-width: 0;
   display: grid;
@@ -3801,9 +3835,25 @@
   gap: 8px;
 }
 
+.channel-workspace-navigation.compact .channel-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.channel-workspace-navigation.compact .channel-stage-group {
+  flex: 1 1 auto;
+  min-width: 360px;
+}
+
 .channel-tool-group {
   padding-right: 10px;
   border-right: 1px solid var(--border);
+}
+
+.channel-workspace-navigation.compact .channel-tool-group {
+  padding-right: 8px;
 }
 
 .channel-nav-label {
@@ -3813,12 +3863,24 @@
   letter-spacing: 0;
 }
 
+.channel-workspace-navigation.compact .channel-nav-label {
+  flex: 0 0 auto;
+  padding-inline: 2px;
+}
+
 .channel-tabbar {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.channel-workspace-navigation.compact .channel-tabbar {
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .channel-tabbar.stage {
@@ -4527,6 +4589,22 @@
   cursor: pointer;
 }
 
+.channel-workspace-navigation.compact .channel-tab {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 780;
+  white-space: nowrap;
+}
+
+.channel-workspace-navigation.compact .channel-home-tab {
+  border-color: #c8ebe4;
+  background: #edf8f6;
+  color: #0f766e;
+}
+
 .channel-tab:hover,
 .channel-tab.active {
   border-color: #bde8df;
@@ -4551,6 +4629,10 @@
   border-radius: 999px;
 }
 
+.channel-workspace-navigation.compact .channel-tab.stage {
+  border-radius: 6px;
+}
+
 .channel-tab.governance {
   border-color: #e5e7eb;
   background: #f8fafc;
@@ -4572,6 +4654,10 @@
   color: #64748b;
 }
 
+.channel-workspace-navigation.compact .channel-tab.add-tool {
+  width: 34px;
+}
+
 .channel-tab small {
   min-width: 20px;
   height: 20px;
@@ -4583,6 +4669,13 @@
   color: #0f766e;
   font-size: 11px;
   line-height: 1;
+}
+
+.channel-workspace-navigation.compact .channel-tab small {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10px;
 }
 
 .channel-object-switcher {
@@ -5032,32 +5125,47 @@
 }
 
 .channel-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 320px);
+  align-items: start;
+  gap: 10px 16px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border);
 }
 
+.channel-header > div:first-child {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
 .channel-header h2 {
-  margin: 10px 0 6px;
+  margin: 0;
   color: var(--text-strong);
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1.2;
   letter-spacing: 0;
 }
 
 .channel-header p {
+  max-width: 72ch;
   margin: 0;
+  overflow: hidden;
   color: var(--text);
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .channel-header-actions {
-  display: grid;
+  display: flex;
+  align-items: center;
   justify-items: end;
-  align-content: start;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 320px;
 }
 
 .channel-admin-actions {
@@ -5065,7 +5173,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .channel-header-huddle-actions {
@@ -5073,7 +5181,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .channel-header-huddle-actions .secondary-action {
