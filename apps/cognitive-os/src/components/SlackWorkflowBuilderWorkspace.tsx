@@ -269,7 +269,29 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const handleSaveFormStep = () => {
-    addWorkflowBuilderStep('在表单中收集信息');
+    const formTitle = workflowFormTitle.trim() || '工作流表单';
+    const detail: ChannelWorkflowStepDetail = {
+      config: {
+        form: {
+          questions: workflowFormQuestionAdded
+            ? [
+                {
+                  id: 'question-opportunity-lead',
+                  label: '你想提交什么机会或线索？',
+                  required: true,
+                  type: 'short_text',
+                },
+              ]
+            : [],
+          title: formTitle,
+        },
+      },
+      id: `step-collect-form-${workflowBuilderStepDetails.length + 1}`,
+      label: '在表单中收集信息',
+      type: 'collect_form',
+    };
+
+    addWorkflowBuilderStep('在表单中收集信息', detail);
     setActiveWorkflowBuilderModal(null);
   };
 

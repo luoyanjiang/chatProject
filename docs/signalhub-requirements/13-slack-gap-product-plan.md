@@ -189,6 +189,7 @@ Agent 是频道成员和文档协作者，而不是一次性按钮。它应在�
 
 - 发消息、创建文档块、创建 List item、标记待判断机会、请求 Agent 草稿、提交 OntoCore ActionRequest、展示 DeliveryHub 回执。
 - Workflow Builder 步骤必须保存结构化配置，例如发送消息步骤的消息内容、变量和按钮，不能只保留步骤名称。
+- Workflow Builder 表单步骤必须保存表单标题和问题，并在运行时进入等待用户填写状态，不能被记录成普通完成步骤。
 
 ### 9.4 验收标准
 

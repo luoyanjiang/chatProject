@@ -169,6 +169,8 @@ describe('App Slack workflow builder and huddle integration', () => {
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(stepPicker).getByRole('button', { name: /在表单中收集信息/ }));
     const formConfig = await screen.findByRole('dialog', { name: '在表单中收集信息' });
+    await userEvent.type(within(formConfig).getByRole('textbox', { name: '表单标题' }), '机会收集表单');
+    await userEvent.click(within(formConfig).getByRole('button', { name: '添加问题' }));
     await userEvent.click(within(formConfig).getByRole('button', { name: '保存' }));
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
 
@@ -185,6 +187,25 @@ describe('App Slack workflow builder and huddle integration', () => {
     });
     expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
       actorId: 'member-sales-owner',
+      stepDetails: [
+        {
+          config: {
+            form: {
+              questions: [
+                {
+                  id: 'question-opportunity-lead',
+                  label: '你想提交什么机会或线索？',
+                  required: true,
+                  type: 'short_text',
+                },
+              ],
+              title: '机会收集表单',
+            },
+          },
+          label: '在表单中收集信息',
+          type: 'collect_form',
+        },
+      ],
       steps: ['筛选频道消息', '写入审批队列', '在表单中收集信息'],
       trigger: 'Webhook 传入',
     });

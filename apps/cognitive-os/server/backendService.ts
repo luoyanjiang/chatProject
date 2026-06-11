@@ -9102,7 +9102,7 @@ export function createCognitiveOsBackendService(
           status: runStatus,
         });
         const sendMessageEffects =
-          runStatus === 'complete'
+          run.status === 'complete'
             ? buildChannelWorkflowSendMessageEffects({
                 actor,
                 channel,

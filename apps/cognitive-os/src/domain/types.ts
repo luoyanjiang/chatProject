@@ -282,12 +282,28 @@ export interface ChannelWorkflowStepButton {
   value: string;
 }
 
+export type ChannelWorkflowFormQuestionType = 'short_text' | 'long_text' | 'single_select' | 'multi_select';
+
+export interface ChannelWorkflowFormQuestion {
+  id: string;
+  label: string;
+  type: ChannelWorkflowFormQuestionType;
+  required?: boolean;
+  options?: string[];
+}
+
+export interface ChannelWorkflowFormConfig {
+  title: string;
+  questions: ChannelWorkflowFormQuestion[];
+}
+
 export interface ChannelWorkflowStepDetail {
   id: string;
   type: 'send_message' | 'collect_form' | 'update_list_item' | 'write_canvas' | 'request_approval';
   label: string;
   config: {
     buttons?: ChannelWorkflowStepButton[];
+    form?: ChannelWorkflowFormConfig;
     message?: string;
     variables?: string[];
   };

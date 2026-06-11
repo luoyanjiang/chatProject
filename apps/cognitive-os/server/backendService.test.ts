@@ -11622,6 +11622,134 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(generatedMessage);
   });
 
+  it('persists collect-form Workflow Builder steps and pauses runs for user input', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-collect-form-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-collect-form-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+        ],
+        steps: ['筛选频道消息', '在表单中收集信息：机会收集表单', '写入审批队列'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      auditEvent: { metadata?: { formTitles?: string[]; stepTypes?: string[] } };
+      draft: {
+        id: string;
+        stepDetails?: Array<{
+          config: {
+            form?: {
+              questions: Array<{ id: string; label: string; required?: boolean; type: string }>;
+              title: string;
+            };
+          };
+          id: string;
+          label: string;
+          type: string;
+        }>;
+      };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-collect-form-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          awaitingFormStepIds?: string[];
+          formTitles?: string[];
+          requestedStatus?: string;
+          status?: string;
+          stepTypes?: string[];
+        };
+      };
+      run: {
+        status: string;
+        stepResults: Array<{ status: string; step: string }>;
+      };
+    }>(runResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-collect-form-run');
+
+    expect(draftResponse.status).toBe(200);
+    expect(draftPayload.draft.stepDetails?.[0]).toMatchObject({
+      config: {
+        form: {
+          questions: [
+            {
+              id: 'question-opportunity-lead',
+              label: '你想提交什么机会或线索？',
+              required: true,
+              type: 'short_text',
+            },
+          ],
+          title: '机会收集表单',
+        },
+      },
+      id: 'step-collect-form-opportunity',
+      label: '在表单中收集信息',
+      type: 'collect_form',
+    });
+    expect(draftPayload.auditEvent.metadata).toMatchObject({
+      formTitles: ['机会收集表单'],
+      stepTypes: ['collect_form'],
+    });
+    expect(runResponse.status).toBe(200);
+    expect(runPayload.run).toMatchObject({
+      status: 'awaiting_user_action',
+    });
+    expect(runPayload.run.stepResults).toEqual([
+      expect.objectContaining({ status: 'complete', step: '筛选频道消息' }),
+      expect.objectContaining({ status: 'awaiting_user_action', step: '在表单中收集信息：机会收集表单' }),
+      expect.objectContaining({ status: 'skipped', step: '写入审批队列' }),
+    ]);
+    expect(runPayload.auditEvent.metadata).toMatchObject({
+      awaitingFormStepIds: ['step-collect-form-opportunity'],
+      formTitles: ['机会收集表单'],
+      requestedStatus: 'complete',
+      status: 'awaiting_user_action',
+      stepTypes: ['collect_form'],
+    });
+    expect(persisted.channelWorkflowRuns[0]).toEqual(runPayload.run);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

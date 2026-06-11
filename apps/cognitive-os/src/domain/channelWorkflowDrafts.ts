@@ -26,8 +26,13 @@ const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
   'request_approval',
 ];
 
+const workflowFormQuestionTypes = ['short_text', 'long_text', 'single_select', 'multi_select'] as const;
+
 const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepDetail['type'] =>
   typeof value === 'string' && workflowStepDetailTypes.includes(value as ChannelWorkflowStepDetail['type']);
+
+const isWorkflowFormQuestionType = (value: unknown): value is (typeof workflowFormQuestionTypes)[number] =>
+  typeof value === 'string' && workflowFormQuestionTypes.includes(value as (typeof workflowFormQuestionTypes)[number]);
 
 const toStringArray = (value: unknown) =>
   Array.isArray(value)
@@ -48,6 +53,60 @@ const normalizeWorkflowStepButtons = (value: unknown) =>
         return label && buttonValue ? [{ label, value: buttonValue }] : [];
       })
     : [];
+
+const normalizeWorkflowFormConfig = (value: unknown): ChannelWorkflowStepDetail['config']['form'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as { questions?: unknown; title?: unknown };
+  const title = typeof candidate.title === 'string' ? candidate.title.trim() : '';
+  const questions = Array.isArray(candidate.questions)
+    ? candidate.questions.flatMap((item, index) => {
+        if (!item || typeof item !== 'object') {
+          return [];
+        }
+
+        const question = item as {
+          id?: unknown;
+          label?: unknown;
+          options?: unknown;
+          required?: unknown;
+          type?: unknown;
+        };
+        const label = typeof question.label === 'string' ? question.label.trim() : '';
+
+        if (!label || !isWorkflowFormQuestionType(question.type)) {
+          return [];
+        }
+
+        const id =
+          typeof question.id === 'string' && question.id.trim()
+            ? question.id.trim()
+            : `question-${index + 1}`;
+        const options = toStringArray(question.options);
+
+        return [
+          {
+            id,
+            label,
+            ...(options.length > 0 ? { options } : {}),
+            ...(typeof question.required === 'boolean' ? { required: question.required } : {}),
+            type: question.type,
+          },
+        ];
+      })
+    : [];
+
+  if (!title && questions.length === 0) {
+    return undefined;
+  }
+
+  return {
+    questions,
+    title: title || '工作流表单',
+  };
+};
 
 export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWorkflowStepDetail[] {
   if (!Array.isArray(value)) {
@@ -73,11 +132,12 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     const configCandidate =
       candidate.config && typeof candidate.config === 'object'
-        ? (candidate.config as { buttons?: unknown; message?: unknown; variables?: unknown })
+        ? (candidate.config as { buttons?: unknown; form?: unknown; message?: unknown; variables?: unknown })
         : {};
     const message = typeof configCandidate.message === 'string' ? configCandidate.message.trim() : '';
     const variables = toStringArray(configCandidate.variables);
     const buttons = normalizeWorkflowStepButtons(configCandidate.buttons);
+    const form = normalizeWorkflowFormConfig(configCandidate.form);
     const config: ChannelWorkflowStepDetail['config'] = {};
 
     if (message) {
@@ -90,6 +150,10 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     if (buttons.length > 0) {
       config.buttons = buttons;
+    }
+
+    if (form) {
+      config.form = form;
     }
 
     const id =
@@ -128,6 +192,9 @@ export function buildChannelWorkflowDraftSave({
   const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
   const normalizedTrigger = trigger.trim() || '来自快捷方式';
   const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
+  const formTitles = uniqueStrings(
+    normalizedStepDetails.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
+  );
   const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
   const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
@@ -151,6 +218,7 @@ export function buildChannelWorkflowDraftSave({
     createdAt: now,
     metadata: {
       sourceRefs,
+      ...(formTitles.length > 0 ? { formTitles } : {}),
       stepDetailCount: normalizedStepDetails.length,
       stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
       stepCount: normalizedSteps.length,
@@ -166,12 +234,20 @@ export function buildChannelWorkflowDraftSave({
 
 const completedRunStatuses = new Set<ChannelWorkflowRunStatus>(['complete', 'workflow_error', 'canceled']);
 
+const getCollectFormStepDetails = (draft: ChannelWorkflowDraft) =>
+  (draft.stepDetails ?? []).filter((step) => step.type === 'collect_form' && step.config.form);
+
+const getWorkflowStepIndexForDetail = (steps: string[], detail: ChannelWorkflowStepDetail) =>
+  steps.findIndex((step) => step === detail.label || step.startsWith(`${detail.label}：`));
+
 const buildStepResults = ({
+  awaitingStepIndex,
   failureReason,
   now,
   status,
   steps,
 }: {
+  awaitingStepIndex?: number;
   failureReason?: string;
   now: string;
   status: ChannelWorkflowRunStatus;
@@ -191,6 +267,18 @@ const buildStepResults = ({
     }
 
     if (status === 'awaiting_user_action') {
+      if (typeof awaitingStepIndex === 'number' && awaitingStepIndex >= 0) {
+        if (index < awaitingStepIndex) {
+          return { completedAt: now, status: 'complete', step };
+        }
+
+        if (index === awaitingStepIndex) {
+          return { status: 'awaiting_user_action', step };
+        }
+
+        return { status: 'skipped', step };
+      }
+
       const isActionStep = index === steps.length - 1;
 
       return isActionStep
@@ -220,10 +308,21 @@ export function buildChannelWorkflowRunRecord({
   now?: string;
   status?: ChannelWorkflowRunStatus;
 }): { auditEvent: AuditEvent; run: ChannelWorkflowRun } {
-  const normalizedStatus: ChannelWorkflowRunStatus = status;
+  const requestedStatus: ChannelWorkflowRunStatus = status;
+  const collectFormSteps = getCollectFormStepDetails(draft);
+  const normalizedStatus: ChannelWorkflowRunStatus =
+    requestedStatus === 'complete' && collectFormSteps.length > 0 ? 'awaiting_user_action' : requestedStatus;
   const normalizedFailureReason =
     normalizedStatus === 'workflow_error' ? failureReason?.trim() || '工作流程运行失败。' : undefined;
   const sourceRefs = [`channel:${draft.channelId}`, `channel-workflow-draft:${draft.id}`];
+  const awaitingFormStep = normalizedStatus === 'awaiting_user_action' ? collectFormSteps[0] : undefined;
+  const awaitingStepIndex = awaitingFormStep
+    ? getWorkflowStepIndexForDetail(draft.steps, awaitingFormStep)
+    : undefined;
+  const stepTypes = uniqueStrings((draft.stepDetails ?? []).map((step) => step.type));
+  const formTitles = uniqueStrings(
+    collectFormSteps.flatMap((step) => (step.config.form?.title ? [step.config.form.title] : [])),
+  );
   const run: ChannelWorkflowRun = {
     id: `workflow-run-${draft.id}-${existingRuns.length + 1}-${compactAuditIdPart(now)}`,
     actorId: actor.id,
@@ -237,6 +336,7 @@ export function buildChannelWorkflowRunRecord({
     startedAt: now,
     status: normalizedStatus,
     stepResults: buildStepResults({
+      awaitingStepIndex,
       failureReason: normalizedFailureReason,
       now,
       status: normalizedStatus,
@@ -251,9 +351,13 @@ export function buildChannelWorkflowRunRecord({
     actor: actor.name,
     createdAt: now,
     metadata: {
+      ...(awaitingFormStep ? { awaitingFormStepIds: [awaitingFormStep.id] } : {}),
       failureReason: normalizedFailureReason,
+      ...(formTitles.length > 0 ? { formTitles } : {}),
+      ...(requestedStatus !== normalizedStatus ? { requestedStatus } : {}),
       sourceRefs,
       status: normalizedStatus,
+      ...(stepTypes.length > 0 ? { stepTypes } : {}),
       stepCount: draft.steps.length,
       trigger: draft.trigger,
     },
