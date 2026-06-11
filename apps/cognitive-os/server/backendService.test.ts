@@ -4923,6 +4923,114 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists edited channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find(
+      (message) => message.channelId === 'channel-sales' && message.authorId === 'member-sales-owner',
+    )!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:14:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-edit-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:14:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-edit-resource/channels/channel-sales/messages/${targetMessage.id}`,
+        {
+          actorId: 'member-sales-owner',
+          content: '最近三个中型客户不是卡在价格，而是需要 ROI 证明链和预算委员会复述材料。',
+        },
+        { method: 'PATCH' },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-edit-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-edit-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.message).toMatchObject({
+      content: '最近三个中型客户不是卡在价格，而是需要 ROI 证明链和预算委员会复述材料。',
+      editedAt: '2026-05-21T12:14:00.000Z',
+      editedById: 'member-sales-owner',
+      id: targetMessage.id,
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_edited',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-edit-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      content: payload.message.content,
+      editedById: 'member-sales-owner',
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_edited');
+    expect(payload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      content: payload.message.content,
+      editedAt: '2026-05-21T12:14:00.000Z',
+    });
+  });
+
+  it('persists deleted channel messages through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find(
+      (message) => message.channelId === 'channel-sales' && message.authorId === 'member-sales-owner',
+    )!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-delete-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:15:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-delete-resource/channels/channel-sales/messages/${targetMessage.id}`,
+        {
+          actorId: 'member-sales-owner',
+        },
+        { method: 'DELETE' },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      deletedMessageId: string;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list('ws-channel-message-delete-resource', 'channel_messages');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-message-delete-resource', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.deletedMessageId).toBe(targetMessage.id);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_deleted',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-delete-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.some((message) => message.id === targetMessage.id)).toBe(false);
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_deleted');
+    expect(payload.snapshot.channelMessages.some((message) => message.id === targetMessage.id)).toBe(false);
+  });
+
   it('enforces enterprise RBAC before channel write and management endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

@@ -951,6 +951,33 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (
+          String(input).endsWith('/channels/channel-sales/messages/message-sales-1') &&
+          init?.method === 'PATCH'
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-edited', action: 'channel.message_edited' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              content: '更新后的预算委员会证据消息',
+              editedById: 'member-sales-owner',
+            },
+          });
+        }
+
+        if (
+          String(input).endsWith('/channels/channel-sales/messages/message-sales-1') &&
+          init?.method === 'DELETE'
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-deleted', action: 'channel.message_deleted' },
+            deletedMessageId: 'message-sales-1',
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -991,6 +1018,13 @@ describe('cognitive os backend api client', () => {
     const userFlag = await commandApi.toggleChannelMessageUserFlag('channel-sales', 'message-sales-1', {
       actorId: 'member-sales-owner',
       flag: 'saved',
+    });
+    const edit = await commandApi.editChannelMessage('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      content: '更新后的预算委员会证据消息',
+    });
+    const deletion = await commandApi.deleteChannelMessage('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
     });
     const listItem = await commandApi.createChannelListItemFromMessage('channel-sales', 'list-channel-sales-experiment_tracker', {
       actorId: 'member-sales-owner',
@@ -1038,6 +1072,12 @@ describe('cognitive os backend api client', () => {
       id: 'message-sales-1',
       savedByUserIds: ['member-sales-owner'],
     });
+    expect(edit.message).toMatchObject({
+      content: '更新后的预算委员会证据消息',
+      editedById: 'member-sales-owner',
+      id: 'message-sales-1',
+    });
+    expect(deletion.deletedMessageId).toBe('message-sales-1');
     expect(listItem.item).toMatchObject({
       id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
       listId: 'list-channel-sales-experiment_tracker',
@@ -1098,6 +1138,21 @@ describe('cognitive os backend api client', () => {
         body: {
           actorId: 'member-sales-owner',
           flag: 'saved',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1',
+        method: 'PATCH',
+        body: {
+          actorId: 'member-sales-owner',
+          content: '更新后的预算委员会证据消息',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1',
+        method: 'DELETE',
+        body: {
+          actorId: 'member-sales-owner',
         },
       },
       {

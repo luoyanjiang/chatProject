@@ -44,6 +44,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/ai-roles',
         '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision',
         '/api/workspaces/:workspaceId/channels/:channelId/commands',
+        '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId',
         '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions',
         '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/user-flags',
         '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion',

@@ -105,6 +105,16 @@ export const channelMessagePath = (baseUrl: string, workspaceId: string, channel
     channelId,
   )}/messages`;
 
+export const channelMessageDetailPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages/${encodeURIComponent(messageId)}`;
+
 export const channelMessageReactionPath = (
   baseUrl: string,
   workspaceId: string,

@@ -119,6 +119,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         group: 'commands',
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/commands', summary: 'Execute a channel slash workflow command and persist the source message plus derived workflow resources atomically.' },
+          { method: 'PATCH', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId', summary: 'Edit an authored channel message with audit and resource persistence.' },
+          { method: 'DELETE', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId', summary: 'Delete an authored channel message with audit and resource persistence.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions', summary: 'Toggle and persist an auditable Slack-style channel message reaction.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/user-flags', summary: 'Toggle and persist a user-scoped channel message saved or later flag.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/action-decision', summary: 'Approve or reject a governed ActionItem.' },

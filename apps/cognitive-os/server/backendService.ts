@@ -113,6 +113,8 @@ import {
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
 import {
   createBackendChannelMessage,
+  deleteChannelMessage,
+  editChannelMessage,
   resolveChannelMessageReactionLabel,
   toggleChannelMessageReaction,
   toggleChannelMessageUserFlag,
@@ -2051,6 +2053,79 @@ const persistChannelMessageUserFlagResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-message-user-flag-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageEditResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-edit-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message-edit:${workspaceId}:${message.id}:${auditEvent.id}`,
+    operation: '编辑频道消息',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-edit-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-edit-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageDeleteResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-delete-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message-delete:${workspaceId}:${message.id}:${auditEvent.id}`,
+    operation: '删除频道消息',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createDeleteResourceMutationStep(
+        `delete-channel-message-${message.id}`,
+        'channel_messages',
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-delete-audit-${auditEvent.id}`,
         'audit_events',
         auditEvent,
         auditEvent.id,
@@ -7637,6 +7712,242 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
+        }
+      }
+
+      const channelMessageUpdateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages\/([^/]+)$/,
+      );
+      if (channelMessageUpdateMatch && request.method === 'PATCH') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          content?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.content?.trim()) {
+          return jsonResponse({ error: 'actorId and content are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, messageId] = [
+          channelMessageUpdateMatch[1],
+          channelMessageUpdateMatch[2],
+          channelMessageUpdateMatch[3],
+        ];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const message = snapshot.channelMessages.find(
+          (candidate) => candidate.id === messageId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!message) {
+          return jsonResponse({ error: `Channel message ${messageId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `channel-message-edit:${messageId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-message:${messageId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const editedMessage = editChannelMessage({
+            actorId: actor.id,
+            content: body.content,
+            message,
+            now: eventTime,
+          });
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-message-edited-${message.id}-${compactResourceBatchId(eventTime)}`,
+              action: 'channel.message_edited',
+              actor: actor.name,
+              targetId: message.id,
+              targetType: 'ChannelMessage',
+              summary: `${actor.name} 编辑了 ${channel.name} 的频道消息：${editedMessage.content.slice(0, 48)}`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-message:${message.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelMessageEditResources({
+            auditEvent,
+            message: editedMessage,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            message: editedMessage,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelMessages: [
+                editedMessage,
+                ...snapshot.channelMessages.filter((candidate) => candidate.id !== editedMessage.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message edit failed.' }, 400);
+        }
+      }
+
+      if (channelMessageUpdateMatch && request.method === 'DELETE') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, messageId] = [
+          channelMessageUpdateMatch[1],
+          channelMessageUpdateMatch[2],
+          channelMessageUpdateMatch[3],
+        ];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const message = snapshot.channelMessages.find(
+          (candidate) => candidate.id === messageId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!message) {
+          return jsonResponse({ error: `Channel message ${messageId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ?? `channel-message-delete:${messageId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-message:${messageId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const deletedMessage = deleteChannelMessage({
+            actorId: actor.id,
+            message,
+          });
+          const eventTime = now();
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-message-deleted-${message.id}-${compactResourceBatchId(eventTime)}`,
+              action: 'channel.message_deleted',
+              actor: actor.name,
+              targetId: message.id,
+              targetType: 'ChannelMessage',
+              summary: `${actor.name} 删除了 ${channel.name} 的频道消息：${message.content.slice(0, 48)}`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-message:${message.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelMessageDeleteResources({
+            auditEvent,
+            message: deletedMessage,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            deletedMessageId: deletedMessage.id,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelMessages: snapshot.channelMessages.filter((candidate) => candidate.id !== deletedMessage.id),
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message deletion failed.' }, 400);
         }
       }
 

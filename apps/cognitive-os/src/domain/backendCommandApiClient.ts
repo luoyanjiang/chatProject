@@ -8,6 +8,7 @@ import {
   channelInvitationDecisionPath,
   channelInvitationPath,
   channelListItemFromMessagePath,
+  channelMessageDetailPath,
   channelMessageReactionPath,
   channelMessageUserFlagPath,
   channelMemberPath,
@@ -31,6 +32,7 @@ import type {
   CognitiveOsBackendChannelDiscussionResponse,
   CognitiveOsBackendChannelInvitationResponse,
   CognitiveOsBackendChannelListItemResponse,
+  CognitiveOsBackendChannelMessageDeletionResponse,
   CognitiveOsBackendChannelMessageResponse,
   CognitiveOsBackendChannelPinnedItemResponse,
   CognitiveOsBackendChannelThreadResponse,
@@ -197,6 +199,34 @@ export function createCognitiveOsBackendCommandApi(
       const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelMessageUserFlagPath(options.baseUrl, workspaceId, channelId, messageId), {
           method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    editChannelMessage: async (channelId, messageId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMessageDetailPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'PATCH',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    deleteChannelMessage: async (channelId, messageId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelMessageDeletionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelMessageDetailPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'DELETE',
           ...writeJson(input),
         }),
       );

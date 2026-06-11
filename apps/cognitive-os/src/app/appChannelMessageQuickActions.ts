@@ -1,6 +1,8 @@
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelDiscussion } from '../domain/channelDiscussions';
 import {
+  deleteChannelMessage,
+  editChannelMessage,
   resolveChannelMessageReactionLabel,
   toggleChannelMessageReaction,
   toggleChannelMessageUserFlag,
@@ -376,15 +378,29 @@ export function createChannelMessageQuickActions({
     setChannelMessageRows((current) =>
       current.map((candidate) =>
         candidate.id === message.id
-          ? {
-              ...candidate,
+          ? editChannelMessage({
+              actorId: channelActor.id,
               content: trimmedContent,
-              editedAt: now,
-              editedById: channelActor.id,
-            }
+              message: candidate,
+              now,
+            })
           : candidate,
       ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .editChannelMessage(selectedChannel.id, message.id, {
+          actorId: channelActor.id,
+          content: trimmedContent,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     addAuditEvent(
       {
         id: `audit-channel-message-edited-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
@@ -405,15 +421,32 @@ export function createChannelMessageQuickActions({
     }
 
     const now = new Date().toISOString();
+    const deletedMessage = deleteChannelMessage({
+      actorId: channelActor.id,
+      message,
+    });
     setChannelMessageRows((current) => current.filter((candidate) => candidate.id !== message.id));
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .deleteChannelMessage(selectedChannel.id, deletedMessage.id, {
+          actorId: channelActor.id,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+      return;
+    }
+
     addAuditEvent(
       {
-        id: `audit-channel-message-deleted-${message.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
+        id: `audit-channel-message-deleted-${deletedMessage.id}-${now.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
         action: 'channel.message_deleted',
         actor: channelActor.name,
-        targetId: message.id,
+        targetId: deletedMessage.id,
         targetType: 'ChannelMessage',
-        summary: `${channelActor.name} 删除了频道消息：${message.content.slice(0, 48)}`,
+        summary: `${channelActor.name} 删除了频道消息：${deletedMessage.content.slice(0, 48)}`,
         createdAt: now,
       },
       { openPanel: false },

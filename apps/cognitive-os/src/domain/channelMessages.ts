@@ -38,6 +38,18 @@ export interface ToggleChannelMessageUserFlagInput {
   message: ChannelMessage;
 }
 
+export interface EditChannelMessageInput {
+  actorId: string;
+  content: string;
+  message: ChannelMessage;
+  now: string;
+}
+
+export interface DeleteChannelMessageInput {
+  actorId: string;
+  message: ChannelMessage;
+}
+
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
 const channelMessageReactionLabelByKey: Record<string, string> = {
@@ -210,4 +222,50 @@ export function toggleChannelMessageUserFlag({
     },
     status: actorAlreadyFlagged ? 'removed' : 'added',
   };
+}
+
+export function editChannelMessage({
+  actorId,
+  content,
+  message,
+  now,
+}: EditChannelMessageInput): ChannelMessage {
+  const normalizedActorId = actorId.trim();
+  const normalizedContent = content.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Message edit actor is required.');
+  }
+
+  if (!normalizedContent) {
+    throw new Error('Message content is required.');
+  }
+
+  if (message.authorId !== normalizedActorId) {
+    throw new Error('Only the message author can edit this message.');
+  }
+
+  return {
+    ...message,
+    content: normalizedContent,
+    editedAt: now,
+    editedById: normalizedActorId,
+  };
+}
+
+export function deleteChannelMessage({
+  actorId,
+  message,
+}: DeleteChannelMessageInput): ChannelMessage {
+  const normalizedActorId = actorId.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Message delete actor is required.');
+  }
+
+  if (message.authorId !== normalizedActorId) {
+    throw new Error('Only the message author can delete this message.');
+  }
+
+  return message;
 }

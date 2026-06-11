@@ -272,6 +272,13 @@ export interface CognitiveOsBackendChannelMessageResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelMessageDeletionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  deletedMessageId: string;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendChannelWorkflowCommandRequest {
   actorId: string;
   commandId: ChannelWorkflowCommandId;
@@ -567,6 +574,21 @@ export interface CognitiveOsBackendCommandApi {
       flag: 'later' | 'saved';
     },
   ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  editChannelMessage: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      content: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  deleteChannelMessage: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageDeletionResponse>;
   createChannelListItemFromMessage: (
     channelId: string,
     listId: string,
