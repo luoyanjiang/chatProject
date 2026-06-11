@@ -961,6 +961,33 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (
+          String(input).endsWith(
+            '/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/list-items',
+          )
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-huddle-list-items', action: 'huddle.list_item_generated' },
+            items: [
+              {
+                id: 'list-item-list-channel-sales-experiment_tracker-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+                channelId: 'channel-sales',
+                listId: 'list-channel-sales-experiment_tracker',
+                sourceRefs: ['channel:channel-sales', 'huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+                title: '补充 ROI 决策人反对证据',
+              },
+            ],
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              channelId: 'channel-sales',
+              generatedListItemIds: [
+                'list-item-list-channel-sales-experiment_tracker-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+              ],
+            },
+          });
+        }
+
         if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/reactions')) {
           return jsonResponse({
             snapshot,
@@ -1056,17 +1083,10 @@ describe('cognitive os backend api client', () => {
       label: '预算委员会阻塞证据',
       kind: 'message',
     });
-    const huddleNote = await (
-      commandApi as unknown as {
-        createChannelHuddleNote: (
-          channelId: string,
-          input: { actorId: string },
-        ) => Promise<{
-          note: { channelId: string; id: string; sourceRefs: string[] };
-          snapshot: typeof snapshot;
-        }>;
-      }
-    ).createChannelHuddleNote('channel-sales', {
+    const huddleNote = await commandApi.createChannelHuddleNote('channel-sales', {
+      actorId: 'member-sales-owner',
+    });
+    const huddleListItems = await commandApi.createChannelListItemsFromHuddleNote('channel-sales', huddleNote.note.id, {
       actorId: 'member-sales-owner',
     });
     const reaction = await commandApi.toggleChannelMessageReaction('channel-sales', 'message-sales-1', {
@@ -1129,6 +1149,16 @@ describe('cognitive os backend api client', () => {
       channelId: 'channel-sales',
       sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
     });
+    expect(huddleListItems.items[0]).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRefs: [
+        'channel:channel-sales',
+        'huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+      ],
+    });
+    expect(huddleListItems.note.generatedListItemIds).toEqual([
+      huddleListItems.items[0].id,
+    ]);
     expect(reaction.message).toMatchObject({
       id: 'message-sales-1',
       reactionSummary: [
@@ -1210,6 +1240,13 @@ describe('cognitive os backend api client', () => {
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/list-items',
         method: 'POST',
         body: {
           actorId: 'member-sales-owner',

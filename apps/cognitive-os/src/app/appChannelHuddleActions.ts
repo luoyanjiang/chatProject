@@ -135,6 +135,20 @@ export function createChannelHuddleActions({
           : item,
       ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .createChannelListItemsFromHuddleNote(selectedChannel.id, note.id, {
+          actorId: actor.id,
+        })
+        .then((response) => {
+          applySnapshotToState?.(response.snapshot);
+        })
+        .catch(() => undefined);
+
+      return;
+    }
+
     addAuditEvent(
       {
         id: `audit-huddle-list-items-generated-${note.id}`,

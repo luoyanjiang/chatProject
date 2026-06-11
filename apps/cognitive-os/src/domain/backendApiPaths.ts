@@ -180,6 +180,14 @@ export const channelHuddleNotePath = (baseUrl: string, workspaceId: string, chan
     channelId,
   )}/huddle-notes`;
 
+export const channelHuddleListItemsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  noteId: string,
+) =>
+  `${channelHuddleNotePath(baseUrl, workspaceId, channelId)}/${encodeURIComponent(noteId)}/list-items`;
+
 export const channelListItemFromMessagePath = (
   baseUrl: string,
   workspaceId: string,

@@ -36,6 +36,7 @@ import type {
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelHuddleNote,
+  ChannelListItem,
   ChannelMember,
   ChannelMessage,
   ChannelPinnedItem,
@@ -11400,6 +11401,81 @@ describe('cognitive os backend service', () => {
       status: 'succeeded',
     });
     expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === payload.note.id)).toEqual(payload.note);
+  });
+
+  it('creates channel list items from huddle notes through a huddle command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:10:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T16:10:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-huddle-list-items', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-huddle-list-items': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T16:10:00.000Z',
+    });
+
+    const noteResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-huddle-list-items/channels/channel-sales/huddle-notes', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const notePayload = await readJson<{ note: ChannelHuddleNote }>(noteResponse);
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-huddle-list-items/channels/channel-sales/huddle-notes/${notePayload.note.id}/list-items`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string; metadata?: { generatedListItemIds?: string[] }; targetId: string; targetType: string };
+      items: ChannelListItem[];
+      note: ChannelHuddleNote;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceItems = await resourceRepository.list('ws-channel-huddle-list-items', 'channel_list_items');
+    const resourceNotes = await resourceRepository.list('ws-channel-huddle-list-items', 'channel_huddle_notes');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-huddle-list-items', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.items).toHaveLength(1);
+    expect(payload.items[0]).toMatchObject({
+      channelId: 'channel-sales',
+      listId: 'list-channel-sales-experiment_tracker',
+      title: '补充 ROI 决策人反对证据',
+    });
+    expect(payload.items[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        'list:list-channel-sales-experiment_tracker',
+        `huddle-note:${notePayload.note.id}`,
+      ]),
+    );
+    expect(payload.note.generatedListItemIds).toEqual([payload.items[0].id]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'huddle.list_item_generated',
+      targetId: notePayload.note.id,
+      targetType: 'ChannelHuddleNote',
+    });
+    expect(payload.auditEvent?.metadata?.generatedListItemIds).toEqual([payload.items[0].id]);
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-huddle-list-items-${notePayload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceItems).toContainEqual(payload.items[0]);
+    expect(resourceNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['huddle.notes_created', 'huddle.list_item_generated']),
+    );
+    expect(payload.snapshot.channelListItems.find((item) => item.id === payload.items[0].id)).toEqual(payload.items[0]);
+    expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
   });
 
   it('executes channel workflow slash commands through a unified backend command endpoint', async () => {
