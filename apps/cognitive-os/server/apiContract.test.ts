@@ -63,6 +63,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/knowledge-integration/query',
         '/api/workspaces/:workspaceId/governance-approvals/:outboxItemId/decision',
         '/api/workspaces/:workspaceId/commands/project-approve',
+        '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs',
         '/api/external-scanner/webhooks/results',
         '/api/workspaces/:workspaceId/agent-runtime/run',
         '/api/workspaces/:workspaceId/approvals/admin-token',

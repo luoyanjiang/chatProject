@@ -28,11 +28,11 @@ Core endpoint groups:
 - `connectors`: Plane validation and connector job execution.
 - `post-launch-review`: analysis model, SQL metric model, review session, and knowledge intake bundle.
 
-Planned Workflow Builder + Agent orchestration command surface:
+Workflow Builder + Agent orchestration command surface:
 
-- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs` will start or queue one governed workflow Agent node. It should wrap or enqueue the existing `agent-runtime/run` boundary rather than executing model calls in the request path.
-- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision` will close human checkpoints, route approved local outputs, and block or hold downstream steps for rejected or needs-changes decisions.
-- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations` will collect user ratings, critiques, recommendations and improvement suggestions for the workflow Agent run.
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs` starts one governed workflow Agent node through the Agent Runtime boundary, updates the workflow run step, persists an `AgentRuntimeRun`, writes workflow and runtime audit events, and returns `{ workflowRun, agentRun, createdMessages, auditEvent, workflowAuditEvent, receipt, snapshot }`.
+- Planned next: `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision` will close human checkpoints, route approved local outputs, and block or hold downstream steps for rejected or needs-changes decisions.
+- Planned next: `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations` will collect user ratings, critiques, recommendations and improvement suggestions for the workflow Agent run.
 
 These endpoints must not bypass the current Agent Runtime, resource mutation, outbox, RBAC, audit, OntoCore, DeliveryHub, or connector receipt boundaries.
 

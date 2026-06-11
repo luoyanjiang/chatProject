@@ -9167,6 +9167,203 @@ export function createCognitiveOsBackendService(
         });
       }
 
+      const channelWorkflowAgentRunMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/agent-runs$/,
+      );
+      if (channelWorkflowAgentRunMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          kind?: unknown;
+          stepId?: string;
+        }>(request);
+
+        if (!body?.actorId || typeof body.stepId !== 'string') {
+          return jsonResponse({ error: 'actorId and stepId are required.' }, 400);
+        }
+
+        const runtimeKind: CognitiveOsAgentRuntimeTaskKind = isAgentRuntimeTaskKind(body.kind)
+          ? body.kind
+          : 'discussion_intervention';
+        const [workspaceId, channelId, runId] = [
+          channelWorkflowAgentRunMatch[1],
+          channelWorkflowAgentRunMatch[2],
+          decodeURIComponent(channelWorkflowAgentRunMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const run = snapshot.channelWorkflowRuns.find((item) => item.id === runId && item.channelId === channelId);
+        const draft = run
+          ? snapshot.channelWorkflowDrafts.find((item) => item.id === run.draftId && item.channelId === channelId)
+          : undefined;
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const agentStep = draft?.stepDetails?.find(
+          (step) =>
+            step.id === body.stepId &&
+            [
+              'agent_caller',
+              'context_injector',
+              'human_checkpoint',
+              'output_router',
+              'external_action_request',
+              'evaluation_collector',
+            ].includes(step.type),
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!run) {
+          return jsonResponse({ error: `Workflow run ${runId} was not found.` }, 404);
+        }
+
+        if (!draft) {
+          return jsonResponse({ error: `Workflow draft ${run.draftId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!agentStep) {
+          return jsonResponse({ error: `Workflow agent step ${body.stepId} was not found.` }, 404);
+        }
+
+        const workflowSourceRefs = uniqueStrings([
+          `channel:${channelId}`,
+          `channel-workflow-draft:${draft.id}`,
+          `channel-workflow-run:${run.id}`,
+          `channel-workflow-step:${agentStep.id}`,
+          ...(agentStep.config.sourceRefs ?? []),
+        ]);
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ??
+            `channel-workflow-agent-run:${workspaceId}:${channelId}:${runId}:${agentStep.id}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: workflowSourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+
+        try {
+          const runtimeResult = runCognitiveOsAgentRuntimeTask({
+            actor: agentStep.config.agent?.agentId,
+            channelId,
+            kind: runtimeKind,
+            now: eventTime,
+            requestedBy: actor.id,
+            snapshot,
+          });
+          const agentRun = {
+            ...runtimeResult.agentRun,
+            approvalStatus: agentStep.config.humanCheckpointRequired ? 'pending' : runtimeResult.agentRun.approvalStatus,
+            inputRefs: uniqueStrings([...runtimeResult.agentRun.inputRefs, ...workflowSourceRefs]),
+            riskLevel: agentStep.config.riskLevel ?? runtimeResult.agentRun.riskLevel,
+          };
+          const runtimeSnapshot = {
+            ...runtimeResult.snapshot,
+            agentRuntimeRuns: [
+              agentRun,
+              ...runtimeResult.snapshot.agentRuntimeRuns.filter((item) => item.id !== agentRun.id),
+            ],
+          };
+          const workflowRun = {
+            ...run,
+            stepResults: run.stepResults.map((stepResult) =>
+              stepResult.step === agentStep.label || stepResult.step.startsWith(`${agentStep.label}：`)
+                ? {
+                    completedAt: eventTime,
+                    status: 'complete' as const,
+                    step: stepResult.step,
+                  }
+                : stepResult,
+            ),
+          };
+          const workflowAuditEvent: AuditEvent = {
+            id: `audit-channel-workflow-agent-node-completed-${run.id}-${agentStep.id}-${compactResourceBatchId(eventTime)}`,
+            action: 'channel_workflow.agent_node_completed',
+            actor: actor.name,
+            createdAt: eventTime,
+            metadata: {
+              agentRunId: agentRun.id,
+              runtimeKind,
+              sourceRefs: workflowSourceRefs,
+              stepId: agentStep.id,
+              stepType: agentStep.type,
+            },
+            summary: `${actor.name}运行 ${draft.title} 的 Agent 步骤：${agentStep.label}。`,
+            targetId: run.id,
+            targetType: 'ChannelWorkflowRun',
+          };
+          const agentRuntimeResult = {
+            ...runtimeResult,
+            agentRun,
+            snapshot: runtimeSnapshot,
+          };
+          const receipt = await persistAgentRuntimeResources({
+            repository: resourceRepository,
+            result: agentRuntimeResult,
+            snapshot,
+            workspaceId,
+          });
+          const nextSnapshot = await store.putSnapshot(workspaceId, {
+            ...runtimeSnapshot,
+            auditEvents: [workflowAuditEvent, ...runtimeSnapshot.auditEvents],
+            channelWorkflowRuns: [
+              workflowRun,
+              ...runtimeSnapshot.channelWorkflowRuns.filter((item) => item.id !== workflowRun.id),
+            ],
+          });
+
+          return jsonResponse({
+            agentRun,
+            auditEvent: runtimeResult.auditEvent,
+            createdMessages: runtimeResult.createdMessages,
+            receipt,
+            snapshot: nextSnapshot,
+            workflowAuditEvent,
+            workflowRun,
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Workflow agent run failed.' }, 400);
+        }
+      }
+
       const channelWorkflowFormResponseMatch = pathname.match(
         /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/form-responses$/,
       );

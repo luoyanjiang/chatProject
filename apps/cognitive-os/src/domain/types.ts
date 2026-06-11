@@ -1544,6 +1544,7 @@ export interface AuditEvent {
 	    | 'review_knowledge_intake.sync_requested'
 	    | 'workflow_template.intent_queued'
     | 'channel_workflow.draft_saved'
+    | 'channel_workflow.agent_node_completed'
     | 'channel_workflow.form_submitted'
     | 'channel_workflow.run_recorded'
     | 'channel_workflow.run_retried'

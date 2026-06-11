@@ -12028,6 +12028,124 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelMessages.find((message) => message.id === followUpMessage?.id)).toEqual(followUpMessage);
   });
 
+  it('runs workflow agent steps through Agent Runtime and updates the workflow run', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: true,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L3',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+        ],
+        steps: ['筛选频道消息', '调用 Agent：市场分析 Agent'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-run/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      agentRun: { channelId?: string; id: string; inputRefs: string[]; status: string; taskKind: string };
+      auditEvent: { action: string };
+      createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+      workflowAuditEvent: { action: string; metadata?: { agentRunId?: string; sourceRefs?: string[]; stepId?: string } };
+      workflowRun: {
+        status: string;
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-run');
+
+    expect(response.status).toBe(200);
+    expect(payload.agentRun).toMatchObject({
+      channelId: 'channel-sales',
+      inputRefs: expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-agent-market-analysis',
+      ]),
+      status: 'succeeded',
+      taskKind: 'discussion_intervention',
+    });
+    expect(payload.auditEvent.action).toBe('agent_runtime.discussion_intervention');
+    expect(payload.workflowAuditEvent).toMatchObject({
+      action: 'channel_workflow.agent_node_completed',
+      metadata: {
+        agentRunId: payload.agentRun.id,
+        stepId: 'step-agent-market-analysis',
+      },
+    });
+    expect(payload.workflowRun.stepResults).toEqual([
+      expect.objectContaining({ status: 'in_progress', step: '筛选频道消息' }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:07:00.000Z',
+        status: 'complete',
+        step: '调用 Agent：市场分析 Agent',
+      }),
+    ]);
+    expect(payload.createdMessages[0]).toMatchObject({
+      authorKind: 'ai',
+      channelId: 'channel-sales',
+      kind: 'ai_insight',
+    });
+    expect(persisted.agentRuntimeRuns[0]).toEqual(payload.agentRun);
+    expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';
