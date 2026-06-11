@@ -11478,6 +11478,77 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
   });
 
+  it('creates opportunity drafts from huddle notes through a huddle command endpoint', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:20:00.000Z');
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-huddle-opportunities', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      store: new MemoryWorkspaceStore({
+        initialSnapshots: {
+          'ws-channel-huddle-opportunities': snapshot,
+        },
+      }),
+      now: () => '2026-05-25T16:20:00.000Z',
+    });
+
+    const noteResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-huddle-opportunities/channels/channel-sales/huddle-notes', {
+        actorId: 'member-sales-owner',
+      }),
+    );
+    const notePayload = await readJson<{ note: ChannelHuddleNote }>(noteResponse);
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-huddle-opportunities/channels/channel-sales/huddle-notes/${notePayload.note.id}/opportunity-drafts`,
+        {
+          actorId: 'member-sales-owner',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent?: { action: string; metadata?: { generatedOpportunityIds?: string[] }; targetId: string; targetType: string };
+      note: ChannelHuddleNote;
+      opportunities: Opportunity[];
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceOpportunities = await resourceRepository.list('ws-channel-huddle-opportunities', 'opportunities');
+    const resourceNotes = await resourceRepository.list('ws-channel-huddle-opportunities', 'channel_huddle_notes');
+    const resourceAuditEvents = await resourceRepository.list('ws-channel-huddle-opportunities', 'audit_events');
+
+    expect(response.status).toBe(200);
+    expect(payload.opportunities).toHaveLength(1);
+    expect(payload.opportunities[0]).toMatchObject({
+      channelIds: ['channel-sales'],
+      evidenceRefs: [`huddle-note:${notePayload.note.id}`],
+      status: 'emerging',
+      title: '预算委员会行业案例机会',
+    });
+    expect(payload.note.generatedOpportunityIds).toEqual([payload.opportunities[0].id]);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'huddle.opportunity_draft_created',
+      targetId: notePayload.note.id,
+      targetType: 'ChannelHuddleNote',
+    });
+    expect(payload.auditEvent?.metadata?.generatedOpportunityIds).toEqual([payload.opportunities[0].id]);
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-huddle-opportunity-drafts-${notePayload.note.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceOpportunities).toContainEqual(payload.opportunities[0]);
+    expect(resourceNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['huddle.notes_created', 'huddle.opportunity_draft_created']),
+    );
+    expect(payload.snapshot.opportunities.find((opportunity) => opportunity.id === payload.opportunities[0].id)).toEqual(
+      payload.opportunities[0],
+    );
+    expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === notePayload.note.id)).toEqual(payload.note);
+  });
+
   it('executes channel workflow slash commands through a unified backend command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-31T09:00:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

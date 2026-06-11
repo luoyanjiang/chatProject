@@ -7,6 +7,7 @@ import {
   channelDiscussionPath,
   channelHuddleListItemsPath,
   channelHuddleNotePath,
+  channelHuddleOpportunityDraftsPath,
   channelInvitationDecisionPath,
   channelInvitationPath,
   channelListItemFromMessagePath,
@@ -36,6 +37,7 @@ import type {
   CognitiveOsBackendChannelDiscussionResponse,
   CognitiveOsBackendChannelHuddleListItemsResponse,
   CognitiveOsBackendChannelHuddleNoteResponse,
+  CognitiveOsBackendChannelHuddleOpportunityDraftsResponse,
   CognitiveOsBackendChannelInvitationResponse,
   CognitiveOsBackendChannelListItemResponse,
   CognitiveOsBackendChannelMessageDeletionResponse,
@@ -234,6 +236,21 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendChannelHuddleListItemsResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(channelHuddleListItemsPath(options.baseUrl, workspaceId, channelId, noteId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createChannelOpportunityDraftsFromHuddleNote: async (channelId, noteId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelHuddleOpportunityDraftsResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelHuddleOpportunityDraftsPath(options.baseUrl, workspaceId, channelId, noteId), {
           method: 'POST',
           ...writeJson(input),
         }),

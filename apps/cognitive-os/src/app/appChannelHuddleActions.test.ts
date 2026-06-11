@@ -241,4 +241,149 @@ describe('app channel huddle actions', () => {
 
     expect(applySnapshotToState).toHaveBeenCalledWith(backendSnapshot);
   });
+
+  it('optimistically creates opportunity drafts from huddle notes and persists them through the backend in backend mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:20:00.000Z');
+    const selectedChannel = snapshot.channels.find((channel) => channel.id === 'channel-sales')!;
+    const channelActor = snapshot.channelMembers.find(
+      (member) => member.id === 'member-sales-owner' && member.channelId === selectedChannel.id,
+    )!;
+    const note: ChannelHuddleNote = {
+      id: 'huddle-note-channel-sales-backend',
+      agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
+      attendeeNames: [channelActor.name, '客户成功', '通用 AI'],
+      channelId: selectedChannel.id,
+      createdAt: '2026-05-25T16:00:00.000Z',
+      createdBy: channelActor.id,
+      decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
+      generatedListItemIds: [],
+      generatedOpportunityIds: [],
+      opportunityLeads: ['预算委员会行业案例机会'],
+      risks: ['预算委员会可能需要行业同类案例。'],
+      sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+      status: 'ready',
+      title: '客户 ROI 对齐会',
+      todos: ['补充 ROI 决策人反对证据'],
+      updatedAt: '2026-05-25T16:00:00.000Z',
+    };
+    const channelWorkspace = buildChannelWorkspace(
+      selectedChannel,
+      snapshot.channelMembers,
+      snapshot.channelMessages,
+      snapshot.topics,
+      snapshot.cognitiveDiffs,
+      snapshot.actions,
+      snapshot.channelThreads,
+      snapshot.channelDiscussions,
+      snapshot.channelPinnedItems,
+      snapshot.channelCanvases,
+      snapshot.channelCanvasBlocks,
+      snapshot.channelLists,
+      snapshot.channelListItems,
+      [note],
+    );
+    const backendOpportunity: Opportunity = {
+      id: 'opp-from-huddle-note',
+      businessImpact: 68,
+      channelIds: [selectedChannel.id],
+      createdAt: '2026-05-25T16:20:00.000Z',
+      evidenceRefs: [`huddle-note:${note.id}`],
+      evidenceStrength: 0.62,
+      heatScore: 64,
+      hypothesisIds: [],
+      knowledgeInteractionIds: [],
+      knowledgeSupport: 0.4,
+      ontologyRefs: [],
+      relatedIdeaIds: [],
+      riskLevel: 'L1',
+      signalIds: [],
+      sourceRefs: [
+        {
+          id: note.id,
+          label: note.title,
+          occurredAt: note.createdAt,
+          parentId: selectedChannel.id,
+          type: 'manual',
+        },
+      ],
+      status: 'emerging',
+      summary: `来自 Huddle 会议记录《${note.title}》的机会线索，需要补充客户样本、ROI 证据和可验证假设。`,
+      title: '预算委员会行业案例机会',
+      updatedAt: '2026-05-25T16:20:00.000Z',
+    };
+    const backendNote = {
+      ...note,
+      generatedOpportunityIds: [backendOpportunity.id],
+      updatedAt: backendOpportunity.updatedAt,
+    };
+    const backendSnapshot = {
+      ...snapshot,
+      channelHuddleNotes: [backendNote],
+      opportunities: [backendOpportunity, ...snapshot.opportunities],
+    };
+    let channelHuddleNotes = [note];
+    let opportunityRows = snapshot.opportunities;
+    const addAuditEvent = vi.fn();
+    const applySnapshotToState = vi.fn();
+    const createChannelOpportunityDraftsFromHuddleNote = vi.fn(async () => ({
+      auditEvent: {
+        action: 'huddle.opportunity_draft_created',
+        actor: channelActor.name,
+        createdAt: backendOpportunity.createdAt,
+        id: 'audit-huddle-opportunities',
+        metadata: {
+          generatedOpportunityIds: [backendOpportunity.id],
+        },
+        summary: 'Huddle 会议记录已生成 1 个机会草稿',
+        targetId: note.id,
+        targetType: 'ChannelHuddleNote',
+      } as AuditEvent,
+      note: backendNote,
+      opportunities: [backendOpportunity],
+      snapshot: backendSnapshot,
+    }));
+
+    const actions = createChannelHuddleActions({
+      addAuditEvent,
+      applySnapshotToState,
+      channelActor,
+      channelHuddleNotes,
+      channelListItems: snapshot.channelListItems,
+      channelWorkspace,
+      commandApi: { createChannelOpportunityDraftsFromHuddleNote } as unknown as CognitiveOsBackendCommandApi,
+      isBackendMode: true,
+      opportunityRows,
+      selectedChannel,
+      setChannelHuddleNotes: (
+        value: ChannelHuddleNote[] | ((current: ChannelHuddleNote[]) => ChannelHuddleNote[]),
+      ) => {
+        channelHuddleNotes = typeof value === 'function' ? value(channelHuddleNotes) : value;
+      },
+      setChannelListItems: vi.fn<(value: ChannelListItem[] | ((current: ChannelListItem[]) => ChannelListItem[])) => void>(),
+      setOpportunityRows: (value: Opportunity[] | ((current: Opportunity[]) => Opportunity[])) => {
+        opportunityRows = typeof value === 'function' ? value(opportunityRows) : value;
+      },
+    });
+
+    actions.handleGenerateHuddleOpportunityDraft(note.id);
+
+    const optimisticOpportunity = opportunityRows.find((opportunity) =>
+      opportunity.evidenceRefs.includes(`huddle-note:${note.id}`),
+    );
+    expect(optimisticOpportunity).toMatchObject({
+      channelIds: [selectedChannel.id],
+      status: 'emerging',
+      title: '预算委员会行业案例机会',
+    });
+    expect(channelHuddleNotes[0].generatedOpportunityIds).toContain(optimisticOpportunity?.id);
+    expect(addAuditEvent).not.toHaveBeenCalled();
+    expect(createChannelOpportunityDraftsFromHuddleNote).toHaveBeenCalledWith(selectedChannel.id, note.id, {
+      actorId: channelActor.id,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(applySnapshotToState).toHaveBeenCalledWith(backendSnapshot);
+  });
 });

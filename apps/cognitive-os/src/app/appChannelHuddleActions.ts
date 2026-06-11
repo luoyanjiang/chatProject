@@ -199,6 +199,20 @@ export function createChannelHuddleActions({
           : item,
       ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .createChannelOpportunityDraftsFromHuddleNote(selectedChannel.id, note.id, {
+          actorId: actor.id,
+        })
+        .then((response) => {
+          applySnapshotToState?.(response.snapshot);
+        })
+        .catch(() => undefined);
+
+      return;
+    }
+
     addAuditEvent(
       {
         id: `audit-huddle-opportunity-drafts-generated-${note.id}`,

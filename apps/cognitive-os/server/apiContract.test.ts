@@ -34,6 +34,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/pins',
         '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes',
         '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/list-items',
+        '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/opportunity-drafts',
         '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message',
         '/api/workspaces/:workspaceId/channels/:channelId/canvases/:canvasId/blocks/from-discussion',
         '/api/workspaces/:workspaceId/resources/:tableName/:resourceId',

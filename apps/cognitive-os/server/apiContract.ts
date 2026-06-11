@@ -147,6 +147,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/pins', summary: 'Pin a channel message, thread, discussion, decision, idea, package, or review artifact.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes', summary: 'Create and persist an auditable Slack-style Huddle note from recent channel conversation.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/list-items', summary: 'Generate and persist channel List items from a Huddle note todo list.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/opportunity-drafts', summary: 'Generate and persist SignalHub opportunity draft projections from a Huddle note.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message', summary: 'Create or replay a channel List item from a channel message into a selected List.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/canvases/:canvasId/blocks/from-discussion', summary: 'Create or replay a channel Canvas block from a selected discussion.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },

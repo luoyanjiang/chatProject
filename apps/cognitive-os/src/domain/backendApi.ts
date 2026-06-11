@@ -339,6 +339,15 @@ export interface CognitiveOsBackendChannelHuddleListItemsResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelHuddleOpportunityDraftsResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent?: AuditEvent;
+  idempotentReplay?: boolean;
+  note: ChannelHuddleNote;
+  opportunities: Opportunity[];
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendChannelListItemResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent?: AuditEvent;
@@ -600,6 +609,13 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelHuddleListItemsResponse>;
+  createChannelOpportunityDraftsFromHuddleNote: (
+    channelId: string,
+    noteId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelHuddleOpportunityDraftsResponse>;
   toggleChannelMessageReaction: (
     channelId: string,
     messageId: string,

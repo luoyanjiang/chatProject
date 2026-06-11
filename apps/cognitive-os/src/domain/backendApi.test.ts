@@ -988,6 +988,30 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (
+          String(input).endsWith(
+            '/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/opportunity-drafts',
+          )
+        ) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-huddle-opportunities', action: 'huddle.opportunity_draft_created' },
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              channelId: 'channel-sales',
+              generatedOpportunityIds: ['opp-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1'],
+            },
+            opportunities: [
+              {
+                id: 'opp-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
+                channelIds: ['channel-sales'],
+                evidenceRefs: ['huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+                title: '预算委员会行业案例机会',
+              },
+            ],
+          });
+        }
+
         if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/reactions')) {
           return jsonResponse({
             snapshot,
@@ -1089,6 +1113,13 @@ describe('cognitive os backend api client', () => {
     const huddleListItems = await commandApi.createChannelListItemsFromHuddleNote('channel-sales', huddleNote.note.id, {
       actorId: 'member-sales-owner',
     });
+    const huddleOpportunities = await commandApi.createChannelOpportunityDraftsFromHuddleNote(
+      'channel-sales',
+      huddleNote.note.id,
+      {
+        actorId: 'member-sales-owner',
+      },
+    );
     const reaction = await commandApi.toggleChannelMessageReaction('channel-sales', 'message-sales-1', {
       actorId: 'member-sales-owner',
       label: '庆祝',
@@ -1158,6 +1189,14 @@ describe('cognitive os backend api client', () => {
     });
     expect(huddleListItems.note.generatedListItemIds).toEqual([
       huddleListItems.items[0].id,
+    ]);
+    expect(huddleOpportunities.opportunities[0]).toMatchObject({
+      channelIds: ['channel-sales'],
+      evidenceRefs: ['huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
+      title: '预算委员会行业案例机会',
+    });
+    expect(huddleOpportunities.note.generatedOpportunityIds).toEqual([
+      huddleOpportunities.opportunities[0].id,
     ]);
     expect(reaction.message).toMatchObject({
       id: 'message-sales-1',
@@ -1247,6 +1286,13 @@ describe('cognitive os backend api client', () => {
       },
       {
         url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/list-items',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes/huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend/opportunity-drafts',
         method: 'POST',
         body: {
           actorId: 'member-sales-owner',

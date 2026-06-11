@@ -41,6 +41,7 @@ import type {
   ExternalScannerJob,
   ExternalScannerResultPacket,
   KnowledgeInteractionRecord,
+  Opportunity,
   ProjectManagementConnectorJob,
   ProjectManagementConnectorReceipt,
   ProjectManagementConnectorRequest,
@@ -122,7 +123,11 @@ import {
   type ChannelMessageUserFlag,
 } from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
-import { buildChannelHuddleNote, buildChannelListItemsFromHuddleNote } from '../src/domain/channelHuddleNotes';
+import {
+  buildChannelHuddleNote,
+  buildChannelListItemsFromHuddleNote,
+  buildOpportunitiesFromHuddleNote,
+} from '../src/domain/channelHuddleNotes';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -1145,6 +1150,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    opportunities,
     signals,
   ] = await Promise.all([
     store.getSnapshot(workspaceId),
@@ -1158,6 +1164,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     repository.list(workspaceId, 'channel_members'),
     repository.list(workspaceId, 'channel_messages'),
     repository.list(workspaceId, 'channels'),
+    repository.list(workspaceId, 'opportunities'),
     repository.list(workspaceId, 'signals'),
   ]);
 
@@ -1173,6 +1180,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     channelMembers,
     channelMessages,
     channels,
+    opportunities,
     signals,
   };
 };
@@ -2770,6 +2778,53 @@ const persistChannelHuddleListItemResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-huddle-list-item-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelHuddleOpportunityDraftResources = async ({
+  auditEvent,
+  note,
+  opportunities,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  note: ChannelHuddleNote;
+  opportunities: Opportunity[];
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-huddle-opportunity-drafts-${note.id}`,
+    idempotencyKey: `resource-batch:channel-huddle-opportunity-drafts:${workspaceId}:${note.id}:${auditEvent.id}`,
+    operation: 'Huddle 会议记录生成机会草稿',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      ...opportunities.map((opportunity) =>
+        createUpsertResourceMutationStep(
+          `upsert-channel-huddle-opportunity-draft-${opportunity.id}`,
+          'opportunities',
+          opportunity,
+          opportunity.id,
+        ),
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-huddle-opportunity-draft-note-${note.id}`,
+        'channel_huddle_notes',
+        note,
+        note.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-huddle-opportunity-draft-audit-${auditEvent.id}`,
         'audit_events',
         auditEvent,
         auditEvent.id,
@@ -10034,6 +10089,161 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({
             error: error instanceof Error ? error.message : 'Channel huddle list item creation failed.',
+          }, 400);
+        }
+      }
+
+      const channelHuddleOpportunityDraftsCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/huddle-notes\/([^/]+)\/opportunity-drafts$/,
+      );
+      if (channelHuddleOpportunityDraftsCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId, noteId] = [
+          channelHuddleOpportunityDraftsCreateMatch[1],
+          channelHuddleOpportunityDraftsCreateMatch[2],
+          channelHuddleOpportunityDraftsCreateMatch[3],
+        ];
+        const snapshot = await loadChannelWorkArtifactMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const note = snapshot.channelHuddleNotes.find(
+          (candidate) => candidate.id === noteId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!note) {
+          return jsonResponse({ error: `Huddle note ${noteId} was not found in channel ${channelId}.` }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-huddle-opportunity-drafts:${channelId}:${noteId}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`, `huddle-note:${noteId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const opportunities = buildOpportunitiesFromHuddleNote({
+            existingOpportunities: snapshot.opportunities,
+            note,
+            now: eventTime,
+          });
+          const existingGeneratedOpportunities = snapshot.opportunities.filter((opportunity) =>
+            note.generatedOpportunityIds.includes(opportunity.id),
+          );
+
+          if (opportunities.length === 0) {
+            return jsonResponse({
+              idempotentReplay: true,
+              note,
+              opportunities: existingGeneratedOpportunities,
+              snapshot,
+            });
+          }
+
+          const updatedNote: ChannelHuddleNote = {
+            ...note,
+            generatedOpportunityIds: Array.from(
+              new Set([...note.generatedOpportunityIds, ...opportunities.map((opportunity) => opportunity.id)]),
+            ),
+            updatedAt: eventTime,
+          };
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-huddle-opportunity-drafts-generated-${note.id}-${compactResourceBatchId(eventTime)}`,
+              action: 'huddle.opportunity_draft_created',
+              actor: actor.name,
+              createdAt: eventTime,
+              metadata: {
+                generatedOpportunityIds: opportunities.map((opportunity) => opportunity.id),
+              },
+              summary: `Huddle 会议记录已生成 ${opportunities.length} 个机会草稿：${note.title}`,
+              targetId: note.id,
+              targetType: 'ChannelHuddleNote',
+            },
+            [`channel:${channelId}`, `channel-member:${actor.id}`, `huddle-note:${note.id}`],
+          );
+          const receipt = await persistChannelHuddleOpportunityDraftResources({
+            auditEvent,
+            note: updatedNote,
+            opportunities,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            note: updatedNote,
+            opportunities,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelHuddleNotes: [
+                updatedNote,
+                ...snapshot.channelHuddleNotes.filter((candidate) => candidate.id !== updatedNote.id),
+              ],
+              opportunities: [
+                ...opportunities,
+                ...snapshot.opportunities.filter(
+                  (candidate) => !opportunities.some((opportunity) => opportunity.id === candidate.id),
+                ),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({
+            error: error instanceof Error ? error.message : 'Channel huddle opportunity draft creation failed.',
           }, 400);
         }
       }

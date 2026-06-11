@@ -862,6 +862,7 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
         'POST /api/workspaces/:workspaceId/channels/:channelId/pins',
         'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes',
         'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/list-items',
+        'POST /api/workspaces/:workspaceId/channels/:channelId/huddle-notes/:noteId/opportunity-drafts',
         'GET /api/workspaces/:workspaceId/resources/channel_canvases',
         'PATCH /api/workspaces/:workspaceId/resources/channel_canvases/:canvasId',
         'GET /api/workspaces/:workspaceId/resources/channel_canvas_blocks',
