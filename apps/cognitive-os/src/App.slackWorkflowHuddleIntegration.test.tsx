@@ -807,6 +807,305 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(activityLog).getByText('重试 1 次')).toBeTruthy();
   }, 10000);
 
+  it('shows workflow Agent activity cards and approves selected action routes from a floating checkpoint modal', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-activity');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T15:00:00.000Z');
+    const draft = {
+      id: 'workflow-draft-channel-sales-agent-routing',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-11T15:01:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'channel-workflow-draft:workflow-draft-channel-sales-agent-routing'],
+      status: 'draft',
+      stepDetails: [
+        {
+          config: {
+            agent: {
+              agentId: 'agent-market-analyst',
+              allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+              blockedActions: ['submit_to_ontocore', 'create_project'],
+              contextRefs: ['workflow-context:channel-sales'],
+              outputSchemaRef: 'workflow-agent-output.v1',
+              promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+              purpose: '分析频道上下文并形成可审阅输出',
+              source: 'internal',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L3',
+            sourceRefs: ['channel:channel-sales'],
+          },
+          id: 'step-agent-market-analysis',
+          label: '调用 Agent',
+          type: 'agent_caller',
+        },
+        {
+          config: {
+            checkpoint: {
+              checkpointReason: '审阅 Agent 输出后再决定是否路由。',
+              decisionOptions: ['approved', 'needs_changes', 'rejected'],
+              requiredReviewerRole: 'channel_admin',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L3',
+            sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+          },
+          id: 'step-checkpoint-review',
+          label: '人工确认',
+          type: 'human_checkpoint',
+        },
+        {
+          config: {
+            humanCheckpointRequired: true,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L3',
+            routes: [
+              {
+                id: 'route-message',
+                idempotencyKey: 'route:message:agent-routing',
+                payloadRef: 'agent-output:summary',
+                requiresCheckpoint: true,
+                target: 'message',
+              },
+              {
+                id: 'route-opportunity',
+                idempotencyKey: 'route:opportunity:agent-routing',
+                payloadRef: 'agent-output:summary',
+                requiresCheckpoint: true,
+                target: 'opportunity_draft',
+              },
+              {
+                id: 'route-ontocore-action',
+                idempotencyKey: 'route:ontocore:agent-routing',
+                payloadRef: 'agent-output:action-intent',
+                requiresCheckpoint: true,
+                target: 'action_request',
+                targetRef: 'ontocore',
+              },
+            ],
+            sourceRefs: ['channel:channel-sales', 'channel-workflow-step:step-agent-market-analysis'],
+          },
+          id: 'step-route-output',
+          label: '路由 Agent 输出',
+          type: 'output_router',
+        },
+      ],
+      steps: ['调用 Agent：市场分析 Agent', '人工确认：审阅 Agent 输出', '路由 Agent 输出'],
+      title: 'B2C业务 Agent 路由工作流',
+      trigger: '从链接启动',
+      updatedAt: '2026-06-11T15:01:00.000Z',
+    };
+    const waitingRun = {
+      id: 'workflow-run-agent-routing-1',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: draft.id,
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${draft.id}`],
+      startedAt: '2026-06-11T15:02:00.000Z',
+      status: 'in_progress',
+      stepResults: [
+        { completedAt: '2026-06-11T15:03:00.000Z', status: 'complete', step: '调用 Agent：市场分析 Agent' },
+        { status: 'in_progress', step: '人工确认：审阅 Agent 输出' },
+        { status: 'in_progress', step: '路由 Agent 输出' },
+      ],
+      title: draft.title,
+      trigger: draft.trigger,
+    };
+    const agentRun = {
+      id: 'agent-run-discussion_intervention-channel-sales-2026-06-11T15-03-00-000Z',
+      actor: '市场分析 Agent',
+      approvalStatus: 'pending',
+      auditEventId: 'audit-agent-runtime-discussion',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T15:03:00.000Z',
+      inputRefs: [
+        'channel:channel-sales',
+        `channel-workflow-draft:${draft.id}`,
+        `channel-workflow-run:${waitingRun.id}`,
+        'channel-workflow-step:step-agent-market-analysis',
+      ],
+      outputRefs: ['message-agent-routing-output'],
+      outputSummary: '预算委员会需要 ROI 证明链路，建议先写入频道消息并创建机会草稿。',
+      requestedBy: 'member-sales-owner',
+      riskLevel: 'L3',
+      startedAt: '2026-06-11T15:03:00.000Z',
+      status: 'succeeded',
+      taskKind: 'discussion_intervention',
+    };
+    const routedAuditEvent = {
+      id: 'audit-channel-workflow-output-routed',
+      action: 'channel_workflow.output_routed',
+      actor: '销售负责人',
+      createdAt: '2026-06-11T15:05:00.000Z',
+      metadata: {
+        agentRunId: agentRun.id,
+        createdMessageIds: ['message-agent-routing-routed'],
+        createdOpportunityIds: ['opp-workflow-agent-routing'],
+        routedRouteIds: ['route-message', 'route-opportunity'],
+        routedTargets: ['message', 'opportunity_draft'],
+        sourceRefs: [`channel-workflow-run:${waitingRun.id}`, `agent-runtime-run:${agentRun.id}`],
+      },
+      summary: '销售负责人将 B2C业务 Agent 路由工作流 的 Agent 输出路由到 SignalHub 本地工件。',
+      targetId: waitingRun.id,
+      targetType: 'ChannelWorkflowRun',
+    };
+    const externalAuditEvent = {
+      id: 'audit-channel-workflow-external-action-submitted',
+      action: 'channel_workflow.external_action_submitted',
+      actor: '销售负责人',
+      createdAt: '2026-06-11T15:05:00.000Z',
+      metadata: {
+        agentRunId: agentRun.id,
+        externalReceiptIds: ['workflow-external-receipt-agent-routing'],
+        routedRouteIds: ['route-ontocore-action'],
+        routedTargets: ['action_request'],
+        targetSystems: ['ontocore'],
+      },
+      summary: '销售负责人提交 B2C业务 Agent 路由工作流 的外部动作意图，等待回执。',
+      targetId: waitingRun.id,
+      targetType: 'ChannelWorkflowRun',
+    };
+    const routedRun = {
+      ...waitingRun,
+      status: 'in_progress',
+      stepResults: [
+        { completedAt: '2026-06-11T15:03:00.000Z', status: 'complete', step: '调用 Agent：市场分析 Agent' },
+        { completedAt: '2026-06-11T15:05:00.000Z', status: 'complete', step: '人工确认：审阅 Agent 输出' },
+        { completedAt: '2026-06-11T15:05:00.000Z', status: 'complete', step: '路由 Agent 输出' },
+      ],
+    };
+    const receipt = {
+      id: 'workflow-external-receipt-agent-routing',
+      attempts: 0,
+      createdAt: '2026-06-11T15:05:00.000Z',
+      idempotencyKey: 'route:ontocore:agent-routing',
+      kind: 'external_action',
+      maxAttempts: 3,
+      payload: {
+        agentRunId: agentRun.id,
+        channelId: 'channel-sales',
+        routeId: 'route-ontocore-action',
+        workflowRunId: waitingRun.id,
+      },
+      sourceId: waitingRun.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      summary: 'Workflow Agent 外部动作意图等待 ontocore 回执。',
+      targetSystem: 'ontocore',
+      updatedAt: '2026-06-11T15:05:00.000Z',
+    };
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-agent-activity/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          agentRuntimeRuns: [agentRun],
+          channelWorkflowDrafts: [draft],
+          channelWorkflowRuns: [waitingRun],
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith(
+          '/api/workspaces/ws-app-slack-workflow-agent-activity/channels/channel-sales/workflow-runs/workflow-run-agent-routing-1/checkpoints/step-checkpoint-review/decision',
+        ) &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-checkpoint-decided',
+            action: 'channel_workflow.checkpoint_decided',
+            actor: '销售负责人',
+            createdAt: '2026-06-11T15:05:00.000Z',
+            metadata: {
+              checkpointId: 'step-checkpoint-review',
+              decision: 'approved',
+            },
+            targetId: waitingRun.id,
+            targetType: 'ChannelWorkflowRun',
+          },
+          createdCanvasBlocks: [],
+          createdListItems: [],
+          createdMessages: [],
+          createdOpportunities: [],
+          externalReceipts: [receipt],
+          routeAuditEvents: [routedAuditEvent, externalAuditEvent],
+          snapshot: {
+            ...snapshot,
+            agentRuntimeRuns: [agentRun],
+            auditEvents: [externalAuditEvent, routedAuditEvent],
+            channelWorkflowDrafts: [draft],
+            channelWorkflowRuns: [routedRun],
+            workflowOutboxItems: [receipt],
+          },
+          workflowRun: routedRun,
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByText('Agent run')).toBeTruthy();
+    expect(within(activityLog).getByText(agentRun.id)).toBeTruthy();
+    expect(within(activityLog).getByText('等待人工确认')).toBeTruthy();
+    expect(screen.getByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+
+    await userEvent.click(within(activityLog).getByRole('button', { name: '审阅 Agent 输出' }));
+    const checkpointModal = await screen.findByRole('dialog', { name: '审阅 Agent 输出' });
+    expect(within(checkpointModal).getByText('选择要执行的动作')).toBeTruthy();
+    expect((within(checkpointModal).getByRole('checkbox', { name: /写入频道消息/ }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((within(checkpointModal).getByRole('checkbox', { name: /创建机会草稿/ }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(
+      (within(checkpointModal).getByRole('checkbox', { name: /提交 OntoCore 动作意图/ }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(screen.getByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
+
+    await userEvent.click(within(checkpointModal).getByRole('button', { name: '批准并执行' }));
+
+    await waitFor(() => {
+      expect(
+        requests.find((request) => request.url.endsWith('/checkpoints/step-checkpoint-review/decision'))?.body,
+      ).toMatchObject({
+        actorId: 'member-sales-owner',
+        decision: 'approved',
+        selectedActionSuggestionIds: ['route-message', 'route-opportunity', 'route-ontocore-action'],
+      });
+    });
+    expect(await within(activityLog).findByText('已路由到 写入频道消息、创建机会草稿、提交 OntoCore 动作意图')).toBeTruthy();
+    expect(within(activityLog).getByText('等待 ontocore 回执')).toBeTruthy();
+  }, 10000);
+
   it('submits waiting Workflow Builder form responses through the backend command boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-form-response');

@@ -349,6 +349,47 @@ export interface CognitiveOsBackendChannelWorkflowRunResponse {
   run: ChannelWorkflowRun;
 }
 
+export interface CognitiveOsBackendChannelWorkflowAgentRunResponse {
+  snapshot: CognitiveOsSnapshot;
+  agentRun: AgentRuntimeRun;
+  auditEvent: AuditEvent;
+  createdMessages?: ChannelMessage[];
+  receipt?: BackendResourceMutationBatchReceipt;
+  workflowAuditEvent: AuditEvent;
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendWorkflowExternalReceipt {
+  agentRunId?: string;
+  id: string;
+  idempotencyKey: string;
+  operation: string;
+  payloadRef: string;
+  routeId: string;
+  sourceRefs: string[];
+  status: 'queued';
+  submittedAt: string;
+  targetSystem: string;
+  workflowRunId: string;
+}
+
+export interface CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  createdCanvasBlocks?: ChannelCanvasBlock[];
+  createdListItems?: ChannelListItem[];
+  createdMessages?: ChannelMessage[];
+  createdOpportunities?: Opportunity[];
+  externalReceipts?: CognitiveOsBackendWorkflowExternalReceipt[];
+  routeAuditEvents?: AuditEvent[];
+  workflowRun: ChannelWorkflowRun;
+}
+
+export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+}
+
 export interface CognitiveOsBackendChannelHuddleListItemsResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent?: AuditEvent;
@@ -646,6 +687,39 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  runChannelWorkflowAgentStep: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      kind?: AgentRuntimeRun['taskKind'];
+      stepId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowAgentRunResponse>;
+  decideChannelWorkflowCheckpoint: (
+    channelId: string,
+    runId: string,
+    checkpointId: string,
+    input: {
+      actorId: string;
+      comment?: string;
+      decision: 'approved' | 'needs_changes' | 'rejected';
+      editedPayloadRefs?: string[];
+      selectedActionSuggestionIds?: string[];
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse>;
+  collectChannelWorkflowAgentEvaluation: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      agentRunId: string;
+      critique?: string;
+      improvementSuggestion?: string;
+      rating?: string;
+      recommendation?: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowAgentEvaluationResponse>;
   submitChannelWorkflowFormResponse: (
     channelId: string,
     runId: string,

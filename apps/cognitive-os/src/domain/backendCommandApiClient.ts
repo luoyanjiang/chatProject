@@ -10,6 +10,9 @@ import {
   channelHuddleOpportunityDraftsPath,
   channelWorkflowDraftPath,
   channelWorkflowDraftRunPath,
+  channelWorkflowRunAgentEvaluationsPath,
+  channelWorkflowRunAgentRunsPath,
+  channelWorkflowRunCheckpointDecisionPath,
   channelWorkflowRunFormResponsesPath,
   channelWorkflowRunRetryPath,
   channelInvitationDecisionPath,
@@ -51,6 +54,9 @@ import type {
   CognitiveOsBackendChannelPinnedItemResponse,
   CognitiveOsBackendChannelThreadResponse,
   CognitiveOsBackendChannelWorkflowCommandResponse,
+  CognitiveOsBackendChannelWorkflowAgentEvaluationResponse,
+  CognitiveOsBackendChannelWorkflowAgentRunResponse,
+  CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse,
   CognitiveOsBackendCommandApi,
   CognitiveOsBackendConnectorJobRunResponse,
   CognitiveOsBackendConnectorRemediationResponse,
@@ -272,6 +278,51 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(channelWorkflowRunRetryPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    runChannelWorkflowAgentStep: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowAgentRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunAgentRunsPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    decideChannelWorkflowCheckpoint: async (channelId, runId, checkpointId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunCheckpointDecisionPath(options.baseUrl, workspaceId, channelId, runId, checkpointId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    collectChannelWorkflowAgentEvaluation: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowAgentEvaluationResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunAgentEvaluationsPath(options.baseUrl, workspaceId, channelId, runId), {
           method: 'POST',
           ...writeJson(input),
         }),

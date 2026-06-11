@@ -20,11 +20,14 @@ import {
 import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type {
+  AgentRuntimeRun,
+  AuditEvent,
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowStepDetail,
 } from '../domain/types';
+import type { WorkflowOutboxItem } from '../domain/workflowOutbox';
 
 const workflowBuilderTriggerOptions = [
   '从链接启动',
@@ -44,6 +47,7 @@ type WorkflowBuilderModal =
   | 'form-step'
   | 'agent-step'
   | 'form-response'
+  | 'agent-checkpoint'
   | null;
 type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
@@ -220,13 +224,27 @@ const workflowRunStatusLabels: Record<WorkflowActivityFilter, string> = {
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
+  agentRuntimeRuns?: AgentRuntimeRun[];
+  auditEvents?: AuditEvent[];
   channelId: string;
   channelName: string;
   workflowDrafts?: ChannelWorkflowDraft[];
+  workflowOutboxItems?: WorkflowOutboxItem[];
   workflowRuns?: ChannelWorkflowRun[];
   onClose?: () => void;
+  onDecideCheckpoint?: (
+    runId: string,
+    checkpointId: string,
+    input: {
+      comment?: string;
+      decision: 'approved' | 'needs_changes' | 'rejected';
+      editedPayloadRefs?: string[];
+      selectedActionSuggestionIds?: string[];
+    },
+  ) => Promise<void> | void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
   onRetryRun?: (runId: string) => Promise<void> | void;
+  onRunAgentStep?: (runId: string, stepId: string) => Promise<void> | void;
   onSubmitFormResponse?: (
     runId: string,
     input: {
@@ -247,13 +265,18 @@ interface SlackWorkflowBuilderWorkspaceProps {
 export function SlackWorkflowBuilderWorkspace({
   activeCanvasCount,
   activeListCount,
+  agentRuntimeRuns = [],
+  auditEvents = [],
   channelId,
   channelName,
   workflowDrafts = [],
+  workflowOutboxItems = [],
   workflowRuns = [],
   onClose,
+  onDecideCheckpoint,
   onRecordRun,
   onRetryRun,
+  onRunAgentStep,
   onSubmitFormResponse,
   onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
@@ -274,6 +297,8 @@ export function SlackWorkflowBuilderWorkspace({
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
   const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
+  const [selectedWorkflowCheckpointRunId, setSelectedWorkflowCheckpointRunId] = useState<string | null>(null);
+  const [selectedWorkflowRouteIds, setSelectedWorkflowRouteIds] = useState<string[]>([]);
   const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
   const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
   const latestWorkflowDraft = workflowDrafts[0];
@@ -282,9 +307,73 @@ export function SlackWorkflowBuilderWorkspace({
       ? workflowRuns
       : workflowRuns.filter((run) => run.status === workflowActivityFilter);
   const selectedWorkflowFormRun = workflowRuns.find((run) => run.id === selectedWorkflowFormRunId);
+  const selectedWorkflowCheckpointRun = workflowRuns.find((run) => run.id === selectedWorkflowCheckpointRunId);
+
+  const getWorkflowDraftForRun = (run: ChannelWorkflowRun) =>
+    workflowDrafts.find((workflowDraft) => workflowDraft.id === run.draftId);
+
+  const getWorkflowAgentRunForRun = (run: ChannelWorkflowRun) =>
+    agentRuntimeRuns.find((agentRun) => agentRun.inputRefs.includes(`channel-workflow-run:${run.id}`));
+
+  const getWorkflowCheckpointStepForRun = (run: ChannelWorkflowRun) => {
+    const draft = getWorkflowDraftForRun(run);
+
+    return draft?.stepDetails?.find(
+      (step) =>
+        step.type === 'human_checkpoint' &&
+        run.stepResults.some(
+          (stepResult) =>
+            (stepResult.step === step.label || stepResult.step.startsWith(`${step.label}：`)) &&
+            stepResult.status !== 'complete' &&
+            stepResult.status !== 'skipped',
+        ),
+    );
+  };
+
+  const getWorkflowOutputRoutesForRun = (run: ChannelWorkflowRun) => {
+    const draft = getWorkflowDraftForRun(run);
+
+    return (draft?.stepDetails ?? []).flatMap((step) =>
+      step.type === 'output_router' ? step.config.routes ?? [] : [],
+    );
+  };
+
+  const getWorkflowRouteLabel = (
+    target: NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number]['target'] | string,
+  ) => {
+    switch (target) {
+      case 'message':
+        return '写入频道消息';
+      case 'canvas':
+        return '写入 Canvas';
+      case 'list_item':
+        return '加入 List';
+      case 'opportunity_draft':
+        return '创建机会草稿';
+      case 'agent_management_submission':
+        return '提交 Agent 管理建议';
+      case 'action_request':
+      default:
+        return '提交 OntoCore 动作意图';
+    }
+  };
+
+  const getWorkflowRouteAuditEventsForRun = (run: ChannelWorkflowRun) =>
+    auditEvents.filter(
+      (event) =>
+        event.targetId === run.id &&
+        (event.action === 'channel_workflow.output_routed' ||
+          event.action === 'channel_workflow.external_action_submitted' ||
+          event.action === 'channel_workflow.checkpoint_decided'),
+    );
+
+  const getWorkflowOutboxReceiptsForRun = (run: ChannelWorkflowRun) =>
+    workflowOutboxItems.filter(
+      (item) => item.sourceType === 'ChannelWorkflowRun' && item.sourceId === run.id && item.kind === 'external_action',
+    );
 
   const getWorkflowFormStepForRun = (run: ChannelWorkflowRun) => {
-    const draft = workflowDrafts.find((workflowDraft) => workflowDraft.id === run.draftId);
+    const draft = getWorkflowDraftForRun(run);
     const collectFormSteps = draft?.stepDetails?.filter(
       (step) => step.type === 'collect_form' && step.config.form,
     );
@@ -662,6 +751,78 @@ export function SlackWorkflowBuilderWorkspace({
       .catch(() => setWorkflowActivityStatus('表单响应提交失败，请稍后重试'));
   };
 
+  const handleRunWorkflowAgentStep = (run: ChannelWorkflowRun) => {
+    const draft = getWorkflowDraftForRun(run);
+    const agentStep = draft?.stepDetails?.find((step) => step.type === 'agent_caller');
+
+    if (!agentStep || !onRunAgentStep) {
+      setWorkflowActivityStatus('Agent 步骤运行入口暂不可用');
+      return;
+    }
+
+    setWorkflowActivityStatus('正在运行 Agent 步骤...');
+    Promise.resolve(onRunAgentStep(run.id, agentStep.id))
+      .then(() => setWorkflowActivityStatus('Agent 步骤已运行'))
+      .catch(() => setWorkflowActivityStatus('Agent 步骤运行失败，请稍后重试'));
+  };
+
+  const handleOpenWorkflowCheckpoint = (run: ChannelWorkflowRun) => {
+    const routes = getWorkflowOutputRoutesForRun(run);
+
+    setSelectedWorkflowCheckpointRunId(run.id);
+    setSelectedWorkflowRouteIds(routes.map((route) => route.id));
+    setWorkflowActivityStatus('');
+    setActiveWorkflowBuilderModal('agent-checkpoint');
+  };
+
+  const toggleSelectedWorkflowRoute = (routeId: string) => {
+    setSelectedWorkflowRouteIds((current) =>
+      current.includes(routeId) ? current.filter((item) => item !== routeId) : [...current, routeId],
+    );
+  };
+
+  const handleSubmitWorkflowCheckpoint = (decision: 'approved' | 'needs_changes' | 'rejected') => {
+    if (!selectedWorkflowCheckpointRun || !onDecideCheckpoint) {
+      setWorkflowActivityStatus('Checkpoint 决策入口暂不可用');
+      return;
+    }
+
+    const checkpointStep = getWorkflowCheckpointStepForRun(selectedWorkflowCheckpointRun);
+
+    if (!checkpointStep) {
+      setWorkflowActivityStatus('没有可审阅的 Agent checkpoint');
+      return;
+    }
+
+    setWorkflowActivityStatus('正在提交 checkpoint 决策...');
+    Promise.resolve(
+      onDecideCheckpoint(selectedWorkflowCheckpointRun.id, checkpointStep.id, {
+        comment:
+          decision === 'approved'
+            ? '批准执行选中的 Agent 建议动作。'
+            : decision === 'needs_changes'
+              ? '需要 Agent 补充证据后再审阅。'
+              : '拒绝本次 Agent 输出路由。',
+        decision,
+        selectedActionSuggestionIds: decision === 'approved' ? selectedWorkflowRouteIds : [],
+      }),
+    )
+      .then(() => {
+        setActiveWorkflowBuilderModal(null);
+        setSelectedWorkflowCheckpointRunId(null);
+        setSelectedWorkflowRouteIds([]);
+        setWorkflowActivityFilter('all');
+        setWorkflowActivityStatus(
+          decision === 'approved'
+            ? 'Checkpoint 已批准，动作已进入路由'
+            : decision === 'needs_changes'
+              ? 'Checkpoint 已退回修改'
+              : 'Checkpoint 已拒绝',
+        );
+      })
+      .catch(() => setWorkflowActivityStatus('Checkpoint 决策提交失败，请稍后重试'));
+  };
+
   const renderWorkflowActivityLog = () => (
     <div className="slack-workflow-builder-canvas">
       <section className="slack-workflow-builder-card slack-workflow-activity-card" aria-label="工作流程活动日志">
@@ -699,6 +860,24 @@ export function SlackWorkflowBuilderWorkspace({
           {filteredWorkflowRuns.length > 0 ? (
             filteredWorkflowRuns.map((run) => {
               const formStep = getWorkflowFormStepForRun(run);
+              const draft = getWorkflowDraftForRun(run);
+              const agentRun = getWorkflowAgentRunForRun(run);
+              const checkpointStep = getWorkflowCheckpointStepForRun(run);
+              const outputRoutes = getWorkflowOutputRoutesForRun(run);
+              const routeAuditEvents = getWorkflowRouteAuditEventsForRun(run);
+              const outboxReceipts = getWorkflowOutboxReceiptsForRun(run);
+              const routedTargets = routeAuditEvents.flatMap((event) =>
+                Array.isArray(event.metadata?.routedTargets)
+                  ? event.metadata.routedTargets.filter((target): target is string => typeof target === 'string')
+                  : [],
+              );
+              const outputRouteTargets = outputRoutes.map((route) => route.target);
+              const outputRouteTargetSet = new Set<string>(outputRouteTargets);
+              const routedTargetSet = new Set(routedTargets);
+              const orderedRoutedTargets = [
+                ...outputRouteTargets.filter((target) => routedTargetSet.has(target)),
+                ...Array.from(routedTargetSet).filter((target) => !outputRouteTargetSet.has(target)),
+              ];
 
               return (
                 <article className="slack-workflow-activity-row" key={run.id}>
@@ -718,9 +897,71 @@ export function SlackWorkflowBuilderWorkspace({
                         </span>
                       ))}
                     </div>
+                    {draft?.stepDetails?.some((step) => step.type === 'agent_caller') ? (
+                      <div className="slack-workflow-agent-activity" aria-label={`${run.title} Agent 活动`}>
+                        {agentRun ? (
+                          <div className="slack-workflow-agent-card">
+                            <span>Agent run</span>
+                            <strong>{agentRun.id}</strong>
+                            <small>
+                              {agentRun.status} · {agentRun.riskLevel} · {agentRun.approvalStatus}
+                            </small>
+                            {agentRun.outputSummary ? <p>{agentRun.outputSummary}</p> : null}
+                          </div>
+                        ) : (
+                          <div className="slack-workflow-agent-card">
+                            <span>Agent run</span>
+                            <strong>尚未运行 Agent 步骤</strong>
+                          </div>
+                        )}
+                        {checkpointStep ? (
+                          <div className="slack-workflow-agent-card">
+                            <span>Checkpoint</span>
+                            <strong>等待人工确认</strong>
+                            <small>{checkpointStep.config.checkpoint?.checkpointReason ?? '审阅 Agent 输出后继续。'}</small>
+                            {outputRoutes.length > 0 ? (
+                              <p>{outputRoutes.map((route) => getWorkflowRouteLabel(route.target)).join('、')}</p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        {orderedRoutedTargets.length > 0 ? (
+                          <div className="slack-workflow-agent-card">
+                            <span>Output routed</span>
+                            <strong>已路由到 {orderedRoutedTargets.map(getWorkflowRouteLabel).join('、')}</strong>
+                          </div>
+                        ) : null}
+                        {outboxReceipts.map((receipt) => (
+                          <div className="slack-workflow-agent-card" key={receipt.id}>
+                            <span>External receipt</span>
+                            <strong>等待 {receipt.targetSystem} 回执</strong>
+                            <small>{receipt.status} · {receipt.id}</small>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="slack-workflow-activity-row-side">
                     <span>{run.retryCount > 0 ? `重试 ${run.retryCount} 次` : '未重试'}</span>
+                    {draft?.stepDetails?.some((step) => step.type === 'agent_caller') && !agentRun ? (
+                      <button
+                        className="ghost-action compact-action"
+                        onClick={() => handleRunWorkflowAgentStep(run)}
+                        type="button"
+                      >
+                        <Zap size={14} aria-hidden="true" />
+                        运行 Agent 步骤
+                      </button>
+                    ) : null}
+                    {checkpointStep ? (
+                      <button
+                        className="primary-action compact"
+                        onClick={() => handleOpenWorkflowCheckpoint(run)}
+                        type="button"
+                      >
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        审阅 Agent 输出
+                      </button>
+                    ) : null}
                     {run.status === 'awaiting_user_action' && formStep ? (
                       <button
                         className="primary-action compact"
@@ -1117,6 +1358,86 @@ export function SlackWorkflowBuilderWorkspace({
               </button>
               <button className="primary-action compact" onClick={handleSubmitWorkflowFormResponse} type="button">
                 提交表单响应
+              </button>
+            </footer>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'agent-checkpoint' && selectedWorkflowCheckpointRun) {
+      const checkpointStep = getWorkflowCheckpointStepForRun(selectedWorkflowCheckpointRun);
+      const agentRun = getWorkflowAgentRunForRun(selectedWorkflowCheckpointRun);
+      const routes = getWorkflowOutputRoutesForRun(selectedWorkflowCheckpointRun);
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="审阅 Agent 输出"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Checkpoint</span>
+                <h2>审阅 Agent 输出</h2>
+              </div>
+              <button
+                aria-label="关闭 Agent checkpoint"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal(null)}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span>{checkpointStep?.config.checkpoint?.requiredReviewerRole ?? 'channel_admin'}</span>
+                <strong>{checkpointStep?.config.checkpoint?.checkpointReason ?? '审阅 Agent 输出后决定下一步。'}</strong>
+                {agentRun?.outputSummary ? <p>{agentRun.outputSummary}</p> : null}
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>选择要执行的动作</span>
+                <div className="slack-workflow-route-options" aria-label="Agent 建议动作">
+                  {routes.map((route) => (
+                    <label className="slack-workflow-route-option" key={route.id}>
+                      <input
+                        checked={selectedWorkflowRouteIds.includes(route.id)}
+                        onChange={() => toggleSelectedWorkflowRoute(route.id)}
+                        type="checkbox"
+                      />
+                      <span>
+                        <strong>{getWorkflowRouteLabel(route.target)}</strong>
+                        <small>{route.targetRef ?? route.payloadRef}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => handleSubmitWorkflowCheckpoint('rejected')}
+                type="button"
+              >
+                拒绝
+              </button>
+              <button
+                className="ghost-action compact-action"
+                onClick={() => handleSubmitWorkflowCheckpoint('needs_changes')}
+                type="button"
+              >
+                需要修改
+              </button>
+              <button
+                className="primary-action compact"
+                onClick={() => handleSubmitWorkflowCheckpoint('approved')}
+                type="button"
+              >
+                批准并执行
               </button>
             </footer>
           </section>

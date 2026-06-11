@@ -212,6 +212,37 @@ export const channelWorkflowRunFormResponsesPath = (
     channelId,
   )}/workflow-runs/${encodeURIComponent(runId)}/form-responses`;
 
+export const channelWorkflowRunAgentRunsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-runs`;
+
+export const channelWorkflowRunCheckpointDecisionPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  checkpointId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/checkpoints/${encodeURIComponent(checkpointId)}/decision`;
+
+export const channelWorkflowRunAgentEvaluationsPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-evaluations`;
+
 export const channelHuddleListItemsPath = (
   baseUrl: string,
   workspaceId: string,

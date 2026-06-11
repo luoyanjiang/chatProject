@@ -156,6 +156,44 @@ export function AppChannelsRoute({
           snapshotState.applySnapshotToState(response.snapshot);
         }
       : undefined;
+  const handleRunWorkflowAgentStep =
+    commandApi && workflowDraftActor
+      ? async (runId: string, stepId: string) => {
+          const response = await commandApi.runChannelWorkflowAgentStep(channelWorkspace.channel.id, runId, {
+            actorId: workflowDraftActor.id,
+            kind: 'discussion_intervention',
+            stepId,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
+  const handleDecideWorkflowCheckpoint =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          checkpointId: string,
+          input: {
+            comment?: string;
+            decision: 'approved' | 'needs_changes' | 'rejected';
+            editedPayloadRefs?: string[];
+            selectedActionSuggestionIds?: string[];
+          },
+        ) => {
+          const response = await commandApi.decideChannelWorkflowCheckpoint(
+            channelWorkspace.channel.id,
+            runId,
+            checkpointId,
+            {
+              actorId: workflowDraftActor.id,
+              comment: input.comment,
+              decision: input.decision,
+              editedPayloadRefs: input.editedPayloadRefs,
+              selectedActionSuggestionIds: input.selectedActionSuggestionIds,
+            },
+          );
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
   const handleSubmitWorkflowFormResponse =
     commandApi && workflowDraftActor
       ? async (
@@ -182,13 +220,18 @@ export function AppChannelsRoute({
       <SlackWorkflowBuilderWorkspace
         activeCanvasCount={channelWorkspace.canvases.length}
         activeListCount={channelWorkspace.lists.length}
+        agentRuntimeRuns={snapshotState.agentRuntimeRuns}
+        auditEvents={snapshotState.auditEvents}
         channelId={channelWorkspace.channel.id}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
+        workflowOutboxItems={snapshotState.workflowOutboxItems}
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}
         onClose={onCloseChannelToolDraft}
+        onDecideCheckpoint={handleDecideWorkflowCheckpoint}
         onRecordRun={handleRecordWorkflowRun}
         onRetryRun={handleRetryWorkflowRun}
+        onRunAgentStep={handleRunWorkflowAgentStep}
         onSubmitFormResponse={handleSubmitWorkflowFormResponse}
         onSaveDraft={handleSaveWorkflowDraft}
       />
