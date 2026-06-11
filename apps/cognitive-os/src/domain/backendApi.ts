@@ -550,6 +550,15 @@ export interface CognitiveOsBackendCommandApi {
       sourceRef: string;
     },
   ) => Promise<CognitiveOsBackendChannelPinnedItemResponse>;
+  toggleChannelMessageReaction: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      label?: string;
+      reactionKey: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
   createChannelListItemFromMessage: (
     channelId: string,
     listId: string,

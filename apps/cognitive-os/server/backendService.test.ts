@@ -4775,6 +4775,71 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists channel message reactions through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-reaction-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:12:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-reaction-resource/channels/channel-sales/messages/${targetMessage.id}/reactions`,
+        {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const resourceMessages = await resourceRepository.list(
+      'ws-channel-message-reaction-resource',
+      'channel_messages',
+    );
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-channel-message-reaction-resource',
+      'audit_events',
+    );
+
+    expect(response.status).toBe(200);
+    expect(payload.message.id).toBe(targetMessage.id);
+    expect(payload.message.reactionSummary?.find((reaction) => reaction.key === '🎉')).toMatchObject({
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel.message_reaction_added',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(payload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-reaction-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)?.reactionSummary).toContainEqual({
+      key: '🎉',
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toContain('channel.message_reaction_added');
+    expect(payload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)?.reactionSummary).toContainEqual({
+      key: '🎉',
+      label: '庆祝',
+      userIds: ['member-sales-owner'],
+    });
+  });
+
   it('enforces enterprise RBAC before channel write and management endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

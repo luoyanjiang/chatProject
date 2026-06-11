@@ -20,7 +20,32 @@ export interface ComposeBackendChannelMessageInput {
   sharedPost?: ChannelSharedPost;
 }
 
+export interface ToggleChannelMessageReactionInput {
+  actorId: string;
+  label?: string;
+  message: ChannelMessage;
+  reactionKey: string;
+}
+
+export type ChannelMessageReactionToggleStatus = 'added' | 'removed';
+
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+const channelMessageReactionLabelByKey: Record<string, string> = {
+  agree: '同意',
+  eyes: '已看',
+  idea: '好点子',
+  like: '赞',
+  question: '疑问',
+  risk: '风险',
+  '🎉': '庆祝',
+  '👏': '鼓掌',
+  '🚀': '推进',
+  '📌': '标记',
+};
+
+export const resolveChannelMessageReactionLabel = (reactionKey: string, label?: string) =>
+  label?.trim() || channelMessageReactionLabelByKey[reactionKey] || reactionKey;
 
 export function createBackendChannelMessage({
   actor,
@@ -88,5 +113,55 @@ export function createBackendChannelMessage({
       createdAt: now,
     },
     message,
+  };
+}
+
+export function toggleChannelMessageReaction({
+  actorId,
+  label,
+  message,
+  reactionKey,
+}: ToggleChannelMessageReactionInput): {
+  message: ChannelMessage;
+  status: ChannelMessageReactionToggleStatus;
+} {
+  const normalizedActorId = actorId.trim();
+  const normalizedReactionKey = reactionKey.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('Reaction actor is required.');
+  }
+
+  if (!normalizedReactionKey) {
+    throw new Error('Reaction key is required.');
+  }
+
+  const reactionSummary = message.reactionSummary ?? [];
+  const existingReaction = reactionSummary.find((reaction) => reaction.key === normalizedReactionKey);
+  const actorAlreadyReacted = existingReaction?.userIds.includes(normalizedActorId) ?? false;
+  const nextReaction = existingReaction
+    ? {
+        ...existingReaction,
+        label: existingReaction.label || resolveChannelMessageReactionLabel(normalizedReactionKey, label),
+        userIds: actorAlreadyReacted
+          ? existingReaction.userIds.filter((userId) => userId !== normalizedActorId)
+          : [...existingReaction.userIds, normalizedActorId],
+      }
+    : {
+        key: normalizedReactionKey,
+        label: resolveChannelMessageReactionLabel(normalizedReactionKey, label),
+        userIds: [normalizedActorId],
+      };
+  const nextReactionSummary = [
+    ...reactionSummary.filter((reaction) => reaction.key !== normalizedReactionKey),
+    nextReaction,
+  ].filter((reaction) => reaction.userIds.length > 0);
+
+  return {
+    message: {
+      ...message,
+      reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
+    },
+    status: actorAlreadyReacted ? 'removed' : 'added',
   };
 }

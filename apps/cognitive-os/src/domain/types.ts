@@ -1291,6 +1291,8 @@ export interface AuditEvent {
     | 'channel.member_removed'
     | 'channel.message_deleted'
     | 'channel.message_edited'
+    | 'channel.message_reaction_added'
+    | 'channel.message_reaction_removed'
     | 'huddle.notes_created'
     | 'huddle.list_item_generated'
     | 'huddle.opportunity_draft_created'

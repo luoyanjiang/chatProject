@@ -111,7 +111,11 @@ import {
   type ChannelParticipantMutationResult,
 } from '../src/domain/channelParticipants';
 import { applyGovernanceApprovalDecision } from '../src/domain/governanceApproval';
-import { createBackendChannelMessage } from '../src/domain/channelMessages';
+import {
+  createBackendChannelMessage,
+  resolveChannelMessageReactionLabel,
+  toggleChannelMessageReaction,
+} from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread } from '../src/domain/channelThreads';
@@ -1968,6 +1972,43 @@ const persistChannelMessageResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-message-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageReactionResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-reaction-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message-reaction:${workspaceId}:${message.id}:${auditEvent.id}`,
+    operation: '切换频道消息反应',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-reaction-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-reaction-audit-${auditEvent.id}`,
         'audit_events',
         auditEvent,
         auditEvent.id,
@@ -7554,6 +7595,138 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message failed.' }, 400);
+        }
+      }
+
+      const channelMessageReactionToggleMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages\/([^/]+)\/reactions$/,
+      );
+      if (channelMessageReactionToggleMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          label?: string;
+          reactionKey?: string;
+        }>(request);
+
+        if (!body?.actorId || !body.reactionKey?.trim()) {
+          return jsonResponse({ error: 'actorId and reactionKey are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, messageId] = [
+          channelMessageReactionToggleMatch[1],
+          channelMessageReactionToggleMatch[2],
+          channelMessageReactionToggleMatch[3],
+        ];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const message = snapshot.channelMessages.find(
+          (candidate) => candidate.id === messageId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!message) {
+          return jsonResponse({ error: `Channel message ${messageId} was not found.` }, 404);
+        }
+
+        const reactionKey = body.reactionKey.trim();
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey: request.headers.get('idempotency-key') ?? `channel-message-reaction:${messageId}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-message:${messageId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const toggled = toggleChannelMessageReaction({
+            actorId: actor.id,
+            label: body.label,
+            message,
+            reactionKey,
+          });
+          const reactionLabel = resolveChannelMessageReactionLabel(reactionKey, body.label);
+          const action =
+            toggled.status === 'added' ? 'channel.message_reaction_added' : 'channel.message_reaction_removed';
+          const eventTime = now();
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-message-reaction-${message.id}-${toggled.status}-${compactResourceBatchId(
+                `${reactionKey}-${actor.id}-${eventTime}`,
+              )}`,
+              action,
+              actor: actor.name,
+              targetId: message.id,
+              targetType: 'ChannelMessage',
+              summary:
+                toggled.status === 'added'
+                  ? `${actor.name} 在 ${channel.name} 对消息添加了「${reactionLabel}」反应`
+                  : `${actor.name} 在 ${channel.name} 移除了消息的「${reactionLabel}」反应`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-message:${message.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelMessageReactionResources({
+            auditEvent,
+            message: toggled.message,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            message: toggled.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelMessages: [
+                toggled.message,
+                ...snapshot.channelMessages.filter((candidate) => candidate.id !== toggled.message.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel reaction failed.' }, 400);
         }
       }
 

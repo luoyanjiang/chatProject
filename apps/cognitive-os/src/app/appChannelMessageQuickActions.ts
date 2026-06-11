@@ -1,5 +1,6 @@
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelDiscussion } from '../domain/channelDiscussions';
+import { resolveChannelMessageReactionLabel, toggleChannelMessageReaction } from '../domain/channelMessages';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
 import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
@@ -320,48 +321,33 @@ export function createChannelMessageQuickActions({
     }
 
     const actorId = channelActor.id;
-    const reactionLabelByKey: Record<string, string> = {
-      agree: '同意',
-      eyes: '已看',
-      idea: '好点子',
-      like: '赞',
-      question: '疑问',
-      risk: '风险',
-    };
-    const reactionLabel = reactionLabelByKey[reactionKey] ?? reactionKey;
+    const reactionLabel = resolveChannelMessageReactionLabel(reactionKey);
 
     setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const reactionSummary = candidate.reactionSummary ?? [];
-        const existingReaction = reactionSummary.find((reaction) => reaction.key === reactionKey);
-        const nextReaction = existingReaction
-          ? {
-              ...existingReaction,
-              label: existingReaction.label || reactionLabel,
-              userIds: existingReaction.userIds.includes(actorId)
-                ? existingReaction.userIds.filter((userId) => userId !== actorId)
-                : [...existingReaction.userIds, actorId],
-            }
-          : {
-              key: reactionKey,
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? toggleChannelMessageReaction({
+              actorId,
               label: reactionLabel,
-              userIds: [actorId],
-            };
-        const nextReactionSummary = [
-          ...reactionSummary.filter((reaction) => reaction.key !== reactionKey),
-          nextReaction,
-        ].filter((reaction) => reaction.userIds.length > 0);
-
-        return {
-          ...candidate,
-          reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
-        };
-      }),
+              message: candidate,
+              reactionKey,
+            }).message
+          : candidate,
+      ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelMessageReaction(selectedChannel.id, message.id, {
+          actorId,
+          label: reactionLabel,
+          reactionKey,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleEditChannelMessage = (message: ChannelMessage, content: string) => {

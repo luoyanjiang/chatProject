@@ -921,6 +921,24 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/reactions')) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-reaction', action: 'channel.message_reaction_added' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              reactionSummary: [
+                {
+                  key: '🎉',
+                  label: '庆祝',
+                  userIds: ['member-sales-owner'],
+                },
+              ],
+            },
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -953,6 +971,11 @@ describe('cognitive os backend api client', () => {
       label: '预算委员会阻塞证据',
       kind: 'message',
     });
+    const reaction = await commandApi.toggleChannelMessageReaction('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      label: '庆祝',
+      reactionKey: '🎉',
+    });
     const listItem = await commandApi.createChannelListItemFromMessage('channel-sales', 'list-channel-sales-experiment_tracker', {
       actorId: 'member-sales-owner',
       messageId: 'message-sales-1',
@@ -984,6 +1007,16 @@ describe('cognitive os backend api client', () => {
     expect(pin.pinnedItem).toMatchObject({
       id: 'pin-channel-sales-message-message-sales-1',
       sourceRef: 'message:message-sales-1',
+    });
+    expect(reaction.message).toMatchObject({
+      id: 'message-sales-1',
+      reactionSummary: [
+        {
+          key: '🎉',
+          label: '庆祝',
+          userIds: ['member-sales-owner'],
+        },
+      ],
     });
     expect(listItem.item).toMatchObject({
       id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
@@ -1028,6 +1061,15 @@ describe('cognitive os backend api client', () => {
           sourceRef: 'message:message-sales-1',
           label: '预算委员会阻塞证据',
           kind: 'message',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1/reactions',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
         },
       },
       {
