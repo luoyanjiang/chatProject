@@ -1461,6 +1461,52 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('lets users compose rich text thread replies without exposing markup', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 0,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:11:00.000Z',
+    };
+    const messageBubble = await renderChannelSuiteApp({
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
+
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(editor.textContent).not.toContain('<strong>');
+
+    editor.innerHTML = '<strong>线程证据</strong> 已补充 <u>审批链</u>';
+    fireEvent.input(editor);
+    await userEvent.click(within(threadDrawer).getByRole('button', { name: '发送线程回复' }));
+
+    const reply = await within(threadDrawer).findByRole('article', { name: '线程回复：线程证据 已补充 审批链' });
+    expect(within(reply).getByText('线程证据').tagName).toBe('STRONG');
+    expect(within(reply).getByText('审批链').tagName).toBe('U');
+
+    await waitFor(() => {
+      const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        channelMessages?: Array<{ content: string; replyToMessageId?: string }>;
+      };
+      const savedReply = saved.channelMessages?.find((message) => message.replyToMessageId === suiteMessage.id);
+      expect(savedReply?.content).toContain('<strong>线程证据</strong>');
+      expect(savedReply?.content).toContain('<u>审批链</u>');
+      expect(savedReply?.content).not.toContain('&lt;strong');
+    });
+  });
+
   it('filters unread thread inbox items and lets users follow threads from the drawer', async () => {
     const existingThread: ChannelThread = {
       id: `thread-${suiteMessage.id}`,

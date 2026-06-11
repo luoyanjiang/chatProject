@@ -966,6 +966,7 @@ export function ChannelsView({
     !selectedComposerShortcut &&
     (draftMessageText.trimStart().startsWith('/') || draftMessageText.trimStart().startsWith('、'));
   const commandPreview = buildChannelWorkflowCommandPreview(draftMessageText);
+  const threadReplyDraftText = stripChannelMessageHtmlToText(threadReplyDraft);
   const canSend = isWorkflowComposerShortcut
     ? Boolean(selectedWorkflowShortcutTemplate)
     : commandPreview
@@ -973,7 +974,7 @@ export function ChannelsView({
     : Boolean(selectedComposerShortcut) || draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const canScheduleMessage = draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
-  const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
+  const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraftText.trim());
   const isComposerPopoverVisible =
     isSharedPostPanelOpen ||
     Boolean(activeComposerToolPanel && activeComposerToolPanel !== 'video' && activeComposerToolPanel !== 'audio');
@@ -1419,7 +1420,7 @@ export function ChannelsView({
       return;
     }
 
-    onSendMessage(threadReplyDraft.trim(), activeThreadRootMessage.id);
+    onSendMessage(formatChannelMessageRichTextBody(threadReplyDraft), activeThreadRootMessage.id);
     setThreadReplyDraft('');
     setThreadSummaryRootMessageId(undefined);
   };

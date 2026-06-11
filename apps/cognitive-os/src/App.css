@@ -10737,14 +10737,16 @@
 }
 
 .composer-rich-input:empty::before,
-.message-edit-rich-input:empty::before {
+.message-edit-rich-input:empty::before,
+.thread-reply-rich-input:empty::before {
   color: var(--text-muted);
   content: attr(data-placeholder);
   pointer-events: none;
 }
 
 .composer-rich-input:focus,
-.message-edit-rich-input:focus {
+.message-edit-rich-input:focus,
+.thread-reply-rich-input:focus {
   border-color: #5eead4;
   box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
   outline: none;
@@ -10752,6 +10754,7 @@
 
 .composer-rich-input a,
 .message-edit-rich-input a,
+.thread-reply-rich-input a,
 .message-rich-content a {
   color: #047b74;
   text-decoration: underline;
@@ -10760,6 +10763,7 @@
 
 .composer-rich-input blockquote,
 .message-edit-rich-input blockquote,
+.thread-reply-rich-input blockquote,
 .message-rich-content blockquote {
   margin: 2px 0;
   padding-left: 10px;
@@ -10769,6 +10773,7 @@
 
 .composer-rich-input code,
 .message-edit-rich-input code,
+.thread-reply-rich-input code,
 .message-rich-content code {
   padding: 1px 4px;
   border: 1px solid #dbe3df;
@@ -10783,6 +10788,8 @@
 .composer-rich-input ol,
 .message-edit-rich-input ul,
 .message-edit-rich-input ol,
+.thread-reply-rich-input ul,
+.thread-reply-rich-input ol,
 .message-rich-content ul,
 .message-rich-content ol {
   margin: 2px 0 2px 18px;
@@ -10791,6 +10798,7 @@
 
 .composer-rich-input li,
 .message-edit-rich-input li,
+.thread-reply-rich-input li,
 .message-rich-content li {
   margin: 1px 0;
 }
@@ -14392,8 +14400,7 @@
   font-size: 13px;
 }
 
-.channel-thread-root p,
-.channel-thread-reply p {
+.channel-thread-message-content {
   margin: 0;
   color: var(--text);
   font-size: 13px;
@@ -14610,10 +14617,11 @@
   gap: 8px;
 }
 
-.channel-thread-composer textarea {
+.thread-reply-rich-input {
   min-height: 42px;
+  max-height: 150px;
+  overflow-y: auto;
   flex: 1;
-  resize: vertical;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 10px;
@@ -14621,6 +14629,7 @@
   font: inherit;
   font-size: 13px;
   line-height: 1.45;
+  white-space: pre-wrap;
 }
 
 .idea-discussion-message-row {

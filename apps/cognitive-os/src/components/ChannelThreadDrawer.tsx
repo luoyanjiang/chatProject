@@ -1,6 +1,11 @@
-import { type FormEvent } from 'react';
+import { useEffect, useRef, type FormEvent } from 'react';
 import { FileText, ListPlus, Send, Sparkles, X } from 'lucide-react';
 
+import {
+  formatChannelMessageRichTextBody,
+  sanitizeChannelMessageRichTextHtml,
+  stripChannelMessageHtmlToText,
+} from './channelMessageRichTextModel';
 import type { ChannelMessage, ChannelThread } from '../domain/types';
 import type { ChannelThreadSummary } from '../domain/channelThreads';
 
@@ -17,6 +22,15 @@ const relatedArtifactLabelByKind: Record<ChannelThreadRelatedArtifact['kind'], s
   list: 'List',
   signal: '机会信号',
 };
+
+function renderThreadMessageContent(content: string) {
+  return (
+    <div
+      className="message-rich-content channel-thread-message-content"
+      dangerouslySetInnerHTML={{ __html: formatChannelMessageRichTextBody(content) }}
+    />
+  );
+}
 
 export function ChannelThreadDrawer({
   canSendReply,
@@ -53,14 +67,28 @@ export function ChannelThreadDrawer({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onToggleFollow?: () => void;
 }) {
+  const replyComposerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!replyComposerRef.current) {
+      return;
+    }
+
+    const nextDraft = replyDraft ? formatChannelMessageRichTextBody(replyDraft) : '';
+    if (replyComposerRef.current.innerHTML !== nextDraft) {
+      replyComposerRef.current.innerHTML = nextDraft;
+    }
+  }, [replyDraft]);
+
   if (!rootMessage) {
     return null;
   }
 
   const isFollowed = Boolean(thread && thread.followerIds.includes(currentActorId));
+  const rootMessageAccessibleText = stripChannelMessageHtmlToText(rootMessage.content) || rootMessage.content;
 
   return (
-    <aside className="channel-thread-drawer" aria-label={`线程：${rootMessage.content}`}>
+    <aside className="channel-thread-drawer" aria-label={`线程：${rootMessageAccessibleText}`}>
       <div className="channel-thread-header">
         <div>
           <span>Thread</span>
@@ -75,7 +103,7 @@ export function ChannelThreadDrawer({
           <strong>{rootMessage.authorName}</strong>
           <span>{rootMessage.authorRole}</span>
         </div>
-        <p>{rootMessage.content}</p>
+        {renderThreadMessageContent(rootMessage.content)}
         <div className="channel-thread-source-refs" aria-label="线程来源">
           <span>{`message:${rootMessage.id}`}</span>
           {thread && <span>{`thread:${thread.id}`}</span>}
@@ -179,26 +207,40 @@ export function ChannelThreadDrawer({
       )}
       <div className="channel-thread-replies" aria-label="线程回复列表">
         {replies.length > 0 ? (
-          replies.map((reply) => (
-            <article className="channel-thread-reply" key={reply.id}>
-              <div className="thread-message-meta">
-                <strong>{reply.authorName}</strong>
-                <span>{reply.authorRole}</span>
-              </div>
-              <p>{reply.content}</p>
-            </article>
-          ))
+          replies.map((reply) => {
+            const replyAccessibleText = stripChannelMessageHtmlToText(reply.content) || reply.content;
+
+            return (
+              <article aria-label={`线程回复：${replyAccessibleText}`} className="channel-thread-reply" key={reply.id}>
+                <div className="thread-message-meta">
+                  <strong>{reply.authorName}</strong>
+                  <span>{reply.authorRole}</span>
+                </div>
+                {renderThreadMessageContent(reply.content)}
+              </article>
+            );
+          })
         ) : (
           <p className="empty-note">还没有回复，先补充一个上下文。</p>
         )}
       </div>
       <form className="channel-thread-composer" onSubmit={onSubmit}>
-        <textarea
+        <div
           aria-label="线程回复输入"
-          onChange={(event) => onReplyDraftChange(event.target.value)}
-          placeholder="在线程里回复..."
-          rows={2}
-          value={replyDraft}
+          aria-multiline="true"
+          className="thread-reply-rich-input"
+          contentEditable
+          data-placeholder="在线程里回复..."
+          onInput={(event) => {
+            const nextDraft = sanitizeChannelMessageRichTextHtml(event.currentTarget.innerHTML);
+            if (nextDraft !== event.currentTarget.innerHTML) {
+              event.currentTarget.innerHTML = nextDraft;
+            }
+            onReplyDraftChange(nextDraft);
+          }}
+          ref={replyComposerRef}
+          role="textbox"
+          suppressContentEditableWarning
         />
         <button className="primary-action" disabled={!canSendReply} type="submit">
           发送线程回复
