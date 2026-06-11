@@ -182,6 +182,7 @@ export function AppChannelsRoute({
       <SlackWorkflowBuilderWorkspace
         activeCanvasCount={channelWorkspace.canvases.length}
         activeListCount={channelWorkspace.lists.length}
+        channelId={channelWorkspace.channel.id}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}

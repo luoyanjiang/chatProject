@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import type {
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
@@ -41,11 +42,29 @@ type WorkflowBuilderModal =
   | 'step-picker'
   | 'send-message-step'
   | 'form-step'
+  | 'agent-step'
   | 'form-response'
   | null;
 type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 type WorkflowFormResponseDraft = Record<string, string>;
+type WorkflowBuilderAgentStepType = Extract<
+  ChannelWorkflowStepDetail['type'],
+  | 'context_injector'
+  | 'agent_caller'
+  | 'human_checkpoint'
+  | 'output_router'
+  | 'external_action_request'
+  | 'evaluation_collector'
+>;
+
+interface WorkflowBuilderStepRow {
+  agentStepType?: WorkflowBuilderAgentStepType;
+  category: string;
+  description: string;
+  icon: LucideIcon;
+  label: string;
+}
 
 const workflowBuilderMessageVariables = [
   { label: '频道名称', value: 'channel_name' },
@@ -105,7 +124,7 @@ const workflowBuilderTriggerRows = [
   },
 ] as const;
 
-const workflowBuilderStepRows = [
+const workflowBuilderStepRows: WorkflowBuilderStepRow[] = [
   {
     category: '消息',
     label: '向频道发送消息',
@@ -136,7 +155,49 @@ const workflowBuilderStepRows = [
     description: '生成决策草案并等待负责人确认。',
     icon: MessageSquare,
   },
-] as const;
+  {
+    agentStepType: 'context_injector',
+    category: 'Agent',
+    label: '选择上下文',
+    description: '把频道、消息、Canvas 和 List 引用冻结为后续 Agent 输入。',
+    icon: Search,
+  },
+  {
+    agentStepType: 'agent_caller',
+    category: 'Agent',
+    label: '调用 Agent',
+    description: '通过受控 Agent Runtime 生成可审阅输出。',
+    icon: Zap,
+  },
+  {
+    agentStepType: 'human_checkpoint',
+    category: 'Agent',
+    label: '人工确认',
+    description: '暂停工作流，等待负责人审批或要求修改。',
+    icon: CheckCircle2,
+  },
+  {
+    agentStepType: 'output_router',
+    category: 'Agent',
+    label: '路由输出',
+    description: '把已确认输出写入消息、Canvas、List 或机会草稿。',
+    icon: Workflow,
+  },
+  {
+    agentStepType: 'external_action_request',
+    category: 'Agent',
+    label: '提交外部动作',
+    description: '把动作意图提交到 OntoCore、DeliveryHub 或连接器并等待回执。',
+    icon: Link2,
+  },
+  {
+    agentStepType: 'evaluation_collector',
+    category: 'Agent',
+    label: '收集 Agent 评价',
+    description: '记录本次 Agent 输出评价、推荐和改进建议。',
+    icon: Smile,
+  },
+];
 
 const workflowActivityFilters: WorkflowActivityFilter[] = [
   'all',
@@ -159,6 +220,7 @@ const workflowRunStatusLabels: Record<WorkflowActivityFilter, string> = {
 interface SlackWorkflowBuilderWorkspaceProps {
   activeCanvasCount: number;
   activeListCount: number;
+  channelId: string;
   channelName: string;
   workflowDrafts?: ChannelWorkflowDraft[];
   workflowRuns?: ChannelWorkflowRun[];
@@ -185,6 +247,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
 export function SlackWorkflowBuilderWorkspace({
   activeCanvasCount,
   activeListCount,
+  channelId,
   channelName,
   workflowDrafts = [],
   workflowRuns = [],
@@ -210,6 +273,7 @@ export function SlackWorkflowBuilderWorkspace({
   const [sendMessageButtonValue, setSendMessageButtonValue] = useState('');
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
+  const [selectedWorkflowAgentStep, setSelectedWorkflowAgentStep] = useState<WorkflowBuilderStepRow | null>(null);
   const [selectedWorkflowFormRunId, setSelectedWorkflowFormRunId] = useState<string | null>(null);
   const [workflowFormResponseDraft, setWorkflowFormResponseDraft] = useState<WorkflowFormResponseDraft>({});
   const latestWorkflowDraft = workflowDrafts[0];
@@ -295,6 +359,12 @@ export function SlackWorkflowBuilderWorkspace({
       return;
     }
 
+    if (step.agentStepType) {
+      setSelectedWorkflowAgentStep(step);
+      setActiveWorkflowBuilderModal('agent-step');
+      return;
+    }
+
     addWorkflowBuilderStep(step.label);
     setActiveWorkflowBuilderModal(null);
   };
@@ -355,6 +425,155 @@ export function SlackWorkflowBuilderWorkspace({
     };
 
     addWorkflowBuilderStep('在表单中收集信息', detail);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const getWorkflowAgentStepSummary = (step: WorkflowBuilderStepRow) => {
+    switch (step.agentStepType) {
+      case 'context_injector':
+        return '选择上下文：频道可见记录';
+      case 'agent_caller':
+        return '调用 Agent：市场分析 Agent';
+      case 'human_checkpoint':
+        return '人工确认：审阅 Agent 输出';
+      case 'output_router':
+        return '路由输出：写入频道消息';
+      case 'external_action_request':
+        return '提交外部动作：ActionRequest 意图';
+      case 'evaluation_collector':
+        return '收集 Agent 评价';
+      default:
+        return step.label;
+    }
+  };
+
+  const buildWorkflowAgentStepDetail = (step: WorkflowBuilderStepRow): ChannelWorkflowStepDetail => {
+    const channelRef = `channel:${channelId}`;
+    const baseConfig = {
+      humanCheckpointRequired: step.agentStepType !== 'context_injector' && step.agentStepType !== 'evaluation_collector',
+      permissionScope: [channelRef],
+      riskLevel: step.agentStepType === 'context_injector' || step.agentStepType === 'evaluation_collector' ? 'L1' : 'L3',
+      sourceRefs: [channelRef],
+    } satisfies Pick<
+      ChannelWorkflowStepDetail['config'],
+      'humanCheckpointRequired' | 'permissionScope' | 'riskLevel' | 'sourceRefs'
+    >;
+    const detailBase = {
+      id: `step-${step.agentStepType}-${workflowBuilderStepDetails.length + 1}`,
+      label: step.label,
+      type: step.agentStepType ?? 'agent_caller',
+    } satisfies Pick<ChannelWorkflowStepDetail, 'id' | 'label' | 'type'>;
+
+    switch (step.agentStepType) {
+      case 'context_injector':
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            contextScope: {
+              channelId,
+              permissionScope: [channelRef],
+              sourceRefs: [channelRef],
+            },
+            humanCheckpointRequired: false,
+            riskLevel: 'L1',
+          },
+        };
+      case 'human_checkpoint':
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            checkpoint: {
+              checkpointReason: '确认是否执行 Agent 建议动作。',
+              decisionOptions: ['approved', 'needs_changes', 'rejected'],
+              requiredReviewerRole: 'channel_admin',
+            },
+          },
+        };
+      case 'output_router':
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            routes: [
+              {
+                id: 'route-agent-output-message',
+                idempotencyKey: `route:message:${channelId}`,
+                payloadRef: 'agent-output:latest:summary',
+                requiresCheckpoint: true,
+                target: 'message',
+              },
+            ],
+          },
+        };
+      case 'external_action_request':
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            externalAction: {
+              operation: 'submit_action_request_intent',
+              payloadSchemaRef: 'workflow-action-request-intent.v1',
+              receiptSchemaRef: 'external-action-receipt.v1',
+              targetSystem: 'ontocore',
+            },
+            routes: [
+              {
+                id: 'route-action-request-intent',
+                idempotencyKey: `route:action-request:${channelId}`,
+                payloadRef: 'agent-output:latest:action_request',
+                requiresCheckpoint: true,
+                target: 'action_request',
+              },
+            ],
+          },
+        };
+      case 'evaluation_collector':
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            evaluation: {
+              agentRunRef: 'agent-run:latest',
+              proposalTarget: 'agent_management',
+              ratingOptions: ['useful', 'incorrect', 'incomplete', 'unsafe', 'reusable'],
+            },
+            humanCheckpointRequired: false,
+            riskLevel: 'L1',
+          },
+        };
+      case 'agent_caller':
+      default:
+        return {
+          ...detailBase,
+          config: {
+            ...baseConfig,
+            agent: {
+              agentId: 'agent-market-analyst',
+              allowedActions: ['summarize', 'draft_opportunity', 'write_message'],
+              blockedActions: ['submit_to_ontocore', 'create_project'],
+              contextRefs: [`workflow-context:${channelId}`],
+              outputSchemaRef: 'workflow-agent-output.v1',
+              promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+              purpose: '分析频道上下文并形成可审阅输出',
+              source: 'internal',
+            },
+          },
+        };
+    }
+  };
+
+  const handleSaveWorkflowAgentStep = () => {
+    if (!selectedWorkflowAgentStep) {
+      return;
+    }
+
+    addWorkflowBuilderStep(
+      getWorkflowAgentStepSummary(selectedWorkflowAgentStep),
+      buildWorkflowAgentStepDetail(selectedWorkflowAgentStep),
+    );
+    setSelectedWorkflowAgentStep(null);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -699,6 +918,7 @@ export function SlackWorkflowBuilderWorkspace({
                 <button className="active" type="button">探索</button>
                 <button type="button">消息</button>
                 <button type="button">SignalHub</button>
+                <button type="button">Agent</button>
                 <button type="button">审批</button>
               </aside>
               <div className="slack-workflow-picker-content">
@@ -730,6 +950,78 @@ export function SlackWorkflowBuilderWorkspace({
                 </div>
               </div>
             </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'agent-step' && selectedWorkflowAgentStep) {
+      const StepIcon = selectedWorkflowAgentStep.icon;
+
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="Agent 编排步骤"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>Agent</span>
+                <h2>Agent 编排步骤</h2>
+              </div>
+              <button
+                aria-label="关闭 Agent 步骤配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <section className="slack-workflow-detail-card">
+                <span className="slack-workflow-picker-row-icon">
+                  <StepIcon size={17} aria-hidden="true" />
+                </span>
+                <strong>{getWorkflowAgentStepSummary(selectedWorkflowAgentStep)}</strong>
+                <p>{selectedWorkflowAgentStep.description}</p>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>契约</span>
+                <div className="slack-workflow-variable-row">
+                  <code>{selectedWorkflowAgentStep.agentStepType}</code>
+                  <small>source refs · permission scope · audit</small>
+                </div>
+                <div className="slack-workflow-variable-row">
+                  <code>
+                    {selectedWorkflowAgentStep.agentStepType === 'context_injector' ||
+                    selectedWorkflowAgentStep.agentStepType === 'evaluation_collector'
+                      ? 'L1'
+                      : 'L3'}
+                  </code>
+                  <small>
+                    {selectedWorkflowAgentStep.agentStepType === 'context_injector' ||
+                    selectedWorkflowAgentStep.agentStepType === 'evaluation_collector'
+                      ? '记录型节点'
+                      : '需要人工确认'}
+                  </small>
+                </div>
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button className="primary-action compact" onClick={handleSaveWorkflowAgentStep} type="button">
+                保存 Agent 步骤
+              </button>
+            </footer>
           </section>
         </div>
       );
