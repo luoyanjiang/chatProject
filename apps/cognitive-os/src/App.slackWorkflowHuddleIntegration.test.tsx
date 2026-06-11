@@ -191,6 +191,126 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(builderWorkspace).getByText('草稿已保存到此频道')).toBeTruthy();
   }, 10000);
 
+  it('configures Slack-style send message steps with variables and buttons before saving a draft', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-step-details');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T12:30:00.000Z');
+    const requests: Array<{ body?: unknown; method: string; url: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ body, method, url });
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-step-details/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (
+        url.endsWith('/api/workspaces/ws-app-slack-workflow-step-details/channels/channel-sales/workflow-drafts') &&
+        method === 'POST'
+      ) {
+        return jsonResponse({
+          auditEvent: {
+            id: 'audit-channel-workflow-draft-send-message',
+            action: 'channel_workflow.draft_saved',
+            actor: '销售负责人',
+            targetId: 'workflow-draft-channel-sales-link',
+            targetType: 'ChannelWorkflowDraft',
+            summary: '销售负责人保存 B2C业务 工作流程草稿。',
+            createdAt: '2026-06-11T12:35:00.000Z',
+          },
+          draft: {
+            id: 'workflow-draft-channel-sales-link',
+            actorId: 'member-sales-owner',
+            channelId: 'channel-sales',
+            createdAt: '2026-06-11T12:35:00.000Z',
+            sourceRefs: ['channel:channel-sales', 'channel-member:member-sales-owner'],
+            status: 'draft',
+            stepDetails: [
+              {
+                config: {
+                  buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+                  message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+                  variables: ['channel_name', 'trigger_user'],
+                },
+                id: 'step-send-message-1',
+                label: '向频道发送消息',
+                type: 'send_message',
+              },
+            ],
+            steps: ['筛选频道消息', '写入审批队列', '向频道发送消息：每日洞察已生成'],
+            title: 'B2C业务 工作流程草稿',
+            trigger: '从链接启动',
+            updatedAt: '2026-06-11T12:35:00.000Z',
+          },
+          snapshot: {
+            ...snapshot,
+            channelWorkflowDrafts: [],
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${method} ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
+    const stepPicker = await screen.findByRole('dialog', { name: '操作' });
+    await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));
+
+    const sendMessageConfig = await screen.findByRole('dialog', { name: '向频道发送消息' });
+    await userEvent.type(
+      within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }),
+      '每日洞察已生成：',
+    );
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：频道名称' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '消息内容' }), ' / ');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '插入变量：触发用户' }));
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '添加按钮' }));
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '按钮文字' }), '查看每日洞察');
+    await userEvent.type(within(sendMessageConfig).getByRole('textbox', { name: '按钮值' }), 'open_daily_digest');
+    await userEvent.click(within(sendMessageConfig).getByRole('button', { name: '保存' }));
+
+    expect(within(builderWorkspace).getByText('向频道发送消息：每日洞察已生成')).toBeTruthy();
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '保存工作流程草稿' }));
+
+    await waitFor(() => {
+      expect(requests.find((request) => request.url.endsWith('/workflow-drafts'))?.body).toMatchObject({
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+              message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '写入审批队列', '向频道发送消息：每日洞察已生成'],
+        trigger: '从链接启动',
+      });
+    });
+  }, 10000);
+
   it('offers Slack official Workflow Builder trigger options and saves the selected trigger', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-triggers');

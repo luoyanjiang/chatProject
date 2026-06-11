@@ -43,6 +43,7 @@ import type {
   ChannelWorkflowDraft,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
+  ChannelWorkflowStepDetail,
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
@@ -621,6 +622,7 @@ export interface CognitiveOsBackendCommandApi {
     channelId: string,
     input: {
       actorId: string;
+      stepDetails?: ChannelWorkflowStepDetail[];
       steps: string[];
       trigger: string;
     },

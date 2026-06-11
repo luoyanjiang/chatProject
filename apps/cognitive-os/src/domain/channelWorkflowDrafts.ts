@@ -6,6 +6,7 @@ import type {
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
+  ChannelWorkflowStepDetail,
 } from './types';
 import { compactAuditIdPart, uniqueStrings } from './workflowCommandTypes';
 
@@ -17,11 +18,102 @@ const compactDraftIdPart = (value: string) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 96);
 
+const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
+  'send_message',
+  'collect_form',
+  'update_list_item',
+  'write_canvas',
+  'request_approval',
+];
+
+const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepDetail['type'] =>
+  typeof value === 'string' && workflowStepDetailTypes.includes(value as ChannelWorkflowStepDetail['type']);
+
+const toStringArray = (value: unknown) =>
+  Array.isArray(value)
+    ? uniqueStrings(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()))
+    : [];
+
+const normalizeWorkflowStepButtons = (value: unknown) =>
+  Array.isArray(value)
+    ? value.flatMap((item) => {
+        if (!item || typeof item !== 'object') {
+          return [];
+        }
+
+        const candidate = item as { label?: unknown; value?: unknown };
+        const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
+        const buttonValue = typeof candidate.value === 'string' ? candidate.value.trim() : '';
+
+        return label && buttonValue ? [{ label, value: buttonValue }] : [];
+      })
+    : [];
+
+export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWorkflowStepDetail[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as {
+      config?: unknown;
+      id?: unknown;
+      label?: unknown;
+      type?: unknown;
+    };
+    const label = typeof candidate.label === 'string' ? candidate.label.trim() : '';
+
+    if (!label || !isWorkflowStepDetailType(candidate.type)) {
+      return [];
+    }
+
+    const configCandidate =
+      candidate.config && typeof candidate.config === 'object'
+        ? (candidate.config as { buttons?: unknown; message?: unknown; variables?: unknown })
+        : {};
+    const message = typeof configCandidate.message === 'string' ? configCandidate.message.trim() : '';
+    const variables = toStringArray(configCandidate.variables);
+    const buttons = normalizeWorkflowStepButtons(configCandidate.buttons);
+    const config: ChannelWorkflowStepDetail['config'] = {};
+
+    if (message) {
+      config.message = message;
+    }
+
+    if (variables.length > 0) {
+      config.variables = variables;
+    }
+
+    if (buttons.length > 0) {
+      config.buttons = buttons;
+    }
+
+    const id =
+      typeof candidate.id === 'string' && candidate.id.trim()
+        ? candidate.id.trim()
+        : `step-${candidate.type}-${index + 1}`;
+
+    return [
+      {
+        config,
+        id,
+        label,
+        type: candidate.type,
+      },
+    ];
+  });
+}
+
 export function buildChannelWorkflowDraftSave({
   actor,
   channel,
   existingDrafts,
   now = new Date(0).toISOString(),
+  stepDetails,
   steps,
   trigger,
 }: {
@@ -29,11 +121,13 @@ export function buildChannelWorkflowDraftSave({
   channel: Channel;
   existingDrafts: ChannelWorkflowDraft[];
   now?: string;
+  stepDetails?: ChannelWorkflowStepDetail[];
   steps: string[];
   trigger: string;
 }): { auditEvent: AuditEvent; draft: ChannelWorkflowDraft } {
   const normalizedSteps = uniqueStrings(steps.map((step) => step.trim()));
   const normalizedTrigger = trigger.trim() || '来自快捷方式';
+  const normalizedStepDetails = normalizeChannelWorkflowStepDetails(stepDetails);
   const sourceRefs = [`channel:${channel.id}`, `channel-member:${actor.id}`];
   const draftId = `workflow-draft-${channel.id}-${compactDraftIdPart(normalizedTrigger)}`;
   const existingDraft = existingDrafts.find((draft) => draft.id === draftId);
@@ -44,6 +138,7 @@ export function buildChannelWorkflowDraftSave({
     createdAt: existingDraft?.createdAt ?? now,
     sourceRefs,
     status: 'draft',
+    stepDetails: normalizedStepDetails.length > 0 ? normalizedStepDetails : undefined,
     steps: normalizedSteps,
     title: `${channel.name} 工作流程草稿`,
     trigger: normalizedTrigger,
@@ -56,6 +151,8 @@ export function buildChannelWorkflowDraftSave({
     createdAt: now,
     metadata: {
       sourceRefs,
+      stepDetailCount: normalizedStepDetails.length,
+      stepTypes: uniqueStrings(normalizedStepDetails.map((step) => step.type)),
       stepCount: normalizedSteps.length,
       trigger: normalizedTrigger,
     },

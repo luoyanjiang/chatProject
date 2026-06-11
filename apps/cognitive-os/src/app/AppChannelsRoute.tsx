@@ -3,6 +3,7 @@ import { SlackWorkflowBuilderWorkspace } from '../components/SlackWorkflowBuilde
 import { emptyIdeaCandidateFeedbackCounts } from '../domain/channelInsights';
 import { getChannelNavigationLabel } from '../domain/channelNavigation';
 import { workflowTemplateRegistry } from '../domain/workflowCommands';
+import type { ChannelWorkflowStepDetail } from '../domain/types';
 import type { ChannelToolDraftKey } from '../domain/workspaceNavigation';
 import { cognitiveOsCommandApi } from './appRuntime';
 import type { useAppChannelWorkspaceActions } from './useAppChannelWorkspaceActions';
@@ -126,9 +127,10 @@ export function AppChannelsRoute({
   );
   const handleSaveWorkflowDraft =
     commandApi && workflowDraftActor
-      ? async (draft: { steps: string[]; trigger: string }) => {
+      ? async (draft: { stepDetails?: ChannelWorkflowStepDetail[]; steps: string[]; trigger: string }) => {
           const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
             actorId: workflowDraftActor.id,
+            stepDetails: draft.stepDetails,
             steps: draft.steps,
             trigger: draft.trigger,
           });

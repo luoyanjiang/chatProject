@@ -18,7 +18,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { ChannelWorkflowDraft, ChannelWorkflowRun, ChannelWorkflowRunStatus } from '../domain/types';
+import type {
+  ChannelWorkflowDraft,
+  ChannelWorkflowRun,
+  ChannelWorkflowRunStatus,
+  ChannelWorkflowStepDetail,
+} from '../domain/types';
 
 const workflowBuilderTriggerOptions = [
   '从链接启动',
@@ -30,9 +35,15 @@ const workflowBuilderTriggerOptions = [
   '当有人使用表情回应',
 ];
 
-type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'form-step' | null;
+type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'send-message-step' | 'form-step' | null;
 type WorkflowBuilderView = 'workflow' | 'activity';
 type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
+
+const workflowBuilderMessageVariables = [
+  { label: '频道名称', value: 'channel_name' },
+  { label: '触发用户', value: 'trigger_user' },
+  { label: '工作流链接', value: 'workflow_link' },
+] as const;
 
 const workflowBuilderTriggerRows = [
   {
@@ -146,7 +157,11 @@ interface SlackWorkflowBuilderWorkspaceProps {
   onClose?: () => void;
   onRecordRun?: (draftId: string, status?: ChannelWorkflowRunStatus) => Promise<void> | void;
   onRetryRun?: (runId: string) => Promise<void> | void;
-  onSaveDraft?: (draft: { steps: string[]; trigger: string }) => Promise<void> | void;
+  onSaveDraft?: (draft: {
+    stepDetails?: ChannelWorkflowStepDetail[];
+    steps: string[];
+    trigger: string;
+  }) => Promise<void> | void;
 }
 
 export function SlackWorkflowBuilderWorkspace({
@@ -163,11 +178,17 @@ export function SlackWorkflowBuilderWorkspace({
   const [activeWorkflowBuilderView, setActiveWorkflowBuilderView] = useState<WorkflowBuilderView>('workflow');
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState(workflowBuilderTriggerOptions[0]);
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
+  const [workflowBuilderStepDetails, setWorkflowBuilderStepDetails] = useState<ChannelWorkflowStepDetail[]>([]);
   const [workflowBuilderSaveStatus, setWorkflowBuilderSaveStatus] = useState('');
   const [workflowActivityFilter, setWorkflowActivityFilter] = useState<WorkflowActivityFilter>('all');
   const [workflowActivityStatus, setWorkflowActivityStatus] = useState('');
   const [activeWorkflowBuilderModal, setActiveWorkflowBuilderModal] =
     useState<WorkflowBuilderModal>(null);
+  const [sendMessageBody, setSendMessageBody] = useState('');
+  const [sendMessageVariables, setSendMessageVariables] = useState<string[]>([]);
+  const [sendMessageButtonAdded, setSendMessageButtonAdded] = useState(false);
+  const [sendMessageButtonLabel, setSendMessageButtonLabel] = useState('');
+  const [sendMessageButtonValue, setSendMessageButtonValue] = useState('');
   const [workflowFormTitle, setWorkflowFormTitle] = useState('');
   const [workflowFormQuestionAdded, setWorkflowFormQuestionAdded] = useState(false);
   const latestWorkflowDraft = workflowDrafts[0];
@@ -176,8 +197,11 @@ export function SlackWorkflowBuilderWorkspace({
       ? workflowRuns
       : workflowRuns.filter((run) => run.status === workflowActivityFilter);
 
-  const addWorkflowBuilderStep = (step: string) => {
+  const addWorkflowBuilderStep = (step: string, detail?: ChannelWorkflowStepDetail) => {
     setWorkflowBuilderSteps((current) => [...current, step]);
+    if (detail) {
+      setWorkflowBuilderStepDetails((current) => [...current, detail]);
+    }
   };
 
   const handleSelectTrigger = (trigger: (typeof workflowBuilderTriggerRows)[number]) => {
@@ -191,6 +215,16 @@ export function SlackWorkflowBuilderWorkspace({
   };
 
   const handleSelectStep = (step: (typeof workflowBuilderStepRows)[number]) => {
+    if (step.label === '向频道发送消息') {
+      setSendMessageBody('');
+      setSendMessageVariables([]);
+      setSendMessageButtonAdded(false);
+      setSendMessageButtonLabel('');
+      setSendMessageButtonValue('');
+      setActiveWorkflowBuilderModal('send-message-step');
+      return;
+    }
+
     if (step.label === '在表单中收集信息') {
       setWorkflowFormTitle('');
       setWorkflowFormQuestionAdded(false);
@@ -199,6 +233,38 @@ export function SlackWorkflowBuilderWorkspace({
     }
 
     addWorkflowBuilderStep(step.label);
+    setActiveWorkflowBuilderModal(null);
+  };
+
+  const appendSendMessageVariable = (variable: string) => {
+    setSendMessageBody((current) => `${current}{{${variable}}}`);
+    setSendMessageVariables((current) => (current.includes(variable) ? current : [...current, variable]));
+  };
+
+  const getSendMessageStepLabel = () => {
+    const prefix = sendMessageBody.split('{{')[0]?.trim().replace(/[：:，,、/\\\s]+$/g, '') ?? '';
+
+    return prefix ? `向频道发送消息：${prefix.slice(0, 24)}` : '向频道发送消息';
+  };
+
+  const handleSaveSendMessageStep = () => {
+    const message = sendMessageBody.trim();
+    const buttons =
+      sendMessageButtonAdded && sendMessageButtonLabel.trim() && sendMessageButtonValue.trim()
+        ? [{ label: sendMessageButtonLabel.trim(), value: sendMessageButtonValue.trim() }]
+        : [];
+    const detail: ChannelWorkflowStepDetail = {
+      config: {
+        ...(buttons.length > 0 ? { buttons } : {}),
+        ...(message ? { message } : {}),
+        ...(sendMessageVariables.length > 0 ? { variables: sendMessageVariables } : {}),
+      },
+      id: `step-send-message-${workflowBuilderStepDetails.length + 1}`,
+      label: '向频道发送消息',
+      type: 'send_message',
+    };
+
+    addWorkflowBuilderStep(getSendMessageStepLabel(), detail);
     setActiveWorkflowBuilderModal(null);
   };
 
@@ -211,6 +277,7 @@ export function SlackWorkflowBuilderWorkspace({
     setWorkflowBuilderSaveStatus('正在保存草稿...');
     Promise.resolve(
       onSaveDraft?.({
+        stepDetails: workflowBuilderStepDetails,
         steps: workflowBuilderSteps,
         trigger: selectedWorkflowBuilderTrigger,
       }),
@@ -514,6 +581,106 @@ export function SlackWorkflowBuilderWorkspace({
                 </div>
               </div>
             </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (activeWorkflowBuilderModal === 'send-message-step') {
+      return (
+        <div className="slack-workflow-modal-backdrop" role="presentation">
+          <section
+            aria-label="向频道发送消息"
+            aria-modal="true"
+            className="slack-workflow-detail-modal"
+            role="dialog"
+          >
+            <header className="slack-workflow-modal-header">
+              <div>
+                <span>操作</span>
+                <h2>向频道发送消息</h2>
+              </div>
+              <button
+                aria-label="关闭发送消息配置"
+                className="icon-button"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="slack-workflow-detail-body">
+              <label className="slack-workflow-form-field">
+                <span>消息内容</span>
+                <textarea
+                  aria-label="消息内容"
+                  onChange={(event) => setSendMessageBody(event.target.value)}
+                  placeholder="写下工作流程要发出的频道消息"
+                  value={sendMessageBody}
+                />
+              </label>
+              <section className="slack-workflow-detail-card">
+                <span>变量</span>
+                <p>把触发器或频道上下文插入消息，保存后会随草稿一起进入后端。</p>
+                <div className="slack-workflow-variable-actions" aria-label="消息变量">
+                  {workflowBuilderMessageVariables.map((variable) => (
+                    <button
+                      className="ghost-action compact-action"
+                      key={variable.value}
+                      onClick={() => appendSendMessageVariable(variable.value)}
+                      type="button"
+                    >
+                      插入变量：{variable.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <section className="slack-workflow-detail-card">
+                <span>按钮</span>
+                <p>可选按钮会作为消息动作保存在步骤配置中，后续可连接到 SignalHub 动作。</p>
+                {!sendMessageButtonAdded ? (
+                  <button
+                    className="ghost-action compact-action"
+                    onClick={() => setSendMessageButtonAdded(true)}
+                    type="button"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    添加按钮
+                  </button>
+                ) : (
+                  <div className="slack-workflow-button-fields">
+                    <label className="slack-workflow-form-field">
+                      <span>按钮文字</span>
+                      <input
+                        aria-label="按钮文字"
+                        onChange={(event) => setSendMessageButtonLabel(event.target.value)}
+                        value={sendMessageButtonLabel}
+                      />
+                    </label>
+                    <label className="slack-workflow-form-field">
+                      <span>按钮值</span>
+                      <input
+                        aria-label="按钮值"
+                        onChange={(event) => setSendMessageButtonValue(event.target.value)}
+                        value={sendMessageButtonValue}
+                      />
+                    </label>
+                  </div>
+                )}
+              </section>
+            </div>
+            <footer className="slack-workflow-detail-footer">
+              <button
+                className="ghost-action compact-action"
+                onClick={() => setActiveWorkflowBuilderModal('step-picker')}
+                type="button"
+              >
+                返回
+              </button>
+              <button className="primary-action compact" onClick={handleSaveSendMessageStep} type="button">
+                保存
+              </button>
+            </footer>
           </section>
         </div>
       );

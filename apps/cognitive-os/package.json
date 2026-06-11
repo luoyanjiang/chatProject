@@ -21,7 +21,7 @@
     "worker:connector:postgres": "tsx server/postgresConnectorWorker.ts",
     "worker:connector:postgres:loop": "tsx server/postgresConnectorWorkerLoop.ts",
     "build": "tsc -b && vite build",
-    "test": "vitest run",
+    "test": "vitest run --no-file-parallelism",
     "lint": "eslint .",
     "preview": "vite preview"
   },

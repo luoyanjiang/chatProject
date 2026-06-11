@@ -42,6 +42,62 @@ describe('channel workflow drafts', () => {
     expect(result.auditEvent.metadata?.sourceRefs).toEqual(result.draft.sourceRefs);
   });
 
+  it('preserves configured Workflow Builder step details alongside legacy step labels', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-11T10:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+            message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+            variables: ['channel_name', 'trigger_user'],
+          },
+          id: 'step-send-message-daily-insight',
+          label: '向频道发送消息',
+          type: 'send_message',
+        },
+      ],
+      steps: ['筛选频道消息', '向频道发送消息'],
+      trigger: '从链接启动',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & {
+      stepDetails: Array<{
+        config: {
+          buttons: Array<{ label: string; value: string }>;
+          message: string;
+          variables: string[];
+        };
+        id: string;
+        label: string;
+        type: string;
+      }>;
+    });
+
+    expect(result.draft.stepDetails).toEqual([
+      {
+        config: {
+          buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+          message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+          variables: ['channel_name', 'trigger_user'],
+        },
+        id: 'step-send-message-daily-insight',
+        label: '向频道发送消息',
+        type: 'send_message',
+      },
+    ]);
+    expect(result.auditEvent.metadata).toMatchObject({
+      stepDetailCount: 1,
+      stepTypes: ['send_message'],
+    });
+  });
+
   it('builds Slack-like activity log run entries with status, error detail, and retry metadata', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];

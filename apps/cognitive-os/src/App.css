@@ -4742,7 +4742,8 @@
   gap: 7px;
 }
 
-.slack-workflow-form-field input {
+.slack-workflow-form-field input,
+.slack-workflow-form-field textarea {
   min-height: 38px;
   padding: 0 11px;
   border: 1px solid #cbd5e1;
@@ -4753,9 +4754,28 @@
   font-size: 13px;
 }
 
-.slack-workflow-form-field input:focus-visible {
+.slack-workflow-form-field textarea {
+  min-height: 92px;
+  padding: 10px 11px;
+  resize: vertical;
+}
+
+.slack-workflow-form-field input:focus-visible,
+.slack-workflow-form-field textarea:focus-visible {
   border-color: #0f766e;
   outline: 3px solid rgb(15 118 110 / 0.14);
+}
+
+.slack-workflow-variable-actions,
+.slack-workflow-button-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-button-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .slack-workflow-question-preview {

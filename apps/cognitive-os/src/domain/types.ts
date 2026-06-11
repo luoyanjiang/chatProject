@@ -269,11 +269,28 @@ export interface ChannelWorkflowDraft {
   title: string;
   trigger: string;
   steps: string[];
+  stepDetails?: ChannelWorkflowStepDetail[];
   status: 'draft' | 'published' | 'archived';
   sourceRefs: string[];
   actorId: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ChannelWorkflowStepButton {
+  label: string;
+  value: string;
+}
+
+export interface ChannelWorkflowStepDetail {
+  id: string;
+  type: 'send_message' | 'collect_form' | 'update_list_item' | 'write_canvas' | 'request_approval';
+  label: string;
+  config: {
+    buttons?: ChannelWorkflowStepButton[];
+    message?: string;
+    variables?: string[];
+  };
 }
 
 export type ChannelWorkflowRunStatus =

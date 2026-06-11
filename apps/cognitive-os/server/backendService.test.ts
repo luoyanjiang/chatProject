@@ -11451,6 +11451,76 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('persists configured Workflow Builder step details through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-step-details': snapshot,
+      },
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-step-details/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+              message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-message-daily-insight',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息'],
+        trigger: '从链接启动',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { metadata?: { stepDetailCount?: number; stepTypes?: string[] } };
+      draft: {
+        stepDetails?: Array<{
+          config: { buttons: Array<{ label: string; value: string }>; message: string; variables: string[] };
+          label: string;
+          type: string;
+        }>;
+      };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelWorkflowDrafts: Array<{
+          stepDetails?: Array<{ config: { message: string; variables: string[] }; label: string; type: string }>;
+        }>;
+      };
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-step-details');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft.stepDetails).toEqual([
+      {
+        config: {
+          buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+          message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+          variables: ['channel_name', 'trigger_user'],
+        },
+        id: 'step-send-message-daily-insight',
+        label: '向频道发送消息',
+        type: 'send_message',
+      },
+    ]);
+    expect(payload.auditEvent.metadata).toMatchObject({
+      stepDetailCount: 1,
+      stepTypes: ['send_message'],
+    });
+    expect(payload.snapshot.channelWorkflowDrafts[0].stepDetails).toEqual(payload.draft.stepDetails);
+    expect(persisted.channelWorkflowDrafts[0].stepDetails).toEqual(payload.draft.stepDetails);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

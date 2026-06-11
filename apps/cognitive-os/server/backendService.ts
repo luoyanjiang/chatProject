@@ -131,6 +131,7 @@ import {
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
+  normalizeChannelWorkflowStepDetails,
   retryChannelWorkflowRun,
 } from '../src/domain/channelWorkflowDrafts';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
@@ -8922,6 +8923,7 @@ export function createCognitiveOsBackendService(
       if (channelWorkflowDraftCreateMatch && request.method === 'POST') {
         const body = await readJsonBody<{
           actorId?: string;
+          stepDetails?: unknown;
           steps?: unknown;
           trigger?: string;
         }>(request);
@@ -8941,6 +8943,7 @@ export function createCognitiveOsBackendService(
             member.invitationStatus !== 'rejected',
         );
         const steps = body.steps.filter((step): step is string => typeof step === 'string' && step.trim().length > 0);
+        const stepDetails = normalizeChannelWorkflowStepDetails(body.stepDetails);
 
         if (!channel) {
           return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
@@ -8991,6 +8994,7 @@ export function createCognitiveOsBackendService(
           channel,
           existingDrafts: snapshot.channelWorkflowDrafts,
           now: eventTime,
+          stepDetails,
           steps,
           trigger: body.trigger,
         });
