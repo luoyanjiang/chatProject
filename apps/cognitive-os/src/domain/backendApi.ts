@@ -559,6 +559,14 @@ export interface CognitiveOsBackendCommandApi {
       reactionKey: string;
     },
   ) => Promise<CognitiveOsBackendChannelMessageResponse>;
+  toggleChannelMessageUserFlag: (
+    channelId: string,
+    messageId: string,
+    input: {
+      actorId: string;
+      flag: 'later' | 'saved';
+    },
+  ) => Promise<CognitiveOsBackendChannelMessageResponse>;
   createChannelListItemFromMessage: (
     channelId: string,
     listId: string,

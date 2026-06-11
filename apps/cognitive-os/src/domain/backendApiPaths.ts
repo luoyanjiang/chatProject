@@ -115,6 +115,16 @@ export const channelMessageReactionPath = (
     channelId,
   )}/messages/${encodeURIComponent(messageId)}/reactions`;
 
+export const channelMessageUserFlagPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  messageId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/messages/${encodeURIComponent(messageId)}/user-flags`;
+
 export const channelWorkflowCommandPath = (baseUrl: string, workspaceId: string, channelId: string) =>
   `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
     channelId,

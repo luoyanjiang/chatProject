@@ -120,6 +120,7 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         endpoints: [
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/commands', summary: 'Execute a channel slash workflow command and persist the source message plus derived workflow resources atomically.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/reactions', summary: 'Toggle and persist an auditable Slack-style channel message reaction.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/messages/:messageId/user-flags', summary: 'Toggle and persist a user-scoped channel message saved or later flag.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/action-decision', summary: 'Approve or reject a governed ActionItem.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/approved-action-idea-promotion', summary: 'Promote an approved Daily Diff action into an Idea candidate.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/commands/validation-experiment-action-queue', summary: 'Queue a validation experiment card as a traceable ActionItem.' },

@@ -28,6 +28,15 @@ export interface ToggleChannelMessageReactionInput {
 }
 
 export type ChannelMessageReactionToggleStatus = 'added' | 'removed';
+export type ChannelMessageUserFlag = 'later' | 'saved';
+export type ChannelMessageUserFlagField = 'laterByUserIds' | 'savedByUserIds';
+export type ChannelMessageUserFlagToggleStatus = 'added' | 'removed';
+
+export interface ToggleChannelMessageUserFlagInput {
+  actorId: string;
+  flag: ChannelMessageUserFlag;
+  message: ChannelMessage;
+}
 
 const compactTimestamp = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 
@@ -46,6 +55,11 @@ const channelMessageReactionLabelByKey: Record<string, string> = {
 
 export const resolveChannelMessageReactionLabel = (reactionKey: string, label?: string) =>
   label?.trim() || channelMessageReactionLabelByKey[reactionKey] || reactionKey;
+
+export const channelMessageUserFlagFieldByFlag: Record<ChannelMessageUserFlag, ChannelMessageUserFlagField> = {
+  later: 'laterByUserIds',
+  saved: 'savedByUserIds',
+};
 
 export function createBackendChannelMessage({
   actor,
@@ -163,5 +177,37 @@ export function toggleChannelMessageReaction({
       reactionSummary: nextReactionSummary.length > 0 ? nextReactionSummary : undefined,
     },
     status: actorAlreadyReacted ? 'removed' : 'added',
+  };
+}
+
+export function toggleChannelMessageUserFlag({
+  actorId,
+  flag,
+  message,
+}: ToggleChannelMessageUserFlagInput): {
+  field: ChannelMessageUserFlagField;
+  message: ChannelMessage;
+  status: ChannelMessageUserFlagToggleStatus;
+} {
+  const normalizedActorId = actorId.trim();
+
+  if (!normalizedActorId) {
+    throw new Error('User flag actor is required.');
+  }
+
+  const field = channelMessageUserFlagFieldByFlag[flag];
+  const currentUserIds = message[field] ?? [];
+  const actorAlreadyFlagged = currentUserIds.includes(normalizedActorId);
+  const nextUserIds = actorAlreadyFlagged
+    ? currentUserIds.filter((userId) => userId !== normalizedActorId)
+    : [...currentUserIds, normalizedActorId];
+
+  return {
+    field,
+    message: {
+      ...message,
+      [field]: nextUserIds,
+    },
+    status: actorAlreadyFlagged ? 'removed' : 'added',
   };
 }

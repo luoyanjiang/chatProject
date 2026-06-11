@@ -4840,6 +4840,89 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('persists channel message user flags through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    const resourceRepository = new MemoryResourceDatabaseAdapter({
+      now: () => '2026-05-21T12:13:00.000Z',
+    });
+    await resourceRepository.seedWorkspace('ws-channel-message-user-flag-resource', snapshot);
+    const service = createCognitiveOsBackendService({
+      resourceRepository,
+      now: () => '2026-05-21T12:13:00.000Z',
+    });
+
+    const savedResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-user-flag-resource/channels/channel-sales/messages/${targetMessage.id}/user-flags`,
+        {
+          actorId: 'member-sales-owner',
+          flag: 'saved',
+        },
+      ),
+    );
+    const savedPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      receipt?: { id: string; status: string };
+    }>(savedResponse);
+    const laterResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-message-user-flag-resource/channels/channel-sales/messages/${targetMessage.id}/user-flags`,
+        {
+          actorId: 'member-sales-owner',
+          flag: 'later',
+        },
+      ),
+    );
+    const laterPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string };
+      message: ChannelMessage;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(laterResponse);
+    const resourceMessages = await resourceRepository.list(
+      'ws-channel-message-user-flag-resource',
+      'channel_messages',
+    );
+    const resourceAuditEvents = await resourceRepository.list(
+      'ws-channel-message-user-flag-resource',
+      'audit_events',
+    );
+
+    expect(savedResponse.status).toBe(200);
+    expect(savedPayload.message.savedByUserIds).toEqual(['member-sales-owner']);
+    expect(savedPayload.auditEvent).toMatchObject({
+      action: 'channel.message_saved',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(savedPayload.receipt).toMatchObject({
+      id: `resource-batch-channel-message-user-flag-${targetMessage.id}`,
+      status: 'succeeded',
+    });
+    expect(laterResponse.status).toBe(200);
+    expect(laterPayload.message).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+    expect(laterPayload.auditEvent).toMatchObject({
+      action: 'channel.message_later_marked',
+      targetId: targetMessage.id,
+      targetType: 'ChannelMessage',
+    });
+    expect(resourceMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+    expect(resourceAuditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining(['channel.message_saved', 'channel.message_later_marked']),
+    );
+    expect(laterPayload.snapshot.channelMessages.find((message) => message.id === targetMessage.id)).toMatchObject({
+      laterByUserIds: ['member-sales-owner'],
+      savedByUserIds: ['member-sales-owner'],
+    });
+  });
+
   it('enforces enterprise RBAC before channel write and management endpoints', async () => {
     const service = createCognitiveOsBackendService({
       enterpriseAccess: {

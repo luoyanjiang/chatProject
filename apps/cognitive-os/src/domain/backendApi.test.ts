@@ -939,6 +939,18 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/user-flags')) {
+          return jsonResponse({
+            snapshot,
+            auditEvent: { id: 'audit-message-saved', action: 'channel.message_saved' },
+            message: {
+              id: 'message-sales-1',
+              channelId: 'channel-sales',
+              savedByUserIds: ['member-sales-owner'],
+            },
+          });
+        }
+
         return jsonResponse({
           snapshot,
           pinnedItem: {
@@ -975,6 +987,10 @@ describe('cognitive os backend api client', () => {
       actorId: 'member-sales-owner',
       label: '庆祝',
       reactionKey: '🎉',
+    });
+    const userFlag = await commandApi.toggleChannelMessageUserFlag('channel-sales', 'message-sales-1', {
+      actorId: 'member-sales-owner',
+      flag: 'saved',
     });
     const listItem = await commandApi.createChannelListItemFromMessage('channel-sales', 'list-channel-sales-experiment_tracker', {
       actorId: 'member-sales-owner',
@@ -1017,6 +1033,10 @@ describe('cognitive os backend api client', () => {
           userIds: ['member-sales-owner'],
         },
       ],
+    });
+    expect(userFlag.message).toMatchObject({
+      id: 'message-sales-1',
+      savedByUserIds: ['member-sales-owner'],
     });
     expect(listItem.item).toMatchObject({
       id: 'list-item-list-channel-sales-experiment_tracker-message-message-sales-1',
@@ -1070,6 +1090,14 @@ describe('cognitive os backend api client', () => {
           actorId: 'member-sales-owner',
           label: '庆祝',
           reactionKey: '🎉',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/messages/message-sales-1/user-flags',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
+          flag: 'saved',
         },
       },
       {

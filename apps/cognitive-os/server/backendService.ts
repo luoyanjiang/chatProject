@@ -115,6 +115,8 @@ import {
   createBackendChannelMessage,
   resolveChannelMessageReactionLabel,
   toggleChannelMessageReaction,
+  toggleChannelMessageUserFlag,
+  type ChannelMessageUserFlag,
 } from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
@@ -799,6 +801,9 @@ const withAuditSourceRefs = (event: AuditEvent, sourceRefs: string[]): AuditEven
     ]),
   },
 });
+
+const isChannelMessageUserFlag = (value: unknown): value is ChannelMessageUserFlag =>
+  value === 'later' || value === 'saved';
 
 const resolveChannelWorkflowCommandIdempotencyKey = ({
   body,
@@ -2009,6 +2014,43 @@ const persistChannelMessageReactionResources = async ({
       ),
       createUpsertResourceMutationStep(
         `upsert-channel-message-reaction-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
+};
+
+const persistChannelMessageUserFlagResources = async ({
+  auditEvent,
+  message,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  message: ChannelMessage;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-message-user-flag-${message.id}`,
+    idempotencyKey: `resource-batch:channel-message-user-flag:${workspaceId}:${message.id}:${auditEvent.id}`,
+    operation: '切换频道消息用户标记',
+    startedAt: auditEvent.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-user-flag-${message.id}`,
+        'channel_messages',
+        message,
+        message.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-message-user-flag-audit-${auditEvent.id}`,
         'audit_events',
         auditEvent,
         auditEvent.id,
@@ -7727,6 +7769,142 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel reaction failed.' }, 400);
+        }
+      }
+
+      const channelMessageUserFlagToggleMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/messages\/([^/]+)\/user-flags$/,
+      );
+      if (channelMessageUserFlagToggleMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          flag?: unknown;
+        }>(request);
+
+        if (!body?.actorId || !isChannelMessageUserFlag(body.flag)) {
+          return jsonResponse({ error: 'actorId and a valid flag are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, messageId] = [
+          channelMessageUserFlagToggleMatch[1],
+          channelMessageUserFlagToggleMatch[2],
+          channelMessageUserFlagToggleMatch[3],
+        ];
+        const snapshot = await loadChannelParticipantMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const message = snapshot.channelMessages.find(
+          (candidate) => candidate.id === messageId && candidate.channelId === channelId,
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (!message) {
+          return jsonResponse({ error: `Channel message ${messageId} was not found.` }, 404);
+        }
+
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ?? `channel-message-user-flag:${messageId}:${body.flag}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-message:${messageId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const toggled = toggleChannelMessageUserFlag({
+            actorId: actor.id,
+            flag: body.flag,
+            message,
+          });
+          const eventTime = now();
+          const action =
+            body.flag === 'saved'
+              ? toggled.status === 'added'
+                ? 'channel.message_saved'
+                : 'channel.message_unsaved'
+              : toggled.status === 'added'
+                ? 'channel.message_later_marked'
+                : 'channel.message_later_cleared';
+          const flagLabel = body.flag === 'saved' ? '收藏' : '稍后处理';
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-channel-message-user-flag-${message.id}-${body.flag}-${toggled.status}-${compactResourceBatchId(
+                `${actor.id}-${eventTime}`,
+              )}`,
+              action,
+              actor: actor.name,
+              targetId: message.id,
+              targetType: 'ChannelMessage',
+              summary:
+                toggled.status === 'added'
+                  ? `${actor.name} 在 ${channel.name} 将消息标记为「${flagLabel}」`
+                  : `${actor.name} 在 ${channel.name} 取消了消息的「${flagLabel}」标记`,
+              createdAt: eventTime,
+            },
+            [`channel:${channelId}`, `channel-message:${message.id}`, `channel-member:${actor.id}`],
+          );
+          const receipt = await persistChannelMessageUserFlagResources({
+            auditEvent,
+            message: toggled.message,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            message: toggled.message,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelMessages: [
+                toggled.message,
+                ...snapshot.channelMessages.filter((candidate) => candidate.id !== toggled.message.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel message user flag failed.' }, 400);
         }
       }
 

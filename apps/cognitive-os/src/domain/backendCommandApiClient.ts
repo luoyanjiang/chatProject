@@ -9,6 +9,7 @@ import {
   channelInvitationPath,
   channelListItemFromMessagePath,
   channelMessageReactionPath,
+  channelMessageUserFlagPath,
   channelMemberPath,
   channelPinPath,
   channelThreadPath,
@@ -182,6 +183,19 @@ export function createCognitiveOsBackendCommandApi(
     toggleChannelMessageReaction: async (channelId, messageId, input) => {
       const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
         await fetchFn(channelMessageReactionPath(options.baseUrl, workspaceId, channelId, messageId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    toggleChannelMessageUserFlag: async (channelId, messageId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendChannelMessageResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(channelMessageUserFlagPath(options.baseUrl, workspaceId, channelId, messageId), {
           method: 'POST',
           ...writeJson(input),
         }),

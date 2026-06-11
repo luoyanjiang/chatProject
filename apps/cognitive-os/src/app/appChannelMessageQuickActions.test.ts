@@ -88,4 +88,73 @@ describe('app channel message quick actions', () => {
 
     expect(applySnapshotToState).toHaveBeenCalledWith(backendSnapshot);
   });
+
+  it('optimistically toggles user flags and persists them through the backend in backend mode', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
+    const selectedChannel = snapshot.channels.find((channel) => channel.id === 'channel-sales')!;
+    const channelActor = snapshot.channelMembers.find(
+      (member) => member.id === 'member-sales-owner' && member.channelId === selectedChannel.id,
+    )!;
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === selectedChannel.id)!;
+    let channelMessages = snapshot.channelMessages;
+    const backendSnapshot = {
+      ...snapshot,
+      channelMessages: [
+        {
+          ...targetMessage,
+          savedByUserIds: [channelActor.id],
+        },
+        ...snapshot.channelMessages.filter((message) => message.id !== targetMessage.id),
+      ],
+    };
+    const applySnapshotToState = vi.fn();
+    const toggleChannelMessageUserFlag = vi.fn(async () => ({
+      auditEvent: {
+        action: 'channel.message_saved',
+        actor: channelActor.name,
+        createdAt: '2026-05-21T12:13:00.000Z',
+        id: 'audit-message-saved',
+        summary: '收藏消息',
+        targetId: targetMessage.id,
+        targetType: 'ChannelMessage',
+      } as AuditEvent,
+      message: backendSnapshot.channelMessages[0],
+      snapshot: backendSnapshot,
+    }));
+
+    const actions = createChannelMessageQuickActions({
+      addAuditEvent: vi.fn(),
+      applySnapshotToState,
+      channelActor,
+      channelRows: snapshot.channels,
+      channelWorkspaceAdmins: [channelActor],
+      commandApi: { toggleChannelMessageUserFlag } as unknown as CognitiveOsBackendCommandApi,
+      isBackendMode: true,
+      selectedChannel,
+      setChannelDiscussions: vi.fn<(value: ChannelDiscussion[] | ((current: ChannelDiscussion[]) => ChannelDiscussion[])) => void>(),
+      setChannelMessageRows: (value) => {
+        channelMessages = typeof value === 'function' ? value(channelMessages) : value;
+      },
+      setChannelPinnedItems: vi.fn<(value: ChannelPinnedItem[] | ((current: ChannelPinnedItem[]) => ChannelPinnedItem[])) => void>(),
+      setChannelThreads: vi.fn<(value: ChannelThread[] | ((current: ChannelThread[]) => ChannelThread[])) => void>(),
+      setSignalRows: vi.fn<(value: Signal[] | ((current: Signal[]) => Signal[])) => void>(),
+      signalLinkedChannelMessageIds: new Set(),
+      topicRows: snapshot.topics,
+    });
+
+    actions.handleToggleChannelMessageUserFlag(targetMessage, 'savedByUserIds');
+
+    expect(channelMessages.find((message) => message.id === targetMessage.id)?.savedByUserIds).toEqual([
+      channelActor.id,
+    ]);
+    expect(toggleChannelMessageUserFlag).toHaveBeenCalledWith(selectedChannel.id, targetMessage.id, {
+      actorId: channelActor.id,
+      flag: 'saved',
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(applySnapshotToState).toHaveBeenCalledWith(backendSnapshot);
+  });
 });

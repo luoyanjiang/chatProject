@@ -1,6 +1,10 @@
 import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
 import { buildChannelDiscussion } from '../domain/channelDiscussions';
-import { resolveChannelMessageReactionLabel, toggleChannelMessageReaction } from '../domain/channelMessages';
+import {
+  resolveChannelMessageReactionLabel,
+  toggleChannelMessageReaction,
+  toggleChannelMessageUserFlag,
+} from '../domain/channelMessages';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../domain/channelPins';
 import { buildChannelThread, followChannelThread, unfollowChannelThread } from '../domain/channelThreads';
 import type { CognitiveOsSnapshot } from '../domain/mockApi';
@@ -295,24 +299,31 @@ export function createChannelMessageQuickActions({
     }
 
     const actorId = channelActor.id;
+    const flag = field === 'savedByUserIds' ? 'saved' : 'later';
 
     setChannelMessageRows((current) =>
-      current.map((candidate) => {
-        if (candidate.id !== message.id) {
-          return candidate;
-        }
-
-        const currentUserIds = candidate[field] ?? [];
-        const nextUserIds = currentUserIds.includes(actorId)
-          ? currentUserIds.filter((userId) => userId !== actorId)
-          : [...currentUserIds, actorId];
-
-        return {
-          ...candidate,
-          [field]: nextUserIds,
-        };
-      }),
+      current.map((candidate) =>
+        candidate.id === message.id
+          ? toggleChannelMessageUserFlag({
+              actorId,
+              flag,
+              message: candidate,
+            }).message
+          : candidate,
+      ),
     );
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .toggleChannelMessageUserFlag(selectedChannel.id, message.id, {
+          actorId,
+          flag,
+        })
+        .then((response) => {
+          applySnapshotToState(response.snapshot);
+        })
+        .catch(() => undefined);
+    }
   };
 
   const handleToggleChannelMessageReaction = (message: ChannelMessage, reactionKey: string) => {
