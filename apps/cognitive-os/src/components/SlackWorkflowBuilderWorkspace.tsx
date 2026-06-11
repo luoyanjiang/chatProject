@@ -20,7 +20,15 @@ import {
 import { useState } from 'react';
 import type { ChannelWorkflowDraft, ChannelWorkflowRun, ChannelWorkflowRunStatus } from '../domain/types';
 
-const workflowBuilderTriggerOptions = ['来自快捷方式', '按时间表', '当有人使用表情回应', 'Webhook 传入'];
+const workflowBuilderTriggerOptions = [
+  '从链接启动',
+  'Webhook 传入',
+  '按时间表',
+  'List 项更新',
+  '消息发布',
+  '成员加入频道',
+  '当有人使用表情回应',
+];
 
 type WorkflowBuilderModal = 'trigger-picker' | 'webhook-trigger' | 'step-picker' | 'form-step' | null;
 type WorkflowBuilderView = 'workflow' | 'activity';
@@ -29,9 +37,16 @@ type WorkflowActivityFilter = ChannelWorkflowRunStatus | 'all';
 const workflowBuilderTriggerRows = [
   {
     category: 'Slack',
-    label: '来自快捷方式',
-    value: '来自快捷方式',
-    description: '用户从频道快捷方式手动启动流程。',
+    label: '从链接启动',
+    value: '从链接启动',
+    description: '在 Slack 中展示 Start Workflow 按钮，成员点击后启动。',
+    icon: Link2,
+  },
+  {
+    category: '外部',
+    label: '从 webhook',
+    value: 'Webhook 传入',
+    description: '从外部系统事件接收数据并启动工作流程。',
     icon: Workflow,
   },
   {
@@ -42,18 +57,32 @@ const workflowBuilderTriggerRows = [
     icon: CalendarClock,
   },
   {
-    category: 'Slack',
-    label: '当有人使用表情回应',
-    value: '当有人使用表情回应',
-    description: '通过频道消息上的 emoji 反应触发后续步骤。',
-    icon: Smile,
+    category: 'Lists',
+    label: '当 List 项更新',
+    value: 'List 项更新',
+    description: '当频道 List 中任意条目或指定字段更新时启动。',
+    icon: Hash,
   },
   {
-    category: '外部',
-    label: '从 webhook',
-    value: 'Webhook 传入',
-    description: '从外部系统事件接收数据并启动工作流程。',
-    icon: Link2,
+    category: '频道事件',
+    label: '当消息发布',
+    value: '消息发布',
+    description: '频道中出现匹配关键词的新消息时启动。',
+    icon: MessageSquare,
+  },
+  {
+    category: '频道事件',
+    label: '当有人加入频道',
+    value: '成员加入频道',
+    description: '每次有人加入指定频道时启动。',
+    icon: Plus,
+  },
+  {
+    category: '频道事件',
+    label: '当有人使用表情回应',
+    value: '当有人使用表情回应',
+    description: '指定频道消息出现指定 emoji reaction 时启动。',
+    icon: Smile,
   },
 ] as const;
 
@@ -323,6 +352,8 @@ export function SlackWorkflowBuilderWorkspace({
                 <button className="active" type="button">Slack</button>
                 <button type="button">外部服务</button>
                 <button type="button">日程</button>
+                <button type="button">Lists</button>
+                <button type="button">频道事件</button>
               </aside>
               <div className="slack-workflow-picker-content">
                 <label className="slack-workflow-search">
