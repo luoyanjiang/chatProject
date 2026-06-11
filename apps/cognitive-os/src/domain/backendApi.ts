@@ -388,6 +388,7 @@ export interface CognitiveOsBackendChannelWorkflowCheckpointDecisionResponse {
 export interface CognitiveOsBackendChannelWorkflowAgentEvaluationResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
+  externalReceipts?: WorkflowOutboxItem[];
 }
 
 export interface CognitiveOsBackendChannelHuddleListItemsResponse {

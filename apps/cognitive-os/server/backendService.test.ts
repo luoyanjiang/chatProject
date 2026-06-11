@@ -12800,6 +12800,7 @@ describe('cognitive os backend service', () => {
           sourceRefs?: string[];
         };
       };
+      externalReceipts?: WorkflowOutboxItem[];
       snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
     }>(response);
     const persisted = await store.getSnapshot('ws-channel-workflow-agent-evaluation');
@@ -12823,6 +12824,24 @@ describe('cognitive os backend service', () => {
     });
     expect(payload.snapshot.auditEvents[0]).toEqual(payload.auditEvent);
     expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(payload.externalReceipts?.[0]).toMatchObject({
+      kind: 'external_action',
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'queued',
+      targetSystem: 'agent-management',
+    });
+    expect(payload.externalReceipts?.[0]?.payload).toMatchObject({
+      agentRunId: agentRunPayload.agentRun.id,
+      critique: '结论可用，但缺少预算委员会反方证据。',
+      improvementSuggestion: '增加反证检索步骤。',
+      proposalTarget: 'agent_management',
+      rating: 'useful',
+      recommendation: 'recommend_to_channel',
+      workflowRunId: runPayload.run.id,
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
   });
 
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {

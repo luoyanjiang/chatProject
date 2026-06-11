@@ -10242,6 +10242,37 @@ export function createCognitiveOsBackendService(
         }
 
         const eventTime = now();
+        const externalReceipts: WorkflowOutboxItem[] =
+          rating || critique || recommendation || improvementSuggestion
+            ? [
+                {
+                  id: `workflow-agent-management-proposal-${compactResourceBatchId(run.id)}-${compactResourceBatchId(agentRun.id)}-${compactResourceBatchId(eventTime)}`,
+                  attempts: 0,
+                  createdAt: eventTime,
+                  idempotencyKey: `channel-workflow-agent-management-proposal:${workspaceId}:${run.id}:${agentRun.id}:${actor.id}`,
+                  kind: 'external_action',
+                  maxAttempts: 3,
+                  payload: {
+                    agentRunId: agentRun.id,
+                    channelId,
+                    critique,
+                    improvementSuggestion,
+                    proposalTarget: 'agent_management',
+                    rating,
+                    recommendation,
+                    sourceRefs,
+                    workflowDraftId: draft.id,
+                    workflowRunId: run.id,
+                  },
+                  sourceId: run.id,
+                  sourceType: 'ChannelWorkflowRun',
+                  status: 'queued',
+                  summary: `Workflow Agent 评价与改进建议等待 agent-management 回执。`,
+                  targetSystem: 'agent-management',
+                  updatedAt: eventTime,
+                },
+              ]
+            : [];
         const auditEvent: AuditEvent = {
           id: `audit-channel-workflow-agent-evaluation-${run.id}-${agentRun.id}-${compactResourceBatchId(eventTime)}`,
           action: 'channel_workflow.agent_evaluation_collected',
@@ -10252,6 +10283,7 @@ export function createCognitiveOsBackendService(
             agentRunId: agentRun.id,
             channelId,
             ...(critique ? { critique } : {}),
+            ...(externalReceipts.length > 0 ? { externalReceiptIds: externalReceipts.map((receipt) => receipt.id) } : {}),
             ...(improvementSuggestion ? { improvementSuggestion } : {}),
             permissionScope: [`channel:${channelId}`],
             ...(rating ? { rating } : {}),
@@ -10269,10 +10301,17 @@ export function createCognitiveOsBackendService(
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: [auditEvent, ...snapshot.auditEvents],
+          workflowOutboxItems: [
+            ...externalReceipts,
+            ...snapshot.workflowOutboxItems.filter(
+              (candidate) => !externalReceipts.some((receipt) => receipt.id === candidate.id),
+            ),
+          ],
         });
 
         return jsonResponse({
           auditEvent,
+          externalReceipts,
           snapshot: nextSnapshot,
         });
       }
