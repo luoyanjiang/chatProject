@@ -1074,6 +1074,9 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     expect(within(activityLog).getByText('Agent run')).toBeTruthy();
     expect(within(activityLog).getByText(agentRun.id)).toBeTruthy();
+    expect(within(activityLog).getByText('来源 channel:channel-sales、channel-workflow-run:workflow-run-agent-routing-1')).toBeTruthy();
+    expect(within(activityLog).getByText('权限 channel:channel-sales')).toBeTruthy();
+    expect(within(activityLog).getByText('建议动作 写入频道消息、创建机会草稿、提交 OntoCore 动作意图')).toBeTruthy();
     expect(within(activityLog).getByText('等待人工确认')).toBeTruthy();
     expect(screen.getByRole('main', { name: 'Slack Workflow Builder 工作区' })).toBeTruthy();
 

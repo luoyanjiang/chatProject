@@ -341,6 +341,19 @@ export function SlackWorkflowBuilderWorkspace({
   const getWorkflowAgentRunForRun = (run: ChannelWorkflowRun) =>
     agentRuntimeRuns.find((agentRun) => agentRun.inputRefs.includes(`channel-workflow-run:${run.id}`));
 
+  const getWorkflowAgentStepForRun = (run: ChannelWorkflowRun) => {
+    const draft = getWorkflowDraftForRun(run);
+
+    return draft?.stepDetails?.find((step) => step.type === 'agent_caller');
+  };
+
+  const getWorkflowAgentVisibleSourceRefs = (run: ChannelWorkflowRun, agentRun: AgentRuntimeRun) => {
+    const preferredRefs = agentRun.inputRefs.filter(
+      (ref) => ref.startsWith('channel:') || ref === `channel-workflow-run:${run.id}`,
+    );
+    return Array.from(new Set(preferredRefs.length > 0 ? preferredRefs : agentRun.inputRefs)).slice(0, 4);
+  };
+
   const getWorkflowCheckpointStepForRun = (run: ChannelWorkflowRun) => {
     const draft = getWorkflowDraftForRun(run);
 
@@ -949,6 +962,7 @@ export function SlackWorkflowBuilderWorkspace({
             filteredWorkflowRuns.map((run) => {
               const formStep = getWorkflowFormStepForRun(run);
               const draft = getWorkflowDraftForRun(run);
+              const agentStep = getWorkflowAgentStepForRun(run);
               const agentRun = getWorkflowAgentRunForRun(run);
               const checkpointStep = getWorkflowCheckpointStepForRun(run);
               const evaluationStep = getWorkflowEvaluationStepForRun(run);
@@ -968,6 +982,9 @@ export function SlackWorkflowBuilderWorkspace({
                 ...outputRouteTargets.filter((target) => routedTargetSet.has(target)),
                 ...Array.from(routedTargetSet).filter((target) => !outputRouteTargetSet.has(target)),
               ];
+              const agentSourceRefs = agentRun ? getWorkflowAgentVisibleSourceRefs(run, agentRun) : [];
+              const agentPermissionScope = agentStep?.config.permissionScope ?? [];
+              const agentSuggestedActions = outputRoutes.map((route) => getWorkflowRouteLabel(route.target));
 
               return (
                 <article className="slack-workflow-activity-row" key={run.id}>
@@ -996,6 +1013,15 @@ export function SlackWorkflowBuilderWorkspace({
                             <small>
                               {agentRun.status} · {agentRun.riskLevel} · {agentRun.approvalStatus}
                             </small>
+                            {agentSourceRefs.length > 0 ? (
+                              <small>来源 {agentSourceRefs.join('、')}</small>
+                            ) : null}
+                            {agentPermissionScope.length > 0 ? (
+                              <small>权限 {agentPermissionScope.join('、')}</small>
+                            ) : null}
+                            {agentSuggestedActions.length > 0 ? (
+                              <small>建议动作 {agentSuggestedActions.join('、')}</small>
+                            ) : null}
                             {agentRun.outputSummary ? <p>{agentRun.outputSummary}</p> : null}
                           </div>
                         ) : (
