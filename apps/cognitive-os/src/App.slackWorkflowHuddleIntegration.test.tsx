@@ -1312,6 +1312,200 @@ describe('App Slack workflow builder and huddle integration', () => {
     expect(within(activityLog).getByText('useful · recommend_to_channel')).toBeTruthy();
   }, 10000);
 
+  it('shows agent-management receipt outcomes in the Workflow Builder activity log', async () => {
+    vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
+    vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-agent-management-receipt');
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T17:00:00.000Z');
+    const draft = {
+      id: 'workflow-draft-channel-sales-agent-management-receipt',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      createdAt: '2026-06-11T17:01:00.000Z',
+      sourceRefs: ['channel:channel-sales', 'channel-workflow-draft:workflow-draft-channel-sales-agent-management-receipt'],
+      status: 'draft',
+      stepDetails: [
+        {
+          config: {
+            agent: {
+              agentId: 'agent-market-analyst',
+              allowedActions: ['summarize', 'write_message'],
+              blockedActions: ['submit_to_ontocore', 'create_project'],
+              contextRefs: ['workflow-context:channel-sales'],
+              outputSchemaRef: 'workflow-agent-output.v1',
+              promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+              purpose: '分析频道上下文并形成可审阅输出',
+              source: 'internal',
+            },
+            humanCheckpointRequired: false,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L1',
+            sourceRefs: ['channel:channel-sales'],
+          },
+          id: 'step-agent-market-analysis',
+          label: '调用 Agent',
+          type: 'agent_caller',
+        },
+        {
+          config: {
+            evaluation: {
+              agentRunRef: 'agent-run:latest',
+              proposalTarget: 'agent_management',
+              ratingOptions: ['useful', 'incorrect', 'incomplete', 'unsafe', 'reusable'],
+            },
+            humanCheckpointRequired: false,
+            permissionScope: ['channel:channel-sales'],
+            riskLevel: 'L1',
+            sourceRefs: ['channel:channel-sales'],
+          },
+          id: 'step-agent-evaluation',
+          label: '收集 Agent 评价',
+          type: 'evaluation_collector',
+        },
+      ],
+      steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
+      title: 'B2C业务 Agent 管理回执工作流',
+      trigger: '从链接启动',
+      updatedAt: '2026-06-11T17:01:00.000Z',
+    };
+    const run = {
+      id: 'workflow-run-agent-management-receipt-1',
+      actorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      draftId: draft.id,
+      retryAvailable: false,
+      retryCount: 0,
+      sourceRefs: ['channel:channel-sales', `channel-workflow-draft:${draft.id}`],
+      startedAt: '2026-06-11T17:02:00.000Z',
+      status: 'in_progress',
+      stepResults: [
+        { completedAt: '2026-06-11T17:03:00.000Z', status: 'complete', step: '调用 Agent：市场分析 Agent' },
+        { completedAt: '2026-06-11T17:08:00.000Z', status: 'complete', step: '收集 Agent 评价' },
+      ],
+      title: draft.title,
+      trigger: draft.trigger,
+    };
+    const agentRun = {
+      id: 'agent-run-discussion_intervention-channel-sales-2026-06-11T17-03-00-000Z',
+      actor: '市场分析 Agent',
+      approvalStatus: 'approved',
+      auditEventId: 'audit-agent-runtime-agent-management-receipt',
+      channelId: 'channel-sales',
+      completedAt: '2026-06-11T17:03:00.000Z',
+      inputRefs: [
+        'channel:channel-sales',
+        `channel-workflow-draft:${draft.id}`,
+        `channel-workflow-run:${run.id}`,
+        'channel-workflow-step:step-agent-market-analysis',
+      ],
+      outputRefs: ['message-agent-management-receipt-output'],
+      outputSummary: '频道推荐已形成，等待 Agent 管理系统评估是否复用。',
+      requestedBy: 'member-sales-owner',
+      riskLevel: 'L1',
+      startedAt: '2026-06-11T17:03:00.000Z',
+      status: 'succeeded',
+      taskKind: 'discussion_intervention',
+    };
+    const evaluationAuditEvent = {
+      id: 'audit-channel-workflow-agent-management-evaluation',
+      action: 'channel_workflow.agent_evaluation_collected',
+      actor: '销售负责人',
+      createdAt: '2026-06-11T17:08:00.000Z',
+      metadata: {
+        agentRunId: agentRun.id,
+        rating: 'useful',
+        recommendation: 'recommend_to_channel',
+        sourceRefs: [`channel-workflow-run:${run.id}`, `agent-runtime-run:${agentRun.id}`],
+      },
+      summary: '销售负责人评价 B2C业务 Agent 管理回执工作流 的 Agent 输出。',
+      targetId: run.id,
+      targetType: 'ChannelWorkflowRun',
+    };
+    const agentManagementReceiptAuditEvent = {
+      id: 'audit-channel-workflow-agent-management-receipt',
+      action: 'channel_workflow.agent_management_receipt_received',
+      actor: 'agent-management-service',
+      createdAt: '2026-06-11T17:12:00.000Z',
+      metadata: {
+        externalProposalId: 'agent-proposal-789',
+        outboxItemId: 'workflow-agent-management-proposal-1',
+        receiptStatus: 'accepted',
+        targetSystem: 'agent-management',
+        workflowRunId: run.id,
+      },
+      summary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+      targetId: run.id,
+      targetType: 'ChannelWorkflowRun',
+    };
+    const receipt = {
+      id: 'workflow-agent-management-proposal-1',
+      attempts: 0,
+      completedAt: '2026-06-11T17:12:00.000Z',
+      createdAt: '2026-06-11T17:08:00.000Z',
+      idempotencyKey: 'channel-workflow-agent-management-proposal:workflow-run-agent-management-receipt-1',
+      kind: 'external_action',
+      maxAttempts: 3,
+      payload: {
+        agentManagementReceipt: {
+          externalProposalId: 'agent-proposal-789',
+          receivedAt: '2026-06-11T17:12:00.000Z',
+          resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+          status: 'accepted',
+        },
+        agentRunId: agentRun.id,
+        channelId: 'channel-sales',
+        proposalTarget: 'agent_management',
+        recommendation: 'recommend_to_channel',
+        workflowRunId: run.id,
+      },
+      sourceId: run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      summary: 'Workflow Agent 评价与改进建议等待 agent-management 回执。',
+      targetSystem: 'agent-management',
+      updatedAt: '2026-06-11T17:12:00.000Z',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+
+      if (url.endsWith('/api/workspaces/ws-app-slack-workflow-agent-management-receipt/snapshot')) {
+        return jsonResponse({
+          ...snapshot,
+          agentRuntimeRuns: [agentRun],
+          auditEvents: [agentManagementReceiptAuditEvent, evaluationAuditEvent],
+          channelWorkflowDrafts: [draft],
+          channelWorkflowRuns: [run],
+          workflowOutboxItems: [receipt],
+          uiState: {
+            ...snapshot.uiState,
+            activeView: 'channels',
+            selectedChannelId: 'channel-sales',
+          },
+        });
+      }
+
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ ok: true, service: 'cognitive-os-backend' });
+      }
+
+      return jsonResponse({ error: `Unhandled ${url}` }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
+    const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    await userEvent.click(within(builderWorkspace).getByRole('button', { name: '活动日志' }));
+    const activityLog = await screen.findByRole('region', { name: '工作流程活动日志' });
+
+    expect(within(activityLog).getByText('评价已记录')).toBeTruthy();
+    expect(within(activityLog).getByText('useful · recommend_to_channel')).toBeTruthy();
+    expect(within(activityLog).getByText('agent-management 已接收')).toBeTruthy();
+    expect(within(activityLog).getByText('accepted · agent-proposal-789')).toBeTruthy();
+    expect(within(activityLog).getByText('Agent 管理系统已接收频道推荐，等待管理员评估。')).toBeTruthy();
+  }, 10000);
+
   it('submits waiting Workflow Builder form responses through the backend command boundary', async () => {
     vi.stubEnv('VITE_COGNITIVE_OS_API_BASE_URL', 'http://127.0.0.1:4180');
     vi.stubEnv('VITE_COGNITIVE_OS_WORKSPACE_ID', 'ws-app-slack-workflow-form-response');
