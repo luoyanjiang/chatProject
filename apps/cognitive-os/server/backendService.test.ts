@@ -12743,7 +12743,7 @@ describe('cognitive os backend service', () => {
             type: 'agent_caller',
           },
         ],
-        steps: ['调用 Agent：市场分析 Agent'],
+        steps: ['调用 Agent：市场分析 Agent', '收集 Agent 评价'],
         trigger: '从链接启动',
       }),
     );
@@ -12842,6 +12842,20 @@ describe('cognitive os backend service', () => {
     });
     expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
+    expect(payload.snapshot.channelWorkflowRuns[0]).toMatchObject({
+      id: runPayload.run.id,
+      status: 'in_progress',
+      stepResults: [
+        expect.objectContaining({ status: 'complete', step: '调用 Agent：市场分析 Agent' }),
+        expect.objectContaining({
+          completedAt: '2026-06-11T10:10:00.000Z',
+          status: 'complete',
+          step: '收集 Agent 评价',
+        }),
+      ],
+    });
+    expect(payload.snapshot.channelWorkflowRuns[0].completedAt).toBeUndefined();
+    expect(persisted.channelWorkflowRuns[0]).toEqual(payload.snapshot.channelWorkflowRuns[0]);
   });
 
   it('records agent-management receipts for workflow Agent evaluation proposals', async () => {

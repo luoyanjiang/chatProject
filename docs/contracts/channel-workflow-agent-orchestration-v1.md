@@ -340,6 +340,12 @@ Response includes the SignalHub audit event and any queued `agent-management` ex
 }
 ```
 
+Rules:
+
+- Submitting feedback completes the matching `evaluation_collector` run step.
+- If the feedback queues an `agent-management` proposal receipt, the workflow run remains `in_progress` until that external receipt is recorded.
+- SignalHub stores the rating and proposal as local workflow facts and outbox intent; canonical Agent evaluation and lifecycle truth remains outside SignalHub.
+
 ### Record Agent Management Receipt
 
 ```text

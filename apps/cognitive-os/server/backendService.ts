@@ -10299,9 +10299,42 @@ export function createCognitiveOsBackendService(
           targetId: run.id,
           targetType: 'ChannelWorkflowRun',
         };
+        const evaluationStepLabels = new Set(
+          (draft.stepDetails ?? [])
+            .filter((step) => step.type === 'evaluation_collector')
+            .map((step) => step.label),
+        );
+        const matchesEvaluationStep = (stepLabel: string) =>
+          evaluationStepLabels.has(stepLabel) ||
+          Array.from(evaluationStepLabels).some((label) => stepLabel.startsWith(`${label}：`)) ||
+          (evaluationStepLabels.size === 0 && stepLabel.includes('评价'));
+        const nextStepResults = run.stepResults.map((stepResult) =>
+          matchesEvaluationStep(stepResult.step) && stepResult.status !== 'complete' && stepResult.status !== 'skipped'
+            ? {
+                completedAt: eventTime,
+                status: 'complete' as const,
+                step: stepResult.step,
+              }
+            : stepResult,
+        );
+        const hasOpenStep = nextStepResults.some(
+          (stepResult) => stepResult.status !== 'complete' && stepResult.status !== 'skipped',
+        );
+        const workflowRun = {
+          ...run,
+          completedAt: hasOpenStep || externalReceipts.length > 0 ? undefined : eventTime,
+          failureReason: undefined,
+          retryAvailable: false,
+          status: hasOpenStep || externalReceipts.length > 0 ? ('in_progress' as const) : ('complete' as const),
+          stepResults: nextStepResults,
+        };
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
           auditEvents: [auditEvent, ...snapshot.auditEvents],
+          channelWorkflowRuns: [
+            workflowRun,
+            ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
+          ],
           workflowOutboxItems: [
             ...externalReceipts,
             ...snapshot.workflowOutboxItems.filter(
