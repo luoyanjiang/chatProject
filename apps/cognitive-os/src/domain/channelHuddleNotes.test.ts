@@ -90,7 +90,7 @@ describe('channel huddle notes domain builders', () => {
     expect(note.id).toBe('huddle-note-channel-sales-2026-06-06T09-10-00-000Z-abc123');
   });
 
-  it('builds list items from huddle todos and skips previously generated items', () => {
+  it('builds list items from huddle action recommendations and skips previously generated items', () => {
     const note = buildChannelHuddleNote({
       actor,
       channelId: 'channel-sales',
@@ -104,7 +104,8 @@ describe('channel huddle notes domain builders', () => {
       list,
       note: {
         ...note,
-        todos: ['补充 ROI 决策人反对证据', '已有行动'],
+        actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。', '已有行动'],
+        todos: ['这条待办不应在已有行动建议时生成 List 项'],
       },
       now,
     });
@@ -115,7 +116,7 @@ describe('channel huddle notes domain builders', () => {
       createdAt: now,
       createdBy: actor.id,
       fieldValues: {
-        name: '补充 ROI 决策人反对证据',
+        name: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
         owner: actor.id,
         status: 'planned',
       },
@@ -124,7 +125,7 @@ describe('channel huddle notes domain builders', () => {
       order: 5,
       sourceRefs: ['channel:channel-sales', `list:${list.id}`, `huddle-note:${note.id}`],
       status: 'open',
-      title: '补充 ROI 决策人反对证据',
+      title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
       updatedAt: now,
     });
     expect(items[1]?.order).toBe(6);

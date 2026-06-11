@@ -169,7 +169,7 @@ describe('app channel huddle actions', () => {
       order: snapshot.channelListItems.length + 1,
       sourceRefs: [`channel:${selectedChannel.id}`, `list:${list.id}`, `huddle-note:${note.id}`],
       status: 'open',
-      title: '补充 ROI 决策人反对证据',
+      title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
       updatedAt: '2026-05-25T16:10:00.000Z',
     };
     const backendNote = {
@@ -232,7 +232,7 @@ describe('app channel huddle actions', () => {
     expect(optimisticItem).toMatchObject({
       channelId: selectedChannel.id,
       listId: list.id,
-      title: '补充 ROI 决策人反对证据',
+      title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
     });
     expect(channelHuddleNotes[0].generatedListItemIds).toContain(optimisticItem?.id);
     expect(addAuditEvent).not.toHaveBeenCalled();

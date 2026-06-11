@@ -46,7 +46,7 @@ export function SignalHubHuddlesView({
             Slack-style Huddles
           </span>
           <h2>抱团</h2>
-          <p>从人员或频道发起临时讨论，并把结论沉淀为会议记录、List 待办和机会线索。</p>
+          <p>从人员或频道发起临时讨论，并把结论沉淀为会议记录、Lists 行动项和可确认的机会线索。</p>
         </div>
         <div className="signalhub-huddles-metrics" aria-label="抱团概览">
           <span>

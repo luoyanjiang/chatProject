@@ -41,6 +41,8 @@ describe('SignalHubHuddleNotesView', () => {
 
     expect(screen.getByText(note.summary)).toBeTruthy();
     expect(screen.getByText(note.actionRecommendations[0])).toBeTruthy();
+    expect(screen.getByRole('button', { name: '把行动建议生成 List 项' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '把待办生成 List 项' })).toBeNull();
     expect(screen.queryByText('确认生成机会草稿')).toBeNull();
   });
 });

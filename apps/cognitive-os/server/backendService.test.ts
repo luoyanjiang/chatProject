@@ -11452,7 +11452,7 @@ describe('cognitive os backend service', () => {
     expect(payload.items[0]).toMatchObject({
       channelId: 'channel-sales',
       listId: 'list-channel-sales-experiment_tracker',
-      title: '补充 ROI 决策人反对证据',
+      title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
     });
     expect(payload.items[0].sourceRefs).toEqual(
       expect.arrayContaining([

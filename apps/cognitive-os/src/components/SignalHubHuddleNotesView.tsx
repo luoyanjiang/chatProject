@@ -195,7 +195,7 @@ export function SignalHubHuddleNotesView({
       {notes.length === 0 ? (
         <div className="huddle-note-empty">
           <strong>暂无会议记录</strong>
-          <p>生成后可查看 AI 总结和行动建议，并按需把确认后的待办同步到频道 Lists。</p>
+          <p>生成后可查看 AI 总结和行动建议，并按需把 AI 行动建议同步到频道 Lists。</p>
         </div>
       ) : (
         <div className="huddle-note-stack">
@@ -240,7 +240,7 @@ export function SignalHubHuddleNotesView({
                     ) : (
                       <>
                         <ListPlus size={14} aria-hidden="true" />
-                        把待办生成 List 项
+                        把行动建议生成 List 项
                       </>
                     )}
                   </button>

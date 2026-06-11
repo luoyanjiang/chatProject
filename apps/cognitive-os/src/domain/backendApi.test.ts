@@ -979,7 +979,7 @@ describe('cognitive os backend api client', () => {
                 channelId: 'channel-sales',
                 listId: 'list-channel-sales-experiment_tracker',
                 sourceRefs: ['channel:channel-sales', 'huddle-note:huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend'],
-                title: '补充 ROI 决策人反对证据',
+                title: '补充 ROI 决策人反对证据，并标注负责人和截止时间。',
               },
             ],
             note: {

@@ -80,15 +80,16 @@ export function buildChannelListItemsFromHuddleNote({
   const existingOrders = existingItems
     .filter((candidate) => candidate.listId === list.id)
     .map((candidate) => candidate.order);
+  const actionItems = note.actionRecommendations.length > 0 ? note.actionRecommendations : note.todos;
 
-  return note.todos
+  return actionItems
     .filter(
-      (todo) =>
+      (actionItem) =>
         !existingItems.some(
-          (item) => item.title === todo && item.sourceRefs.includes(huddleSourceRef),
+          (item) => item.title === actionItem && item.sourceRefs.includes(huddleSourceRef),
         ),
     )
-    .map((todo, index) => {
+    .map((actionItem, index) => {
       const fieldValues = Object.fromEntries(
         list.fields.map((field) => {
           if (field.id === 'owner') {
@@ -99,7 +100,7 @@ export function buildChannelListItemsFromHuddleNote({
             return [field.id, field.options?.[0] ?? 'planned'];
           }
 
-          return [field.id, field.required ? todo : null];
+          return [field.id, field.required ? actionItem : null];
         }),
       ) as ChannelListItem['fieldValues'];
 
@@ -115,7 +116,7 @@ export function buildChannelListItemsFromHuddleNote({
         order: nextOrder(existingOrders, index + 1),
         sourceRefs: [`channel:${list.channelId}`, `list:${list.id}`, huddleSourceRef],
         status: 'open',
-        title: todo,
+        title: actionItem,
         updatedAt: now,
       };
     });

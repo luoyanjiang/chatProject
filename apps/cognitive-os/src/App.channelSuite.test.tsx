@@ -859,7 +859,7 @@ describe('App channel collaboration suite', () => {
     expect(within(huddleRegion).getByText('预算委员会可能需要行业同类案例。')).toBeTruthy();
     expect(within(huddleRegion).queryByRole('button', { name: '确认生成机会草稿' })).toBeNull();
 
-    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把待办生成 List 项' }));
+    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把行动建议生成 List 项' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -875,7 +875,9 @@ describe('App channel collaboration suite', () => {
       const note = saved.channelHuddleNotes?.find((item) => item.title === '客户 ROI 对齐会');
       expect(note?.generatedListItemIds?.length).toBeGreaterThan(0);
       expect(note?.generatedOpportunityIds?.length).toBe(0);
-      expect(saved.channelListItems?.some((item) => item.title === '补充 ROI 决策人反对证据')).toBe(true);
+      expect(saved.channelListItems?.some((item) => item.title === '补充 ROI 决策人反对证据，并标注负责人和截止时间。')).toBe(
+        true,
+      );
       expect(saved.opportunities?.some((opportunity) => opportunity.title === '预算委员会行业案例机会')).not.toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.notes_created')).toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.list_item_generated')).toBe(true);
