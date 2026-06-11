@@ -297,16 +297,110 @@ export interface ChannelWorkflowFormConfig {
   questions: ChannelWorkflowFormQuestion[];
 }
 
+export type ChannelWorkflowBaseStepType =
+  | 'send_message'
+  | 'collect_form'
+  | 'update_list_item'
+  | 'write_canvas'
+  | 'request_approval';
+
+export type ChannelWorkflowAgentStepType =
+  | 'context_injector'
+  | 'agent_caller'
+  | 'human_checkpoint'
+  | 'output_router'
+  | 'external_action_request'
+  | 'evaluation_collector';
+
+export type ChannelWorkflowStepDetailType = ChannelWorkflowBaseStepType | ChannelWorkflowAgentStepType;
+
+export type ChannelWorkflowAgentSource = 'internal' | 'external';
+export type ChannelWorkflowCheckpointDecision = 'approved' | 'needs_changes' | 'rejected';
+export type ChannelWorkflowOutputRouteTarget =
+  | 'message'
+  | 'canvas'
+  | 'list_item'
+  | 'opportunity_draft'
+  | 'action_request'
+  | 'agent_management_submission';
+
+export interface ChannelWorkflowContextScope {
+  channelId: string;
+  threadId?: string;
+  canvasId?: string;
+  listId?: string;
+  messageIds?: string[];
+  listItemIds?: string[];
+  contextSnapshotId?: string;
+  topicRefs?: string[];
+  opportunityRefs?: string[];
+  sourceRefs: string[];
+  permissionScope: string[];
+}
+
+export interface ChannelWorkflowAgentCallConfig {
+  agentId: string;
+  agentVersion?: string;
+  allowedActions: string[];
+  blockedActions: string[];
+  contextRefs: string[];
+  outputSchemaRef?: string;
+  promptTemplate: string;
+  purpose: string;
+  registryRef?: string;
+  source: ChannelWorkflowAgentSource;
+}
+
+export interface ChannelWorkflowCheckpointConfig {
+  checkpointReason: string;
+  decisionOptions: ChannelWorkflowCheckpointDecision[];
+  requiredReviewerRole?: string;
+}
+
+export interface ChannelWorkflowOutputRoute {
+  id: string;
+  idempotencyKey: string;
+  payloadRef: string;
+  requiresCheckpoint: boolean;
+  target: ChannelWorkflowOutputRouteTarget;
+  targetRef?: string;
+}
+
+export interface ChannelWorkflowExternalActionConfig {
+  operation: string;
+  payloadSchemaRef: string;
+  receiptSchemaRef: string;
+  targetSystem: string;
+}
+
+export interface ChannelWorkflowEvaluationConfig {
+  agentRunRef?: string;
+  proposalTarget?: 'agent_management' | 'channel_recommendation' | 'workflow_template';
+  ratingOptions: string[];
+}
+
+export interface ChannelWorkflowStepConfig {
+  agent?: ChannelWorkflowAgentCallConfig;
+  buttons?: ChannelWorkflowStepButton[];
+  checkpoint?: ChannelWorkflowCheckpointConfig;
+  contextScope?: ChannelWorkflowContextScope;
+  evaluation?: ChannelWorkflowEvaluationConfig;
+  externalAction?: ChannelWorkflowExternalActionConfig;
+  form?: ChannelWorkflowFormConfig;
+  humanCheckpointRequired?: boolean;
+  message?: string;
+  permissionScope?: string[];
+  riskLevel?: RiskLevel;
+  routes?: ChannelWorkflowOutputRoute[];
+  sourceRefs?: string[];
+  variables?: string[];
+}
+
 export interface ChannelWorkflowStepDetail {
   id: string;
-  type: 'send_message' | 'collect_form' | 'update_list_item' | 'write_canvas' | 'request_approval';
+  type: ChannelWorkflowStepDetailType;
   label: string;
-  config: {
-    buttons?: ChannelWorkflowStepButton[];
-    form?: ChannelWorkflowFormConfig;
-    message?: string;
-    variables?: string[];
-  };
+  config: ChannelWorkflowStepConfig;
 }
 
 export type ChannelWorkflowRunStatus =

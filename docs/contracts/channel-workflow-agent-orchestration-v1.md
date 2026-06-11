@@ -76,13 +76,17 @@ interface ChannelWorkflowAgentStepDetail {
 Common fields required by every Agent orchestration node:
 
 ```ts
+type RiskLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
+
 interface ChannelWorkflowAgentStepBaseConfig {
   sourceRefs: string[];
   permissionScope: string[];
-  riskLevel: 'low' | 'medium' | 'high' | 'critical';
+  riskLevel: RiskLevel;
   humanCheckpointRequired: boolean;
 }
 ```
+
+SignalHub uses the existing `RiskLevel` scale. `L2`, `L3`, and `L4` are treated as high-risk workflow levels and must require a human checkpoint before output routing or external submission.
 
 ## 5. Context Injector
 
@@ -131,7 +135,7 @@ interface WorkflowAgentCallRequest {
   contextRefs: string[];
   allowedActions: string[];
   blockedActions: string[];
-  riskLevel: 'low' | 'medium' | 'high' | 'critical';
+  riskLevel: RiskLevel;
   outputSchemaRef: string;
   idempotencyKey: string;
 }
@@ -147,7 +151,7 @@ interface WorkflowAgentOutput {
   outputRefs: string[];
   sourceRefs: string[];
   confidence?: number;
-  riskLevel: 'low' | 'medium' | 'high' | 'critical';
+  riskLevel: RiskLevel;
   actionSuggestions: Array<{
     id: string;
     label: string;

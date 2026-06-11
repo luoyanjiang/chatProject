@@ -9,6 +9,7 @@ import type {
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
   ChannelWorkflowStepDetail,
+  RiskLevel,
 } from './types';
 import { compactAuditIdPart, uniqueStrings } from './workflowCommandTypes';
 
@@ -26,9 +27,40 @@ const workflowStepDetailTypes: ChannelWorkflowStepDetail['type'][] = [
   'update_list_item',
   'write_canvas',
   'request_approval',
+  'context_injector',
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
 ];
 
 const workflowFormQuestionTypes = ['short_text', 'long_text', 'single_select', 'multi_select'] as const;
+const workflowRiskLevels: RiskLevel[] = ['L0', 'L1', 'L2', 'L3', 'L4'];
+const highRiskWorkflowLevels = new Set<RiskLevel>(['L2', 'L3', 'L4']);
+const workflowAgentStepDetailTypes = new Set<ChannelWorkflowStepDetail['type']>([
+  'context_injector',
+  'agent_caller',
+  'human_checkpoint',
+  'output_router',
+  'external_action_request',
+  'evaluation_collector',
+]);
+const workflowAgentSources = ['internal', 'external'] as const;
+const workflowCheckpointDecisions = ['approved', 'needs_changes', 'rejected'] as const;
+const workflowOutputRouteTargets = [
+  'message',
+  'canvas',
+  'list_item',
+  'opportunity_draft',
+  'action_request',
+  'agent_management_submission',
+] as const;
+const externalWorkflowOutputRouteTargets = new Set<(typeof workflowOutputRouteTargets)[number]>([
+  'action_request',
+  'agent_management_submission',
+]);
+const workflowEvaluationProposalTargets = ['agent_management', 'channel_recommendation', 'workflow_template'] as const;
 
 const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepDetail['type'] =>
   typeof value === 'string' && workflowStepDetailTypes.includes(value as ChannelWorkflowStepDetail['type']);
@@ -36,10 +68,32 @@ const isWorkflowStepDetailType = (value: unknown): value is ChannelWorkflowStepD
 const isWorkflowFormQuestionType = (value: unknown): value is (typeof workflowFormQuestionTypes)[number] =>
   typeof value === 'string' && workflowFormQuestionTypes.includes(value as (typeof workflowFormQuestionTypes)[number]);
 
+const isWorkflowRiskLevel = (value: unknown): value is RiskLevel =>
+  typeof value === 'string' && workflowRiskLevels.includes(value as RiskLevel);
+
+const isWorkflowAgentSource = (value: unknown): value is (typeof workflowAgentSources)[number] =>
+  typeof value === 'string' && workflowAgentSources.includes(value as (typeof workflowAgentSources)[number]);
+
+const isWorkflowCheckpointDecision = (value: unknown): value is (typeof workflowCheckpointDecisions)[number] =>
+  typeof value === 'string' &&
+  workflowCheckpointDecisions.includes(value as (typeof workflowCheckpointDecisions)[number]);
+
+const isWorkflowOutputRouteTarget = (value: unknown): value is (typeof workflowOutputRouteTargets)[number] =>
+  typeof value === 'string' &&
+  workflowOutputRouteTargets.includes(value as (typeof workflowOutputRouteTargets)[number]);
+
+const isWorkflowEvaluationProposalTarget = (
+  value: unknown,
+): value is (typeof workflowEvaluationProposalTargets)[number] =>
+  typeof value === 'string' &&
+  workflowEvaluationProposalTargets.includes(value as (typeof workflowEvaluationProposalTargets)[number]);
+
 const toStringArray = (value: unknown) =>
   Array.isArray(value)
     ? uniqueStrings(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()))
     : [];
+
+const toTrimmedString = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 const normalizeWorkflowStepButtons = (value: unknown) =>
   Array.isArray(value)
@@ -110,6 +164,242 @@ const normalizeWorkflowFormConfig = (value: unknown): ChannelWorkflowStepDetail[
   };
 };
 
+const normalizeWorkflowContextScope = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['contextScope'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const channelId = toTrimmedString(candidate.channelId);
+  const sourceRefs = toStringArray(candidate.sourceRefs);
+  const permissionScope = toStringArray(candidate.permissionScope);
+
+  if (!channelId || sourceRefs.length === 0 || permissionScope.length === 0) {
+    return undefined;
+  }
+
+  const contextScope: NonNullable<ChannelWorkflowStepDetail['config']['contextScope']> = {
+    channelId,
+    permissionScope,
+    sourceRefs,
+  };
+  const threadId = toTrimmedString(candidate.threadId);
+  const canvasId = toTrimmedString(candidate.canvasId);
+  const listId = toTrimmedString(candidate.listId);
+  const contextSnapshotId = toTrimmedString(candidate.contextSnapshotId);
+
+  const messageIds = toStringArray(candidate.messageIds);
+  const listItemIds = toStringArray(candidate.listItemIds);
+  const topicRefs = toStringArray(candidate.topicRefs);
+  const opportunityRefs = toStringArray(candidate.opportunityRefs);
+
+  if (threadId) {
+    contextScope.threadId = threadId;
+  }
+
+  if (canvasId) {
+    contextScope.canvasId = canvasId;
+  }
+
+  if (listId) {
+    contextScope.listId = listId;
+  }
+
+  if (contextSnapshotId) {
+    contextScope.contextSnapshotId = contextSnapshotId;
+  }
+
+  if (messageIds.length > 0) {
+    contextScope.messageIds = messageIds;
+  }
+
+  if (listItemIds.length > 0) {
+    contextScope.listItemIds = listItemIds;
+  }
+
+  if (topicRefs.length > 0) {
+    contextScope.topicRefs = topicRefs;
+  }
+
+  if (opportunityRefs.length > 0) {
+    contextScope.opportunityRefs = opportunityRefs;
+  }
+
+  return contextScope;
+};
+
+const normalizeWorkflowAgentConfig = (value: unknown): ChannelWorkflowStepDetail['config']['agent'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const agentId = toTrimmedString(candidate.agentId);
+  const promptTemplate = toTrimmedString(candidate.promptTemplate);
+  const purpose = toTrimmedString(candidate.purpose);
+
+  if (!agentId || !promptTemplate || !purpose) {
+    return undefined;
+  }
+
+  const agentConfig: NonNullable<ChannelWorkflowStepDetail['config']['agent']> = {
+    agentId,
+    allowedActions: toStringArray(candidate.allowedActions),
+    blockedActions: toStringArray(candidate.blockedActions),
+    contextRefs: toStringArray(candidate.contextRefs),
+    promptTemplate,
+    purpose,
+    source: isWorkflowAgentSource(candidate.source) ? candidate.source : 'internal',
+  };
+  const agentVersion = toTrimmedString(candidate.agentVersion);
+  const outputSchemaRef = toTrimmedString(candidate.outputSchemaRef);
+  const registryRef = toTrimmedString(candidate.registryRef);
+
+  if (agentVersion) {
+    agentConfig.agentVersion = agentVersion;
+  }
+
+  if (outputSchemaRef) {
+    agentConfig.outputSchemaRef = outputSchemaRef;
+  }
+
+  if (registryRef) {
+    agentConfig.registryRef = registryRef;
+  }
+
+  return agentConfig;
+};
+
+const normalizeWorkflowCheckpointConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['checkpoint'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const checkpointReason = toTrimmedString(candidate.checkpointReason);
+  const decisionOptions = Array.isArray(candidate.decisionOptions)
+    ? candidate.decisionOptions.filter(isWorkflowCheckpointDecision)
+    : [];
+
+  if (!checkpointReason || decisionOptions.length === 0) {
+    return undefined;
+  }
+
+  const checkpointConfig: NonNullable<ChannelWorkflowStepDetail['config']['checkpoint']> = {
+    checkpointReason,
+    decisionOptions,
+  };
+  const requiredReviewerRole = toTrimmedString(candidate.requiredReviewerRole);
+
+  if (requiredReviewerRole) {
+    checkpointConfig.requiredReviewerRole = requiredReviewerRole;
+  }
+
+  return checkpointConfig;
+};
+
+const normalizeWorkflowOutputRoutes = (
+  value: unknown,
+  riskLevel: RiskLevel,
+): ChannelWorkflowStepDetail['config']['routes'] => {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const routes = value.flatMap((item) => {
+    if (!item || typeof item !== 'object') {
+      return [];
+    }
+
+    const candidate = item as Record<string, unknown>;
+    const id = toTrimmedString(candidate.id);
+    const idempotencyKey = toTrimmedString(candidate.idempotencyKey);
+    const payloadRef = toTrimmedString(candidate.payloadRef);
+
+    if (!id || !isWorkflowOutputRouteTarget(candidate.target) || !idempotencyKey || !payloadRef) {
+      return [];
+    }
+
+    const requiresCheckpoint =
+      candidate.requiresCheckpoint === true ||
+      highRiskWorkflowLevels.has(riskLevel) ||
+      externalWorkflowOutputRouteTargets.has(candidate.target);
+    const route: NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number] = {
+      id,
+      idempotencyKey,
+      payloadRef,
+      requiresCheckpoint,
+      target: candidate.target,
+    };
+    const targetRef = toTrimmedString(candidate.targetRef);
+
+    if (targetRef) {
+      route.targetRef = targetRef;
+    }
+
+    return [route];
+  });
+
+  return routes.length > 0 ? routes : undefined;
+};
+
+const normalizeWorkflowExternalActionConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['externalAction'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const operation = toTrimmedString(candidate.operation);
+  const payloadSchemaRef = toTrimmedString(candidate.payloadSchemaRef);
+  const receiptSchemaRef = toTrimmedString(candidate.receiptSchemaRef);
+  const targetSystem = toTrimmedString(candidate.targetSystem);
+
+  return operation && payloadSchemaRef && receiptSchemaRef && targetSystem
+    ? {
+        operation,
+        payloadSchemaRef,
+        receiptSchemaRef,
+        targetSystem,
+      }
+    : undefined;
+};
+
+const normalizeWorkflowEvaluationConfig = (
+  value: unknown,
+): ChannelWorkflowStepDetail['config']['evaluation'] => {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const ratingOptions = toStringArray(candidate.ratingOptions);
+
+  if (ratingOptions.length === 0) {
+    return undefined;
+  }
+
+  const evaluationConfig: NonNullable<ChannelWorkflowStepDetail['config']['evaluation']> = {
+    ratingOptions,
+  };
+  const agentRunRef = toTrimmedString(candidate.agentRunRef);
+
+  if (agentRunRef) {
+    evaluationConfig.agentRunRef = agentRunRef;
+  }
+
+  if (isWorkflowEvaluationProposalTarget(candidate.proposalTarget)) {
+    evaluationConfig.proposalTarget = candidate.proposalTarget;
+  }
+
+  return evaluationConfig;
+};
+
 export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWorkflowStepDetail[] {
   if (!Array.isArray(value)) {
     return [];
@@ -134,12 +424,27 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     const configCandidate =
       candidate.config && typeof candidate.config === 'object'
-        ? (candidate.config as { buttons?: unknown; form?: unknown; message?: unknown; variables?: unknown })
+        ? (candidate.config as Record<string, unknown>)
         : {};
     const message = typeof configCandidate.message === 'string' ? configCandidate.message.trim() : '';
     const variables = toStringArray(configCandidate.variables);
     const buttons = normalizeWorkflowStepButtons(configCandidate.buttons);
     const form = normalizeWorkflowFormConfig(configCandidate.form);
+    const riskLevel = isWorkflowRiskLevel(configCandidate.riskLevel) ? configCandidate.riskLevel : 'L1';
+    const isAgentStep = workflowAgentStepDetailTypes.has(candidate.type);
+    const sourceRefs = toStringArray(configCandidate.sourceRefs);
+    const permissionScope = toStringArray(configCandidate.permissionScope);
+    const contextScope = normalizeWorkflowContextScope(configCandidate.contextScope);
+    const agent = normalizeWorkflowAgentConfig(configCandidate.agent);
+    const checkpoint = normalizeWorkflowCheckpointConfig(configCandidate.checkpoint);
+    const routes = normalizeWorkflowOutputRoutes(configCandidate.routes, riskLevel);
+    const externalAction = normalizeWorkflowExternalActionConfig(configCandidate.externalAction);
+    const evaluation = normalizeWorkflowEvaluationConfig(configCandidate.evaluation);
+    const requiresWorkflowCheckpoint =
+      highRiskWorkflowLevels.has(riskLevel) ||
+      candidate.type === 'external_action_request' ||
+      Boolean(externalAction) ||
+      Boolean(routes?.some((route) => route.requiresCheckpoint));
     const config: ChannelWorkflowStepDetail['config'] = {};
 
     if (message) {
@@ -156,6 +461,44 @@ export function normalizeChannelWorkflowStepDetails(value: unknown): ChannelWork
 
     if (form) {
       config.form = form;
+    }
+
+    if (isAgentStep) {
+      if (sourceRefs.length > 0) {
+        config.sourceRefs = sourceRefs;
+      }
+
+      if (permissionScope.length > 0) {
+        config.permissionScope = permissionScope;
+      }
+
+      config.riskLevel = riskLevel;
+      config.humanCheckpointRequired =
+        configCandidate.humanCheckpointRequired === true || requiresWorkflowCheckpoint;
+
+      if (contextScope) {
+        config.contextScope = contextScope;
+      }
+
+      if (agent) {
+        config.agent = agent;
+      }
+
+      if (checkpoint) {
+        config.checkpoint = checkpoint;
+      }
+
+      if (routes) {
+        config.routes = routes;
+      }
+
+      if (externalAction) {
+        config.externalAction = externalAction;
+      }
+
+      if (evaluation) {
+        config.evaluation = evaluation;
+      }
     }
 
     const id =

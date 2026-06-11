@@ -98,6 +98,249 @@ describe('channel workflow drafts', () => {
     });
   });
 
+  it('preserves workflow agent orchestration step details with context, checkpoint and output route config', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-11T10:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            contextScope: {
+              channelId: channel.id,
+              messageIds: ['message-price-gap'],
+              permissionScope: [`channel:${channel.id}`],
+              sourceRefs: [`channel:${channel.id}`, 'channel-message:message-price-gap'],
+              topicRefs: ['topic-price-gap'],
+            },
+            humanCheckpointRequired: false,
+            permissionScope: [`channel:${channel.id}`],
+            riskLevel: 'L1',
+            sourceRefs: [`channel:${channel.id}`],
+          },
+          id: 'step-context-price-gap',
+          label: '选择价格异议上下文',
+          type: 'context_injector',
+        },
+        {
+          config: {
+            agent: {
+              agentId: 'agent-market-analyst',
+              agentVersion: 'v2',
+              allowedActions: ['summarize', 'draft_opportunity'],
+              blockedActions: ['submit_to_ontocore'],
+              contextRefs: ['workflow-context:step-context-price-gap'],
+              outputSchemaRef: 'workflow-agent-output.v1',
+              promptTemplate: '基于 {{form:customer_segment}} 总结价格异议。',
+              purpose: '形成价格异议证据摘要',
+              source: 'internal',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: [`channel:${channel.id}`],
+            riskLevel: 'L3',
+            sourceRefs: [`channel:${channel.id}`, 'workflow-context:step-context-price-gap'],
+          },
+          id: 'step-agent-market-analysis',
+          label: '调用市场分析 Agent',
+          type: 'agent_caller',
+        },
+        {
+          config: {
+            checkpoint: {
+              checkpointReason: '确认是否把 Agent 输出写入频道与机会草稿。',
+              decisionOptions: ['approved', 'needs_changes', 'rejected'],
+              requiredReviewerRole: 'channel_admin',
+            },
+            humanCheckpointRequired: true,
+            permissionScope: [`channel:${channel.id}`],
+            riskLevel: 'L3',
+            sourceRefs: [`channel:${channel.id}`, 'agent-run:workflow-agent-1'],
+          },
+          id: 'step-human-review',
+          label: '人工确认 Agent 输出',
+          type: 'human_checkpoint',
+        },
+        {
+          config: {
+            humanCheckpointRequired: true,
+            permissionScope: [`channel:${channel.id}`],
+            riskLevel: 'L3',
+            routes: [
+              {
+                id: 'route-channel-message',
+                idempotencyKey: 'route:message:price-gap',
+                payloadRef: 'agent-output:workflow-agent-1:summary',
+                requiresCheckpoint: true,
+                target: 'message',
+              },
+            ],
+            sourceRefs: [`channel:${channel.id}`, 'agent-run:workflow-agent-1'],
+          },
+          id: 'step-route-output',
+          label: '路由 Agent 输出',
+          type: 'output_router',
+        },
+      ],
+      steps: ['选择价格异议上下文', '调用市场分析 Agent', '人工确认 Agent 输出', '路由 Agent 输出'],
+      trigger: '从链接启动',
+    } as Parameters<typeof buildChannelWorkflowDraftSave>[0] & { stepDetails: Array<Record<string, unknown>> });
+
+    expect(result.draft.stepDetails).toEqual([
+      {
+        config: {
+          contextScope: {
+            channelId: channel.id,
+            messageIds: ['message-price-gap'],
+            permissionScope: [`channel:${channel.id}`],
+            sourceRefs: [`channel:${channel.id}`, 'channel-message:message-price-gap'],
+            topicRefs: ['topic-price-gap'],
+          },
+          humanCheckpointRequired: false,
+          permissionScope: [`channel:${channel.id}`],
+          riskLevel: 'L1',
+          sourceRefs: [`channel:${channel.id}`],
+        },
+        id: 'step-context-price-gap',
+        label: '选择价格异议上下文',
+        type: 'context_injector',
+      },
+      {
+        config: {
+          agent: {
+            agentId: 'agent-market-analyst',
+            agentVersion: 'v2',
+            allowedActions: ['summarize', 'draft_opportunity'],
+            blockedActions: ['submit_to_ontocore'],
+            contextRefs: ['workflow-context:step-context-price-gap'],
+            outputSchemaRef: 'workflow-agent-output.v1',
+            promptTemplate: '基于 {{form:customer_segment}} 总结价格异议。',
+            purpose: '形成价格异议证据摘要',
+            source: 'internal',
+          },
+          humanCheckpointRequired: true,
+          permissionScope: [`channel:${channel.id}`],
+          riskLevel: 'L3',
+          sourceRefs: [`channel:${channel.id}`, 'workflow-context:step-context-price-gap'],
+        },
+        id: 'step-agent-market-analysis',
+        label: '调用市场分析 Agent',
+        type: 'agent_caller',
+      },
+      {
+        config: {
+          checkpoint: {
+            checkpointReason: '确认是否把 Agent 输出写入频道与机会草稿。',
+            decisionOptions: ['approved', 'needs_changes', 'rejected'],
+            requiredReviewerRole: 'channel_admin',
+          },
+          humanCheckpointRequired: true,
+          permissionScope: [`channel:${channel.id}`],
+          riskLevel: 'L3',
+          sourceRefs: [`channel:${channel.id}`, 'agent-run:workflow-agent-1'],
+        },
+        id: 'step-human-review',
+        label: '人工确认 Agent 输出',
+        type: 'human_checkpoint',
+      },
+      {
+        config: {
+          humanCheckpointRequired: true,
+          permissionScope: [`channel:${channel.id}`],
+          riskLevel: 'L3',
+          routes: [
+            {
+              id: 'route-channel-message',
+              idempotencyKey: 'route:message:price-gap',
+              payloadRef: 'agent-output:workflow-agent-1:summary',
+              requiresCheckpoint: true,
+              target: 'message',
+            },
+          ],
+          sourceRefs: [`channel:${channel.id}`, 'agent-run:workflow-agent-1'],
+        },
+        id: 'step-route-output',
+        label: '路由 Agent 输出',
+        type: 'output_router',
+      },
+    ]);
+    expect(result.auditEvent.metadata).toMatchObject({
+      stepDetailCount: 4,
+      stepTypes: ['context_injector', 'agent_caller', 'human_checkpoint', 'output_router'],
+    });
+  });
+
+  it('sanitizes workflow agent configs and requires checkpoints for high-risk or external output nodes', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildChannelWorkflowDraftSave(({
+      actor,
+      channel,
+      existingDrafts: [],
+      now: '2026-06-11T10:05:00.000Z',
+      stepDetails: [
+        {
+          config: {
+            humanCheckpointRequired: false,
+            permissionScope: [' ', `channel:${channel.id}`, `channel:${channel.id}`],
+            riskLevel: 'not-a-risk',
+            routes: [
+              {
+                id: 'route-action-request',
+                idempotencyKey: 'route:action:price-gap',
+                payloadRef: 'agent-output:workflow-agent-1:action',
+                requiresCheckpoint: false,
+                target: 'action_request',
+              },
+              {
+                id: '',
+                payloadRef: 'missing-target',
+                target: 'not-supported',
+              },
+            ],
+            sourceRefs: [`channel:${channel.id}`, '', `channel:${channel.id}`],
+          },
+          id: 'step-route-external-output',
+          label: '提交外部动作意图',
+          type: 'output_router',
+        },
+      ],
+      steps: ['提交外部动作意图'],
+      trigger: 'Webhook 传入',
+    } as unknown) as Parameters<typeof buildChannelWorkflowDraftSave>[0]);
+
+    expect(result.draft.stepDetails).toEqual([
+      {
+        config: {
+          humanCheckpointRequired: true,
+          permissionScope: [`channel:${channel.id}`],
+          riskLevel: 'L1',
+          routes: [
+            {
+              id: 'route-action-request',
+              idempotencyKey: 'route:action:price-gap',
+              payloadRef: 'agent-output:workflow-agent-1:action',
+              requiresCheckpoint: true,
+              target: 'action_request',
+            },
+          ],
+          sourceRefs: [`channel:${channel.id}`],
+        },
+        id: 'step-route-external-output',
+        label: '提交外部动作意图',
+        type: 'output_router',
+      },
+    ]);
+  });
+
   it('builds Slack-like activity log run entries with status, error detail, and retry metadata', () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
