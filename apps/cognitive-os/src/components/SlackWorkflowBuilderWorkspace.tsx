@@ -238,6 +238,27 @@ export function SlackWorkflowBuilderWorkspace({
   const selectedWorkflowFormStep = selectedWorkflowFormRun
     ? getWorkflowFormStepForRun(selectedWorkflowFormRun)
     : undefined;
+  const workflowBuilderFormMessageVariables = workflowBuilderStepDetails.flatMap((step) =>
+    step.type === 'collect_form'
+      ? (step.config.form?.questions ?? []).map((question) => ({
+          label: question.label,
+          value: `form:${question.id}`,
+        }))
+      : [],
+  );
+  const workflowBuilderAvailableMessageVariables = [
+    ...workflowBuilderMessageVariables,
+    ...workflowBuilderFormMessageVariables,
+    ...(workflowBuilderFormMessageVariables.length > 0
+      ? [
+          { label: '表单提交人', value: 'form_submitter' },
+          { label: '表单标题', value: 'form_title' },
+          { label: '表单响应摘要', value: 'form_response_summary' },
+        ]
+      : []),
+  ].filter(
+    (variable, index, variables) => variables.findIndex((candidate) => candidate.value === variable.value) === index,
+  );
 
   const addWorkflowBuilderStep = (step: string, detail?: ChannelWorkflowStepDetail) => {
     setWorkflowBuilderSteps((current) => [...current, step]);
@@ -848,7 +869,7 @@ export function SlackWorkflowBuilderWorkspace({
                 <span>变量</span>
                 <p>把触发器或频道上下文插入消息，保存后会随草稿一起进入后端。</p>
                 <div className="slack-workflow-variable-actions" aria-label="消息变量">
-                  {workflowBuilderMessageVariables.map((variable) => (
+                  {workflowBuilderAvailableMessageVariables.map((variable) => (
                     <button
                       className="ghost-action compact-action"
                       key={variable.value}
