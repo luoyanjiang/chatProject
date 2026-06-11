@@ -10,6 +10,7 @@ import {
   channelHuddleOpportunityDraftsPath,
   channelWorkflowDraftPath,
   channelWorkflowDraftRunPath,
+  channelWorkflowRunFormResponsesPath,
   channelWorkflowRunRetryPath,
   channelInvitationDecisionPath,
   channelInvitationPath,
@@ -271,6 +272,21 @@ export function createCognitiveOsBackendCommandApi(
         Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
       >(
         await fetchFn(channelWorkflowRunRetryPath(options.baseUrl, workspaceId, channelId, runId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitChannelWorkflowFormResponse: async (channelId, runId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendChannelWorkflowRunResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(channelWorkflowRunFormResponsesPath(options.baseUrl, workspaceId, channelId, runId), {
           method: 'POST',
           ...writeJson(input),
         }),

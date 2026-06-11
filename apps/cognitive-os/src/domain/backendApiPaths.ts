@@ -202,6 +202,16 @@ export const channelWorkflowRunRetryPath = (
     channelId,
   )}/workflow-runs/${encodeURIComponent(runId)}/retry`;
 
+export const channelWorkflowRunFormResponsesPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/form-responses`;
+
 export const channelHuddleListItemsPath = (
   baseUrl: string,
   workspaceId: string,

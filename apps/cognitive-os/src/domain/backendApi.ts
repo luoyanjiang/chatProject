@@ -41,6 +41,7 @@ import type {
   ChannelList,
   ChannelListItem,
   ChannelWorkflowDraft,
+  ChannelWorkflowFormResponse,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowStepDetail,
@@ -344,6 +345,7 @@ export interface CognitiveOsBackendChannelWorkflowRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
   createdMessages?: ChannelMessage[];
+  formResponse?: ChannelWorkflowFormResponse;
   run: ChannelWorkflowRun;
 }
 
@@ -642,6 +644,18 @@ export interface CognitiveOsBackendCommandApi {
     runId: string,
     input: {
       actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
+  submitChannelWorkflowFormResponse: (
+    channelId: string,
+    runId: string,
+    input: {
+      actorId: string;
+      answers: Array<{
+        questionId: string;
+        value: string;
+      }>;
+      stepId?: string;
     },
   ) => Promise<CognitiveOsBackendChannelWorkflowRunResponse>;
   createChannelListItemsFromHuddleNote: (

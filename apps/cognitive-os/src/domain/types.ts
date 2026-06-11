@@ -323,6 +323,24 @@ export interface ChannelWorkflowRunStep {
   error?: string;
 }
 
+export interface ChannelWorkflowFormAnswer {
+  questionId: string;
+  label: string;
+  value: string;
+}
+
+export interface ChannelWorkflowFormResponse {
+  id: string;
+  stepId: string;
+  formTitle: string;
+  respondentId: string;
+  respondentName: string;
+  submittedAt: string;
+  answers: ChannelWorkflowFormAnswer[];
+  sourceRefs: string[];
+  generatedMessageId?: string;
+}
+
 export interface ChannelWorkflowRun {
   id: string;
   channelId: string;
@@ -338,6 +356,7 @@ export interface ChannelWorkflowRun {
   failureReason?: string;
   retryCount: number;
   retryAvailable: boolean;
+  formResponses?: ChannelWorkflowFormResponse[];
 }
 
 export type ChannelParticipantKind = 'human' | 'ai';
@@ -1431,6 +1450,7 @@ export interface AuditEvent {
 	    | 'review_knowledge_intake.sync_requested'
 	    | 'workflow_template.intent_queued'
     | 'channel_workflow.draft_saved'
+    | 'channel_workflow.form_submitted'
     | 'channel_workflow.run_recorded'
     | 'channel_workflow.run_retried'
 	    | 'workflow_outbox.item_replayed'

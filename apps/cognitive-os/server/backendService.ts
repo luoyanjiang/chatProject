@@ -130,10 +130,12 @@ import {
 } from '../src/domain/channelHuddleNotes';
 import {
   buildChannelWorkflowDraftSave,
+  buildChannelWorkflowFormResponseMessageContent,
   buildChannelWorkflowRunRecord,
   buildChannelWorkflowSendMessageEffects,
   normalizeChannelWorkflowStepDetails,
   retryChannelWorkflowRun,
+  submitChannelWorkflowFormResponse,
 } from '../src/domain/channelWorkflowDrafts';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
@@ -9163,6 +9165,135 @@ export function createCognitiveOsBackendService(
           run,
           snapshot: nextSnapshot,
         });
+      }
+
+      const channelWorkflowFormResponseMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/form-responses$/,
+      );
+      if (channelWorkflowFormResponseMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          answers?: Array<{ questionId?: string; value?: string }>;
+          stepId?: string;
+        }>(request);
+
+        if (!body?.actorId || !Array.isArray(body.answers)) {
+          return jsonResponse({ error: 'actorId and answers are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, runId] = [
+          channelWorkflowFormResponseMatch[1],
+          channelWorkflowFormResponseMatch[2],
+          decodeURIComponent(channelWorkflowFormResponseMatch[3]),
+        ];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const run = snapshot.channelWorkflowRuns.find((item) => item.id === runId && item.channelId === channelId);
+        const draft = run
+          ? snapshot.channelWorkflowDrafts.find((item) => item.id === run.draftId && item.channelId === channelId)
+          : undefined;
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!run) {
+          return jsonResponse({ error: `Workflow run ${runId} was not found.` }, 404);
+        }
+
+        if (!draft) {
+          return jsonResponse({ error: `Workflow draft ${run.draftId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const sourceRefs = [`channel:${channelId}`, `channel-workflow-draft:${draft.id}`, `channel-workflow-run:${run.id}`];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ??
+            `channel-workflow-form-response:${workspaceId}:${channelId}:${runId}:${body.stepId ?? 'form'}:${body.actorId}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs,
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const messageId = `message-${channel.id}-${actor.id}-workflow-form-${run.id}-${body.stepId ?? 'form'}`;
+          const result = submitChannelWorkflowFormResponse({
+            actor,
+            answers: body.answers.map((answer) => ({
+              questionId: typeof answer.questionId === 'string' ? answer.questionId : '',
+              value: typeof answer.value === 'string' ? answer.value : '',
+            })),
+            draft,
+            generatedMessageId: messageId,
+            now: eventTime,
+            run,
+            stepId: body.stepId,
+          });
+          const messageResult = createBackendChannelMessage({
+            actor,
+            channel,
+            content: buildChannelWorkflowFormResponseMessageContent(result.formResponse),
+            kind: 'message',
+            messageId,
+            now: eventTime,
+            sourceRefs: result.formResponse.sourceRefs,
+          });
+          const nextSnapshot = await store.putSnapshot(workspaceId, {
+            ...snapshot,
+            auditEvents: [result.auditEvent, messageResult.auditEvent, ...snapshot.auditEvents],
+            channelMessages: [
+              messageResult.message,
+              ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
+            ],
+            channelWorkflowRuns: [
+              result.run,
+              ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== result.run.id),
+            ],
+          });
+
+          return jsonResponse({
+            auditEvent: result.auditEvent,
+            createdMessages: [messageResult.message],
+            formResponse: result.formResponse,
+            run: result.run,
+            snapshot: nextSnapshot,
+          });
+        } catch (error) {
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Workflow form response failed.' }, 400);
+        }
       }
 
       const channelWorkflowRunRetryMatch = pathname.match(

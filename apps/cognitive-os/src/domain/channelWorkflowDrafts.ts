@@ -3,6 +3,8 @@ import type {
   Channel,
   ChannelMember,
   ChannelWorkflowDraft,
+  ChannelWorkflowFormAnswer,
+  ChannelWorkflowFormResponse,
   ChannelWorkflowRun,
   ChannelWorkflowRunStatus,
   ChannelWorkflowRunStep,
@@ -433,6 +435,124 @@ export function buildChannelWorkflowSendMessageEffects({
       },
     ];
   });
+}
+
+export interface ChannelWorkflowFormAnswerInput {
+  questionId: string;
+  value: string;
+}
+
+export function buildChannelWorkflowFormResponseMessageContent(response: ChannelWorkflowFormResponse) {
+  const answerLines = response.answers.map((answer) => `${answer.label}：${answer.value}`);
+
+  return [`${response.formTitle} 已提交：`, ...answerLines].join('\n');
+}
+
+export function submitChannelWorkflowFormResponse({
+  actor,
+  answers,
+  draft,
+  generatedMessageId,
+  now = new Date(0).toISOString(),
+  run,
+  stepId,
+}: {
+  actor: ChannelMember;
+  answers: ChannelWorkflowFormAnswerInput[];
+  draft: ChannelWorkflowDraft;
+  generatedMessageId?: string;
+  now?: string;
+  run: ChannelWorkflowRun;
+  stepId?: string;
+}): { auditEvent: AuditEvent; formResponse: ChannelWorkflowFormResponse; run: ChannelWorkflowRun } {
+  if (run.status !== 'awaiting_user_action') {
+    throw new Error('Only workflow runs waiting for user action can receive form responses.');
+  }
+
+  const formStep =
+    getCollectFormStepDetails(draft).find((step) => step.id === stepId) ?? getCollectFormStepDetails(draft)[0];
+
+  if (!formStep?.config.form) {
+    throw new Error('Workflow form step was not found.');
+  }
+
+  const answersByQuestionId = new Map(
+    answers
+      .map((answer) => [answer.questionId.trim(), answer.value.trim()] as const)
+      .filter(([questionId]) => questionId),
+  );
+  const normalizedAnswers = formStep.config.form.questions.flatMap<ChannelWorkflowFormAnswer>((question) => {
+    const value = answersByQuestionId.get(question.id)?.trim() ?? '';
+
+    if (!value) {
+      if (question.required) {
+        throw new Error(`Required form question ${question.id} is missing an answer.`);
+      }
+
+      return [];
+    }
+
+    return [
+      {
+        label: question.label,
+        questionId: question.id,
+        value,
+      },
+    ];
+  });
+  const sourceRefs = uniqueStrings([
+    `channel:${draft.channelId}`,
+    `channel-member:${actor.id}`,
+    `channel-workflow-draft:${draft.id}`,
+    `channel-workflow-run:${run.id}`,
+    `channel-workflow-step:${formStep.id}`,
+  ]);
+  const formResponse: ChannelWorkflowFormResponse = {
+    id: `workflow-form-response-${run.id}-${formStep.id}-${compactAuditIdPart(now)}`,
+    answers: normalizedAnswers,
+    formTitle: formStep.config.form.title,
+    ...(generatedMessageId ? { generatedMessageId } : {}),
+    respondentId: actor.id,
+    respondentName: actor.name,
+    sourceRefs,
+    stepId: formStep.id,
+    submittedAt: now,
+  };
+  const completedRun: ChannelWorkflowRun = {
+    ...run,
+    completedAt: now,
+    failureReason: undefined,
+    formResponses: [formResponse, ...(run.formResponses ?? []).filter((response) => response.id !== formResponse.id)],
+    retryAvailable: false,
+    status: 'complete',
+    stepResults: run.stepResults.map((stepResult) =>
+      stepResult.status === 'awaiting_user_action'
+        ? {
+            completedAt: now,
+            status: 'complete',
+            step: stepResult.step,
+          }
+        : stepResult,
+    ),
+  };
+  const auditEvent: AuditEvent = {
+    id: `audit-channel-workflow-form-submitted-${formResponse.id}`,
+    action: 'channel_workflow.form_submitted',
+    actor: actor.name,
+    createdAt: now,
+    metadata: {
+      answerCount: normalizedAnswers.length,
+      formTitle: formResponse.formTitle,
+      ...(generatedMessageId ? { generatedMessageId } : {}),
+      sourceRefs,
+      stepId: formStep.id,
+    },
+    summary: `${actor.name}提交 ${draft.title} 的表单：${formResponse.formTitle}。`,
+    targetId: run.id,
+    targetType: 'ChannelWorkflowRun',
+  };
+
+  return { auditEvent, formResponse, run: completedRun };
 }
 
 export function retryChannelWorkflowRun({
