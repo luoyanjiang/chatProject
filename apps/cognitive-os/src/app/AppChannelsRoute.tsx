@@ -116,6 +116,19 @@ export function AppChannelsRoute({
     handleUpdateChannelListItem,
     handleUpdateChannelMemberRole,
   } = channelWorkspaceActions;
+  const commandApi = cognitiveOsCommandApi;
+  const workflowDraftActor = channelActor;
+  const handleSaveWorkflowDraft =
+    commandApi && workflowDraftActor
+      ? async (draft: { steps: string[]; trigger: string }) => {
+          const response = await commandApi.saveChannelWorkflowDraft(channelWorkspace.channel.id, {
+            actorId: workflowDraftActor.id,
+            steps: draft.steps,
+            trigger: draft.trigger,
+          });
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
 
   if (activeChannelToolDraft === 'workflow') {
     return (
@@ -124,6 +137,7 @@ export function AppChannelsRoute({
         activeListCount={channelWorkspace.lists.length}
         channelName={getChannelNavigationLabel(channelWorkspace.channel)}
         onClose={onCloseChannelToolDraft}
+        onSaveDraft={handleSaveWorkflowDraft}
       />
     );
   }

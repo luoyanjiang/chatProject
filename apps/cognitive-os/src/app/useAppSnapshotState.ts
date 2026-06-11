@@ -129,6 +129,9 @@ export function useAppSnapshotState() {
   const [channelHuddleNotes, setChannelHuddleNotes] = useState<CognitiveOsSnapshot['channelHuddleNotes']>(
     initialSnapshot.channelHuddleNotes,
   );
+  const [channelWorkflowDrafts, setChannelWorkflowDrafts] = useState<CognitiveOsSnapshot['channelWorkflowDrafts']>(
+    initialSnapshot.channelWorkflowDrafts,
+  );
   const [pendingChannelListFocusItemId, setPendingChannelListFocusItemId] = useState<string | undefined>();
   const [pendingChannelListFocusListId, setPendingChannelListFocusListId] = useState<string | undefined>();
   const [pendingChannelCanvasFocusCanvasId, setPendingChannelCanvasFocusCanvasId] = useState<string | undefined>();
@@ -298,6 +301,7 @@ export function useAppSnapshotState() {
     channelLists,
     channelListItems,
     channelHuddleNotes,
+    channelWorkflowDrafts,
     channelMembers: channelMemberRows,
     channelMessages: channelMessageRows,
     topics: topicRows,
@@ -353,6 +357,7 @@ export function useAppSnapshotState() {
     channelCanvases,
     channelDiscussions,
     channelHuddleNotes,
+    channelWorkflowDrafts,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,
@@ -408,6 +413,7 @@ export function useAppSnapshotState() {
       setChannelLists(snapshot.channelLists);
       setChannelListItems(snapshot.channelListItems);
       setChannelHuddleNotes(snapshot.channelHuddleNotes);
+      setChannelWorkflowDrafts(snapshot.channelWorkflowDrafts);
       setChannelMemberRows(snapshot.channelMembers);
       setTopicRows(snapshot.topics);
       setCognitiveDiffRows(snapshot.cognitiveDiffs);
@@ -554,6 +560,7 @@ export function useAppSnapshotState() {
     channelCanvases,
     channelDiscussions,
     channelHuddleNotes,
+    channelWorkflowDrafts,
     channelIdeaCandidateFeedbackCounts,
     channelIdeaCandidateStatuses,
     channelKnowledgePacketStatuses,

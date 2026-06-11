@@ -128,6 +128,7 @@ import {
   buildChannelListItemsFromHuddleNote,
   buildOpportunitiesFromHuddleNote,
 } from '../src/domain/channelHuddleNotes';
+import { buildChannelWorkflowDraftSave } from '../src/domain/channelWorkflowDrafts';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -8909,6 +8910,100 @@ export function createCognitiveOsBackendService(
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel research command failed.' }, 400);
         }
+      }
+
+      const channelWorkflowDraftCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-drafts$/,
+      );
+      if (channelWorkflowDraftCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          steps?: unknown;
+          trigger?: string;
+        }>(request);
+
+        if (!body?.actorId || typeof body.trigger !== 'string' || !Array.isArray(body.steps)) {
+          return jsonResponse({ error: 'actorId, trigger and steps are required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelWorkflowDraftCreateMatch[1], channelWorkflowDraftCreateMatch[2]];
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+        const steps = body.steps.filter((step): step is string => typeof step === 'string' && step.trim().length > 0);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        if (steps.length === 0) {
+          return jsonResponse({ error: 'At least one workflow step is required.' }, 400);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ??
+          `channel-workflow-draft:${workspaceId}:${channelId}:${body.actorId}:${body.trigger}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const eventTime = now();
+        const { auditEvent, draft } = buildChannelWorkflowDraftSave({
+          actor,
+          channel,
+          existingDrafts: snapshot.channelWorkflowDrafts,
+          now: eventTime,
+          steps,
+          trigger: body.trigger,
+        });
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          channelWorkflowDrafts: [
+            draft,
+            ...snapshot.channelWorkflowDrafts.filter((candidate) => candidate.id !== draft.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          draft,
+          snapshot: nextSnapshot,
+        });
       }
 
       const channelThreadCreateMatch = pathname.match(

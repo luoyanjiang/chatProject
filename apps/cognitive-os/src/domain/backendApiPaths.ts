@@ -180,6 +180,11 @@ export const channelHuddleNotePath = (baseUrl: string, workspaceId: string, chan
     channelId,
   )}/huddle-notes`;
 
+export const channelWorkflowDraftPath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-drafts`;
+
 export const channelHuddleListItemsPath = (
   baseUrl: string,
   workspaceId: string,

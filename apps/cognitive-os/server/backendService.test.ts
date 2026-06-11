@@ -11406,6 +11406,51 @@ describe('cognitive os backend service', () => {
     expect(payload.snapshot.channelHuddleNotes.find((note) => note.id === payload.note.id)).toEqual(payload.note);
   });
 
+  it('persists Workflow Builder drafts through the backend command boundary', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-draft': snapshot,
+      },
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-11T10:05:00.000Z',
+    });
+
+    const response = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-draft/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        steps: ['筛选频道消息', '在表单中收集信息', '写入审批队列'],
+        trigger: 'Webhook 传入',
+      }),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; metadata?: { sourceRefs?: string[] }; targetId: string; targetType: string };
+      draft: { channelId: string; id: string; sourceRefs: string[]; status: string; steps: string[]; trigger: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(response);
+    const persisted = await store.getSnapshot('ws-channel-workflow-draft');
+
+    expect(response.status).toBe(200);
+    expect(payload.draft).toMatchObject({
+      channelId: 'channel-sales',
+      status: 'draft',
+      steps: ['筛选频道消息', '在表单中收集信息', '写入审批队列'],
+      trigger: 'Webhook 传入',
+    });
+    expect(payload.draft.sourceRefs).toEqual(['channel:channel-sales', 'channel-member:member-sales-owner']);
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.draft_saved',
+      targetId: payload.draft.id,
+      targetType: 'ChannelWorkflowDraft',
+    });
+    expect(payload.auditEvent.metadata?.sourceRefs).toEqual(payload.draft.sourceRefs);
+    expect(payload.snapshot.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
+    expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
+  });
+
   it('creates channel list items from huddle notes through a huddle command endpoint', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-25T16:10:00.000Z');
     const resourceRepository = new MemoryResourceDatabaseAdapter({

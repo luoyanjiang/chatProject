@@ -40,6 +40,7 @@ import type {
   ChannelKnowledgePacket,
   ChannelList,
   ChannelListItem,
+  ChannelWorkflowDraft,
   ChannelMember,
   ChannelMessage,
   ChannelMessageAttachmentInput,
@@ -330,6 +331,12 @@ export interface CognitiveOsBackendChannelHuddleNoteResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelWorkflowDraftResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  draft: ChannelWorkflowDraft;
+}
+
 export interface CognitiveOsBackendChannelHuddleListItemsResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent?: AuditEvent;
@@ -602,6 +609,14 @@ export interface CognitiveOsBackendCommandApi {
       actorId: string;
     },
   ) => Promise<CognitiveOsBackendChannelHuddleNoteResponse>;
+  saveChannelWorkflowDraft: (
+    channelId: string,
+    input: {
+      actorId: string;
+      steps: string[];
+      trigger: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelWorkflowDraftResponse>;
   createChannelListItemsFromHuddleNote: (
     channelId: string,
     noteId: string,

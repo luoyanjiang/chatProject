@@ -89,6 +89,7 @@ interface SlackWorkflowBuilderWorkspaceProps {
   activeListCount: number;
   channelName: string;
   onClose?: () => void;
+  onSaveDraft?: (draft: { steps: string[]; trigger: string }) => Promise<void> | void;
 }
 
 export function SlackWorkflowBuilderWorkspace({
@@ -96,6 +97,7 @@ export function SlackWorkflowBuilderWorkspace({
   activeListCount,
   channelName,
   onClose,
+  onSaveDraft,
 }: SlackWorkflowBuilderWorkspaceProps) {
   const [selectedWorkflowBuilderTrigger, setSelectedWorkflowBuilderTrigger] = useState('来自快捷方式');
   const [workflowBuilderSteps, setWorkflowBuilderSteps] = useState(['筛选频道消息', '写入审批队列']);
@@ -134,6 +136,18 @@ export function SlackWorkflowBuilderWorkspace({
   const handleSaveFormStep = () => {
     addWorkflowBuilderStep('在表单中收集信息');
     setActiveWorkflowBuilderModal(null);
+  };
+
+  const handleSaveWorkflowDraft = () => {
+    setWorkflowBuilderSaveStatus('正在保存草稿...');
+    Promise.resolve(
+      onSaveDraft?.({
+        steps: workflowBuilderSteps,
+        trigger: selectedWorkflowBuilderTrigger,
+      }),
+    )
+      .then(() => setWorkflowBuilderSaveStatus('草稿已保存到此频道'))
+      .catch(() => setWorkflowBuilderSaveStatus('草稿保存失败，请稍后重试'));
   };
 
   const renderWorkflowBuilderModal = () => {
@@ -459,7 +473,7 @@ export function SlackWorkflowBuilderWorkspace({
             </button>
             <button
               className="primary-action compact"
-              onClick={() => setWorkflowBuilderSaveStatus('草稿已保存到此频道')}
+              onClick={handleSaveWorkflowDraft}
               type="button"
             >
               保存工作流程草稿

@@ -263,6 +263,19 @@ export interface ChannelHuddleNote {
   updatedAt: string;
 }
 
+export interface ChannelWorkflowDraft {
+  id: string;
+  channelId: string;
+  title: string;
+  trigger: string;
+  steps: string[];
+  status: 'draft' | 'published' | 'archived';
+  sourceRefs: string[];
+  actorId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ChannelParticipantKind = 'human' | 'ai';
 export type ChannelParticipantPresence = 'online' | 'away' | 'offline';
 export type ChannelInvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired';
@@ -1351,6 +1364,7 @@ export interface AuditEvent {
     | 'learning.action_promoted'
 	    | 'review_knowledge_intake.sync_requested'
 	    | 'workflow_template.intent_queued'
+    | 'channel_workflow.draft_saved'
 	    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
@@ -1375,6 +1389,7 @@ export interface AuditEvent {
     | 'ChannelCanvasBlock'
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
+    | 'ChannelWorkflowDraft'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'
