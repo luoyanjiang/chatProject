@@ -294,72 +294,86 @@ export function ChannelHeaderPanel({
             <MoreHorizontal size={16} aria-hidden="true" />
           </button>
         </div>
-        {isChannelMoreOpen && (
-          <section className="channel-header-more-menu">
-            <div className="channel-header-more-heading">
-              <div>
-                <span>更多频道操作</span>
-                <strong>{`# ${channelDisplayName}`}</strong>
-              </div>
-              <button aria-label="关闭频道更多操作" className="icon-button" onClick={closeChannelMorePanels} type="button">
-                <X size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div aria-label="Slack 式频道更多操作" className="channel-header-more-list" role="menu">
-              <button onClick={() => handleChannelMoreAction('details')} role="menuitem" type="button">
-                <FileText size={15} aria-hidden="true" />
-                <strong>频道详情</strong>
-                <small>打开右侧详情栏和常用入口</small>
-              </button>
-              <button onClick={() => handleChannelMoreAction('notifications')} role="menuitem" type="button">
-                <Bell size={15} aria-hidden="true" />
-                <strong>通知设置</strong>
-                <small>配置频道通知优先级</small>
-              </button>
-              <button
-                aria-expanded={isChannelTabManagerOpen}
-                aria-haspopup="menu"
-                onClick={() => setIsChannelTabManagerOpen((isOpen) => !isOpen)}
-                role="menuitem"
-                type="button"
-              >
-                <Folder size={15} aria-hidden="true" />
-                <strong>管理标签页和文件</strong>
-                <small>打开 Canvas、Lists 或文件目录</small>
-              </button>
-              <button onClick={() => handleChannelMoreAction('copy')} role="menuitem" type="button">
-                <Copy size={15} aria-hidden="true" />
-                <strong>复制频道链接</strong>
-                <small>生成 SignalHub 本地引用链接</small>
-              </button>
-              <button onClick={() => handleChannelMoreAction('move')} role="menuitem" type="button">
-                <MonitorUp size={15} aria-hidden="true" />
-                <strong>移动频道</strong>
-                <small>保留为管理员治理意图</small>
-              </button>
-              <button onClick={() => handleChannelMoreAction('leave')} role="menuitem" type="button">
-                <LogOut size={15} aria-hidden="true" />
-                <strong>离开频道</strong>
-                <small>成员变更仍走参与人治理</small>
-              </button>
-            </div>
-            {isChannelTabManagerOpen && (
-              <div className="channel-header-tab-manager" aria-label="频道标签页管理">
-                <button onClick={() => handleChannelToolSelect('canvas')} type="button">
-                  <FileText size={14} aria-hidden="true" />
-                  打开 Canvas
-                </button>
-                <button onClick={() => handleChannelToolSelect('lists')} type="button">
-                  <Folder size={14} aria-hidden="true" />
-                  打开 Lists
-                </button>
-                <button onClick={() => handleChannelMoreAction('files')} type="button">
-                  <Folder size={14} aria-hidden="true" />
-                  打开文件目录
-                </button>
-              </div>
+        {(isChannelMoreOpen || headerHuddleStatus || channelMoreStatus) && (
+          <div className="channel-header-floating-layer">
+            {isChannelMoreOpen && (
+              <section className="channel-header-more-menu">
+                <div className="channel-header-more-heading">
+                  <div>
+                    <span>更多频道操作</span>
+                    <strong>{`# ${channelDisplayName}`}</strong>
+                  </div>
+                  <button aria-label="关闭频道更多操作" className="icon-button" onClick={closeChannelMorePanels} type="button">
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                <div aria-label="Slack 式频道更多操作" className="channel-header-more-list" role="menu">
+                  <button onClick={() => handleChannelMoreAction('details')} role="menuitem" type="button">
+                    <FileText size={15} aria-hidden="true" />
+                    <strong>频道详情</strong>
+                    <small>打开右侧详情栏和常用入口</small>
+                  </button>
+                  <button onClick={() => handleChannelMoreAction('notifications')} role="menuitem" type="button">
+                    <Bell size={15} aria-hidden="true" />
+                    <strong>通知设置</strong>
+                    <small>配置频道通知优先级</small>
+                  </button>
+                  <button
+                    aria-expanded={isChannelTabManagerOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setIsChannelTabManagerOpen((isOpen) => !isOpen)}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <Folder size={15} aria-hidden="true" />
+                    <strong>管理标签页和文件</strong>
+                    <small>打开 Canvas、Lists 或文件目录</small>
+                  </button>
+                  <button onClick={() => handleChannelMoreAction('copy')} role="menuitem" type="button">
+                    <Copy size={15} aria-hidden="true" />
+                    <strong>复制频道链接</strong>
+                    <small>生成 SignalHub 本地引用链接</small>
+                  </button>
+                  <button onClick={() => handleChannelMoreAction('move')} role="menuitem" type="button">
+                    <MonitorUp size={15} aria-hidden="true" />
+                    <strong>移动频道</strong>
+                    <small>保留为管理员治理意图</small>
+                  </button>
+                  <button onClick={() => handleChannelMoreAction('leave')} role="menuitem" type="button">
+                    <LogOut size={15} aria-hidden="true" />
+                    <strong>离开频道</strong>
+                    <small>成员变更仍走参与人治理</small>
+                  </button>
+                </div>
+                {isChannelTabManagerOpen && (
+                  <div className="channel-header-tab-manager" aria-label="频道标签页管理">
+                    <button onClick={() => handleChannelToolSelect('canvas')} type="button">
+                      <FileText size={14} aria-hidden="true" />
+                      打开 Canvas
+                    </button>
+                    <button onClick={() => handleChannelToolSelect('lists')} type="button">
+                      <Folder size={14} aria-hidden="true" />
+                      打开 Lists
+                    </button>
+                    <button onClick={() => handleChannelMoreAction('files')} type="button">
+                      <Folder size={14} aria-hidden="true" />
+                      打开文件目录
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
-          </section>
+            {headerHuddleStatus && (
+              <p className="channel-header-huddle-status" role="status">
+                {headerHuddleStatus}
+              </p>
+            )}
+            {channelMoreStatus && (
+              <p className="channel-header-more-status" role="status">
+                {channelMoreStatus}
+              </p>
+            )}
+          </div>
         )}
         {isHuddleOptionsOpen && (
           <div className="channel-header-huddle-modal-backdrop">
@@ -487,16 +501,6 @@ export function ChannelHeaderPanel({
               </div>
             </section>
           </div>
-        )}
-        {headerHuddleStatus && (
-          <p className="channel-header-huddle-status" role="status">
-            {headerHuddleStatus}
-          </p>
-        )}
-        {channelMoreStatus && (
-          <p className="channel-header-more-status" role="status">
-            {channelMoreStatus}
-          </p>
         )}
         {isInvitePanelOpen && (
           <div className="channel-header-invite-modal-backdrop">

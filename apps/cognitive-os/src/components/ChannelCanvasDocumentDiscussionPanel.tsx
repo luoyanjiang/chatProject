@@ -94,76 +94,104 @@ export function ChannelCanvasDocumentDiscussionPanel({
         ))}
       </div>
 
-      <div className="slack-canvas-document-discussion-actions">
-        <button
-          aria-expanded={isMemberPickerOpen}
-          className="secondary-action compact-action"
-          onClick={onToggleMemberPicker}
-          type="button"
-        >
-          <UserPlus size={14} aria-hidden="true" />
-          拉入成员
-        </button>
-        <button
-          aria-expanded={isAgentPickerOpen}
-          className="secondary-action compact-action"
-          onClick={onToggleAgentPicker}
-          type="button"
-        >
-          <Bot size={14} aria-hidden="true" />
-          拉入 AI Agent
-        </button>
+      <div className="slack-canvas-document-discussion-action-anchor">
+        <div className="slack-canvas-document-discussion-actions">
+          <button
+            aria-expanded={isMemberPickerOpen}
+            className="secondary-action compact-action"
+            onClick={onToggleMemberPicker}
+            type="button"
+          >
+            <UserPlus size={14} aria-hidden="true" />
+            拉入成员
+          </button>
+          <button
+            aria-expanded={isAgentPickerOpen}
+            className="secondary-action compact-action"
+            onClick={onToggleAgentPicker}
+            type="button"
+          >
+            <Bot size={14} aria-hidden="true" />
+            拉入 AI Agent
+          </button>
+        </div>
+
+        {(isMemberPickerOpen || isAgentPickerOpen) && (
+          <div className="slack-canvas-document-discussion-popover-layer">
+            {isMemberPickerOpen ? (
+              <div
+                className="slack-canvas-agent-inline-menu document-discussion-menu"
+                role="menu"
+                aria-label="可加入文档讨论的成员"
+              >
+                {availableMembers.length > 0 ? (
+                  availableMembers.slice(0, 8).map((member) => (
+                    <button
+                      aria-label={member.name}
+                      key={member.id}
+                      onClick={() => onAddMember(member.id)}
+                      role="menuitem"
+                      type="button"
+                    >
+                      <span>{member.name.slice(0, 1)}</span>
+                      <strong>{member.name}</strong>
+                      <small>{member.role}</small>
+                    </button>
+                  ))
+                ) : (
+                  <p className="empty-note">可加入的成员都已在讨论区。</p>
+                )}
+              </div>
+            ) : null}
+
+            {isAgentPickerOpen ? (
+              <div
+                className="slack-canvas-agent-inline-menu document-discussion-menu"
+                role="menu"
+                aria-label="可加入文档讨论的 AI"
+              >
+                {hasAvailableAgents ? (
+                  <>
+                    {availableAgentKeys.map((roleKey) => {
+                      const profile = channelCanvasRoleAgentProfiles[roleKey];
+                      return (
+                        <button
+                          aria-label={profile.label}
+                          key={roleKey}
+                          onClick={() => onAddAgent(roleKey)}
+                          role="menuitem"
+                          type="button"
+                        >
+                          <span>AI</span>
+                          <strong>{profile.label}</strong>
+                          <small>{profile.focus}</small>
+                        </button>
+                      );
+                    })}
+                    {availableManagedAgents.map((agent) => (
+                      <button
+                        aria-label={agent.name}
+                        key={agent.id}
+                        onClick={() => onAddManagedAgent(agent.id)}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <span>{agent.source === 'external' ? 'EXT' : 'AI'}</span>
+                        <strong>{agent.name}</strong>
+                        <small>
+                          {agent.source === 'external' ? agent.endpoint ?? agent.scope : `${agent.templateName} · ${agent.scope}`}
+                        </small>
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  <p className="empty-note">可加入的 AI 都已在讨论区。</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
-
-      {isMemberPickerOpen ? (
-        <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的成员">
-          {availableMembers.length > 0 ? (
-            availableMembers.slice(0, 8).map((member) => (
-              <button aria-label={member.name} key={member.id} onClick={() => onAddMember(member.id)} role="menuitem" type="button">
-                <span>{member.name.slice(0, 1)}</span>
-                <strong>{member.name}</strong>
-                <small>{member.role}</small>
-              </button>
-            ))
-          ) : (
-            <p className="empty-note">可加入的成员都已在讨论区。</p>
-          )}
-        </div>
-      ) : null}
-
-      {isAgentPickerOpen ? (
-        <div className="slack-canvas-agent-inline-menu document-discussion-menu" role="menu" aria-label="可加入文档讨论的 AI">
-          {hasAvailableAgents ? (
-            <>
-              {availableAgentKeys.map((roleKey) => {
-                const profile = channelCanvasRoleAgentProfiles[roleKey];
-                return (
-                  <button aria-label={profile.label} key={roleKey} onClick={() => onAddAgent(roleKey)} role="menuitem" type="button">
-                    <span>AI</span>
-                    <strong>{profile.label}</strong>
-                    <small>{profile.focus}</small>
-                  </button>
-                );
-              })}
-              {availableManagedAgents.map((agent) => (
-                <button
-                  aria-label={agent.name}
-                  key={agent.id}
-                  onClick={() => onAddManagedAgent(agent.id)}
-                  role="menuitem"
-                  type="button"
-                >
-                  <span>{agent.source === 'external' ? 'EXT' : 'AI'}</span>
-                  <strong>{agent.name}</strong>
-                  <small>{agent.source === 'external' ? agent.endpoint ?? agent.scope : `${agent.templateName} · ${agent.scope}`}</small>
-                </button>
-              ))}
-            </>
-          ) : (
-            <p className="empty-note">可加入的 AI 都已在讨论区。</p>
-          )}
-        </div>
-      ) : null}
 
       <div className="slack-canvas-document-discussion-messages" aria-label="文档讨论消息">
         <p className="slack-canvas-agent-chat-message agent">

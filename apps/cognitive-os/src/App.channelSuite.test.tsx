@@ -738,6 +738,11 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(within(documentDiscussion).getByRole('button', { name: '拉入成员' }));
     const memberMenu = within(documentDiscussion).getByRole('menu', { name: '可加入文档讨论的成员' });
+    const documentDiscussionPopoverLayer = documentDiscussion.querySelector(
+      '.slack-canvas-document-discussion-popover-layer',
+    );
+    expect(documentDiscussionPopoverLayer).toBeTruthy();
+    expect(documentDiscussionPopoverLayer?.contains(memberMenu)).toBe(true);
     await userEvent.click(within(memberMenu).getByRole('menuitem', { name: '销售负责人' }));
     expect(within(documentDiscussion).getByText('销售负责人')).toBeTruthy();
 

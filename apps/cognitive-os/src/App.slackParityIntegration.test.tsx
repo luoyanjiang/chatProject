@@ -94,6 +94,11 @@ describe('App Slack parity channel interactions', () => {
     expect(await screen.findByRole('heading', { name: 'B2C业务' })).toBeTruthy();
     const huddleButton = screen.getByRole('button', { name: '开始在 B2C业务 中抱团' });
     expect(huddleButton.textContent).toBe('抱团');
+    await userEvent.click(screen.getByRole('button', { name: '更多频道操作' }));
+    const floatingLayer = container.querySelector('.channel-header-floating-layer');
+    expect(floatingLayer).toBeTruthy();
+    expect(floatingLayer?.querySelector('.channel-header-more-menu')).toBeTruthy();
+    expect(within(floatingLayer as HTMLElement).getByRole('menu', { name: 'Slack 式频道更多操作' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '打开 Slack 式全局搜索' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '打开 AI 事件' })).toBeTruthy();
   }, 10000);

@@ -5159,6 +5159,7 @@
 }
 
 .channel-header-actions {
+  position: relative;
   display: flex;
   align-items: center;
   justify-items: end;
@@ -5207,6 +5208,21 @@
   box-shadow: 0 18px 46px rgb(15 23 42 / 0.12);
 }
 
+.channel-header-floating-layer {
+  position: absolute;
+  z-index: 86;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 48px));
+  pointer-events: none;
+}
+
+.channel-header-floating-layer > * {
+  pointer-events: auto;
+}
+
 .channel-header-huddle-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -5234,6 +5250,9 @@
 .channel-header-more-menu {
   display: grid;
   gap: 8px;
+  width: 100%;
+  max-height: min(560px, calc(100vh - 172px));
+  overflow: auto;
   padding: 10px;
 }
 
@@ -5499,14 +5518,19 @@
 
 .channel-header-huddle-status,
 .channel-header-more-status {
-  width: min(420px, 100%);
-  justify-self: end;
+  width: 100%;
+  justify-self: stretch;
   margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #bde8df;
+  border-radius: 8px;
+  background: #f0fdfa;
+  box-shadow: 0 16px 36px rgb(15 23 42 / 0.14);
   color: #0f766e;
   font-size: 12px;
   font-weight: 820;
   line-height: 1.35;
-  text-align: right;
+  text-align: left;
 }
 
 .invite-panel {
@@ -7438,9 +7462,32 @@
   gap: 8px;
 }
 
+.slack-canvas-document-discussion-action-anchor {
+  position: relative;
+  min-width: 0;
+}
+
+.slack-canvas-document-discussion-popover-layer {
+  position: absolute;
+  z-index: 42;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.slack-canvas-document-discussion-popover-layer > * {
+  pointer-events: auto;
+}
+
 .document-discussion-menu.slack-canvas-agent-inline-menu {
   max-width: none;
+  max-height: min(360px, calc(100vh - 220px));
+  overflow-y: auto;
   margin-left: 0;
+  box-shadow: 0 18px 44px rgb(15 23 42 / 0.18);
 }
 
 .slack-canvas-document-discussion-messages {
@@ -17119,6 +17166,12 @@ button:focus-visible {
 
   .channel-header-actions {
     justify-items: stretch;
+  }
+
+  .channel-header-floating-layer {
+    right: 0;
+    left: 0;
+    width: 100%;
   }
 
   .channel-header-huddle-options,
