@@ -151,6 +151,8 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/lists/:listId/items/from-message', summary: 'Create or replay a channel List item from a channel message into a selected List.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/canvases/:canvasId/blocks/from-discussion', summary: 'Create or replay a channel Canvas block from a selected discussion.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs', summary: 'Run a Workflow Builder Agent step through the governed Agent Runtime boundary.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision', summary: 'Record a human checkpoint decision for a Workflow Builder Agent run.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations', summary: 'Collect SignalHub-local feedback on a Workflow Builder Agent run.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations', summary: 'Invite a human member into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/ai-roles', summary: 'Add an AI role into a channel.' },
           { method: 'POST', path: '/api/workspaces/:workspaceId/channels/:channelId/invitations/:memberId/decision', summary: 'Accept or reject a pending channel invitation.' },

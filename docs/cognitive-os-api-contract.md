@@ -31,8 +31,8 @@ Core endpoint groups:
 Workflow Builder + Agent orchestration command surface:
 
 - `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs` starts one governed workflow Agent node through the Agent Runtime boundary, updates the workflow run step, persists an `AgentRuntimeRun`, writes workflow and runtime audit events, and returns `{ workflowRun, agentRun, createdMessages, auditEvent, workflowAuditEvent, receipt, snapshot }`.
-- Planned next: `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision` will close human checkpoints, route approved local outputs, and block or hold downstream steps for rejected or needs-changes decisions.
-- Planned next: `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations` will collect user ratings, critiques, recommendations and improvement suggestions for the workflow Agent run.
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision` records an approved, rejected, or needs-changes human checkpoint decision, advances or holds the workflow run, writes `channel_workflow.checkpoint_decided`, and returns `{ workflowRun, createdMessages, createdCanvasBlocks, createdListItems, externalReceipts, auditEvent, snapshot }`. Approved checkpoints close the matching step; rejected checkpoints cancel the run and skip downstream writes; needs-changes keeps the run in `awaiting_user_action`.
+- `POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations` collects SignalHub-local user ratings, critiques, recommendations, and improvement suggestions for a workflow Agent run, writes `channel_workflow.agent_evaluation_collected`, and returns `{ auditEvent, snapshot }`.
 
 These endpoints must not bypass the current Agent Runtime, resource mutation, outbox, RBAC, audit, OntoCore, DeliveryHub, or connector receipt boundaries.
 

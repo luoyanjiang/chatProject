@@ -68,7 +68,7 @@ docs/signalhub-requirements/13-slack-gap-product-plan.md
 docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-The next development lane is Slack-like Workflow Builder completion: Agent orchestration nodes, human checkpoints, output routing, external action receipts, Agent evaluation collection, Huddle/Composer polish, and floating/standalone interactions that match Slack's product patterns. Resume the Context Hub / Agent Evolution plan after the Slack parity lane is stable.
+The next development lane is Slack-like Workflow Builder completion: Agent orchestration nodes, human checkpoints, output routing, external action receipts, Agent evaluation collection, Huddle/Composer polish, and floating/standalone interactions that match Slack's product patterns. Agent node draft persistence, backend Agent run execution, backend checkpoint decisions, and backend Agent evaluation capture are now implemented; continue with approved output routing and external receipt handling before resuming the Context Hub / Agent Evolution plan.
 
 Recent commits on the branch:
 
@@ -195,22 +195,21 @@ The best next development slice is no longer Context Fabric. Start from the Slac
 docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-Recommended first slice: Workflow Agent domain model.
+Recommended next slice: Workflow Agent output routing and receipts.
 
 Suggested TDD entry:
 
-1. Add failing tests in `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts` for saving and normalizing `context_injector`, `agent_caller`, `human_checkpoint`, `output_router`, `external_action_request`, and `evaluation_collector` step details.
-2. Extend `ChannelWorkflowStepDetail` in `apps/cognitive-os/src/domain/types.ts` with contract-shaped Agent node configs while preserving existing `send_message`, `collect_form`, `update_list_item`, `write_canvas`, and `request_approval` behavior.
-3. Extend `normalizeChannelWorkflowStepDetails` in `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts` so invalid Agent node configs are dropped or sanitized without breaking existing drafts.
-4. Run `npm test -- src/domain/channelWorkflowDrafts.test.ts`.
-5. Commit the completed increment as `Add workflow agent node contracts`.
+1. Add failing tests in `apps/cognitive-os/server/backendService.test.ts` for approving a checkpoint with selected action suggestions and routing approved output into SignalHub-local channel messages, Canvas blocks, List items, and opportunity draft projections without mutating OntoCore or DeliveryHub truth.
+2. Add failing tests for `external_action_request` receipt recording: the backend should create a receipt/audit fact and keep the workflow run in progress while waiting, rather than pretending the external system has accepted the state change.
+3. Implement route execution behind the existing `channel.write` enterprise permission check and preserve `sourceRefs`, `permissionScope`, `riskLevel`, `agentRunId`, `workflowRunId`, and idempotency metadata on every local write.
+4. Run `npm test -- server/backendService.test.ts -t "workflow Agent output routing|external action receipts"` plus the existing workflow Agent tests.
+5. Commit the completed increment as `Route workflow agent outputs`.
 
 Acceptance target:
 
-- Workflow Agent step details are modeled in the existing workflow draft domain without breaking current Slack-like send-message and collect-form flows.
-- Agent nodes preserve `sourceRefs`, `permissionScope`, `riskLevel`, and human checkpoint requirements.
-- High-risk or external-output configs require a checkpoint before routing writes or action intents.
-- Invalid Agent node configs are sanitized instead of corrupting draft persistence.
+- Approved local routes write SignalHub-local artifacts with source refs and audit, while rejected or needs-changes checkpoint decisions do not write downstream artifacts.
+- External routes create explicit action intent/receipt records only; they do not mutate OntoCore, DeliveryHub, external project tools, or Agent management truth directly.
+- Agent output routing works as a floating/workflow activity interaction and does not replace the current channel UI.
 
 ## 8. Other Near-Term Slack Gap Work
 

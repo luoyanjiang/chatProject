@@ -254,7 +254,9 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持表单响应后继续执行后续 `send_message` 步骤，且 send-message UI 可插入表单问题、表单提交人、表单标题和表单响应摘要变量。
 - 已补充 Workflow Builder + Agent 编排设计契约，明确 SignalHub 工作流、Agent Runtime、人工确认、输出路由、外部回执和 Agent 评价之间的边界。
 - 已支持 Workflow Builder 草稿保存 Agent 编排节点，并支持后端 `workflow-runs/:runId/agent-runs` 入口把 Agent 节点转成 `AgentRuntimeRun`、workflow step 状态和审计事件。
-- 未实现项仍包括 Agent checkpoint 决策、Agent 评价收集、复杂条件分支、跨系统 ActionRequest 执行、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
+- 已支持后端 `workflow-runs/:runId/checkpoints/:checkpointId/decision` 记录人工 checkpoint 决策，approved 会关闭检查点，needs-changes 保持等待人工处理，rejected 会取消本次运行并跳过下游写入。
+- 已支持后端 `workflow-runs/:runId/agent-evaluations` 收集 Agent 输出评分、批评、推荐和改进建议，并以 SignalHub 本地审计事实保存。
+- 未实现项仍包括 Agent 输出路由到 Canvas/List/机会草稿、跨系统 ActionRequest 执行、外部回执等待与重放、复杂条件分支、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
 
 ## 11. P1 Huddle / 会议沉淀
 
