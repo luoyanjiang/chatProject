@@ -9271,12 +9271,63 @@ export function createCognitiveOsBackendService(
             now: eventTime,
             sourceRefs: result.formResponse.sourceRefs,
           });
+          const sendMessageEffects = buildChannelWorkflowSendMessageEffects({
+            actor,
+            afterStepId: result.formResponse.stepId,
+            channel,
+            draft,
+            formResponse: result.formResponse,
+            run: result.run,
+          });
+          const sendMessageResults = sendMessageEffects.map((effect) =>
+            createBackendChannelMessage({
+              actor,
+              channel,
+              content: effect.content,
+              kind: 'message',
+              messageId: `message-${channel.id}-${actor.id}-workflow-${result.run.id}-${effect.stepId}`,
+              now: eventTime,
+              sourceRefs: effect.sourceRefs,
+              workflowActions: effect.workflowActions,
+            }),
+          );
+          const createdMessageResults = [messageResult, ...sendMessageResults];
+          const createdMessages = createdMessageResults.map((item) => item.message);
+          const formSubmittedAuditEvent =
+            sendMessageEffects.length > 0
+              ? {
+                  ...result.auditEvent,
+                  metadata: {
+                    ...result.auditEvent.metadata,
+                    generatedMessageIds: createdMessages.map((createdMessage) => createdMessage.id),
+                    sourceRefs: uniqueStrings([
+                      ...(isStringArray(result.auditEvent.metadata?.sourceRefs)
+                        ? result.auditEvent.metadata.sourceRefs
+                        : []),
+                      ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+                    ]),
+                    stepTypes: uniqueStrings([
+                      ...(isStringArray(result.auditEvent.metadata?.stepTypes)
+                        ? result.auditEvent.metadata.stepTypes
+                        : []),
+                      'collect_form',
+                      'send_message',
+                    ]),
+                  },
+                }
+              : result.auditEvent;
           const nextSnapshot = await store.putSnapshot(workspaceId, {
             ...snapshot,
-            auditEvents: [result.auditEvent, messageResult.auditEvent, ...snapshot.auditEvents],
+            auditEvents: [
+              formSubmittedAuditEvent,
+              ...createdMessageResults.map((item) => item.auditEvent),
+              ...snapshot.auditEvents,
+            ],
             channelMessages: [
-              messageResult.message,
-              ...snapshot.channelMessages.filter((message) => message.id !== messageResult.message.id),
+              ...createdMessages,
+              ...snapshot.channelMessages.filter(
+                (message) => !createdMessages.some((createdMessage) => createdMessage.id === message.id),
+              ),
             ],
             channelWorkflowRuns: [
               result.run,
@@ -9285,8 +9336,8 @@ export function createCognitiveOsBackendService(
           });
 
           return jsonResponse({
-            auditEvent: result.auditEvent,
-            createdMessages: [messageResult.message],
+            auditEvent: formSubmittedAuditEvent,
+            createdMessages,
             formResponse: result.formResponse,
             run: result.run,
             snapshot: nextSnapshot,

@@ -11897,6 +11897,137 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelMessages.find((message) => message.id === createdMessage?.id)).toEqual(createdMessage);
   });
 
+  it('continues collect-form Workflow Builder runs into follow-up send-message steps', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-form-continuation': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              form: {
+                questions: [
+                  {
+                    id: 'question-opportunity-lead',
+                    label: '你想提交什么机会或线索？',
+                    required: true,
+                    type: 'short_text',
+                  },
+                ],
+                title: '机会收集表单',
+              },
+            },
+            id: 'step-collect-form-opportunity',
+            label: '在表单中收集信息',
+            type: 'collect_form',
+          },
+          {
+            config: {
+              buttons: [{ label: '查看线索', value: 'open_opportunity_lead' }],
+              message: '新机会：{{form:question-opportunity-lead}} / 提交人：{{form_submitter}}',
+              variables: ['form:question-opportunity-lead', 'form_submitter'],
+            },
+            id: 'step-send-message-opportunity',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['在表单中收集信息：机会收集表单', '向频道发送消息：新机会'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:08:00.000Z';
+    const response = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-form-continuation/channels/channel-sales/workflow-runs/${runPayload.run.id}/form-responses`,
+        {
+          actorId: 'member-sales-owner',
+          answers: [
+            {
+              questionId: 'question-opportunity-lead',
+              value: '预算委员会开始要求 ROI 证明链路。',
+            },
+          ],
+          stepId: 'step-collect-form-opportunity',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          generatedMessageIds?: string[];
+          stepTypes?: string[];
+        };
+      };
+      createdMessages?: Array<ChannelMessage & { sourceRefs?: string[]; workflowActions?: Array<{ label: string; value: string }> }>;
+      run: {
+        stepResults: Array<{ completedAt?: string; status: string; step: string }>;
+      };
+    }>(response);
+    const followUpMessage = payload.createdMessages?.find((message) => message.content.startsWith('新机会：'));
+    const persisted = await store.getSnapshot('ws-channel-workflow-form-continuation');
+
+    expect(response.status).toBe(200);
+    expect(payload.createdMessages).toHaveLength(2);
+    expect(followUpMessage).toMatchObject({
+      channelId: 'channel-sales',
+      content: '新机会：预算委员会开始要求 ROI 证明链路。 / 提交人：销售负责人',
+      kind: 'message',
+      workflowActions: [{ label: '查看线索', value: 'open_opportunity_lead' }],
+    });
+    expect(followUpMessage?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${runPayload.run.id}`,
+        'channel-workflow-step:step-send-message-opportunity',
+      ]),
+    );
+    expect(payload.run.stepResults).toEqual([
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:08:00.000Z',
+        status: 'complete',
+        step: '在表单中收集信息：机会收集表单',
+      }),
+      expect.objectContaining({
+        completedAt: '2026-06-11T10:08:00.000Z',
+        status: 'complete',
+        step: '向频道发送消息：新机会',
+      }),
+    ]);
+    expect(payload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: expect.arrayContaining(payload.createdMessages?.map((message) => message.id) ?? []),
+      stepTypes: expect.arrayContaining(['collect_form', 'send_message']),
+    });
+    expect(persisted.channelMessages.find((message) => message.id === followUpMessage?.id)).toEqual(followUpMessage);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

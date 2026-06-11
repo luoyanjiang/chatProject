@@ -387,17 +387,36 @@ const buildChannelWorkflowLink = (draft: ChannelWorkflowDraft) =>
   `signalhub://channels/${draft.channelId}/workflows/${draft.id}`;
 
 export function buildChannelWorkflowSendMessageEffects({
+  afterStepId,
   actor,
   channel,
   draft,
+  formResponse,
   run,
 }: {
+  afterStepId?: string;
   actor: ChannelMember;
   channel: Channel;
   draft: ChannelWorkflowDraft;
+  formResponse?: ChannelWorkflowFormResponse;
   run: ChannelWorkflowRun;
 }): ChannelWorkflowSendMessageEffect[] {
-  return (draft.stepDetails ?? []).flatMap((step) => {
+  const stepDetails = draft.stepDetails ?? [];
+  const afterStepIndex = afterStepId ? stepDetails.findIndex((step) => step.id === afterStepId) : -1;
+  const formResponseVariables = formResponse
+    ? {
+        form_response_summary: formResponse.answers.map((answer) => `${answer.label}：${answer.value}`).join('\n'),
+        form_submitter: formResponse.respondentName,
+        form_title: formResponse.formTitle,
+        ...Object.fromEntries(formResponse.answers.map((answer) => [`form:${answer.questionId}`, answer.value])),
+      }
+    : {};
+
+  return stepDetails.flatMap((step, index) => {
+    if (afterStepId && (afterStepIndex < 0 || index <= afterStepIndex)) {
+      return [];
+    }
+
     if (step.type !== 'send_message') {
       return [];
     }
@@ -409,6 +428,7 @@ export function buildChannelWorkflowSendMessageEffects({
 
     const variables: Record<string, string> = {
       channel_name: channel.name,
+      ...formResponseVariables,
       trigger_user: actor.name,
       workflow_link: buildChannelWorkflowLink(draft),
     };
@@ -427,6 +447,7 @@ export function buildChannelWorkflowSendMessageEffects({
           `channel:${draft.channelId}`,
           `channel-member:${actor.id}`,
           `channel-workflow-draft:${draft.id}`,
+          ...(formResponse ? [`channel-workflow-form-response:${formResponse.id}`] : []),
           `channel-workflow-run:${run.id}`,
           `channel-workflow-step:${step.id}`,
         ]),
@@ -518,6 +539,18 @@ export function submitChannelWorkflowFormResponse({
     stepId: formStep.id,
     submittedAt: now,
   };
+  const formStepDetailIndex = (draft.stepDetails ?? []).findIndex((step) => step.id === formStep.id);
+  const continuationStepLabels = uniqueStrings(
+    (draft.stepDetails ?? [])
+      .filter((step, index) => formStepDetailIndex >= 0 && index > formStepDetailIndex && step.type === 'send_message')
+      .flatMap((step) => {
+        const matchingStepLabels = draft.steps.filter(
+          (candidate) => candidate === step.label || candidate.startsWith(`${step.label}：`),
+        );
+
+        return matchingStepLabels.length > 0 ? matchingStepLabels : [step.label];
+      }),
+  );
   const completedRun: ChannelWorkflowRun = {
     ...run,
     completedAt: now,
@@ -525,15 +558,17 @@ export function submitChannelWorkflowFormResponse({
     formResponses: [formResponse, ...(run.formResponses ?? []).filter((response) => response.id !== formResponse.id)],
     retryAvailable: false,
     status: 'complete',
-    stepResults: run.stepResults.map((stepResult) =>
-      stepResult.status === 'awaiting_user_action'
-        ? {
-            completedAt: now,
-            status: 'complete',
-            step: stepResult.step,
-          }
-        : stepResult,
-    ),
+    stepResults: run.stepResults.map((stepResult) => {
+      if (stepResult.status === 'awaiting_user_action' || continuationStepLabels.includes(stepResult.step)) {
+        return {
+          completedAt: now,
+          status: 'complete',
+          step: stepResult.step,
+        };
+      }
+
+      return stepResult;
+    }),
   };
   const auditEvent: AuditEvent = {
     id: `audit-channel-workflow-form-submitted-${formResponse.id}`,
