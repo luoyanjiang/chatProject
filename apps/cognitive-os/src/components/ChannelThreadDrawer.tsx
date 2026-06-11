@@ -68,6 +68,7 @@ export function ChannelThreadDrawer({
   onToggleFollow?: () => void;
 }) {
   const replyComposerRef = useRef<HTMLDivElement | null>(null);
+  const replyComposerFormRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     if (!replyComposerRef.current) {
@@ -224,7 +225,7 @@ export function ChannelThreadDrawer({
           <p className="empty-note">还没有回复，先补充一个上下文。</p>
         )}
       </div>
-      <form className="channel-thread-composer" onSubmit={onSubmit}>
+      <form className="channel-thread-composer" onSubmit={onSubmit} ref={replyComposerFormRef}>
         <div
           aria-label="线程回复输入"
           aria-multiline="true"
@@ -237,6 +238,24 @@ export function ChannelThreadDrawer({
               event.currentTarget.innerHTML = nextDraft;
             }
             onReplyDraftChange(nextDraft);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || !event.ctrlKey) {
+              return;
+            }
+
+            event.preventDefault();
+            const composerForm = replyComposerFormRef.current;
+            if (!composerForm) {
+              return;
+            }
+
+            if (typeof composerForm.requestSubmit === 'function') {
+              composerForm.requestSubmit();
+              return;
+            }
+
+            composerForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
           }}
           ref={replyComposerRef}
           role="textbox"

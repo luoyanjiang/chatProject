@@ -1507,6 +1507,45 @@ describe('App channel collaboration suite', () => {
     });
   });
 
+  it('sends thread replies with Ctrl+Enter while Enter stays in the editor', async () => {
+    const existingThread: ChannelThread = {
+      id: `thread-${suiteMessage.id}`,
+      channelId: 'channel-sales',
+      rootMessageId: suiteMessage.id,
+      title: suiteMessage.content,
+      participantIds: ['member-sales-owner'],
+      followerIds: ['member-sales-owner'],
+      replyCount: 0,
+      unreadByUserIds: [],
+      status: 'active',
+      linkedSignalIds: [],
+      linkedIdeaIds: [],
+      createdAt: '2026-05-24T08:11:00.000Z',
+      updatedAt: '2026-05-24T08:11:00.000Z',
+    };
+    const messageBubble = await renderChannelSuiteApp({
+      channelThreads: [existingThread],
+    });
+
+    await userEvent.click(within(messageBubble).getByRole('button', { name: '打开线程' }));
+    const threadDrawer = await screen.findByRole('complementary', { name: `线程：${suiteMessage.content}` });
+    const editor = within(threadDrawer).getByRole('textbox', { name: '线程回复输入' });
+
+    await userEvent.type(editor, '线程第一行');
+    fireEvent.keyDown(editor, { code: 'Enter', key: 'Enter' });
+
+    expect(within(threadDrawer).queryByRole('article', { name: '线程回复：线程第一行' })).toBeNull();
+    expect(editor.textContent).toContain('线程第一行');
+
+    editor.innerHTML = '线程第一行<br>线程第二行';
+    fireEvent.input(editor);
+    fireEvent.keyDown(editor, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+
+    expect(
+      await within(threadDrawer).findByRole('article', { name: '线程回复：线程第一行线程第二行' }),
+    ).toBeTruthy();
+  });
+
   it('filters unread thread inbox items and lets users follow threads from the drawer', async () => {
     const existingThread: ChannelThread = {
       id: `thread-${suiteMessage.id}`,

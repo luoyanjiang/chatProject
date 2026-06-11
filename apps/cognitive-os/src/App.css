@@ -10860,6 +10860,53 @@
   outline: none;
 }
 
+.composer-link-dialog {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: min(520px, 100%);
+  padding: 10px;
+  border: 1px solid #b7e4dd;
+  border-radius: 8px;
+  background: #f8fffd;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+
+.composer-link-dialog label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.composer-link-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.composer-link-dialog input:focus {
+  border-color: #5eead4;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.composer-link-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .composer-shortcut-anchor {
   grid-column: 1 / -1;
   position: relative;

@@ -100,6 +100,78 @@ describe('App Slack parity channel interactions', () => {
     expect(sentMessage.textContent).not.toContain('**文本**');
   }, 10000);
 
+  it('sends discussion composer content with Ctrl+Enter while Enter stays in the editor', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T08:20:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(composerInput, '键盘第一行');
+
+    fireEvent.keyDown(composerInput, { code: 'Enter', key: 'Enter' });
+
+    expect(screen.queryByRole('article', { name: '频道消息：键盘第一行' })).toBeNull();
+    expect(composerInput.textContent).toContain('键盘第一行');
+
+    composerInput.innerHTML = '键盘第一行<br>键盘第二行';
+    fireEvent.input(composerInput);
+    fireEvent.keyDown(composerInput, { code: 'Enter', ctrlKey: true, key: 'Enter' });
+
+    expect(await screen.findByRole('article', { name: '频道消息：键盘第一行键盘第二行' })).toBeTruthy();
+  }, 10000);
+
+  it('asks for a URL before applying link formatting in the discussion composer', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T08:25:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(composerInput, '链接文本');
+    await userEvent.click(screen.getByRole('button', { name: '链接' }));
+
+    const linkDialog = await screen.findByRole('dialog', { name: '插入链接' });
+    expect(composerInput.innerHTML).not.toContain('<a ');
+
+    fireEvent.change(within(linkDialog).getByLabelText('链接 URL'), {
+      target: { value: 'https://example.com/proof' },
+    });
+    await userEvent.click(within(linkDialog).getByRole('button', { name: '应用链接' }));
+
+    expect(composerInput.textContent).toBe('链接文本');
+    expect(composerInput.querySelector('a')?.getAttribute('href')).toBe('https://example.com/proof');
+
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const sentMessage = await screen.findByRole('article', { name: '频道消息：链接文本' });
+    const sentLink = sentMessage.querySelector('.message-content a');
+    expect(sentLink?.textContent).toBe('链接文本');
+    expect(sentLink?.getAttribute('href')).toBe('https://example.com/proof');
+  }, 10000);
+
   it('uses a compact Slack-like chrome for channel workspaces', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T08:30:00.000Z');
     window.localStorage.setItem(
