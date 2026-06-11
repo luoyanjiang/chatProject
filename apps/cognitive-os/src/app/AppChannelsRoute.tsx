@@ -194,6 +194,33 @@ export function AppChannelsRoute({
           snapshotState.applySnapshotToState(response.snapshot);
         }
       : undefined;
+  const handleCollectWorkflowAgentEvaluation =
+    commandApi && workflowDraftActor
+      ? async (
+          runId: string,
+          input: {
+            agentRunId: string;
+            critique?: string;
+            improvementSuggestion?: string;
+            rating?: string;
+            recommendation?: string;
+          },
+        ) => {
+          const response = await commandApi.collectChannelWorkflowAgentEvaluation(
+            channelWorkspace.channel.id,
+            runId,
+            {
+              actorId: workflowDraftActor.id,
+              agentRunId: input.agentRunId,
+              critique: input.critique,
+              improvementSuggestion: input.improvementSuggestion,
+              rating: input.rating,
+              recommendation: input.recommendation,
+            },
+          );
+          snapshotState.applySnapshotToState(response.snapshot);
+        }
+      : undefined;
   const handleSubmitWorkflowFormResponse =
     commandApi && workflowDraftActor
       ? async (
@@ -228,6 +255,7 @@ export function AppChannelsRoute({
         workflowDrafts={workflowDrafts}
         workflowRuns={workflowRuns}
         onClose={onCloseChannelToolDraft}
+        onCollectAgentEvaluation={handleCollectWorkflowAgentEvaluation}
         onDecideCheckpoint={handleDecideWorkflowCheckpoint}
         onRecordRun={handleRecordWorkflowRun}
         onRetryRun={handleRetryWorkflowRun}

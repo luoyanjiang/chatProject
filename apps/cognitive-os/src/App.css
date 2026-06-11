@@ -4782,6 +4782,35 @@
   line-height: 1.35;
 }
 
+.slack-workflow-evaluation-options {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slack-workflow-evaluation-options button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid #d8dee4;
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.slack-workflow-evaluation-options button:hover,
+.slack-workflow-evaluation-options button:focus-visible,
+.slack-workflow-evaluation-options button.active {
+  border-color: #12a594;
+  background: #edfdf8;
+  color: #0f766e;
+  outline: none;
+}
+
 .slack-workflow-variable-row {
   min-width: 0;
   display: flex;
