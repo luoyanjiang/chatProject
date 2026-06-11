@@ -256,7 +256,9 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 Workflow Builder 草稿保存 Agent 编排节点，并支持后端 `workflow-runs/:runId/agent-runs` 入口把 Agent 节点转成 `AgentRuntimeRun`、workflow step 状态和审计事件。
 - 已支持后端 `workflow-runs/:runId/checkpoints/:checkpointId/decision` 记录人工 checkpoint 决策，approved 会关闭检查点，needs-changes 保持等待人工处理，rejected 会取消本次运行并跳过下游写入。
 - 已支持后端 `workflow-runs/:runId/agent-evaluations` 收集 Agent 输出评分、批评、推荐和改进建议，并以 SignalHub 本地审计事实保存。
-- 未实现项仍包括 Agent 输出路由到 Canvas/List/机会草稿、跨系统 ActionRequest 执行、外部回执等待与重放、复杂条件分支、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
+- 已支持 approved checkpoint 后把选中的 Agent 输出路由写入 SignalHub 本地消息、Canvas block、List item 和机会草稿投影，并写入 `channel_workflow.output_routed` 审计事件。
+- 已支持 `action_request` / `agent_management_submission` 外部路由生成 queued workflow outbox receipt 和 `channel_workflow.external_action_submitted`，不直接修改 OntoCore、DeliveryHub、外部项目工具或 Agent 管理系统真值。
+- 未实现项仍包括前端 Agent output activity card、前端 checkpoint/action suggestion 选择器、外部回执等待后的状态更新与重放、复杂条件分支、Workflow Builder 发布审核、外部连接器步骤和生产级调度执行。
 
 ## 11. P1 Huddle / 会议沉淀
 

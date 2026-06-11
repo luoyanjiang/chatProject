@@ -68,7 +68,7 @@ docs/signalhub-requirements/13-slack-gap-product-plan.md
 docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-The next development lane is Slack-like Workflow Builder completion: Agent orchestration nodes, human checkpoints, output routing, external action receipts, Agent evaluation collection, Huddle/Composer polish, and floating/standalone interactions that match Slack's product patterns. Agent node draft persistence, backend Agent run execution, backend checkpoint decisions, and backend Agent evaluation capture are now implemented; continue with approved output routing and external receipt handling before resuming the Context Hub / Agent Evolution plan.
+The next development lane is Slack-like Workflow Builder completion: Agent orchestration nodes, human checkpoints, output routing, external action receipts, Agent evaluation collection, Huddle/Composer polish, and floating/standalone interactions that match Slack's product patterns. Agent node draft persistence, backend Agent run execution, backend checkpoint decisions, backend Agent evaluation capture, approved local output routing, and queued external action receipts are now implemented; continue with workflow activity cards, checkpoint action selection UI, and external receipt status handling before resuming the Context Hub / Agent Evolution plan.
 
 Recent commits on the branch:
 
@@ -195,21 +195,21 @@ The best next development slice is no longer Context Fabric. Start from the Slac
 docs/contracts/channel-workflow-agent-orchestration-v1.md
 ```
 
-Recommended next slice: Workflow Agent output routing and receipts.
+Recommended next slice: Workflow Agent activity UI and receipt status.
 
 Suggested TDD entry:
 
-1. Add failing tests in `apps/cognitive-os/server/backendService.test.ts` for approving a checkpoint with selected action suggestions and routing approved output into SignalHub-local channel messages, Canvas blocks, List items, and opportunity draft projections without mutating OntoCore or DeliveryHub truth.
-2. Add failing tests for `external_action_request` receipt recording: the backend should create a receipt/audit fact and keep the workflow run in progress while waiting, rather than pretending the external system has accepted the state change.
-3. Implement route execution behind the existing `channel.write` enterprise permission check and preserve `sourceRefs`, `permissionScope`, `riskLevel`, `agentRunId`, `workflowRunId`, and idempotency metadata on every local write.
-4. Run `npm test -- server/backendService.test.ts -t "workflow Agent output routing|external action receipts"` plus the existing workflow Agent tests.
-5. Commit the completed increment as `Route workflow agent outputs`.
+1. Add failing component tests in `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx` for showing Agent run output, checkpoint decisions, routed artifacts, and external receipts as Workflow Builder activity rows/cards without replacing the current channel UI.
+2. Add failing UI tests for the checkpoint modal selecting action suggestions before calling `workflow-runs/:runId/checkpoints/:checkpointId/decision`.
+3. Wire the frontend command client to pass selected route ids and render returned `createdMessages`, `createdCanvasBlocks`, `createdListItems`, `createdOpportunities`, `externalReceipts`, and `routeAuditEvents` in the workflow activity panel.
+4. Run `npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx` plus `npm test -- server/backendService.test.ts -t "workflow Agent"`.
+5. Commit the completed increment as `Show workflow agent activity`.
 
 Acceptance target:
 
-- Approved local routes write SignalHub-local artifacts with source refs and audit, while rejected or needs-changes checkpoint decisions do not write downstream artifacts.
-- External routes create explicit action intent/receipt records only; they do not mutate OntoCore, DeliveryHub, external project tools, or Agent management truth directly.
-- Agent output routing works as a floating/workflow activity interaction and does not replace the current channel UI.
+- Agent output routing is visible as a Slack-like activity flow, not as a main-page replacement.
+- The checkpoint interaction is a floating modal/panel over the current UI and lets the human choose which suggested actions to route.
+- External action receipts show queued/waiting state clearly and do not imply OntoCore, DeliveryHub, external project tools, or Agent management truth has already changed.
 
 ## 8. Other Near-Term Slack Gap Work
 

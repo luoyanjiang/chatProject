@@ -25,9 +25,11 @@ import type {
   AuditEvent,
   AgentRuntimeResearchArtifact,
   Channel,
+  ChannelCanvas,
   ChannelCanvasBlock,
   ChannelDiscussion,
   ChannelHuddleNote,
+  ChannelList,
   ChannelKnowledgePacket,
   ChannelListItem,
   ChannelMember,
@@ -35,6 +37,7 @@ import type {
   ChannelMessageAttachmentInput,
   ChannelPinnedItem,
   ChannelThread,
+  ChannelWorkflowStepDetail,
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -55,6 +58,7 @@ import {
   enqueueWorkflowOutboxItems,
   runWorkflowOutboxWorkerBatch,
   type WorkflowOutboxItem,
+  type WorkflowOutboxTargetSystem,
 } from '../src/domain/workflowOutbox';
 import {
   applyActionDecision,
@@ -796,6 +800,254 @@ const pushAuditEvent = (auditEvents: AuditEvent[], event: AuditEvent) =>
   [event, ...auditEvents.filter((item) => item.id !== event.id)].slice(0, 50);
 
 const uniqueStrings = (values: string[]) => [...new Set(values.filter((value) => value.trim().length > 0))];
+
+type WorkflowOutputRoute = NonNullable<ChannelWorkflowStepDetail['config']['routes']>[number];
+
+interface WorkflowRouteSelection {
+  route: WorkflowOutputRoute;
+  step: ChannelWorkflowStepDetail;
+}
+
+interface WorkflowExternalReceipt {
+  id: string;
+  agentRunId?: string;
+  idempotencyKey: string;
+  operation: string;
+  payloadRef: string;
+  routeId: string;
+  sourceRefs: string[];
+  status: 'queued';
+  submittedAt: string;
+  targetSystem: WorkflowOutboxTargetSystem;
+  workflowRunId: string;
+}
+
+const workflowLocalRouteTargets = new Set<WorkflowOutputRoute['target']>([
+  'message',
+  'canvas',
+  'list_item',
+  'opportunity_draft',
+]);
+
+const workflowExternalRouteTargets = new Set<WorkflowOutputRoute['target']>([
+  'action_request',
+  'agent_management_submission',
+]);
+
+const isWorkflowLocalRouteTarget = (target: WorkflowOutputRoute['target']) => workflowLocalRouteTargets.has(target);
+
+const isWorkflowExternalRouteTarget = (target: WorkflowOutputRoute['target']) => workflowExternalRouteTargets.has(target);
+
+const normalizeWorkflowExternalTargetSystem = (
+  route: WorkflowOutputRoute,
+  externalActionStep?: ChannelWorkflowStepDetail,
+): WorkflowOutboxTargetSystem => {
+  const targetRef = route.targetRef?.trim().toLowerCase();
+  const configuredTarget = externalActionStep?.config.externalAction?.targetSystem.trim().toLowerCase();
+  const target = configuredTarget || targetRef;
+
+  if (route.target === 'agent_management_submission' || target === 'agent-management' || target === 'agent_management') {
+    return 'agent-management';
+  }
+
+  if (target === 'deliveryhub' || target === 'delivery-hub') {
+    return 'deliveryhub';
+  }
+
+  if (target === 'connector' || target === 'project-management-system') {
+    return 'connector';
+  }
+
+  if (target === 'external-action') {
+    return 'external-action';
+  }
+
+  return 'ontocore';
+};
+
+const latestWorkflowAgentRun = (snapshot: CognitiveOsSnapshot, runId: string) =>
+  snapshot.agentRuntimeRuns.find((agentRun) => agentRun.inputRefs.includes(`channel-workflow-run:${runId}`));
+
+const resolveWorkflowAgentOutputText = (snapshot: CognitiveOsSnapshot, runId: string) => {
+  const agentRun = latestWorkflowAgentRun(snapshot, runId);
+  const messageOutputs = agentRun
+    ? agentRun.outputRefs.flatMap((outputRef) => {
+        const message = snapshot.channelMessages.find((candidate) => candidate.id === outputRef);
+
+        return message?.content ? [message.content] : [];
+      })
+    : [];
+  const outputText = agentRun?.outputSummary?.trim() || messageOutputs.join('\n\n').trim();
+
+  return {
+    agentRun,
+    outputText: outputText || 'Agent 输出已生成，等待人工审阅后路由。',
+  };
+};
+
+const workflowRouteSourceRefs = ({
+  agentRunId,
+  channelId,
+  draftId,
+  route,
+  runId,
+  step,
+}: {
+  agentRunId?: string;
+  channelId: string;
+  draftId: string;
+  route: WorkflowOutputRoute;
+  runId: string;
+  step: ChannelWorkflowStepDetail;
+}) =>
+  uniqueStrings([
+    `channel:${channelId}`,
+    `channel-workflow-draft:${draftId}`,
+    `channel-workflow-run:${runId}`,
+    `channel-workflow-step:${step.id}`,
+    `channel-workflow-route:${route.id}`,
+    ...(agentRunId ? [`agent-runtime-run:${agentRunId}`] : []),
+    ...(step.config.sourceRefs ?? []),
+  ]);
+
+const buildWorkflowCanvasBlock = ({
+  actor,
+  canvas,
+  existingBlocks,
+  now,
+  outputText,
+  route,
+  sourceRefs,
+}: {
+  actor: ChannelMember;
+  canvas: ChannelCanvas;
+  existingBlocks: ChannelCanvasBlock[];
+  now: string;
+  outputText: string;
+  route: WorkflowOutputRoute;
+  sourceRefs: string[];
+}) => {
+  const order =
+    Math.max(0, ...existingBlocks.filter((candidate) => candidate.canvasId === canvas.id).map((candidate) => candidate.order)) +
+    1;
+
+  return {
+    id: `canvas-block-${canvas.id}-workflow-${compactResourceBatchId(route.id)}-${compactResourceBatchId(now)}`,
+    body: outputText,
+    canvasId: canvas.id,
+    channelId: canvas.channelId,
+    createdAt: now,
+    createdBy: actor.id,
+    kind: 'note' as const,
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    order,
+    sourceRefs,
+    title: 'Workflow Agent 输出',
+    updatedAt: now,
+  };
+};
+
+const buildWorkflowListItem = ({
+  actor,
+  existingItems,
+  list,
+  now,
+  outputText,
+  route,
+  sourceRefs,
+}: {
+  actor: ChannelMember;
+  existingItems: ChannelListItem[];
+  list: ChannelList;
+  now: string;
+  outputText: string;
+  route: WorkflowOutputRoute;
+  sourceRefs: string[];
+}) => {
+  const primaryField = list.fields.find((field) => field.required) ?? list.fields[0];
+  const fieldValues = Object.fromEntries(
+    list.fields.map((field) => {
+      if (field.id === primaryField?.id) {
+        return [field.id, outputText];
+      }
+
+      if (field.id === 'owner') {
+        return [field.id, actor.id];
+      }
+
+      if (field.type === 'status' || field.type === 'select') {
+        return [field.id, field.options?.[0] ?? null];
+      }
+
+      return [field.id, null];
+    }),
+  ) as ChannelListItem['fieldValues'];
+  const order =
+    Math.max(0, ...existingItems.filter((candidate) => candidate.listId === list.id).map((candidate) => candidate.order)) + 1;
+
+  return {
+    id: `list-item-${list.id}-workflow-${compactResourceBatchId(route.id)}-${compactResourceBatchId(now)}`,
+    channelId: list.channelId,
+    createdAt: now,
+    createdBy: actor.id,
+    fieldValues,
+    linkedIdeaIds: [],
+    linkedSignalIds: [],
+    listId: list.id,
+    order,
+    sourceRefs,
+    status: 'open' as const,
+    title: outputText.length > 48 ? `${outputText.slice(0, 45)}...` : outputText,
+    updatedAt: now,
+  };
+};
+
+const buildWorkflowOpportunityDraft = ({
+  channelId,
+  draftTitle,
+  now,
+  outputText,
+  route,
+  runId,
+  sourceRefs,
+}: {
+  channelId: string;
+  draftTitle: string;
+  now: string;
+  outputText: string;
+  route: WorkflowOutputRoute;
+  runId: string;
+  sourceRefs: string[];
+}): Opportunity => ({
+  id: `opp-workflow-${compactResourceBatchId(runId)}-${compactResourceBatchId(route.id)}-${compactResourceBatchId(now)}`,
+  businessImpact: 60,
+  channelIds: [channelId],
+  createdAt: now,
+  evidenceRefs: sourceRefs,
+  evidenceStrength: 0.55,
+  heatScore: 58,
+  hypothesisIds: [],
+  knowledgeInteractionIds: [],
+  knowledgeSupport: 0.35,
+  ontologyRefs: [],
+  relatedIdeaIds: [],
+  riskLevel: 'L1',
+  signalIds: [],
+  sourceRefs: [
+    {
+      id: runId,
+      label: draftTitle,
+      occurredAt: now,
+      parentId: channelId,
+      type: 'manual',
+    },
+  ],
+  status: 'emerging',
+  summary: `来自 Workflow Agent 输出的机会草稿，需要人工补充证据、假设和业务影响判断。\n${outputText}`,
+  title: `Workflow Agent 机会草稿：${draftTitle}`,
+  updatedAt: now,
+});
 
 const buildChannelWorkflowCommandAuditSourceRefs = (
   commandId: ChannelWorkflowCommandId,
@@ -9481,7 +9733,7 @@ export function createCognitiveOsBackendService(
           return jsonResponse({ error: `Workflow run step for checkpoint ${checkpointId} was not found.` }, 404);
         }
 
-        const nextStepResults =
+        let nextStepResults =
           decision === 'approved'
             ? run.stepResults.map((stepResult) =>
                 matchesCheckpointStep(stepResult.step)
@@ -9519,6 +9771,270 @@ export function createCognitiveOsBackendService(
 
                   return stepResult;
                 });
+        const selectedRouteIds = new Set(selectedActionSuggestionIds);
+        const routeSelections =
+          decision === 'approved' && selectedRouteIds.size > 0
+            ? (draft.stepDetails ?? []).flatMap<WorkflowRouteSelection>((step) =>
+                step.type === 'output_router'
+                  ? (step.config.routes ?? [])
+                      .filter((route) => selectedRouteIds.has(route.id))
+                      .map((route) => ({ route, step }))
+                  : [],
+              )
+            : [];
+        const { agentRun, outputText } = resolveWorkflowAgentOutputText(snapshot, run.id);
+        const localRouteSelections = routeSelections.filter(({ route }) => isWorkflowLocalRouteTarget(route.target));
+        const externalRouteSelections = routeSelections.filter(({ route }) => isWorkflowExternalRouteTarget(route.target));
+        const routeStepIds = uniqueStrings(routeSelections.map(({ step }) => step.id));
+        const routeStepLabels = uniqueStrings(routeSelections.map(({ step }) => step.label));
+        const routeMatchesStepResult = (stepName: string) =>
+          routeStepLabels.some((label) => stepName === label || stepName.startsWith(`${label}：`));
+        const createdMessageResults = localRouteSelections.flatMap(({ route, step }) => {
+          if (route.target !== 'message') {
+            return [];
+          }
+
+          const routeSourceRefs = workflowRouteSourceRefs({
+            agentRunId: agentRun?.id,
+            channelId,
+            draftId: draft.id,
+            route,
+            runId: run.id,
+            step,
+          });
+
+          return [
+            createBackendChannelMessage({
+              actor,
+              channel,
+              content: outputText,
+              kind: 'message',
+              messageId: `message-${channel.id}-${actor.id}-workflow-route-${compactResourceBatchId(run.id)}-${compactResourceBatchId(route.id)}`,
+              now: eventTime,
+              sourceRefs: routeSourceRefs,
+            }),
+          ];
+        });
+        const createdMessages = createdMessageResults.map((result) => result.message);
+        const createdMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
+        const createdCanvasBlocks = localRouteSelections.flatMap<ChannelCanvasBlock>(({ route, step }) => {
+          if (route.target !== 'canvas') {
+            return [];
+          }
+
+          const canvas =
+            snapshot.channelCanvases.find(
+              (candidate) => candidate.id === route.targetRef && candidate.channelId === channelId,
+            ) ?? snapshot.channelCanvases.find((candidate) => candidate.channelId === channelId);
+
+          if (!canvas) {
+            return [];
+          }
+
+          return [
+            buildWorkflowCanvasBlock({
+              actor,
+              canvas,
+              existingBlocks: snapshot.channelCanvasBlocks,
+              now: eventTime,
+              outputText,
+              route,
+              sourceRefs: workflowRouteSourceRefs({
+                agentRunId: agentRun?.id,
+                channelId,
+                draftId: draft.id,
+                route,
+                runId: run.id,
+                step,
+              }),
+            }),
+          ];
+        });
+        const createdListItems = localRouteSelections.flatMap<ChannelListItem>(({ route, step }) => {
+          if (route.target !== 'list_item') {
+            return [];
+          }
+
+          const list =
+            snapshot.channelLists.find((candidate) => candidate.id === route.targetRef && candidate.channelId === channelId) ??
+            snapshot.channelLists.find((candidate) => candidate.channelId === channelId);
+
+          if (!list) {
+            return [];
+          }
+
+          return [
+            buildWorkflowListItem({
+              actor,
+              existingItems: snapshot.channelListItems,
+              list,
+              now: eventTime,
+              outputText,
+              route,
+              sourceRefs: workflowRouteSourceRefs({
+                agentRunId: agentRun?.id,
+                channelId,
+                draftId: draft.id,
+                route,
+                runId: run.id,
+                step,
+              }),
+            }),
+          ];
+        });
+        const createdOpportunities = localRouteSelections.flatMap<Opportunity>(({ route, step }) => {
+          if (route.target !== 'opportunity_draft') {
+            return [];
+          }
+
+          return [
+            buildWorkflowOpportunityDraft({
+              channelId,
+              draftTitle: draft.title,
+              now: eventTime,
+              outputText,
+              route,
+              runId: run.id,
+              sourceRefs: workflowRouteSourceRefs({
+                agentRunId: agentRun?.id,
+                channelId,
+                draftId: draft.id,
+                route,
+                runId: run.id,
+                step,
+              }),
+            }),
+          ];
+        });
+        const externalActionStep = (draft.stepDetails ?? []).find((step) => step.type === 'external_action_request');
+        const externalReceipts = externalRouteSelections.map<WorkflowExternalReceipt>(({ route, step }) => {
+          const targetSystem = normalizeWorkflowExternalTargetSystem(route, externalActionStep);
+          const operation = externalActionStep?.config.externalAction?.operation.trim() || route.target;
+
+          return {
+            id: `workflow-external-receipt-${compactResourceBatchId(run.id)}-${compactResourceBatchId(route.id)}-${compactResourceBatchId(eventTime)}`,
+            ...(agentRun?.id ? { agentRunId: agentRun.id } : {}),
+            idempotencyKey: route.idempotencyKey,
+            operation,
+            payloadRef: route.payloadRef,
+            routeId: route.id,
+            sourceRefs: workflowRouteSourceRefs({
+              agentRunId: agentRun?.id,
+              channelId,
+              draftId: draft.id,
+              route,
+              runId: run.id,
+              step,
+            }),
+            status: 'queued',
+            submittedAt: eventTime,
+            targetSystem,
+            workflowRunId: run.id,
+          };
+        });
+        const externalOutboxItems = externalReceipts.map<WorkflowOutboxItem>((receipt) => ({
+          id: receipt.id,
+          attempts: 0,
+          createdAt: eventTime,
+          idempotencyKey: receipt.idempotencyKey,
+          kind: 'external_action',
+          maxAttempts: 3,
+          payload: {
+            agentRunId: receipt.agentRunId,
+            channelId,
+            operation: receipt.operation,
+            payloadPreview: outputText,
+            payloadRef: receipt.payloadRef,
+            routeId: receipt.routeId,
+            sourceRefs: receipt.sourceRefs,
+            workflowDraftId: draft.id,
+            workflowRunId: run.id,
+          },
+          sourceId: run.id,
+          sourceType: 'ChannelWorkflowRun',
+          status: 'queued',
+          summary: `Workflow Agent 外部动作意图等待 ${receipt.targetSystem} 回执。`,
+          targetSystem: receipt.targetSystem,
+          updatedAt: eventTime,
+        }));
+
+        if (decision === 'approved' && routeStepIds.length > 0) {
+          nextStepResults = nextStepResults.map((stepResult) =>
+            routeMatchesStepResult(stepResult.step)
+              ? {
+                  completedAt: eventTime,
+                  status: 'complete' as const,
+                  step: stepResult.step,
+                }
+              : stepResult,
+          );
+        }
+
+        const routeAuditEvents: AuditEvent[] = [
+          ...(localRouteSelections.length > 0
+            ? [
+                {
+                  id: `audit-channel-workflow-output-routed-${run.id}-${compactResourceBatchId(eventTime)}`,
+                  action: 'channel_workflow.output_routed' as const,
+                  actor: actor.name,
+                  createdAt: eventTime,
+                  metadata: {
+                    actorId: actor.id,
+                    agentRunId: agentRun?.id,
+                    channelId,
+                    createdCanvasBlockIds: createdCanvasBlocks.map((block) => block.id),
+                    createdListItemIds: createdListItems.map((item) => item.id),
+                    createdMessageIds: createdMessages.map((message) => message.id),
+                    createdOpportunityIds: createdOpportunities.map((opportunity) => opportunity.id),
+                    routedRouteIds: localRouteSelections.map(({ route }) => route.id),
+                    routedTargets: uniqueStrings(localRouteSelections.map(({ route }) => route.target)),
+                    sourceRefs: uniqueStrings(localRouteSelections.flatMap(({ route, step }) =>
+                      workflowRouteSourceRefs({
+                        agentRunId: agentRun?.id,
+                        channelId,
+                        draftId: draft.id,
+                        route,
+                        runId: run.id,
+                        step,
+                      }),
+                    )),
+                    workflowDraftId: draft.id,
+                    workflowRunId: run.id,
+                    workspaceId,
+                  },
+                  summary: `${actor.name}将 ${draft.title} 的 Agent 输出路由到 SignalHub 本地工件。`,
+                  targetId: run.id,
+                  targetType: 'ChannelWorkflowRun' as const,
+                },
+              ]
+            : []),
+          ...(externalReceipts.length > 0
+            ? [
+                {
+                  id: `audit-channel-workflow-external-action-submitted-${run.id}-${compactResourceBatchId(eventTime)}`,
+                  action: 'channel_workflow.external_action_submitted' as const,
+                  actor: actor.name,
+                  createdAt: eventTime,
+                  metadata: {
+                    actorId: actor.id,
+                    agentRunId: agentRun?.id,
+                    channelId,
+                    externalReceiptIds: externalReceipts.map((receipt) => receipt.id),
+                    routedRouteIds: externalReceipts.map((receipt) => receipt.routeId),
+                    routedTargets: uniqueStrings(externalRouteSelections.map(({ route }) => route.target)),
+                    sourceRefs: uniqueStrings(externalReceipts.flatMap((receipt) => receipt.sourceRefs)),
+                    targetSystems: uniqueStrings(externalReceipts.map((receipt) => receipt.targetSystem)),
+                    workflowDraftId: draft.id,
+                    workflowRunId: run.id,
+                    workspaceId,
+                  },
+                  summary: `${actor.name}提交 ${draft.title} 的外部动作意图，等待回执。`,
+                  targetId: run.id,
+                  targetType: 'ChannelWorkflowRun' as const,
+                },
+              ]
+            : []),
+        ];
         const hasOpenStep = nextStepResults.some(
           (stepResult) => stepResult.status !== 'complete' && stepResult.status !== 'skipped',
         );
@@ -9576,19 +10092,51 @@ export function createCognitiveOsBackendService(
         };
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
-          auditEvents: [auditEvent, ...snapshot.auditEvents],
+          auditEvents: [auditEvent, ...routeAuditEvents, ...createdMessageAuditEvents, ...snapshot.auditEvents],
+          channelCanvasBlocks: [
+            ...createdCanvasBlocks,
+            ...snapshot.channelCanvasBlocks.filter(
+              (candidate) => !createdCanvasBlocks.some((createdBlock) => createdBlock.id === candidate.id),
+            ),
+          ],
+          channelListItems: [
+            ...createdListItems,
+            ...snapshot.channelListItems.filter(
+              (candidate) => !createdListItems.some((createdItem) => createdItem.id === candidate.id),
+            ),
+          ],
+          channelMessages: [
+            ...createdMessages,
+            ...snapshot.channelMessages.filter(
+              (candidate) => !createdMessages.some((createdMessage) => createdMessage.id === candidate.id),
+            ),
+          ],
           channelWorkflowRuns: [
             workflowRun,
             ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== workflowRun.id),
+          ],
+          opportunities: [
+            ...createdOpportunities,
+            ...snapshot.opportunities.filter(
+              (candidate) => !createdOpportunities.some((createdOpportunity) => createdOpportunity.id === candidate.id),
+            ),
+          ],
+          workflowOutboxItems: [
+            ...externalOutboxItems,
+            ...snapshot.workflowOutboxItems.filter(
+              (candidate) => !externalOutboxItems.some((outboxItem) => outboxItem.id === candidate.id),
+            ),
           ],
         });
 
         return jsonResponse({
           auditEvent,
-          createdCanvasBlocks: [],
-          createdListItems: [],
-          createdMessages: [],
-          externalReceipts: [],
+          createdCanvasBlocks,
+          createdListItems,
+          createdMessages,
+          createdOpportunities,
+          externalReceipts,
+          routeAuditEvents,
           snapshot: nextSnapshot,
           workflowRun,
         });

@@ -303,7 +303,9 @@ Response:
   "createdMessages": ["ChannelMessage"],
   "createdCanvasBlocks": [],
   "createdListItems": [],
+  "createdOpportunities": [],
   "externalReceipts": [],
+  "routeAuditEvents": ["AuditEvent"],
   "auditEvent": "AuditEvent",
   "snapshot": "CognitiveOsSnapshot"
 }
