@@ -175,6 +175,11 @@ export const channelPinPath = (baseUrl: string, workspaceId: string, channelId: 
     channelId,
   )}/pins`;
 
+export const channelHuddleNotePath = (baseUrl: string, workspaceId: string, channelId: string) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/huddle-notes`;
+
 export const channelListItemFromMessagePath = (
   baseUrl: string,
   workspaceId: string,

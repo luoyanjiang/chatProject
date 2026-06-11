@@ -4,6 +4,8 @@ import {
   buildChannelListItemsFromHuddleNote,
   buildOpportunitiesFromHuddleNote,
 } from '../domain/channelHuddleNotes';
+import type { CognitiveOsBackendCommandApi } from '../domain/backendApi';
+import type { CognitiveOsSnapshot } from '../domain/mockApi';
 import type {
   AuditEvent,
   Channel,
@@ -18,10 +20,13 @@ type StateSetter<T> = (value: T | ((current: T) => T)) => void;
 
 interface CreateChannelHuddleActionsOptions {
   addAuditEvent: (event: AuditEvent, options?: { openPanel?: boolean }) => void;
+  applySnapshotToState?: (snapshot: CognitiveOsSnapshot) => void;
   channelActor?: ChannelMember;
   channelHuddleNotes: ChannelHuddleNote[];
   channelListItems: ChannelListItem[];
   channelWorkspace: ChannelWorkspace;
+  commandApi?: CognitiveOsBackendCommandApi;
+  isBackendMode?: boolean;
   opportunityRows: Opportunity[];
   selectedChannel: Channel;
   setChannelHuddleNotes: StateSetter<ChannelHuddleNote[]>;
@@ -31,10 +36,13 @@ interface CreateChannelHuddleActionsOptions {
 
 export function createChannelHuddleActions({
   addAuditEvent,
+  applySnapshotToState,
   channelActor,
   channelHuddleNotes,
   channelListItems,
   channelWorkspace,
+  commandApi,
+  isBackendMode = false,
   opportunityRows,
   selectedChannel,
   setChannelHuddleNotes,
@@ -60,6 +68,20 @@ export function createChannelHuddleActions({
     });
 
     setChannelHuddleNotes((current) => [note, ...current]);
+
+    if (commandApi && isBackendMode) {
+      void commandApi
+        .createChannelHuddleNote(selectedChannel.id, {
+          actorId: actor.id,
+        })
+        .then((response) => {
+          applySnapshotToState?.(response.snapshot);
+        })
+        .catch(() => undefined);
+
+      return note.id;
+    }
+
     addAuditEvent(
       {
         id: `audit-huddle-notes-created-${note.id}`,

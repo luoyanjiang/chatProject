@@ -947,6 +947,20 @@ describe('cognitive os backend api client', () => {
           });
         }
 
+        if (String(input).endsWith('/channels/channel-sales/huddle-notes')) {
+          return jsonResponse({
+            snapshot,
+            note: {
+              id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              channelId: 'channel-sales',
+              sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+              status: 'ready',
+              title: '客户 ROI 对齐会',
+            },
+            auditEvent: { id: 'audit-huddle-created', action: 'huddle.notes_created' },
+          });
+        }
+
         if (String(input).endsWith('/channels/channel-sales/messages/message-sales-1/reactions')) {
           return jsonResponse({
             snapshot,
@@ -1042,6 +1056,19 @@ describe('cognitive os backend api client', () => {
       label: '预算委员会阻塞证据',
       kind: 'message',
     });
+    const huddleNote = await (
+      commandApi as unknown as {
+        createChannelHuddleNote: (
+          channelId: string,
+          input: { actorId: string },
+        ) => Promise<{
+          note: { channelId: string; id: string; sourceRefs: string[] };
+          snapshot: typeof snapshot;
+        }>;
+      }
+    ).createChannelHuddleNote('channel-sales', {
+      actorId: 'member-sales-owner',
+    });
     const reaction = await commandApi.toggleChannelMessageReaction('channel-sales', 'message-sales-1', {
       actorId: 'member-sales-owner',
       label: '庆祝',
@@ -1097,6 +1124,10 @@ describe('cognitive os backend api client', () => {
     expect(pin.pinnedItem).toMatchObject({
       id: 'pin-channel-sales-message-message-sales-1',
       sourceRef: 'message:message-sales-1',
+    });
+    expect(huddleNote.note).toMatchObject({
+      channelId: 'channel-sales',
+      sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
     });
     expect(reaction.message).toMatchObject({
       id: 'message-sales-1',
@@ -1175,6 +1206,13 @@ describe('cognitive os backend api client', () => {
           sourceRef: 'message:message-sales-1',
           label: '预算委员会阻塞证据',
           kind: 'message',
+        },
+      },
+      {
+        url: 'http://127.0.0.1:4180/api/workspaces/ws-channel-suite/channels/channel-sales/huddle-notes',
+        method: 'POST',
+        body: {
+          actorId: 'member-sales-owner',
         },
       },
       {

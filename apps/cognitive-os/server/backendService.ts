@@ -27,6 +27,7 @@ import type {
   Channel,
   ChannelCanvasBlock,
   ChannelDiscussion,
+  ChannelHuddleNote,
   ChannelKnowledgePacket,
   ChannelListItem,
   ChannelMember,
@@ -121,6 +122,7 @@ import {
   type ChannelMessageUserFlag,
 } from '../src/domain/channelMessages';
 import { buildChannelDiscussion } from '../src/domain/channelDiscussions';
+import { buildChannelHuddleNote } from '../src/domain/channelHuddleNotes';
 import { buildChannelPinnedItem, upsertChannelPinnedItem } from '../src/domain/channelPins';
 import { buildChannelThread, markChannelThreadRead, toggleChannelThreadFollow } from '../src/domain/channelThreads';
 import {
@@ -1137,6 +1139,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     channelCanvasBlocks,
     channelCanvases,
     channelDiscussions,
+    channelHuddleNotes,
     channelListItems,
     channelLists,
     channelMembers,
@@ -1149,6 +1152,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     repository.list(workspaceId, 'channel_canvas_blocks'),
     repository.list(workspaceId, 'channel_canvases'),
     repository.list(workspaceId, 'channel_discussions'),
+    repository.list(workspaceId, 'channel_huddle_notes'),
     repository.list(workspaceId, 'channel_list_items'),
     repository.list(workspaceId, 'channel_lists'),
     repository.list(workspaceId, 'channel_members'),
@@ -1163,6 +1167,7 @@ const loadChannelWorkArtifactMutationSnapshot = async (
     channelCanvasBlocks,
     channelCanvases,
     channelDiscussions,
+    channelHuddleNotes,
     channelListItems,
     channelLists,
     channelMembers,
@@ -2691,6 +2696,43 @@ const persistChannelCanvasBlockCreationResources = async ({
   await persistResourceMutationReceipt(repository, workspaceId, receipt);
 
   return { receipt };
+};
+
+const persistChannelHuddleNoteResources = async ({
+  auditEvent,
+  note,
+  repository,
+  workspaceId,
+}: {
+  auditEvent: AuditEvent;
+  note: ChannelHuddleNote;
+  repository: CognitiveOsResourceRepository;
+  workspaceId: string;
+}) => {
+  const receipt = await runBackendResourceMutationBatch(buildResourceMutationApi(repository, workspaceId), {
+    id: `resource-batch-channel-huddle-note-${note.id}`,
+    idempotencyKey: `resource-batch:channel-huddle-note:${workspaceId}:${note.id}:${auditEvent.id}`,
+    operation: '创建频道 Huddle 会议记录',
+    startedAt: note.createdAt,
+    steps: [
+      createUpsertResourceMutationStep(
+        `upsert-channel-huddle-note-${note.id}`,
+        'channel_huddle_notes',
+        note,
+        note.id,
+      ),
+      createUpsertResourceMutationStep(
+        `upsert-channel-huddle-note-audit-${auditEvent.id}`,
+        'audit_events',
+        auditEvent,
+        auditEvent.id,
+      ),
+    ],
+  });
+
+  await persistResourceMutationReceipt(repository, workspaceId, receipt);
+
+  return receipt;
 };
 
 const persistDailyCognitiveDiffResources = async ({
@@ -9664,6 +9706,119 @@ export function createCognitiveOsBackendService(
           }
 
           return jsonResponse({ error: error instanceof Error ? error.message : 'Channel canvas block creation failed.' }, 400);
+        }
+      }
+
+      const channelHuddleNoteCreateMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/huddle-notes$/,
+      );
+      if (channelHuddleNoteCreateMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+        }>(request);
+
+        if (!body?.actorId) {
+          return jsonResponse({ error: 'actorId is required.' }, 400);
+        }
+
+        const [workspaceId, channelId] = [channelHuddleNoteCreateMatch[1], channelHuddleNoteCreateMatch[2]];
+        const snapshot = await loadChannelWorkArtifactMutationSnapshot(resourceRepository, store, workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const actor = snapshot.channelMembers.find(
+          (member) =>
+            member.id === body.actorId &&
+            member.channelId === channelId &&
+            member.invitationStatus !== 'pending' &&
+            member.invitationStatus !== 'rejected',
+        );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!actor) {
+          return jsonResponse({ error: 'Channel actor was not found.' }, 404);
+        }
+
+        const idempotencyKey =
+          request.headers.get('idempotency-key') ?? `channel-huddle-note:${channelId}:${body.actorId}`;
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'channel.write',
+          body,
+          idempotencyKey,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            channelId,
+            id: channelId,
+            type: 'channel',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-member:${body.actorId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        try {
+          const eventTime = now();
+          const note = buildChannelHuddleNote({
+            actor,
+            channelId,
+            messages: snapshot.channelMessages.filter((message) => message.channelId === channelId),
+            now: eventTime,
+            temporalIdPart: compactResourceBatchId(`${actor.id}-${eventTime}`),
+          });
+          const auditEvent = withAuditSourceRefs(
+            {
+              id: `audit-huddle-notes-created-${note.id}`,
+              action: 'huddle.notes_created',
+              actor: actor.name,
+              createdAt: eventTime,
+              summary: `${actor.name}生成 Huddle 会议记录：${note.title}`,
+              targetId: note.id,
+              targetType: 'ChannelHuddleNote',
+            },
+            note.sourceRefs,
+          );
+          const receipt = await persistChannelHuddleNoteResources({
+            auditEvent,
+            note,
+            repository: resourceRepository,
+            workspaceId,
+          });
+
+          return jsonResponse({
+            auditEvent,
+            note,
+            receipt,
+            snapshot: {
+              ...snapshot,
+              auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+              channelHuddleNotes: [
+                note,
+                ...snapshot.channelHuddleNotes.filter((candidate) => candidate.id !== note.id),
+              ],
+            },
+          });
+        } catch (error) {
+          if (error instanceof BackendResourceMutationBatchError) {
+            await persistResourceMutationReceipt(resourceRepository, workspaceId, error.receipt);
+
+            return jsonResponse({ error: error.message, receipt: error.receipt }, 409);
+          }
+
+          return jsonResponse({ error: error instanceof Error ? error.message : 'Channel huddle note creation failed.' }, 400);
         }
       }
 

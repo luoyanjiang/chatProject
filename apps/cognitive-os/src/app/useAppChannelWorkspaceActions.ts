@@ -220,10 +220,13 @@ export function useAppChannelWorkspaceActions({
 
   const channelHuddleActions = createChannelHuddleActions({
     addAuditEvent,
+    applySnapshotToState,
     channelActor,
     channelHuddleNotes,
     channelListItems,
     channelWorkspace,
+    commandApi: cognitiveOsCommandApi,
+    isBackendMode: cognitiveOsApiMode.mode === 'backend',
     opportunityRows,
     selectedChannel,
     setChannelHuddleNotes,

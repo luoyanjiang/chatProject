@@ -323,6 +323,13 @@ export interface CognitiveOsBackendChannelPinnedItemResponse {
   receipt?: BackendResourceMutationBatchReceipt;
 }
 
+export interface CognitiveOsBackendChannelHuddleNoteResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  note: ChannelHuddleNote;
+  receipt?: BackendResourceMutationBatchReceipt;
+}
+
 export interface CognitiveOsBackendChannelListItemResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent?: AuditEvent;
@@ -571,6 +578,12 @@ export interface CognitiveOsBackendCommandApi {
       sourceRef: string;
     },
   ) => Promise<CognitiveOsBackendChannelPinnedItemResponse>;
+  createChannelHuddleNote: (
+    channelId: string,
+    input: {
+      actorId: string;
+    },
+  ) => Promise<CognitiveOsBackendChannelHuddleNoteResponse>;
   toggleChannelMessageReaction: (
     channelId: string,
     messageId: string,
