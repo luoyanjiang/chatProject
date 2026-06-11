@@ -343,6 +343,7 @@ export interface CognitiveOsBackendChannelWorkflowDraftResponse {
 export interface CognitiveOsBackendChannelWorkflowRunResponse {
   snapshot: CognitiveOsSnapshot;
   auditEvent: AuditEvent;
+  createdMessages?: ChannelMessage[];
   run: ChannelWorkflowRun;
 }
 

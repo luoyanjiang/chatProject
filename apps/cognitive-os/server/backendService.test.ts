@@ -11521,6 +11521,107 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts[0].stepDetails).toEqual(payload.draft.stepDetails);
   });
 
+  it('executes configured send-message Workflow Builder steps into channel messages', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-send-message-run': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-send-message-run/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              buttons: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+              message: '每日洞察已生成：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-message-daily-insight',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选频道消息', '向频道发送消息：每日洞察已生成'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{
+      draft: { id: string };
+    }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-send-message-run/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'complete',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: {
+        metadata?: {
+          generatedMessageIds?: string[];
+          stepTypes?: string[];
+        };
+      };
+      createdMessages?: Array<
+        ChannelMessage & {
+          sourceRefs?: string[];
+          workflowActions?: Array<{ label: string; value: string }>;
+        }
+      >;
+      run: { id: string; status: string };
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot> & {
+        channelMessages: Array<
+          ChannelMessage & {
+            sourceRefs?: string[];
+            workflowActions?: Array<{ label: string; value: string }>;
+          }
+        >;
+      };
+    }>(runResponse);
+    const generatedMessage = payload.createdMessages?.[0];
+    const persisted = await store.getSnapshot('ws-channel-workflow-send-message-run');
+
+    expect(runResponse.status).toBe(200);
+    expect(payload.run.status).toBe('complete');
+    expect(payload.createdMessages).toHaveLength(1);
+    expect(generatedMessage).toMatchObject({
+      authorId: 'member-sales-owner',
+      channelId: 'channel-sales',
+      content: '每日洞察已生成：B2C / 销售负责人',
+      kind: 'message',
+      workflowActions: [{ label: '查看每日洞察', value: 'open_daily_digest' }],
+    });
+    expect(generatedMessage?.sourceRefs).toEqual(
+      expect.arrayContaining([
+        'channel:channel-sales',
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-run:${payload.run.id}`,
+        'channel-workflow-step:step-send-message-daily-insight',
+      ]),
+    );
+    expect(payload.auditEvent.metadata).toMatchObject({
+      generatedMessageIds: [generatedMessage?.id],
+      stepTypes: ['send_message'],
+    });
+    expect(payload.snapshot.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(
+      generatedMessage,
+    );
+    expect(persisted.channelMessages.find((message) => message.id === generatedMessage?.id)).toEqual(generatedMessage);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

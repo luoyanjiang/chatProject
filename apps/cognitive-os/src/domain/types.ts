@@ -411,6 +411,8 @@ export interface ChannelMessage {
   reactionSummary?: ChannelMessageReactionSummary[];
   sharedPost?: ChannelSharedPost;
   attachments?: ChannelMessageAttachment[];
+  sourceRefs?: string[];
+  workflowActions?: ChannelWorkflowStepButton[];
 }
 
 export interface ChannelSmartLink {

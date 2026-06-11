@@ -6,8 +6,10 @@ import type {
   ChannelMessageAttachmentInput,
   ChannelMessageKind,
   ChannelSharedPost,
+  ChannelWorkflowStepButton,
 } from './types';
 import { normalizeChannelMessageAttachments } from './channelMessageAttachments';
+import { uniqueStrings } from './workflowCommandTypes';
 
 export interface ComposeBackendChannelMessageInput {
   actor: ChannelMember;
@@ -15,9 +17,12 @@ export interface ComposeBackendChannelMessageInput {
   content: string;
   attachments?: ChannelMessageAttachmentInput[];
   kind?: ChannelMessageKind;
+  messageId?: string;
   now: string;
   replyToMessage?: ChannelMessage;
   sharedPost?: ChannelSharedPost;
+  sourceRefs?: string[];
+  workflowActions?: ChannelWorkflowStepButton[];
 }
 
 export interface ToggleChannelMessageReactionInput {
@@ -79,9 +84,12 @@ export function createBackendChannelMessage({
   channel,
   content,
   kind = 'message',
+  messageId: providedMessageId,
   now,
   replyToMessage,
   sharedPost,
+  sourceRefs,
+  workflowActions,
 }: ComposeBackendChannelMessageInput): { auditEvent: AuditEvent; message: ChannelMessage } {
   const normalizedContent = content.trim();
   const normalizedSharedPost = sharedPost?.title.trim()
@@ -103,13 +111,26 @@ export function createBackendChannelMessage({
     throw new Error('Message content is required.');
   }
 
-  const messageId = `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`;
+  const messageId = providedMessageId?.trim() || `message-${channel.id}-${actor.id}-${compactTimestamp(now)}`;
   const normalizedAttachments = normalizeChannelMessageAttachments({
     actor,
     attachments,
     messageId,
     now,
   });
+  const normalizedSourceRefs = uniqueStrings(sourceRefs?.map((ref) => ref.trim()) ?? []);
+  const normalizedWorkflowActions = (workflowActions ?? [])
+    .map((action) => ({
+      label: action.label.trim(),
+      value: action.value.trim(),
+    }))
+    .filter((action) => action.label && action.value);
+  const auditMetadata = {
+    ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
+    ...(normalizedWorkflowActions.length > 0
+      ? { workflowActionCount: normalizedWorkflowActions.length }
+      : {}),
+  };
 
   const message: ChannelMessage = {
     id: messageId,
@@ -123,6 +144,8 @@ export function createBackendChannelMessage({
     kind: normalizedSharedPost ? 'shared_post' : kind,
     ...(normalizedSharedPost ? { sharedPost: normalizedSharedPost } : {}),
     ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+    ...(normalizedSourceRefs.length > 0 ? { sourceRefs: normalizedSourceRefs } : {}),
+    ...(normalizedWorkflowActions.length > 0 ? { workflowActions: normalizedWorkflowActions } : {}),
     ...replyContext,
   };
   const replySummary = replyToMessage ? `，引用 ${replyToMessage.authorName} 的消息` : '';
@@ -135,6 +158,7 @@ export function createBackendChannelMessage({
       actor: actor.name,
       targetId: message.id,
       targetType: 'ChannelMessage',
+      ...(Object.keys(auditMetadata).length > 0 ? { metadata: auditMetadata } : {}),
       summary: `${actor.name} 在 ${channel.name} 发送频道消息${replySummary}${sharedPostSummary}`,
       createdAt: now,
     },

@@ -268,6 +268,69 @@ export function buildChannelWorkflowRunRecord({
   return { auditEvent, run };
 }
 
+export interface ChannelWorkflowSendMessageEffect {
+  content: string;
+  sourceRefs: string[];
+  stepId: string;
+  workflowActions?: ChannelWorkflowStepDetail['config']['buttons'];
+}
+
+const channelWorkflowVariablePattern = /\{\{\s*([a-zA-Z0-9_:-]+)\s*\}\}/g;
+
+const buildChannelWorkflowLink = (draft: ChannelWorkflowDraft) =>
+  `signalhub://channels/${draft.channelId}/workflows/${draft.id}`;
+
+export function buildChannelWorkflowSendMessageEffects({
+  actor,
+  channel,
+  draft,
+  run,
+}: {
+  actor: ChannelMember;
+  channel: Channel;
+  draft: ChannelWorkflowDraft;
+  run: ChannelWorkflowRun;
+}): ChannelWorkflowSendMessageEffect[] {
+  return (draft.stepDetails ?? []).flatMap((step) => {
+    if (step.type !== 'send_message') {
+      return [];
+    }
+
+    const messageTemplate = step.config.message?.trim() ?? '';
+    if (!messageTemplate) {
+      return [];
+    }
+
+    const variables: Record<string, string> = {
+      channel_name: channel.name,
+      trigger_user: actor.name,
+      workflow_link: buildChannelWorkflowLink(draft),
+    };
+    const content = messageTemplate
+      .replace(channelWorkflowVariablePattern, (_match, variableName: string) => variables[variableName] ?? '')
+      .trim();
+
+    if (!content) {
+      return [];
+    }
+
+    return [
+      {
+        content,
+        sourceRefs: uniqueStrings([
+          `channel:${draft.channelId}`,
+          `channel-member:${actor.id}`,
+          `channel-workflow-draft:${draft.id}`,
+          `channel-workflow-run:${run.id}`,
+          `channel-workflow-step:${step.id}`,
+        ]),
+        stepId: step.id,
+        workflowActions: step.config.buttons ?? [],
+      },
+    ];
+  });
+}
+
 export function retryChannelWorkflowRun({
   actor,
   now = new Date(0).toISOString(),

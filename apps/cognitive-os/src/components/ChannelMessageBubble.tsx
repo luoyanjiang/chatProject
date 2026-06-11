@@ -688,6 +688,15 @@ export function ChannelMessageBubble({
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
         )}
+        {message.workflowActions && message.workflowActions.length > 0 && (
+          <div className="message-workflow-actions" role="group" aria-label="工作流消息动作">
+            {message.workflowActions.map((action) => (
+              <button key={`${action.label}-${action.value}`} type="button">
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
         {message.attachments && message.attachments.length > 0 && (
           <div className="message-attachments">
             {message.attachments.map((attachment) => (

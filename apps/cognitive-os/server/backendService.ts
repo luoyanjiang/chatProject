@@ -131,6 +131,7 @@ import {
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
+  buildChannelWorkflowSendMessageEffects,
   normalizeChannelWorkflowStepDetails,
   retryChannelWorkflowRun,
 } from '../src/domain/channelWorkflowDrafts';
@@ -9035,6 +9036,7 @@ export function createCognitiveOsBackendService(
           decodeURIComponent(channelWorkflowRunCreateMatch[3]),
         ];
         const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
         const draft = snapshot.channelWorkflowDrafts.find(
           (item) => item.id === draftId && item.channelId === channelId,
         );
@@ -9045,6 +9047,10 @@ export function createCognitiveOsBackendService(
             member.invitationStatus !== 'pending' &&
             member.invitationStatus !== 'rejected',
         );
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
 
         if (!draft) {
           return jsonResponse({ error: `Workflow draft ${draftId} was not found.` }, 404);
@@ -9086,17 +9092,65 @@ export function createCognitiveOsBackendService(
         }
 
         const eventTime = now();
+        const runStatus = (body.status ?? 'complete') as Parameters<typeof buildChannelWorkflowRunRecord>[0]['status'];
         const { auditEvent, run } = buildChannelWorkflowRunRecord({
           actor,
           draft,
           existingRuns: snapshot.channelWorkflowRuns,
           failureReason: body.failureReason,
           now: eventTime,
-          status: (body.status ?? 'complete') as Parameters<typeof buildChannelWorkflowRunRecord>[0]['status'],
+          status: runStatus,
         });
+        const sendMessageEffects =
+          runStatus === 'complete'
+            ? buildChannelWorkflowSendMessageEffects({
+                actor,
+                channel,
+                draft,
+                run,
+              })
+            : [];
+        const createdMessageResults = sendMessageEffects.map((effect) =>
+          createBackendChannelMessage({
+            actor,
+            channel,
+            content: effect.content,
+            kind: 'message',
+            messageId: `message-${channel.id}-${actor.id}-workflow-${run.id}-${effect.stepId}`,
+            now: eventTime,
+            sourceRefs: effect.sourceRefs,
+            workflowActions: effect.workflowActions,
+          }),
+        );
+        const createdMessages = createdMessageResults.map((result) => result.message);
+        const createdMessageAuditEvents = createdMessageResults.map((result) => result.auditEvent);
+        const runAuditEvent =
+          createdMessages.length > 0
+            ? {
+                ...auditEvent,
+                metadata: {
+                  ...auditEvent.metadata,
+                  generatedMessageIds: createdMessages.map((message) => message.id),
+                  sourceRefs: uniqueStrings([
+                    ...(isStringArray(auditEvent.metadata?.sourceRefs) ? auditEvent.metadata.sourceRefs : []),
+                    ...sendMessageEffects.flatMap((effect) => effect.sourceRefs),
+                  ]),
+                  stepTypes: uniqueStrings([
+                    ...(isStringArray(auditEvent.metadata?.stepTypes) ? auditEvent.metadata.stepTypes : []),
+                    'send_message',
+                  ]),
+                },
+              }
+            : auditEvent;
         const nextSnapshot = await store.putSnapshot(workspaceId, {
           ...snapshot,
-          auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
+          auditEvents: [runAuditEvent, ...createdMessageAuditEvents, ...snapshot.auditEvents],
+          channelMessages: [
+            ...createdMessages,
+            ...snapshot.channelMessages.filter(
+              (message) => !createdMessages.some((createdMessage) => createdMessage.id === message.id),
+            ),
+          ],
           channelWorkflowRuns: [
             run,
             ...snapshot.channelWorkflowRuns.filter((candidate) => candidate.id !== run.id),
@@ -9104,7 +9158,8 @@ export function createCognitiveOsBackendService(
         });
 
         return jsonResponse({
-          auditEvent,
+          auditEvent: runAuditEvent,
+          createdMessages,
           run,
           snapshot: nextSnapshot,
         });

@@ -14081,6 +14081,25 @@
   overflow-wrap: anywhere;
 }
 
+.message-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.message-workflow-actions button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #0f8f82;
+  border-radius: 6px;
+  background: #ecfdf8;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .message-rich-content {
   display: block;
 }
