@@ -75,12 +75,14 @@ describe('channel huddle notes domain builders', () => {
       createdAt: now,
       createdBy: actor.id,
       decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
+      actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
       generatedListItemIds: [],
       generatedOpportunityIds: [],
-      opportunityLeads: ['预算委员会行业案例机会'],
+      opportunityLeads: [],
       risks: ['预算委员会可能需要行业同类案例。'],
       sourceRefs: ['channel:channel-sales', 'message:message-2', 'message:message-3', 'message:message-4'],
       status: 'ready',
+      summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
       title: '客户 ROI 对齐会',
       todos: ['补充 ROI 决策人反对证据'],
       updatedAt: now,
@@ -146,9 +148,13 @@ describe('channel huddle notes domain builders', () => {
       now,
       temporalIdPart: 'abc123',
     });
+    const noteWithConfirmedLead = {
+      ...note,
+      opportunityLeads: ['预算委员会行业案例机会'],
+    };
     const opportunities = buildOpportunitiesFromHuddleNote({
       existingOpportunities: [],
-      note,
+      note: noteWithConfirmedLead,
       now,
     });
 
@@ -174,7 +180,7 @@ describe('channel huddle notes domain builders', () => {
 
     const repeated = buildOpportunitiesFromHuddleNote({
       existingOpportunities: opportunities as Opportunity[],
-      note,
+      note: noteWithConfirmedLead,
       now,
     });
 

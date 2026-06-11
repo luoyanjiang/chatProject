@@ -837,7 +837,7 @@ describe('App channel collaboration suite', () => {
     expect(await screen.findByRole('button', { name: '打开工作流程构建器' })).toBeTruthy();
   });
 
-  it('creates Huddle meeting notes and turns outcomes into List items and opportunity drafts', async () => {
+  it('creates Huddle meeting notes and turns confirmed actions into List items without default opportunity drafts', async () => {
     await renderChannelSuiteApp();
 
     expect(screen.queryByRole('region', { name: 'Huddle 会议记录' })).toBeNull();
@@ -850,12 +850,16 @@ describe('App channel collaboration suite', () => {
 
     expect(within(huddleRegion).getByRole('heading', { name: '客户 ROI 对齐会' })).toBeTruthy();
     expect(within(huddleRegion).getByText('参会人：销售负责人、客户成功、通用 AI')).toBeTruthy();
+    expect(
+      within(huddleRegion).getByText('AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。'),
+    ).toBeTruthy();
+    expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据，并标注负责人和截止时间。')).toBeTruthy();
     expect(within(huddleRegion).getByText('明确 ROI 材料的目标听众和审批阻塞点。')).toBeTruthy();
     expect(within(huddleRegion).getByText('补充 ROI 决策人反对证据')).toBeTruthy();
     expect(within(huddleRegion).getByText('预算委员会可能需要行业同类案例。')).toBeTruthy();
+    expect(within(huddleRegion).queryByRole('button', { name: '确认生成机会草稿' })).toBeNull();
 
     await userEvent.click(within(huddleRegion).getByRole('button', { name: '把待办生成 List 项' }));
-    await userEvent.click(within(huddleRegion).getByRole('button', { name: '把机会线索生成机会草稿' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -870,19 +874,12 @@ describe('App channel collaboration suite', () => {
       };
       const note = saved.channelHuddleNotes?.find((item) => item.title === '客户 ROI 对齐会');
       expect(note?.generatedListItemIds?.length).toBeGreaterThan(0);
-      expect(note?.generatedOpportunityIds?.length).toBeGreaterThan(0);
+      expect(note?.generatedOpportunityIds?.length).toBe(0);
       expect(saved.channelListItems?.some((item) => item.title === '补充 ROI 决策人反对证据')).toBe(true);
-      expect(saved.opportunities?.some((opportunity) => opportunity.title === '预算委员会行业案例机会')).toBe(true);
-      expect(
-        saved.opportunities?.some((opportunity) =>
-          opportunity.sourceRefs?.some(
-            (sourceRef) => sourceRef.type === 'manual' && sourceRef.id?.startsWith('huddle-note-'),
-          ),
-        ),
-      ).toBe(true);
+      expect(saved.opportunities?.some((opportunity) => opportunity.title === '预算委员会行业案例机会')).not.toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.notes_created')).toBe(true);
       expect(saved.auditEvents?.some((event) => event.action === 'huddle.list_item_generated')).toBe(true);
-      expect(saved.auditEvents?.some((event) => event.action === 'huddle.opportunity_draft_created')).toBe(true);
+      expect(saved.auditEvents?.some((event) => event.action === 'huddle.opportunity_draft_created')).not.toBe(true);
     });
   });
 

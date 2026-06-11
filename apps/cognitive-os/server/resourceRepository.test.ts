@@ -170,6 +170,7 @@ describe('resource repository', () => {
     };
     const huddleNote: ChannelHuddleNote = {
       id: 'huddle-note-channel-sales-roi-sync',
+      actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
       agenda: ['确认 ROI 材料口径'],
       attendeeNames: ['销售负责人', '产品经理'],
       channelId: 'channel-sales',
@@ -182,6 +183,7 @@ describe('resource repository', () => {
       risks: ['缺少可复述材料'],
       sourceRefs: ['channel:channel-sales'],
       status: 'ready',
+      summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
       title: '客户 ROI 对齐会',
       todos: ['补充 champion 复述材料'],
       updatedAt: '2026-05-21T12:06:00.000Z',

@@ -180,7 +180,7 @@ Expected: PASS.
 - Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [x] Add tests for generating a meeting notes document with attendees, agenda, decisions, todos, risks, and opportunity leads.
+- [x] Add tests for generating a meeting notes document with attendees, AI summary, action recommendations, agenda, decisions, todos, and risks; opportunity draft generation remains a separate human-confirmed action.
 - [x] Add prototype Huddle notes creation UI without implementing audio/video transport.
 - [x] Allow notes to generate List items or opportunity drafts.
 - [x] Run `npm test -- src/App.channelSuite.test.tsx -t "Huddle|meeting notes"`.

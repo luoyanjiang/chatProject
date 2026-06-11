@@ -47,6 +47,7 @@ export function buildChannelHuddleNote({
   return {
     id: `huddle-note-${channelId}-${normalizeHuddleIdPart(now)}-${temporalIdPart}`,
     agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
+    actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
     attendeeNames: [actor.name, '客户成功', '通用 AI'],
     channelId,
     createdAt: now,
@@ -54,13 +55,14 @@ export function buildChannelHuddleNote({
     decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
     generatedListItemIds: [],
     generatedOpportunityIds: [],
-    opportunityLeads: ['预算委员会行业案例机会'],
+    opportunityLeads: [],
     risks: ['预算委员会可能需要行业同类案例。'],
     sourceRefs: [
       `channel:${channelId}`,
       ...messages.slice(-3).map((message) => `message:${message.id}`),
     ],
     status: 'ready',
+    summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
     title: '客户 ROI 对齐会',
     todos: ['补充 ROI 决策人反对证据'],
     updatedAt: now,

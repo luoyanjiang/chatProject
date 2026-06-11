@@ -203,6 +203,7 @@ describe('backend resource boundary', () => {
     snapshot.channelHuddleNotes = [
       {
         id: 'huddle-note-channel-sales-roi-sync',
+        actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
         agenda: ['确认 ROI 材料口径'],
         attendeeNames: ['销售负责人', '产品经理'],
         channelId: 'channel-sales',
@@ -215,6 +216,7 @@ describe('backend resource boundary', () => {
         risks: ['缺少可复述材料'],
         sourceRefs: ['channel:channel-sales'],
         status: 'ready',
+        summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
         title: '客户 ROI 对齐会',
         todos: ['补充 champion 复述材料'],
         updatedAt: '2026-05-24T08:30:00.000Z',
@@ -261,7 +263,9 @@ describe('backend resource boundary', () => {
     });
     expect(resources.channel_list_items.order).toEqual([]);
     expect(resources.channel_huddle_notes.rows['huddle-note-channel-sales-roi-sync']).toMatchObject({
+      actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
       channelId: 'channel-sales',
+      summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
       title: '客户 ROI 对齐会',
       todos: ['补充 champion 复述材料'],
     });
@@ -318,6 +322,7 @@ describe('backend resource boundary', () => {
     snapshot.channelHuddleNotes = [
       {
         id: 'huddle-note-channel-sales-roi-sync',
+        actionRecommendations: ['补充 champion 复述材料，并确认负责人、截止时间和所需材料。'],
         agenda: ['确认 ROI 材料口径'],
         attendeeNames: ['销售负责人', '产品经理'],
         channelId: 'channel-sales',
@@ -330,6 +335,7 @@ describe('backend resource boundary', () => {
         risks: ['缺少可复述材料'],
         sourceRefs: ['channel:channel-sales'],
         status: 'ready',
+        summary: 'AI 总结：本次 Huddle 已确认 ROI 材料口径，并沉淀后续补证动作。',
         title: '客户 ROI 对齐会',
         todos: ['补充 champion 复述材料'],
         updatedAt: '2026-05-24T08:30:00.000Z',

@@ -402,7 +402,7 @@ export function buildBackendResourceCatalog(
         detail: '/api/workspaces/:workspaceId/resources/channel_huddle_notes/:noteId',
       },
       writeModel: 'command_controlled',
-      persistenceNote: 'Huddle 会议沉淀保存议程、决策、待办、风险、机会线索和生成产物引用；音视频传输不由 SignalHub 拥有。',
+      persistenceNote: 'Huddle 会议沉淀保存 AI 总结、行动建议、议程、决策、待办、风险和生成产物引用；机会草稿必须由人确认后派生，音视频传输不由 SignalHub 拥有。',
     },
     {
       key: 'cognitive_diffs',

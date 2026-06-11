@@ -31,6 +31,10 @@ const huddleScreenSources = [
 ];
 
 function HuddleNoteList({ items, title }: { items: string[]; title: string }) {
+  if (items.length === 0) {
+    return null;
+  }
+
   return (
     <div className="huddle-note-list">
       <span>{title}</span>
@@ -96,7 +100,7 @@ export function SignalHubHuddleNotesView({
             Huddle notes
           </span>
           <h3>会议记录</h3>
-          <p>把频道内的临时讨论沉淀为纪要、决策、待办、风险和机会线索，不包含音视频传输。</p>
+          <p>把频道内的临时讨论沉淀为纪要、AI 总结、行动建议、决策、待办和风险，不包含音视频传输。</p>
         </div>
         <div className="signalhub-huddle-heading-actions">
           <button className="secondary-action compact" onClick={() => setIsLauncherOpen((current) => !current)} type="button">
@@ -168,8 +172,8 @@ export function SignalHubHuddleNotesView({
             <div className="huddle-launcher-benefits">
               <strong>启动后</strong>
               <span>生成同步会议记录</span>
-              <span>可继续写入频道 Lists</span>
-              <span>机会线索可进入机会雷达</span>
+              <span>AI 自动整理总结</span>
+              <span>给出可确认的行动建议</span>
             </div>
             <div className="huddle-launcher-actions">
               <span>
@@ -191,13 +195,14 @@ export function SignalHubHuddleNotesView({
       {notes.length === 0 ? (
         <div className="huddle-note-empty">
           <strong>暂无会议记录</strong>
-          <p>生成后可继续把待办同步到频道 Lists，或把机会线索放入机会雷达待判断。</p>
+          <p>生成后可查看 AI 总结和行动建议，并按需把确认后的待办同步到频道 Lists。</p>
         </div>
       ) : (
         <div className="huddle-note-stack">
           {notes.map((note) => {
             const hasGeneratedListItems = note.generatedListItemIds.length > 0;
             const hasGeneratedOpportunities = note.generatedOpportunityIds.length > 0;
+            const hasOpportunityLeads = note.opportunityLeads.length > 0;
 
             return (
               <article className="huddle-note-card" key={note.id}>
@@ -208,12 +213,17 @@ export function SignalHubHuddleNotesView({
                   </div>
                   <span>{note.status === 'ready' ? '已整理' : '草稿'}</span>
                 </div>
+                <div className="huddle-note-summary">
+                  <span>AI 总结</span>
+                  <p>{note.summary}</p>
+                </div>
                 <div className="huddle-note-grid">
+                  <HuddleNoteList items={note.actionRecommendations} title="行动建议" />
                   <HuddleNoteList items={note.agenda} title="议程" />
                   <HuddleNoteList items={note.decisions} title="决策" />
                   <HuddleNoteList items={note.todos} title="待办" />
                   <HuddleNoteList items={note.risks} title="风险" />
-                  <HuddleNoteList items={note.opportunityLeads} title="机会线索" />
+                  {hasOpportunityLeads && <HuddleNoteList items={note.opportunityLeads} title="待确认机会线索" />}
                 </div>
                 <div className="huddle-note-actions">
                   <button
@@ -234,24 +244,26 @@ export function SignalHubHuddleNotesView({
                       </>
                     )}
                   </button>
-                  <button
-                    className="secondary-action compact"
-                    disabled={hasGeneratedOpportunities}
-                    onClick={() => onGenerateOpportunityDraft(note.id)}
-                    type="button"
-                  >
-                    {hasGeneratedOpportunities ? (
-                      <>
-                        <CheckCircle2 size={14} aria-hidden="true" />
-                        已生成机会草稿
-                      </>
-                    ) : (
-                      <>
-                        <Lightbulb size={14} aria-hidden="true" />
-                        把机会线索生成机会草稿
-                      </>
-                    )}
-                  </button>
+                  {(hasOpportunityLeads || hasGeneratedOpportunities) && (
+                    <button
+                      className="secondary-action compact"
+                      disabled={hasGeneratedOpportunities}
+                      onClick={() => onGenerateOpportunityDraft(note.id)}
+                      type="button"
+                    >
+                      {hasGeneratedOpportunities ? (
+                        <>
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                          已生成机会草稿
+                        </>
+                      ) : (
+                        <>
+                          <Lightbulb size={14} aria-hidden="true" />
+                          确认生成机会草稿
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               </article>
             );

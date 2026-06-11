@@ -247,10 +247,12 @@ export interface ChannelHuddleNote {
   channelId: string;
   title: string;
   status: 'draft' | 'ready' | 'archived';
+  summary: string;
   attendeeNames: string[];
   agenda: string[];
   decisions: string[];
   todos: string[];
+  actionRecommendations: string[];
   risks: string[];
   opportunityLeads: string[];
   sourceRefs: string[];

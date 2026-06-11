@@ -11382,6 +11382,9 @@ describe('cognitive os backend service', () => {
       status: 'ready',
       title: '客户 ROI 对齐会',
     });
+    expect(payload.note.summary).toContain('AI 总结');
+    expect(payload.note.actionRecommendations).toEqual(['补充 ROI 决策人反对证据，并标注负责人和截止时间。']);
+    expect(payload.note.opportunityLeads).toEqual([]);
     expect(payload.note.sourceRefs).toContain('channel:channel-sales');
     expect(payload.note.sourceRefs.some((sourceRef) => sourceRef.startsWith('message:message-sales-'))).toBe(true);
     expect(payload.auditEvent).toMatchObject({
@@ -11500,6 +11503,16 @@ describe('cognitive os backend service', () => {
       }),
     );
     const notePayload = await readJson<{ note: ChannelHuddleNote }>(noteResponse);
+    const confirmedOpportunityNote: ChannelHuddleNote = {
+      ...notePayload.note,
+      opportunityLeads: ['预算委员会行业案例机会'],
+      updatedAt: '2026-05-25T16:20:00.000Z',
+    };
+    await resourceRepository.upsert(
+      'ws-channel-huddle-opportunities',
+      'channel_huddle_notes',
+      confirmedOpportunityNote,
+    );
     const response = await service.handle(
       jsonRequest(
         `/api/workspaces/ws-channel-huddle-opportunities/channels/channel-sales/huddle-notes/${notePayload.note.id}/opportunity-drafts`,

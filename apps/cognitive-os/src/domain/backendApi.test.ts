@@ -952,9 +952,13 @@ describe('cognitive os backend api client', () => {
             snapshot,
             note: {
               id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
               channelId: 'channel-sales',
+              generatedOpportunityIds: [],
+              opportunityLeads: [],
               sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
               status: 'ready',
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
               title: '客户 ROI 对齐会',
             },
             auditEvent: { id: 'audit-huddle-created', action: 'huddle.notes_created' },
@@ -980,10 +984,13 @@ describe('cognitive os backend api client', () => {
             ],
             note: {
               id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
               channelId: 'channel-sales',
               generatedListItemIds: [
                 'list-item-list-channel-sales-experiment_tracker-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1',
               ],
+              opportunityLeads: [],
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
             },
           });
         }
@@ -998,8 +1005,11 @@ describe('cognitive os backend api client', () => {
             auditEvent: { id: 'audit-huddle-opportunities', action: 'huddle.opportunity_draft_created' },
             note: {
               id: 'huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend',
+              actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
               channelId: 'channel-sales',
               generatedOpportunityIds: ['opp-huddle-note-channel-sales-2026-05-25T14-00-00-000Z-backend-1'],
+              opportunityLeads: ['预算委员会行业案例机会'],
+              summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
             },
             opportunities: [
               {

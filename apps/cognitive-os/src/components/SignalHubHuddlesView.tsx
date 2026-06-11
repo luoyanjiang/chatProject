@@ -118,7 +118,7 @@ export function SignalHubHuddlesView({
             <Mic2 size={15} aria-hidden="true" />
             会议记录工作台
           </span>
-          <strong>启动 Huddle 后复用当前频道的会议记录、Lists 和机会草稿动作。</strong>
+          <strong>启动 Huddle 后沉淀会议记录、AI 总结、行动建议和可确认的 Lists 动作。</strong>
           <small>
             <Users size={13} aria-hidden="true" />
             {participantNames.length > 0 ? `可邀请 ${participantNames.length} 位成员` : '默认邀请当前频道'}

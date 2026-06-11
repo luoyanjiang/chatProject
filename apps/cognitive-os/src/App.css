@@ -3643,9 +3643,31 @@
   font-weight: 800;
 }
 
+.huddle-note-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid #d6eee8;
+  border-radius: 8px;
+  background: #f0fdfa;
+}
+
+.huddle-note-summary span {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 820;
+}
+
+.huddle-note-summary p {
+  margin: 0;
+  color: #1f2937;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .huddle-note-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
 }
 

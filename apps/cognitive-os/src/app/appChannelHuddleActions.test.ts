@@ -30,6 +30,7 @@ describe('app channel huddle actions', () => {
     );
     const backendNote: ChannelHuddleNote = {
       id: 'huddle-note-channel-sales-backend',
+      actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
       agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
       attendeeNames: [channelActor.name, '客户成功', '通用 AI'],
       channelId: selectedChannel.id,
@@ -38,10 +39,11 @@ describe('app channel huddle actions', () => {
       decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
       generatedListItemIds: [],
       generatedOpportunityIds: [],
-      opportunityLeads: ['预算委员会行业案例机会'],
+      opportunityLeads: [],
       risks: ['预算委员会可能需要行业同类案例。'],
       sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
       status: 'ready',
+      summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
       title: '客户 ROI 对齐会',
       todos: ['补充 ROI 决策人反对证据'],
       updatedAt: '2026-05-25T16:00:00.000Z',
@@ -117,6 +119,7 @@ describe('app channel huddle actions', () => {
     )!;
     const note: ChannelHuddleNote = {
       id: 'huddle-note-channel-sales-backend',
+      actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
       agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
       attendeeNames: [channelActor.name, '客户成功', '通用 AI'],
       channelId: selectedChannel.id,
@@ -125,10 +128,11 @@ describe('app channel huddle actions', () => {
       decisions: ['围绕预算委员会准备一页可转述 ROI 材料。'],
       generatedListItemIds: [],
       generatedOpportunityIds: [],
-      opportunityLeads: ['预算委员会行业案例机会'],
+      opportunityLeads: [],
       risks: ['预算委员会可能需要行业同类案例。'],
       sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
       status: 'ready',
+      summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
       title: '客户 ROI 对齐会',
       todos: ['补充 ROI 决策人反对证据'],
       updatedAt: '2026-05-25T16:00:00.000Z',
@@ -250,6 +254,7 @@ describe('app channel huddle actions', () => {
     )!;
     const note: ChannelHuddleNote = {
       id: 'huddle-note-channel-sales-backend',
+      actionRecommendations: ['补充 ROI 决策人反对证据，并标注负责人和截止时间。'],
       agenda: ['明确 ROI 材料的目标听众和审批阻塞点。'],
       attendeeNames: [channelActor.name, '客户成功', '通用 AI'],
       channelId: selectedChannel.id,
@@ -262,6 +267,7 @@ describe('app channel huddle actions', () => {
       risks: ['预算委员会可能需要行业同类案例。'],
       sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
       status: 'ready',
+      summary: 'AI 总结：本次 Huddle 聚焦 ROI 材料口径、预算委员会审批阻塞点和后续证据补齐。',
       title: '客户 ROI 对齐会',
       todos: ['补充 ROI 决策人反对证据'],
       updatedAt: '2026-05-25T16:00:00.000Z',
