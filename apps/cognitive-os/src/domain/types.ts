@@ -1545,6 +1545,7 @@ export interface AuditEvent {
     | 'workflow_template.intent_queued'
     | 'channel_workflow.draft_saved'
     | 'channel_workflow.agent_node_completed'
+    | 'channel_workflow.agent_management_receipt_received'
     | 'channel_workflow.agent_evaluation_collected'
     | 'channel_workflow.checkpoint_decided'
     | 'channel_workflow.external_action_submitted'

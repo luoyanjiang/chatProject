@@ -66,6 +66,7 @@ describe('api contract generation', () => {
         '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-runs',
         '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/checkpoints/:checkpointId/decision',
         '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-evaluations',
+        '/api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-management-receipts/:outboxItemId',
         '/api/external-scanner/webhooks/results',
         '/api/workspaces/:workspaceId/agent-runtime/run',
         '/api/workspaces/:workspaceId/approvals/admin-token',

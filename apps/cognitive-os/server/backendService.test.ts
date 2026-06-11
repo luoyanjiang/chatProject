@@ -12844,6 +12844,148 @@ describe('cognitive os backend service', () => {
     expect(persisted.workflowOutboxItems[0]).toEqual(payload.externalReceipts?.[0]);
   });
 
+  it('records agent-management receipts for workflow Agent evaluation proposals', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    let currentTime = '2026-06-11T10:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-workflow-agent-management-receipt': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        stepDetails: [
+          {
+            config: {
+              agent: {
+                agentId: 'agent-market-analyst',
+                allowedActions: ['summarize', 'write_message'],
+                blockedActions: ['submit_to_ontocore', 'create_project'],
+                contextRefs: ['workflow-context:channel-sales'],
+                outputSchemaRef: 'workflow-agent-output.v1',
+                promptTemplate: '基于 {{channel_name}} 的可见上下文生成可审阅输出。',
+                purpose: '分析频道上下文并形成可审阅输出',
+                source: 'internal',
+              },
+              humanCheckpointRequired: false,
+              permissionScope: ['channel:channel-sales'],
+              riskLevel: 'L1',
+              sourceRefs: ['channel:channel-sales'],
+            },
+            id: 'step-agent-market-analysis',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+        ],
+        steps: ['调用 Agent：市场分析 Agent'],
+        trigger: '从链接启动',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-11T10:06:00.000Z';
+    const runResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-drafts/${draftPayload.draft.id}/runs`,
+        {
+          actorId: 'member-sales-owner',
+          status: 'in_progress',
+        },
+      ),
+    );
+    const runPayload = await readJson<{ run: { id: string } }>(runResponse);
+
+    currentTime = '2026-06-11T10:07:00.000Z';
+    const agentRunResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-runs`,
+        {
+          actorId: 'member-sales-owner',
+          kind: 'discussion_intervention',
+          stepId: 'step-agent-market-analysis',
+        },
+      ),
+    );
+    const agentRunPayload = await readJson<{ agentRun: { id: string } }>(agentRunResponse);
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const evaluationResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-evaluations`,
+        {
+          actorId: 'member-sales-owner',
+          agentRunId: agentRunPayload.agentRun.id,
+          improvementSuggestion: '增加反证检索步骤。',
+          rating: 'useful',
+          recommendation: 'recommend_to_channel',
+        },
+      ),
+    );
+    const evaluationPayload = await readJson<{
+      externalReceipts?: WorkflowOutboxItem[];
+    }>(evaluationResponse);
+    const outboxItem = evaluationPayload.externalReceipts?.[0];
+    expect(outboxItem).toBeDefined();
+
+    currentTime = '2026-06-11T10:12:00.000Z';
+    const receiptResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-agent-management-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/agent-management-receipts/${encodeURIComponent(
+          outboxItem?.id ?? '',
+        )}`,
+        {
+          actorId: 'agent-management-service',
+          externalProposalId: 'agent-proposal-789',
+          resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+          status: 'accepted',
+        },
+      ),
+    );
+    const payload = await readJson<{
+      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      outboxItem: WorkflowOutboxItem;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+    }>(receiptResponse);
+    const persisted = await store.getSnapshot('ws-channel-workflow-agent-management-receipt');
+
+    expect(receiptResponse.status).toBe(200);
+    expect(payload.outboxItem).toMatchObject({
+      completedAt: '2026-06-11T10:12:00.000Z',
+      id: outboxItem?.id,
+      sourceId: runPayload.run.id,
+      sourceType: 'ChannelWorkflowRun',
+      status: 'succeeded',
+      targetSystem: 'agent-management',
+    });
+    expect(payload.outboxItem.payload.agentManagementReceipt).toMatchObject({
+      externalProposalId: 'agent-proposal-789',
+      receivedAt: '2026-06-11T10:12:00.000Z',
+      resultSummary: 'Agent 管理系统已接收频道推荐，等待管理员评估。',
+      status: 'accepted',
+    });
+    expect(payload.auditEvent).toMatchObject({
+      action: 'channel_workflow.agent_management_receipt_received',
+      metadata: expect.objectContaining({
+        externalProposalId: 'agent-proposal-789',
+        outboxItemId: outboxItem?.id,
+        receiptStatus: 'accepted',
+        targetSystem: 'agent-management',
+        workflowRunId: runPayload.run.id,
+      }),
+    });
+    expect(payload.snapshot.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(payload.snapshot.auditEvents[0]).toEqual(payload.auditEvent);
+    expect(persisted.workflowOutboxItems[0]).toEqual(payload.outboxItem);
+    expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+  });
+
   it('persists Workflow Builder activity runs and retries through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     let currentTime = '2026-06-11T10:05:00.000Z';

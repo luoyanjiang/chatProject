@@ -243,6 +243,17 @@ export const channelWorkflowRunAgentEvaluationsPath = (
     channelId,
   )}/workflow-runs/${encodeURIComponent(runId)}/agent-evaluations`;
 
+export const channelWorkflowRunAgentManagementReceiptPath = (
+  baseUrl: string,
+  workspaceId: string,
+  channelId: string,
+  runId: string,
+  outboxItemId: string,
+) =>
+  `${trimTrailingSlash(baseUrl)}/api/workspaces/${encodeURIComponent(workspaceId)}/channels/${encodeURIComponent(
+    channelId,
+  )}/workflow-runs/${encodeURIComponent(runId)}/agent-management-receipts/${encodeURIComponent(outboxItemId)}`;
+
 export const channelHuddleListItemsPath = (
   baseUrl: string,
   workspaceId: string,

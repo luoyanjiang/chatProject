@@ -330,6 +330,39 @@ Request:
 }
 ```
 
+Response includes the SignalHub audit event and any queued `agent-management` external-action receipts:
+
+```json
+{
+  "auditEvent": "AuditEvent",
+  "externalReceipts": ["WorkflowOutboxItem"],
+  "snapshot": "CognitiveOsSnapshot"
+}
+```
+
+### Record Agent Management Receipt
+
+```text
+POST /api/workspaces/:workspaceId/channels/:channelId/workflow-runs/:runId/agent-management-receipts/:outboxItemId
+```
+
+Request:
+
+```json
+{
+  "actorId": "agent-management-service",
+  "status": "accepted",
+  "externalProposalId": "agent-proposal-789",
+  "resultSummary": "Agent 管理系统已接收频道推荐，等待管理员评估。"
+}
+```
+
+Rules:
+
+- The target outbox item must be an `external_action` sourced from the same `ChannelWorkflowRun`.
+- The target system must be `agent-management`; SignalHub only records the receipt and never claims canonical agent lifecycle truth.
+- `accepted` transitions the outbox item to `succeeded`, `rejected` transitions it to `failed`, and `needs_changes` transitions it to `blocked`.
+
 ## 11. Idempotency
 
 Default keys:
@@ -339,6 +372,7 @@ channel-workflow-agent-run:{workspaceId}:{channelId}:{runId}:{stepId}:{actorId}
 channel-workflow-checkpoint:{workspaceId}:{runId}:{checkpointId}:{actorId}:{decision}
 channel-workflow-output-route:{workspaceId}:{runId}:{stepId}:{routeId}
 channel-workflow-agent-evaluation:{workspaceId}:{runId}:{agentRunId}:{actorId}
+channel-workflow-agent-management-receipt:{workspaceId}:{runId}:{outboxItemId}:{status}
 ```
 
 Duplicate requests return the original receipt or command result instead of writing duplicate messages, Canvas blocks, List items, action intents, or audit events.
@@ -358,6 +392,7 @@ channel_workflow.output_routed
 channel_workflow.external_action_submitted
 channel_workflow.external_receipt_received
 channel_workflow.agent_evaluation_collected
+channel_workflow.agent_management_receipt_received
 ```
 
 Every event metadata must include:

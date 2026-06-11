@@ -57,6 +57,7 @@ import {
   createGovernanceApprovalOutboxItem,
   enqueueWorkflowOutboxItems,
   runWorkflowOutboxWorkerBatch,
+  transitionWorkflowOutboxItem,
   type WorkflowOutboxItem,
   type WorkflowOutboxTargetSystem,
 } from '../src/domain/workflowOutbox';
@@ -10312,6 +10313,172 @@ export function createCognitiveOsBackendService(
         return jsonResponse({
           auditEvent,
           externalReceipts,
+          snapshot: nextSnapshot,
+        });
+      }
+
+      const channelWorkflowAgentManagementReceiptMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/workflow-runs\/([^/]+)\/agent-management-receipts\/([^/]+)$/,
+      );
+      if (channelWorkflowAgentManagementReceiptMatch && request.method === 'POST') {
+        const body = await readJsonBody<{
+          actorId?: string;
+          errorMessage?: unknown;
+          externalProposalId?: unknown;
+          externalUrl?: unknown;
+          metadata?: unknown;
+          resultSummary?: unknown;
+          status?: unknown;
+        }>(request);
+
+        if (
+          !body?.actorId ||
+          (body.status !== 'accepted' && body.status !== 'rejected' && body.status !== 'needs_changes')
+        ) {
+          return jsonResponse({ error: 'actorId and a valid agent-management receipt status are required.' }, 400);
+        }
+
+        const [workspaceId, channelId, runId, outboxItemId] = [
+          channelWorkflowAgentManagementReceiptMatch[1],
+          channelWorkflowAgentManagementReceiptMatch[2],
+          decodeURIComponent(channelWorkflowAgentManagementReceiptMatch[3]),
+          decodeURIComponent(channelWorkflowAgentManagementReceiptMatch[4]),
+        ];
+        const authorization = await authorizeEnterpriseRequestAction({
+          action: 'connector.sync_callback',
+          body,
+          idempotencyKey:
+            request.headers.get('idempotency-key') ??
+            `channel-workflow-agent-management-receipt:${workspaceId}:${runId}:${outboxItemId}:${body.status}`,
+          now: now(),
+          options,
+          repository: resourceRepository,
+          request,
+          resource: {
+            id: 'agent-management',
+            type: 'connector',
+          },
+          sourceRefs: [`channel:${channelId}`, `channel-workflow-run:${runId}`, `workflow-outbox:${outboxItemId}`],
+          workspaceId,
+        });
+
+        if (authorization) {
+          await persistEnterpriseAuthorizationAuditEvent({
+            authorization,
+            repository: resourceRepository,
+            workspaceId: authorization.decision.workspaceId,
+          });
+          if (!authorization.decision.allowed) {
+            return enterpriseForbiddenResponse(authorization);
+          }
+        }
+
+        const snapshot = await store.getSnapshot(workspaceId);
+        const channel = snapshot.channels.find((item) => item.id === channelId);
+        const run = snapshot.channelWorkflowRuns.find((item) => item.id === runId && item.channelId === channelId);
+        const outboxItem = snapshot.workflowOutboxItems.find((item) => item.id === outboxItemId);
+
+        if (!channel) {
+          return jsonResponse({ error: `Channel ${channelId} was not found.` }, 404);
+        }
+
+        if (!run) {
+          return jsonResponse({ error: `Workflow run ${runId} was not found.` }, 404);
+        }
+
+        if (!outboxItem) {
+          return jsonResponse({ error: `Workflow outbox item ${outboxItemId} was not found.` }, 404);
+        }
+
+        if (
+          outboxItem.kind !== 'external_action' ||
+          outboxItem.sourceType !== 'ChannelWorkflowRun' ||
+          outboxItem.sourceId !== run.id ||
+          outboxItem.targetSystem !== 'agent-management'
+        ) {
+          return jsonResponse(
+            { error: `Workflow outbox item ${outboxItemId} is not an agent-management workflow receipt.` },
+            400,
+          );
+        }
+
+        const eventTime = now();
+        const actor = resolveCommandActor({
+          authorization,
+          body,
+          fallback: 'agent-management-service',
+          options,
+          request,
+        });
+        const receiptStatus = body.status;
+        const resultSummary = typeof body.resultSummary === 'string' ? body.resultSummary.trim() : undefined;
+        const errorMessage = typeof body.errorMessage === 'string' ? body.errorMessage.trim() : undefined;
+        const externalProposalId =
+          typeof body.externalProposalId === 'string' ? body.externalProposalId.trim() : undefined;
+        const externalUrl = typeof body.externalUrl === 'string' ? body.externalUrl.trim() : undefined;
+        const externalMetadata =
+          body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata) ? body.metadata : undefined;
+        const agentManagementReceipt = {
+          ...(errorMessage ? { errorMessage } : {}),
+          ...(externalMetadata ? { metadata: externalMetadata } : {}),
+          ...(externalProposalId ? { externalProposalId } : {}),
+          ...(externalUrl ? { externalUrl } : {}),
+          receivedAt: eventTime,
+          ...(resultSummary ? { resultSummary } : {}),
+          status: receiptStatus,
+        };
+        const transitionedOutboxItem = transitionWorkflowOutboxItem(
+          {
+            ...outboxItem,
+            payload: {
+              ...outboxItem.payload,
+              agentManagementReceipt,
+            },
+          },
+          receiptStatus === 'accepted' ? 'succeed' : receiptStatus === 'rejected' ? 'fail' : 'block',
+          eventTime,
+          errorMessage || resultSummary || `agent-management receipt ${receiptStatus}`,
+          receiptStatus === 'needs_changes' ? 'external_dependency' : undefined,
+        );
+        const auditEvent: AuditEvent = {
+          action: 'channel_workflow.agent_management_receipt_received',
+          actor,
+          createdAt: eventTime,
+          id: `audit-channel-workflow-agent-management-receipt-${compactResourceBatchId(outboxItem.id)}-${compactResourceBatchId(eventTime)}`,
+          metadata: {
+            actorId: body.actorId,
+            channelId,
+            ...(externalProposalId ? { externalProposalId } : {}),
+            outboxItemId: outboxItem.id,
+            receiptStatus,
+            sourceRefs: uniqueStrings([
+              `channel:${channelId}`,
+              `channel-workflow-run:${run.id}`,
+              `workflow-outbox:${outboxItem.id}`,
+              ...(typeof outboxItem.payload.agentRunId === 'string'
+                ? [`agent-runtime-run:${outboxItem.payload.agentRunId}`]
+                : []),
+            ]),
+            targetSystem: 'agent-management',
+            workflowRunId: run.id,
+            workspaceId,
+          },
+          summary: `${actor}回传 ${run.title} 的 Agent 管理提案回执：${receiptStatus}。`,
+          targetId: run.id,
+          targetType: 'ChannelWorkflowRun',
+        };
+        const nextSnapshot = await store.putSnapshot(workspaceId, {
+          ...snapshot,
+          auditEvents: [auditEvent, ...snapshot.auditEvents],
+          workflowOutboxItems: [
+            transitionedOutboxItem,
+            ...snapshot.workflowOutboxItems.filter((item) => item.id !== transitionedOutboxItem.id),
+          ],
+        });
+
+        return jsonResponse({
+          auditEvent,
+          outboxItem: transitionedOutboxItem,
           snapshot: nextSnapshot,
         });
       }
