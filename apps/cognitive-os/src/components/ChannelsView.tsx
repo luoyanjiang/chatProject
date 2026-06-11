@@ -65,6 +65,12 @@ import {
   type SlackScheduledComposerDraft,
   type SlackSendLaterScheduleRequest,
 } from './SlackSendLaterPanel';
+import {
+  escapeChannelMessageRichText,
+  formatChannelMessageRichTextBody,
+  sanitizeChannelMessageRichTextHtml,
+  stripChannelMessageHtmlToText,
+} from './channelMessageRichTextModel';
 import { formatChannelDocumentTitle, type ChannelCanvasRoleAgentKey } from './channelWorkArtifactModel';
 import {
   buildChannelDailyInsight,
@@ -228,20 +234,18 @@ const slackDetailTabs: Array<{ icon: LucideIcon; id: SlackDetailTabKey; label: s
 ];
 
 const composerFormatOptions: Array<{
-  after: string;
-  before: string;
   icon: LucideIcon;
   id: ComposerFormatId;
   label: string;
 }> = [
-  { after: '**', before: '**', icon: Bold, id: 'bold', label: '加粗' },
-  { after: '_', before: '_', icon: Italic, id: 'italic', label: '斜体' },
-  { after: '</u>', before: '<u>', icon: Underline, id: 'underline', label: '下划线' },
-  { after: '](https://)', before: '[', icon: Link, id: 'link', label: '链接' },
-  { after: '', before: '1. ', icon: ListOrdered, id: 'ordered', label: '编号列表' },
-  { after: '', before: '- ', icon: List, id: 'list', label: '项目列表' },
-  { after: '', before: '> ', icon: Quote, id: 'quote', label: '引用' },
-  { after: '`', before: '`', icon: Code2, id: 'code', label: '代码' },
+  { icon: Bold, id: 'bold', label: '加粗' },
+  { icon: Italic, id: 'italic', label: '斜体' },
+  { icon: Underline, id: 'underline', label: '下划线' },
+  { icon: Link, id: 'link', label: '链接' },
+  { icon: ListOrdered, id: 'ordered', label: '编号列表' },
+  { icon: List, id: 'list', label: '项目列表' },
+  { icon: Quote, id: 'quote', label: '引用' },
+  { icon: Code2, id: 'code', label: '代码' },
 ];
 
 const composerEmojiOptions = ['👍', '✅', '👀', '🙌', '🎉', '📌', '🔥', '💡', '🙏', '🚀', '📝', '⏱️', '🙂', '👏', '❤️', '❓'];
@@ -263,6 +267,20 @@ const screenShareSources: SlackClipScreenSource[] = [
     label: '整个屏幕',
   },
 ];
+
+const focusComposerInputEnd = (composerInput: HTMLDivElement | null) => {
+  if (!composerInput || typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+
+  composerInput.focus();
+  const selection = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(composerInput);
+  range.collapse(false);
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+};
 
 const extractComposerShortcutPayload = (
   draftMessage: string,
@@ -507,7 +525,7 @@ export function ChannelsView({
 
     return window.location.hash.slice(messageHashPrefix.length);
   };
-  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerInputRef = useRef<HTMLDivElement | null>(null);
   const composerFormRef = useRef<HTMLFormElement | null>(null);
   const [draftMessage, setDraftMessage] = useState('');
   const [activeComposerToolPanel, setActiveComposerToolPanel] = useState<ComposerToolPanel>(null);
@@ -934,7 +952,9 @@ export function ChannelsView({
   const selectedWorkflowShortcutTemplate =
     workflowTemplates.find((template) => template.id === selectedWorkflowShortcutTemplateId) ?? workflowTemplates[0];
   const isWorkflowComposerShortcut = selectedComposerShortcut?.id === 'workflow';
-  const composerShortcutQuery = getComposerShortcutQuery(draftMessage);
+  const draftMessageText = stripChannelMessageHtmlToText(draftMessage);
+  const draftMessageRichText = formatChannelMessageRichTextBody(draftMessage);
+  const composerShortcutQuery = getComposerShortcutQuery(draftMessageText);
   const visibleComposerShortcutOptions = composerShortcutOptions.filter((option) => {
     if (!composerShortcutQuery) {
       return true;
@@ -944,14 +964,14 @@ export function ChannelsView({
   });
   const shouldShowComposerShortcutMenu =
     !selectedComposerShortcut &&
-    (draftMessage.trimStart().startsWith('/') || draftMessage.trimStart().startsWith('、'));
-  const commandPreview = useMemo(() => buildChannelWorkflowCommandPreview(draftMessage), [draftMessage]);
+    (draftMessageText.trimStart().startsWith('/') || draftMessageText.trimStart().startsWith('、'));
+  const commandPreview = buildChannelWorkflowCommandPreview(draftMessageText);
   const canSend = isWorkflowComposerShortcut
     ? Boolean(selectedWorkflowShortcutTemplate)
     : commandPreview
     ? commandPreview.isReady
-    : Boolean(selectedComposerShortcut) || draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
-  const canScheduleMessage = draftMessage.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
+    : Boolean(selectedComposerShortcut) || draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
+  const canScheduleMessage = draftMessageText.trim().length > 0 || pendingAttachments.length > 0 || Boolean(sharedPost);
   const submitButtonLabel = commandPreview && !isWorkflowComposerShortcut ? '执行命令' : '发送';
   const canSendThreadReply = Boolean(activeThreadRootMessage && threadReplyDraft.trim());
   const isComposerPopoverVisible =
@@ -1005,6 +1025,17 @@ export function ChannelsView({
       window.removeEventListener('scroll', updateComposerPopoverLayout, true);
     };
   }, [isComposerPopoverVisible]);
+
+  useLayoutEffect(() => {
+    const composerInput = composerInputRef.current;
+
+    if (!composerInput || composerInput.innerHTML === draftMessageRichText) {
+      return;
+    }
+
+    composerInput.innerHTML = draftMessageRichText;
+  }, [draftMessageRichText]);
+
   const channelDisplayName = getChannelNavigationLabel(workspace.channel);
   const isToolFullscreenTab = isChannelToolTab(activeTab);
   const handleAddDiscussionGroupAiRole = (roleKey: ChannelCanvasRoleAgentKey) => {
@@ -1113,16 +1144,16 @@ export function ChannelsView({
     }
 
     const outgoingContent =
-      draftMessage.trim() ||
+      draftMessageRichText ||
       sharedPost?.title ||
       (pendingAttachments.length > 0 ? `分享了 ${pendingAttachments.length} 个附件` : '');
     const inferredComposerShortcut =
       selectedComposerShortcut ??
       composerShortcutOptions.find(
-        (option) => option.id !== 'workflow' && draftMessage.trim().startsWith(option.draft),
+        (option) => option.id !== 'workflow' && draftMessageText.trim().startsWith(option.draft),
       );
     const shortcutPayload = inferredComposerShortcut
-      ? extractComposerShortcutPayload(draftMessage, inferredComposerShortcut)
+      ? extractComposerShortcutPayload(draftMessageText, inferredComposerShortcut)
       : '';
     let smartLink: ChannelSmartLinkKey | undefined;
 
@@ -1185,16 +1216,23 @@ export function ChannelsView({
   }, [activeThreadRootMessageId, onCreateThread]);
 
   const handleDraftMessageChange = (value: string) => {
-    setDraftMessage(value);
+    const sanitizedValue = formatChannelMessageRichTextBody(value);
+    const plainValue = stripChannelMessageHtmlToText(sanitizedValue);
 
-    if (!value.trim()) {
+    setDraftMessage(sanitizedValue);
+
+    if (!plainValue.trim()) {
       setSelectedComposerShortcutId(undefined);
       return;
     }
 
-    if (selectedComposerShortcut && !value.startsWith(selectedComposerShortcut.draft)) {
+    if (selectedComposerShortcut && !plainValue.startsWith(selectedComposerShortcut.draft)) {
       setSelectedComposerShortcutId(undefined);
     }
+  };
+
+  const handleComposerInput = () => {
+    handleDraftMessageChange(composerInputRef.current?.innerHTML ?? '');
   };
 
   const handleSelectComposerShortcut = (shortcutId: ComposerShortcutId) => {
@@ -1205,23 +1243,34 @@ export function ChannelsView({
 
     setSelectedComposerShortcutId(shortcut.id);
     setSelectedWorkflowShortcutTemplateId(shortcut.id === 'workflow' ? (workflowTemplates[0]?.id) : undefined);
-    setDraftMessage(shortcut.draft);
+    const shortcutDraftHtml = formatChannelMessageRichTextBody(shortcut.draft);
+    setDraftMessage(shortcutDraftHtml);
+    if (composerInputRef.current) {
+      composerInputRef.current.innerHTML = shortcutDraftHtml;
+      focusComposerInputEnd(composerInputRef.current);
+    }
   };
 
   const appendToDraftMessage = (value: string) => {
     setDraftMessage((current) => {
       if (!current) {
-        return value;
+        return formatChannelMessageRichTextBody(value);
       }
 
-      const separator = current.endsWith(' ') || value.startsWith('\n') ? '' : ' ';
-      return `${current}${separator}${value}`;
+      const currentText = stripChannelMessageHtmlToText(current);
+      const separator = currentText.endsWith(' ') || value.startsWith('\n') ? '' : ' ';
+      return sanitizeChannelMessageRichTextHtml(
+        `${formatChannelMessageRichTextBody(current)}${escapeChannelMessageRichText(`${separator}${value}`).replace(
+          /\r?\n/g,
+          '<br>',
+        )}`,
+      );
     });
-    requestAnimationFrame(() => composerInputRef.current?.focus());
+    requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
   };
 
   const handleScheduleComposerDraft = (request: SlackSendLaterScheduleRequest) => {
-    const content = draftMessage.trim();
+    const content = draftMessageText.trim();
     const attachmentCount = pendingAttachments.length;
     const scheduledContent =
       content || (attachmentCount > 0 ? `分享了 ${attachmentCount} 个附件` : sharedPost?.title ?? '未命名计划消息');
@@ -1250,26 +1299,63 @@ export function ChannelsView({
   };
 
   const handleApplyComposerFormat = (formatId: ComposerFormatId) => {
-    const option = composerFormatOptions.find((candidate) => candidate.id === formatId);
-    if (!option) {
+    const composerInput = composerInputRef.current;
+    if (!composerInput || typeof document === 'undefined') {
       return;
     }
 
-    const textarea = composerInputRef.current;
-    const selectionStart = textarea?.selectionStart ?? draftMessage.length;
-    const selectionEnd = textarea?.selectionEnd ?? draftMessage.length;
-    const selectedText = draftMessage.slice(selectionStart, selectionEnd) || '文本';
-    const replacement = `${option.before}${selectedText}${option.after}`;
+    composerInput.focus();
+    const selection = window.getSelection();
+    const hasSelectionInComposer =
+      Boolean(selection?.rangeCount) &&
+      Boolean(
+        selection?.anchorNode &&
+          (composerInput === selection.anchorNode || composerInput.contains(selection.anchorNode)),
+      );
 
-    setDraftMessage(`${draftMessage.slice(0, selectionStart)}${replacement}${draftMessage.slice(selectionEnd)}`);
+    if (!hasSelectionInComposer || selection?.isCollapsed) {
+      const range = document.createRange();
+      range.selectNodeContents(composerInput);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+
+    const selectedText = window.getSelection()?.toString() || stripChannelMessageHtmlToText(draftMessage) || '文本';
+    const escapedSelectedText = escapeChannelMessageRichText(selectedText);
+    const fallbackHtmlByFormat: Record<ComposerFormatId, string> = {
+      bold: `<strong>${escapedSelectedText}</strong>`,
+      code: `<code>${escapedSelectedText}</code>`,
+      italic: `<em>${escapedSelectedText}</em>`,
+      link: `<a href="https://example.com">${escapedSelectedText}</a>`,
+      list: `<ul><li>${escapedSelectedText}</li></ul>`,
+      ordered: `<ol><li>${escapedSelectedText}</li></ol>`,
+      quote: `<blockquote>${escapedSelectedText}</blockquote>`,
+      underline: `<u>${escapedSelectedText}</u>`,
+    };
+    const commandByFormat: Partial<Record<ComposerFormatId, string>> = {
+      bold: 'bold',
+      italic: 'italic',
+      list: 'insertUnorderedList',
+      ordered: 'insertOrderedList',
+      underline: 'underline',
+    };
+    const command = commandByFormat[formatId];
+    const didApplyCommand =
+      command && typeof document.execCommand === 'function' ? document.execCommand(command, false) : false;
+
+    if (formatId === 'link' && typeof document.execCommand === 'function') {
+      document.execCommand('createLink', false, 'https://example.com');
+    } else if (formatId === 'quote' && typeof document.execCommand === 'function') {
+      document.execCommand('formatBlock', false, 'blockquote');
+    } else if (!didApplyCommand) {
+      composerInput.innerHTML = sanitizeChannelMessageRichTextHtml(fallbackHtmlByFormat[formatId]);
+    }
+
+    setDraftMessage(sanitizeChannelMessageRichTextHtml(composerInput.innerHTML));
     setActiveComposerFormats((current) =>
       current.includes(formatId) ? current.filter((candidate) => candidate !== formatId) : [...current, formatId],
     );
-    requestAnimationFrame(() => {
-      const selectionOffset = selectionStart + option.before.length;
-      composerInputRef.current?.focus();
-      composerInputRef.current?.setSelectionRange(selectionOffset, selectionOffset + selectedText.length);
-    });
+    requestAnimationFrame(() => focusComposerInputEnd(composerInputRef.current));
   };
 
   const handleOpenComposerToolPanel = (panel: Exclude<ComposerToolPanel, null>) => {
@@ -1298,7 +1384,7 @@ export function ChannelsView({
 
     setSelectedComposerShortcutId(undefined);
     setSelectedWorkflowShortcutTemplateId(undefined);
-    appendToDraftMessage(`${draftMessage.trim() ? '\n' : ''}\`\`\`text\n粘贴代码片段\n\`\`\``);
+    appendToDraftMessage(`${draftMessageText.trim() ? '\n' : ''}\`\`\`text\n粘贴代码片段\n\`\`\``);
     setActiveComposerToolPanel(null);
   };
 
@@ -2091,6 +2177,8 @@ export function ChannelsView({
                         className={activeComposerFormats.includes(option.id) ? 'active' : undefined}
                         key={option.id}
                         onClick={() => handleApplyComposerFormat(option.id)}
+                        onMouseDown={(event) => event.preventDefault()}
+                        aria-label={option.label}
                         title={option.label}
                         type="button"
                       >
@@ -2101,14 +2189,17 @@ export function ChannelsView({
                 </div>
               )}
               <div className="composer-shortcut-anchor">
-                <textarea
+                <div
                   ref={composerInputRef}
                   aria-label="频道消息输入"
                   aria-controls={shouldShowComposerShortcutMenu ? 'composer-shortcut-menu' : undefined}
                   aria-expanded={shouldShowComposerShortcutMenu}
                   aria-haspopup="menu"
-                  className="composer-input"
-                  onChange={(event) => handleDraftMessageChange(event.target.value)}
+                  aria-multiline="true"
+                  className="composer-input composer-rich-input"
+                  contentEditable
+                  data-placeholder="输入观点、证据、链接或 @AI 请求协助"
+                  onInput={handleComposerInput}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();
@@ -2119,9 +2210,8 @@ export function ChannelsView({
                       setSelectedWorkflowShortcutTemplateId(undefined);
                     }
                   }}
-                  placeholder="输入观点、证据、链接或 @AI 请求协助"
-                  rows={2}
-                  value={draftMessage}
+                  role="textbox"
+                  suppressContentEditableWarning
                 />
                 {shouldShowComposerShortcutMenu && (
                   <div
@@ -2432,7 +2522,7 @@ export function ChannelsView({
                 </div>
               </div>
               <span className="composer-status-hint">
-                {draftMessage.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}
+                {draftMessageText.includes('@AI') ? 'AI 将介入，并打开每日洞察' : '输入 @AI 可请专家同事介入'}
               </span>
             </form>
           </>

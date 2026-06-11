@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+
 describe('App Slack composer add menu integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -46,12 +48,12 @@ describe('App Slack composer add menu integration', () => {
     expect(within(addMenu).getByRole('button', { name: '添加代码片段' })).toBeTruthy();
 
     await userEvent.click(within(addMenu).getByRole('button', { name: '添加代码片段' }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('```text');
-    expect((composerInput as HTMLTextAreaElement).value).toContain('粘贴代码片段');
+    expect(getComposerText(composerInput)).toContain('```text');
+    expect(getComposerText(composerInput)).toContain('粘贴代码片段');
 
     await userEvent.click(screen.getByRole('button', { name: '添加内容' }));
     const reopenedAddMenu = await screen.findByRole('region', { name: 'Slack 式添加内容' });
     await userEvent.click(within(reopenedAddMenu).getByRole('button', { name: '创建画板' }));
-    expect((composerInput as HTMLTextAreaElement).value).toBe('创建画板：');
+    expect(getComposerText(composerInput)).toBe('创建画板：');
   }, 10000);
 });

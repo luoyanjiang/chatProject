@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+
 describe('App Slack parity channel interactions', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -45,25 +47,57 @@ describe('App Slack parity channel interactions', () => {
     const composerInput = await screen.findByLabelText('频道消息输入');
     await userEvent.click(screen.getByRole('button', { name: '表情' }));
     await userEvent.click(screen.getByRole('button', { name: '插入表情 ✅' }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('✅');
+    expect(getComposerText(composerInput)).toContain('✅');
 
     await userEvent.click(screen.getByRole('button', { name: '提及某个成员' }));
     await userEvent.click(screen.getByRole('button', { name: /@销售负责人/ }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('@销售负责人');
+    expect(getComposerText(composerInput)).toContain('@销售负责人');
 
     await userEvent.click(screen.getByRole('button', { name: '录制视频片段' }));
     await userEvent.click(screen.getByRole('button', { name: '录制' }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('[视频片段草稿');
+    expect(getComposerText(composerInput)).toContain('[视频片段草稿');
 
     await userEvent.click(screen.getByRole('button', { name: '运行捷径' }));
     await userEvent.click(screen.getByRole('button', { name: '创建列表' }));
-    expect((composerInput as HTMLTextAreaElement).value).toBe('创建列表：');
+    expect(getComposerText(composerInput)).toBe('创建列表：');
 
     await userEvent.click(screen.getByRole('button', { name: '打开频道详情' }));
     expect(await screen.findByRole('complementary', { name: 'Slack 式频道详情' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: '通知提醒' }));
     expect(await screen.findByText(/为此频道开启通知后/)).toBeTruthy();
+  }, 10000);
+
+  it('formats discussion composer text as WYSIWYG content instead of raw markup', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-09T08:10:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    const composerInput = await screen.findByRole('textbox', { name: '频道消息输入' });
+    await userEvent.type(composerInput, '文本');
+    await userEvent.click(screen.getByRole('button', { name: '加粗' }));
+
+    expect(composerInput.innerHTML).toContain('<strong>文本</strong>');
+    expect(composerInput.textContent).toBe('文本');
+    expect(composerInput.textContent).not.toContain('**');
+
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const sentMessage = await screen.findByRole('article', { name: '频道消息：文本' });
+    expect(sentMessage.querySelector('.message-content strong')?.textContent).toBe('文本');
+    expect(sentMessage.textContent).not.toContain('**文本**');
   }, 10000);
 
   it('uses a compact Slack-like chrome for channel workspaces', async () => {

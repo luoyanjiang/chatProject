@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+
 describe('App Slack send later composer integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -51,7 +53,7 @@ describe('App Slack send later composer integration', () => {
     await user.click(within(sendLaterPanel).getByRole('button', { name: '明天 09:00' }));
     await user.click(within(sendLaterPanel).getByRole('button', { name: '安排发送' }));
 
-    expect((composerInput as HTMLTextAreaElement).value).toBe('');
+    expect(getComposerText(composerInput)).toBe('');
     const scheduledList = await screen.findByRole('region', { name: '已安排消息' });
     expect(within(scheduledList).getByText(scheduledContent)).toBeTruthy();
     expect(within(scheduledList).getByText('明天 09:00')).toBeTruthy();

@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 
 import { Badge } from './commonUi';
+import {
+  formatChannelMessageRichTextBody,
+  isChannelMessageRichTextBody,
+  stripChannelMessageHtmlToText,
+} from './channelMessageRichTextModel';
 import type { ChannelMember, ChannelMessage } from '../domain/types';
 
 const channelMessageReactionOptions = [
@@ -46,6 +51,15 @@ const formatAttachmentSize = (size: number) => {
 };
 
 function renderChannelMessageContent(content: string, mentionedMembers: ChannelMember[]): ReactNode {
+  if (isChannelMessageRichTextBody(content)) {
+    return (
+      <div
+        className="message-rich-content"
+        dangerouslySetInnerHTML={{ __html: formatChannelMessageRichTextBody(content) }}
+      />
+    );
+  }
+
   if (mentionedMembers.length === 0) {
     return content;
   }
@@ -151,6 +165,7 @@ export function ChannelMessageBubble({
   const slackMoreActionsButtonRef = useRef<HTMLButtonElement | null>(null);
   const createdAt = new Date(message.createdAt);
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const messageAccessibleText = stripChannelMessageHtmlToText(message.content) || message.content;
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
   const reactionsByKey = new Map((message.reactionSummary ?? []).map((reaction) => [reaction.key, reaction]));
   const likeReactionCount = reactionsByKey.get('like')?.userIds.length ?? 0;
@@ -234,7 +249,7 @@ export function ChannelMessageBubble({
     onClose();
   };
   const renderReactionMenu = (className: string, onClose: () => void, shouldUpdateToolbarStatus: boolean) => (
-    <span className={className} role="menu" aria-label={`消息反应：${message.content}`}>
+    <span className={className} role="menu" aria-label={`消息反应：${messageAccessibleText}`}>
       <label className="message-reaction-search">
         <span>搜索</span>
         <input
@@ -401,7 +416,7 @@ export function ChannelMessageBubble({
 
   return (
     <article
-      aria-label={`频道消息：${message.content}`}
+      aria-label={`频道消息：${messageAccessibleText}`}
       aria-current={isLinkedMessage ? 'true' : undefined}
       className={[
         'message',
@@ -417,7 +432,7 @@ export function ChannelMessageBubble({
       <div className={message.authorKind === 'ai' ? 'avatar ai-avatar' : 'avatar'}>{message.authorName.slice(0, 1)}</div>
       <div className="message-body">
         {hasActions && (
-          <div className="message-slack-toolbar" role="toolbar" aria-label={`Slack 式消息工具：${message.content}`}>
+          <div className="message-slack-toolbar" role="toolbar" aria-label={`Slack 式消息工具：${messageAccessibleText}`}>
             {onToggleReaction && (
               <>
                 <button aria-label="快速添加赞反应" onClick={handleSlackQuickReaction} type="button">
@@ -493,7 +508,7 @@ export function ChannelMessageBubble({
                 </button>
                 {isSlackMoreActionsOpen && (
                   <span
-                    aria-label={`消息更多操作：${message.content}`}
+                    aria-label={`消息更多操作：${messageAccessibleText}`}
                     className="message-more-menu slack-toolbar-menu slack-toolbar-popover-surface"
                     role="menu"
                   >
@@ -598,7 +613,7 @@ export function ChannelMessageBubble({
             }}
           >
             <textarea
-              aria-label={`编辑消息：${message.content}`}
+              aria-label={`编辑消息：${messageAccessibleText}`}
               onChange={(event) => setEditDraft(event.target.value)}
               rows={3}
               value={editDraft}
@@ -624,7 +639,7 @@ export function ChannelMessageBubble({
             </div>
           </form>
         ) : (
-          <p className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</p>
+          <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
         )}
         {message.attachments && message.attachments.length > 0 && (
           <div className="message-attachments">
@@ -671,7 +686,7 @@ export function ChannelMessageBubble({
           </div>
         )}
         {isDeleteConfirmOpen && (
-          <div className="message-delete-confirm" role="dialog" aria-label={`确认删除消息：${message.content}`}>
+          <div className="message-delete-confirm" role="dialog" aria-label={`确认删除消息：${messageAccessibleText}`}>
             <strong>删除这条消息？</strong>
             <span>删除后会从当前频道消息流中移除，审计记录仍会保留。</span>
             <div className="message-edit-actions">
@@ -801,7 +816,7 @@ export function ChannelMessageBubble({
                 </button>
                 {isMoreActionsOpen && (
                   <span
-                    aria-label={`消息更多操作：${message.content}`}
+                    aria-label={`消息更多操作：${messageAccessibleText}`}
                     className="message-more-menu"
                     role="menu"
                   >

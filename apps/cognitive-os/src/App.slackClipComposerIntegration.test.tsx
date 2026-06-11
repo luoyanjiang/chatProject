@@ -6,6 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COGNITIVE_OS_STORAGE_KEY, createInitialCognitiveOsSnapshot } from './domain/mockApi';
 
+const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+
 describe('App Slack clip composer integration', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -52,7 +54,7 @@ describe('App Slack clip composer integration', () => {
     expect(within(videoRecorder).getByText('已选择共享来源：Chrome 标签页')).toBeTruthy();
 
     await userEvent.click(within(videoRecorder).getByRole('button', { name: '录制' }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('[视频片段草稿：仅屏幕 / Chrome 标签页]');
+    expect(getComposerText(composerInput)).toContain('[视频片段草稿：仅屏幕 / Chrome 标签页]');
 
     await userEvent.click(screen.getByRole('button', { name: '录制音频片段' }));
     const audioRecorder = await screen.findByRole('dialog', { name: 'Slack 式片段录制器' });
@@ -61,6 +63,6 @@ describe('App Slack clip composer integration', () => {
     expect(within(audioRecorder).getByRole('heading', { name: '录制音频片段' })).toBeTruthy();
     expect(within(audioRecorder).getByText('麦克风预检')).toBeTruthy();
     await userEvent.click(within(audioRecorder).getByRole('button', { name: '插入片段' }));
-    expect((composerInput as HTMLTextAreaElement).value).toContain('[音频片段草稿：麦克风预检]');
+    expect(getComposerText(composerInput)).toContain('[音频片段草稿：麦克风预检]');
   }, 10000);
 });

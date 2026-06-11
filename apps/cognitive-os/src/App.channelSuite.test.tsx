@@ -39,6 +39,8 @@ const suiteMessage: ChannelMessage = {
   kind: 'message',
 };
 
+const getComposerText = (element: HTMLElement) => element.textContent ?? '';
+
 type ChannelSuiteSnapshotOverrides = Partial<ReturnType<typeof createInitialCognitiveOsSnapshot>>;
 
 async function renderChannelSuiteShell(
@@ -260,7 +262,7 @@ describe('App channel collaboration suite', () => {
     expect(within(shortcutMenu).getByRole('menuitem', { name: '投票' })).toBeTruthy();
 
     await userEvent.click(within(shortcutMenu).getByRole('menuitem', { name: '运行工作流程' }));
-    expect((messageInput as HTMLTextAreaElement).value).toBe('/research ');
+    expect(getComposerText(messageInput)).toBe('/research ');
     const shortcutPreview = await screen.findByRole('status', { name: '消息快捷组件预览' });
     expect(within(shortcutPreview).getByText('运行工作流程')).toBeTruthy();
     expect(within(shortcutPreview).getByText('选择一个工作流程并发送入口')).toBeTruthy();
@@ -270,7 +272,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(messageInput, '、投');
     const chineseShortcutMenu = await screen.findByRole('menu', { name: '消息快捷组件' });
     await userEvent.click(within(chineseShortcutMenu).getByRole('menuitem', { name: '投票' }));
-    expect((messageInput as HTMLTextAreaElement).value).toBe('创建投票：');
+    expect(getComposerText(messageInput)).toBe('创建投票：');
     expect(screen.getByRole('status', { name: '消息快捷组件预览' }).textContent).toContain('投票');
   });
 
@@ -3949,7 +3951,7 @@ describe('App channel collaboration suite', () => {
       content: '预算审批材料缺口',
     });
     expect(within(moreMenu).getByRole('menuitem', { name: '已标记信号' }).hasAttribute('disabled')).toBe(true);
-    expect((messageInput as HTMLTextAreaElement).value).toBe('');
+    expect(getComposerText(messageInput)).toBe('');
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {

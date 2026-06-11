@@ -277,7 +277,8 @@ export function Header({
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'SELECT' ||
-        Boolean(target?.isContentEditable);
+        Boolean(target?.isContentEditable) ||
+        Boolean(target instanceof HTMLElement && target.closest('[contenteditable="true"]'));
 
       if (event.key === '/' && !isTyping) {
         event.preventDefault();

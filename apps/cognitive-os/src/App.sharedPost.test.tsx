@@ -43,9 +43,7 @@ describe('App channel shared posts', () => {
     fireEvent.change(await screen.findByLabelText('帖子链接'), {
       target: { value: 'https://example.com/budget-case' },
     });
-    fireEvent.change(await screen.findByLabelText('频道消息输入'), {
-      target: { value: '外部文章里有一个很像我们当前问题的预算审批场景。' },
-    });
+    await userEvent.type(await screen.findByLabelText('频道消息输入'), '外部文章里有一个很像我们当前问题的预算审批场景。');
     await userEvent.click(screen.getByRole('button', { name: /发送/ }));
 
     expect(await screen.findByText('预算审批场景案例')).toBeTruthy();
