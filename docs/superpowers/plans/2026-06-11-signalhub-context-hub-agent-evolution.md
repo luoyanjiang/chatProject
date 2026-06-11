@@ -10,6 +10,41 @@
 
 ---
 
+## 0. Current Execution Status
+
+This plan is now the primary next-stage development plan for the current continuation branch.
+
+Current branch:
+
+```text
+codex/slack-composer-richtext-stability
+```
+
+Recent baseline before starting this plan:
+
+- Slack parity work is no longer the main development lane; keep it as a maintenance/backlog lane.
+- Workflow Builder now persists form steps, pauses runs for form response, submits responses through the backend command boundary, continues into follow-up `send_message` steps, and exposes form response variables in the send-message UI.
+- Huddle notes now treat opportunity draft generation as a human-confirmed derived action rather than automatic meeting-note output.
+- Current verified baseline:
+  - `npm test`: passed, 148 files, 945 tests
+  - `npm run build`: passed with the existing Vite chunk-size warning
+  - `npm run lint`: passed
+  - `git diff --check`: passed
+
+Execution priorities:
+
+| Priority | Task | Dependency | Notes |
+| --- | --- | --- | --- |
+| P0 | Task 1: Context Fabric Domain Model | none | Start here. Pure domain first, no UI dependency. |
+| P0 | Task 2: Channel Context Subscription And Context Panel | Task 1 | Keep it as a right-side/context panel entry first to avoid top-tab density. |
+| P1 | Task 3: Context Hub Workspace And Search/Inbox Integration | Tasks 1-2 | Expose Context Hub through search/channel context before adding new primary navigation. |
+| P1 | Task 4: Agent Usage Domain, Output Evaluation, And Recommendations | Task 1 useful, not blocking | Keep evaluation local to SignalHub. |
+| P2 | Task 5: Agent Marketplace And External Agent Usage Surface | Task 4 | Rename semantics away from canonical management. |
+| P2 | Task 6: Personal Agent Workflow Draft Builder | Tasks 4-5 useful | Draft-only workflow nodes; no production publish semantics. |
+| P3 | Task 7: Context And Agent Backend Contract Surface | Tasks 1, 4, 6 | Implement SignalHub-local mock/backend first, external systems return receipts only. |
+| P3 | Task 8: Audit Events And Governance Visibility | Tasks 2-7 | Surface audit records after domain/UI records exist. |
+| Final | Task 9: Final Verification And Documentation Sync | each increment and final | Update task checkboxes as increments land, not only at the end. |
+
 ## 1. SignalHub-Only Scope
 
 This plan only includes work that belongs in SignalHub.
@@ -735,6 +770,8 @@ git commit -m "Add personal agent workflow draft builder"
 
 ## Task 7: Context And Agent Backend Contract Surface
 
+**Priority:** P3 after the local domain and UI surfaces exist. Implement SignalHub-local mock/backend contracts first so the UI can persist projections, feedback, recommendations, personal-agent drafts, and external submission receipts without waiting for OntoCore, DeliveryHub, or a production agent management service.
+
 **Files:**
 - Modify: `apps/cognitive-os/src/domain/backendApiPaths.ts`
 - Modify: `apps/cognitive-os/src/domain/backendCommandApiClient.ts`
@@ -763,6 +800,7 @@ Expected behavior:
 - Writes create audit events.
 - Writes store SignalHub-local projections/proposals.
 - Submissions return receipts, not canonical external truth.
+- Local backend responses must make external ownership explicit, for example `status=submitted_to_agent_management`, `receiptId`, `externalSystem`, and optional `externalRecordId` only when a mocked external receipt exists.
 
 - [ ] **Step 2: Implement backend path builders and API client methods**
 
@@ -872,6 +910,12 @@ git commit -m "Surface context and agent audit events"
 **Files:**
 - Modify: `docs/signalhub-requirements/13-slack-gap-product-plan.md` if implementation details drift.
 - Modify: `docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md` as tasks complete.
+
+Documentation sync rule:
+
+- After each completed increment, update this plan's checkbox state and add a short implementation note under the completed task.
+- Keep `docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md` current when the next recommended slice changes.
+- Keep Slack parity docs as maintenance/backlog references; do not move Context Hub / Agent Evolution work under Slack parity.
 
 - [ ] **Step 1: Run targeted suites**
 

@@ -61,11 +61,23 @@ Working preference from the user:
 
 ## 3. Current Branch Focus
 
-The current branch is continuing Slack gap closure for SignalHub channels. The latest work moved from broad docs/List/editor work into channel-message collaboration polish.
+Historical branch focus was Slack gap closure for SignalHub channels. As of the June 11 continuation, Slack parity is treated as a maintenance/backlog lane, and the primary next-stage plan is:
+
+```text
+docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
+```
+
+The next development lane is SignalHub as an AI-native organizational context hub: Context Fabric, channel context panel, Context Hub workspace, agent usage/evaluation/recommendation, agent marketplace, personal agent workflow drafts, and SignalHub-local backend contracts.
 
 Recent commits on the branch:
 
 ```text
+4f5fded Expose workflow form variables
+471a1e4 Continue workflow form message steps
+a0541e0 Plan SignalHub context hub and agent evolution work
+8f42c70 Wire workflow form responses
+d1de5d6 Document SignalHub context hub and agent evolution goals
+df21857 Complete workflow form responses
 d84220d Close message menus on outside click
 73476f9 Collect secondary message actions in menu
 3b45bcd Keep thread replies out of channel stream
@@ -120,6 +132,16 @@ bf68c74 Extract channel canvas table metadata hook
   - delete
 - Added outside-click closing for the message menu.
 
+### Workflow Builder Backend And UI Parity
+
+- Persisted structured send-message and collect-form Workflow Builder step details.
+- Workflow runs with form steps now enter `awaiting_user_action` instead of falsely completing.
+- Activity log exposes a floating form-response modal that submits through the backend command boundary.
+- Form submissions write the response into the run, channel message stream, and audit trail with draft/run/step source refs.
+- Follow-up `send_message` steps after a form response execute through the backend and can use form response variables.
+- Send-message configuration now exposes form question variables, form submitter, form title, and form response summary as UI insert buttons.
+- Huddle notes remain general meeting records with AI summary and action suggestions; opportunity drafts require human confirmation.
+
 ## 5. Key Files For The Latest Channel Work
 
 Start in these files for the next channel-message slice:
@@ -146,10 +168,10 @@ docs/superpowers/plans/2026-06-05-slack-gap-p0-implementation.md
 
 ## 6. Verification Snapshot
 
-Known latest full verification from the current branch work before this handoff:
+Known latest full verification from the current branch work before this update:
 
 ```text
-npm test: passed, 119 files, 845 tests
+npm test: passed, 148 files, 945 tests
 npm run build: passed, with the existing Vite chunk warning
 npm run lint: passed
 git diff --check: passed
@@ -166,28 +188,31 @@ For this handoff document itself, no app code changed. Re-run `git diff --check`
 
 ## 7. Recommended Next Development Slice
 
-The best next Slack-gap slice is channel attachments/files, because the product plan still treats attachments as a P0 part of message/thread/search/docs workflows.
+The best next development slice is no longer a Slack-gap UI polish item. Start Task 1 from the Context Hub / Agent Evolution plan:
+
+```text
+docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
+```
+
+Recommended first slice: Context Fabric Domain Model.
 
 Suggested TDD entry:
 
-1. Add `ChannelMessageAttachment` to `apps/cognitive-os/src/domain/types.ts`.
-2. Add a failing test in `apps/cognitive-os/src/App.channelSuite.test.tsx`:
-   - user uploads an attachment in the channel composer
-   - the created message renders an attachment card
-   - the attachment keeps filename, MIME/type, size, source refs, and uploader
-   - the attachment appears in local search once indexed
-3. Implement composer upload and paste handling in the channel discussion UI.
-4. Render image attachments inline and non-image files as compact file cards.
-5. Add message/thread source refs so attachments can be quoted into docs or Lists.
-6. Add search index records for attachment metadata.
-7. Run targeted tests first, then full `npm test`, `npm run build`, and `npm run lint`.
+1. Create `apps/cognitive-os/src/domain/contextFabric.test.ts` with failing tests:
+   - `builds permission-scoped context snapshots from topic signals`
+   - `links context signals to SignalHub work artifacts without copying external truth`
+   - `summarizes subscription health by source and topic`
+2. Implement `apps/cognitive-os/src/domain/contextFabric.ts` with focused SignalHub-local types and selectors.
+3. Keep context records as projections with `sourceRefs`, `permissionScope`, `sourceSystem`, and source record ids; do not create OntoCore or DeliveryHub truth.
+4. Run `npm test -- src/domain/contextFabric.test.ts`.
+5. Commit the completed increment as `Add SignalHub context fabric domain model`.
 
 Acceptance target:
 
-- Image/file attachments can be added from the message composer.
-- Attachments render inside the message without overwhelming the channel stream.
-- Search can find visible attachments by filename and related message text.
-- Attachment-derived actions keep source refs when inserted into docs, Lists, or opportunity drafts.
+- Context topics, subscriptions, signals, and snapshots are modeled in a focused domain file.
+- Permission filtering prevents signals outside the current scope from entering snapshots.
+- Linked context signals keep external source truth by reference instead of copying canonical objects.
+- Subscription health summarizes active/paused/error states by topic and source.
 
 ## 8. Other Near-Term Slack Gap Work
 
@@ -207,7 +232,7 @@ Acceptance target:
 
 ### Search And Activity Follow-Up
 
-- Add attachment/file records to the search index.
+- Context Hub Task 3 should add context topic/signal/snapshot and agent output records to the search index.
 - Add file mentions, document comments, List item assignment, and agent requests to the Activity/Inbox event model.
 - Keep search and Activity permission-filtered.
 
