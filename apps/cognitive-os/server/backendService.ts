@@ -9725,6 +9725,62 @@ export function createCognitiveOsBackendService(
           }
         }
 
+        const existingCheckpointAuditEvent = snapshot.auditEvents.find((event) => {
+          const metadata = isRecord(event.metadata) ? event.metadata : {};
+
+          return (
+            event.action === 'channel_workflow.checkpoint_decided' &&
+            event.targetId === run.id &&
+            metadata.actorId === actor.id &&
+            metadata.checkpointId === checkpointId &&
+            metadata.workflowRunId === run.id
+          );
+        });
+
+        if (existingCheckpointAuditEvent) {
+          const metadata = isRecord(existingCheckpointAuditEvent.metadata) ? existingCheckpointAuditEvent.metadata : {};
+          const metadataString = (value: unknown) =>
+            typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+          const metadataStringArray = (value: unknown) =>
+            Array.isArray(value)
+              ? uniqueStrings(value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()))
+              : [];
+          const sortedStrings = (values: string[]) => [...values].sort();
+          const sameStringSet = (left: string[], right: string[]) => {
+            const sortedLeft = sortedStrings(left);
+            const sortedRight = sortedStrings(right);
+
+            return sortedLeft.length === sortedRight.length && sortedLeft.every((value, index) => value === sortedRight[index]);
+          };
+          const hasConflictingCheckpointDecision =
+            metadataString(metadata.decision) !== decision ||
+            metadataString(metadata.comment) !== (comment && comment.length > 0 ? comment : undefined) ||
+            !sameStringSet(metadataStringArray(metadata.editedPayloadRefs), editedPayloadRefs) ||
+            !sameStringSet(metadataStringArray(metadata.selectedActionSuggestionIds), selectedActionSuggestionIds);
+
+          if (hasConflictingCheckpointDecision) {
+            return jsonResponse(
+              {
+                error: `Workflow checkpoint ${checkpointId} decision for run ${run.id} was already recorded.`,
+              },
+              409,
+            );
+          }
+
+          return jsonResponse({
+            auditEvent: existingCheckpointAuditEvent,
+            createdCanvasBlocks: [],
+            createdListItems: [],
+            createdMessages: [],
+            createdOpportunities: [],
+            externalReceipts: [],
+            idempotentReplay: true,
+            routeAuditEvents: [],
+            snapshot,
+            workflowRun: run,
+          });
+        }
+
         const eventTime = now();
         const matchesCheckpointStep = (stepName: string) =>
           stepName === checkpointStep.label || stepName.startsWith(`${checkpointStep.label}：`);

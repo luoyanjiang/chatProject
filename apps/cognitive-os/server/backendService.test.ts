@@ -12233,9 +12233,14 @@ describe('cognitive os backend service', () => {
       ),
     );
     const payload = await readJson<{
-      auditEvent: { action: string; metadata?: { checkpointId?: string; decision?: string; sourceRefs?: string[] } };
+      auditEvent: {
+        action: string;
+        id: string;
+        metadata?: { checkpointId?: string; decision?: string; sourceRefs?: string[] };
+      };
       createdMessages: ChannelMessage[];
       externalReceipts: unknown[];
+      idempotentReplay?: boolean;
       workflowRun: {
         completedAt?: string;
         status: string;
@@ -12278,6 +12283,57 @@ describe('cognitive os backend service', () => {
     });
     expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
     expect(persisted.auditEvents[0]).toEqual(payload.auditEvent);
+
+    currentTime = '2026-06-11T10:10:00.000Z';
+    const replayResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '先写入 SignalHub 本地结果，不提交 OntoCore。',
+          decision: 'approved',
+          selectedActionSuggestionIds: ['suggestion-message'],
+        },
+      ),
+    );
+    const replayPayload = await readJson<{
+      auditEvent: { action: string; metadata?: Record<string, unknown> };
+      idempotentReplay?: boolean;
+      snapshot: ReturnType<typeof createInitialCognitiveOsSnapshot>;
+      workflowRun: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'][number];
+    }>(replayResponse);
+    const persistedAfterReplay = await store.getSnapshot('ws-channel-workflow-checkpoint-decision');
+
+    expect(replayResponse.status).toBe(200);
+    expect(replayPayload.idempotentReplay).toBe(true);
+    expect(replayPayload.auditEvent).toEqual(payload.auditEvent);
+    expect(replayPayload.workflowRun).toEqual(payload.workflowRun);
+    expect(replayPayload.snapshot.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterReplay.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
+
+    currentTime = '2026-06-11T10:11:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-checkpoint-decision/channels/channel-sales/workflow-runs/${runPayload.run.id}/checkpoints/step-checkpoint-review/decision`,
+        {
+          actorId: 'member-sales-owner',
+          comment: '改为拒绝。',
+          decision: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-checkpoint-decision');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded');
+    expect(persistedAfterConflict.auditEvents.filter((event) => event.id === payload.auditEvent.id)).toHaveLength(1);
+    expect(persistedAfterConflict.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(
+      payload.workflowRun,
+    );
   });
 
   it('routes approved workflow Agent output into local SignalHub artifacts', async () => {
