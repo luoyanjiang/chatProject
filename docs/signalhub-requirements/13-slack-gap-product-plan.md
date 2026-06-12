@@ -266,6 +266,7 @@ Agent 是频道成员、文档协作者和组织上下文使用者，而不是�
 - 已支持 scheduled runner 执行已实现的步骤效果：到期的 `send_message` 步骤会生成频道消息和审计 source refs，独立连接器步骤会生成 queued 外部回执并等待连接器回执。
 - 已支持后端 event runner：`POST /api/workspaces/:workspaceId/channel-workflows/run-event` 会按 `trigger + eventId` 幂等执行已发布的非时间表工作流草稿，覆盖消息发布、成员加入频道、表情回应和 List 更新这类 Slack 式自动触发入口，并保留事件 source refs。
 - 已支持真实频道消息创建后自动穿透频道内已发布的 `消息发布` 工作流，使用 `message:{messageId}:created` 作为事件幂等键，避免同一条消息重放时重复生成工作流输出。
+- 已支持真实频道表情添加后自动穿透频道内已发布的 `当有人使用表情回应` 工作流，移除表情只更新消息和审计，不启动工作流。
 - 已支持 Workflow Builder 发布审核入口：发布前检查以悬浮 modal 展示触发器、步骤和 Agent 治理边界，并通过后端草稿命令把 `status=published` 与审计 metadata 写入 SignalHub 草稿边界。
 - 未实现项仍包括 Workflow Builder 里更完整的日历/cron 规则编辑、节假日规则集，以及任意嵌套条件分支图的可视化编辑。
 

@@ -4938,6 +4938,100 @@ describe('cognitive os backend service', () => {
     });
   });
 
+  it('runs published reaction Workflow Builder triggers only when a channel reaction is added', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T15:00:00.000Z');
+    const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;
+    let currentTime = '2026-06-12T15:05:00.000Z';
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-channel-reaction-workflow-event': snapshot,
+      },
+      now: () => currentTime,
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => currentTime,
+    });
+
+    const draftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-channel-reaction-workflow-event/channels/channel-sales/workflow-drafts', {
+        actorId: 'member-sales-owner',
+        status: 'published',
+        stepDetails: [
+          {
+            config: {
+              message: '收到表情回应：{{channel_name}} / {{trigger_user}}',
+              variables: ['channel_name', 'trigger_user'],
+            },
+            id: 'step-send-reaction-alert',
+            label: '向频道发送消息',
+            type: 'send_message',
+          },
+        ],
+        steps: ['筛选表情回应', '向频道发送消息'],
+        trigger: '当有人使用表情回应',
+      }),
+    );
+    const draftPayload = await readJson<{ draft: { id: string } }>(draftResponse);
+
+    currentTime = '2026-06-12T15:10:00.000Z';
+    const addedResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-reaction-workflow-event/channels/channel-sales/messages/${targetMessage.id}/reactions`,
+        {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
+        },
+      ),
+    );
+    const addedPayload = await readJson<{
+      message: ChannelMessage;
+      workflowEvent?: {
+        createdMessages: Array<ChannelMessage & { sourceRefs?: string[] }>;
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(addedResponse);
+
+    expect(addedResponse.status).toBe(200);
+    expect(addedPayload.workflowEvent?.runs).toHaveLength(1);
+    expect(addedPayload.workflowEvent?.createdMessages).toHaveLength(1);
+    expect(addedPayload.workflowEvent?.runs[0].sourceRefs).toEqual(
+      expect.arrayContaining([
+        `channel-workflow-draft:${draftPayload.draft.id}`,
+        `channel-workflow-event:${draftPayload.draft.id}:reaction:${targetMessage.id}:🎉:member-sales-owner:added`,
+        `channel-message:${targetMessage.id}`,
+        'channel-reaction:🎉',
+      ]),
+    );
+    expect(addedPayload.workflowEvent?.createdMessages[0]).toMatchObject({
+      authorName: '销售负责人',
+      content: '收到表情回应：B2C / 销售负责人',
+    });
+
+    currentTime = '2026-06-12T15:11:00.000Z';
+    const removedResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-reaction-workflow-event/channels/channel-sales/messages/${targetMessage.id}/reactions`,
+        {
+          actorId: 'member-sales-owner',
+          label: '庆祝',
+          reactionKey: '🎉',
+        },
+      ),
+    );
+    const removedPayload = await readJson<{
+      workflowEvent?: {
+        runs: ReturnType<typeof createInitialCognitiveOsSnapshot>['channelWorkflowRuns'];
+      };
+    }>(removedResponse);
+    const persistedAfterRemoval = await store.getSnapshot('ws-channel-reaction-workflow-event');
+
+    expect(removedResponse.status).toBe(200);
+    expect(removedPayload.workflowEvent).toBeUndefined();
+    expect(persistedAfterRemoval.channelWorkflowRuns.filter((run) => run.draftId === draftPayload.draft.id)).toHaveLength(1);
+  });
+
   it('persists channel message user flags through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-05-21T12:00:00.000Z');
     const targetMessage = snapshot.channelMessages.find((message) => message.channelId === 'channel-sales')!;

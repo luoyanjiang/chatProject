@@ -9729,19 +9729,65 @@ export function createCognitiveOsBackendService(
             repository: resourceRepository,
             workspaceId,
           });
-
-          return jsonResponse({
-            auditEvent,
-            message: toggled.message,
-            receipt,
-            snapshot: {
+          const snapshotAfterReaction = await store.getSnapshot(workspaceId);
+          const reactionEventSnapshot = {
+            ...snapshotAfterReaction,
+            channelMembers: snapshot.channelMembers,
+            channelMessages: [
+              toggled.message,
+              ...snapshotAfterReaction.channelMessages.filter((candidate) => candidate.id !== toggled.message.id),
+            ],
+            channels: snapshot.channels,
+          };
+          const hasReactionWorkflow =
+            toggled.status === 'added' &&
+            reactionEventSnapshot.channelWorkflowDrafts.some(
+              (draft) =>
+                draft.status === 'published' &&
+                draft.channelId === channelId &&
+                draft.trigger === '当有人使用表情回应',
+            );
+          const workflowEvent = hasReactionWorkflow
+            ? await runChannelWorkflowEventTriggers({
+                actorId: actor.id,
+                actorName: actor.name,
+                channelId,
+                eventId: `reaction:${message.id}:${reactionKey}:${actor.id}:added`,
+                eventSourceRefs: [
+                  `channel:${channelId}`,
+                  `channel-message:${message.id}`,
+                  `channel-reaction:${reactionKey}`,
+                ],
+                inputVariables: {
+                  'event.channel_id': channelId,
+                  'event.message_id': message.id,
+                  'event.reaction_key': reactionKey,
+                  'event.reaction_label': reactionLabel,
+                  'event.reactor_id': actor.id,
+                },
+                now,
+                snapshot: reactionEventSnapshot,
+                store,
+                trigger: '当有人使用表情回应',
+                workspaceId,
+              })
+            : undefined;
+          const responseSnapshot =
+            workflowEvent?.snapshot ?? {
               ...snapshot,
               auditEvents: pushAuditEvent(snapshot.auditEvents, auditEvent),
               channelMessages: [
                 toggled.message,
                 ...snapshot.channelMessages.filter((candidate) => candidate.id !== toggled.message.id),
               ],
-            },
+            };
+
+          return jsonResponse({
+            auditEvent,
+            message: toggled.message,
+            receipt,
+            snapshot: responseSnapshot,
+            ...(workflowEvent ? { workflowEvent } : {}),
           });
         } catch (error) {
           if (error instanceof BackendResourceMutationBatchError) {
