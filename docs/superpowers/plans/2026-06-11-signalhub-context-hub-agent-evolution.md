@@ -547,7 +547,7 @@ export function collectEvolutionSignals(input: { evaluations: AgentOutputEvaluat
 export function rankAgentRecommendations(recommendations: AgentRecommendation[], ratings: AgentRating[]): AgentRecommendation[];
 ```
 
-- [ ] **Step 3: Create `AgentOutputCard`**
+- [x] **Step 3: Create `AgentOutputCard`**
 
 Render:
 
