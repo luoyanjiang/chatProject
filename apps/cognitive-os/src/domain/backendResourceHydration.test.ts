@@ -442,6 +442,8 @@ describe('backend resource hydration', () => {
     expect(resources.connectorConfigs).toEqual(Object.values(snapshot.connectorConfigs));
     expect(resources.agentModelProviders).toEqual(snapshot.agentModelProviders);
     expect(resources.agentModelRoutes).toEqual(snapshot.agentModelRoutes);
+    expect(resources.agentSkills).toEqual(snapshot.agentSkills);
+    expect(resources.agentMemories).toEqual(snapshot.agentMemories);
     expect(resources.managedAgents).toEqual(snapshot.managedAgents);
     expect(resources.serviceCredentials).toEqual(snapshot.serviceCredentials);
     expect(
@@ -480,6 +482,8 @@ describe('backend resource hydration', () => {
       'connector_remediation_records',
       'agent_model_providers',
       'agent_model_routes',
+      'agent_skills',
+      'agent_memories',
       'managed_agents',
       'service_credentials',
       'role_bindings',

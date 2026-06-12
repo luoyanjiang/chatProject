@@ -29,6 +29,8 @@ SignalHub should feel like Slack where Slack is the reference: Workflow Builder 
 
 Non-negotiable boundary: a workflow Agent node can recommend, draft, summarize, route, or submit an intent. It cannot silently create canonical Opportunities, Decisions, official knowledge, production Agents, projects, tasks, releases, incidents, or external records.
 
+Temporary local Agent facade: before the external Agent Platform exists, SignalHub supports lightweight local Agents for penetration tests. `managed_agents` may carry local `promptTemplate`, `skillIds`, `contextPolicy`, and `memoryPolicy`; `agent_skills` stores prompt snippets; `agent_memories` stores medium/long local memory records. This is replaceable infrastructure and must not become canonical Agent lifecycle, registry, policy, or durable memory ownership.
+
 ## 3. Node Types
 
 Existing nodes remain supported:

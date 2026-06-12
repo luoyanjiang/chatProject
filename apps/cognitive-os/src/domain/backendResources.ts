@@ -5,7 +5,9 @@ import type { EnterpriseRoleBinding } from './enterpriseAccess';
 import { buildAgentTraceProjection, buildIdeaResearchDossier } from './selectors';
 import type {
   ActionItem,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AgentTrace,
   AuditEvent,
   BackendWorkerCycleRun,
@@ -144,6 +146,8 @@ export interface BackendResourceProjection {
   backendResourceMutationReceipts: BackendResourceMutationBatchReceipt[];
   agentRuntimeRuns: AgentRuntimeRun[];
   agentTraces: AgentTrace[];
+  agentSkills: AgentSkillDefinition[];
+  agentMemories: AgentMemoryRecord[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   managedAgents: ManagedAgentDefinition[];
@@ -228,6 +232,8 @@ export function projectBackendResources(
     backendResourceMutationReceipts: snapshot.backendResourceMutationReceipts,
     agentRuntimeRuns: snapshot.agentRuntimeRuns,
     agentTraces,
+    agentSkills: snapshot.agentSkills,
+    agentMemories: snapshot.agentMemories,
     agentModelProviders: snapshot.agentModelProviders,
     agentModelRoutes: snapshot.agentModelRoutes,
     managedAgents: snapshot.managedAgents,
@@ -724,6 +730,32 @@ export function buildBackendResourceCatalog(
       persistenceNote: 'AgentTrace 由 AgentRuntimeRun 和频道 AI 角色投影生成，用于观察工具调用、审批策略和下一步交接。',
     },
     {
+      key: 'agent_skills',
+      aggregateRoot: 'AgentSkillDefinition',
+      collectionName: 'agent_skills',
+      count: resources.agentSkills.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_skills',
+        detail: '/api/workspaces/:workspaceId/resources/agent_skills/:skillId',
+        create: '/api/workspaces/:workspaceId/resources/agent_skills',
+        update: '/api/workspaces/:workspaceId/resources/agent_skills/:skillId',
+      },
+      writeModel: 'command_controlled',
+      persistenceNote: '轻量 Agent skill 保存本地 prompt 片段和适用任务类型，用于 Agent Platform 上线前的 SignalHub 穿透测试。',
+    },
+    {
+      key: 'agent_memories',
+      aggregateRoot: 'AgentMemoryRecord',
+      collectionName: 'agent_memories',
+      count: resources.agentMemories.length,
+      endpoints: {
+        list: '/api/workspaces/:workspaceId/resources/agent_memories',
+        detail: '/api/workspaces/:workspaceId/resources/agent_memories/:memoryId',
+      },
+      writeModel: 'append_only_audit',
+      persistenceNote: '轻量 Agent memory 是本地中长期记忆事实，记录来源 refs、重要度和 horizon，后续可迁移到 Agent Platform。',
+    },
+    {
       key: 'backend_resource_mutation_receipts',
       aggregateRoot: 'BackendResourceMutationBatchReceipt',
       collectionName: 'backend_resource_mutation_receipts',
@@ -964,11 +996,21 @@ export function buildBackendApiContract(): BackendApiCapabilityContract[] {
     },
     {
       capability: 'agent-runtime',
-      resources: ['agent_runtime_runs', 'agent_traces', 'channel_messages', 'audit_events'],
+      resources: [
+        'agent_runtime_runs',
+        'agent_traces',
+        'agent_skills',
+        'agent_memories',
+        'managed_agents',
+        'channel_messages',
+        'audit_events',
+      ],
       endpoints: [
         'POST /api/workspaces/:workspaceId/agent-runtime/run',
         'GET /api/workspaces/:workspaceId/resources/agent_runtime_runs',
         'GET /api/workspaces/:workspaceId/resources/agent_traces',
+        'GET /api/workspaces/:workspaceId/resources/agent_skills',
+        'GET /api/workspaces/:workspaceId/resources/agent_memories',
       ],
       notes: ['每次 AI 介入都必须生成 AgentRuntimeRun，方便回放输入、输出、引用证据和审批状态。'],
     },

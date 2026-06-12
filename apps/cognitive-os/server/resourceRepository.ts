@@ -37,6 +37,8 @@ import type {
   ExternalInformationScanRun,
   ExternalInformationSource,
   ExternalScannerJob,
+  AgentMemoryRecord,
+  AgentSkillDefinition,
   IdeaRecord,
   IdeaResearchDossier,
   KnowledgeInteractionRecord,
@@ -99,6 +101,8 @@ export const resourceTableNames = [
   'backend_resource_mutation_receipts',
   'agent_runtime_runs',
   'agent_traces',
+  'agent_skills',
+  'agent_memories',
   'agent_model_providers',
   'agent_model_routes',
   'managed_agents',
@@ -150,6 +154,8 @@ export type ResourceRowByTable = {
   backend_resource_mutation_receipts: BackendResourceMutationBatchReceipt;
   agent_runtime_runs: AgentRuntimeRun;
   agent_traces: AgentTrace;
+  agent_skills: AgentSkillDefinition;
+  agent_memories: AgentMemoryRecord;
   agent_model_providers: AgentModelProviderCatalogItem;
   agent_model_routes: AgentModelRoute;
   managed_agents: ManagedAgentDefinition;
@@ -420,6 +426,8 @@ export function buildResourceDatabaseFromSnapshot({
       workflow_outbox_worker_runs: toTable('workflow_outbox_worker_runs', resources.workflowOutboxWorkerRuns),
       agent_runtime_runs: toTable('agent_runtime_runs', resources.agentRuntimeRuns),
       agent_traces: toTable('agent_traces', resources.agentTraces),
+      agent_skills: toTable('agent_skills', resources.agentSkills),
+      agent_memories: toTable('agent_memories', resources.agentMemories),
       agent_model_providers: toTable('agent_model_providers', resources.agentModelProviders),
       agent_model_routes: toTable('agent_model_routes', resources.agentModelRoutes),
       managed_agents: toTable('managed_agents', resources.managedAgents),
@@ -457,6 +465,20 @@ const nativeCollectionAccessors = {
     set: (snapshot: CognitiveOsSnapshot, rows: AgentRuntimeRun[]) => ({
       ...snapshot,
       agentRuntimeRuns: rows,
+    }),
+  },
+  agent_skills: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentSkills,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentSkillDefinition[]) => ({
+      ...snapshot,
+      agentSkills: rows,
+    }),
+  },
+  agent_memories: {
+    get: (snapshot: CognitiveOsSnapshot) => snapshot.agentMemories,
+    set: (snapshot: CognitiveOsSnapshot, rows: AgentMemoryRecord[]) => ({
+      ...snapshot,
+      agentMemories: rows,
     }),
   },
   agent_model_providers: {

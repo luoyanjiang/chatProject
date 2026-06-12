@@ -1628,15 +1628,57 @@ export interface AgentRoleTemplate {
 
 export type ManagedAgentSource = 'internal' | 'external';
 export type ManagedAgentStatus = 'active' | 'paused';
+export type AgentMemoryHorizon = 'medium' | 'long';
+
+export interface AgentSkillDefinition {
+  id: string;
+  name: string;
+  description: string;
+  promptSnippet: string;
+  allowedTaskKinds: AgentRuntimeTaskKind[];
+  sourceRefs: string[];
+}
+
+export interface AgentMemoryRecord {
+  id: string;
+  agentId: string;
+  channelId?: string;
+  ideaId?: string;
+  horizon: AgentMemoryHorizon;
+  summary: string;
+  sourceRefs: string[];
+  importance: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManagedAgentContextPolicy {
+  includeChannelMessages: boolean;
+  includeMemories: boolean;
+  maxMessages: number;
+  memoryHorizons: AgentMemoryHorizon[];
+  sourceRefs: string[];
+}
+
+export interface ManagedAgentMemoryPolicy {
+  enabled: boolean;
+  writeHorizon: AgentMemoryHorizon | 'both';
+  longTermImportanceThreshold: number;
+  maxRecords: number;
+}
 
 export interface ManagedAgentDefinition {
   credentialRef?: string;
+  contextPolicy?: ManagedAgentContextPolicy;
   endpoint?: string;
   id: string;
+  memoryPolicy?: ManagedAgentMemoryPolicy;
   mode: AgentRoleParticipationMode;
   name: string;
+  promptTemplate?: string;
   responsibility: string;
   scope: string;
+  skillIds?: string[];
   source: ManagedAgentSource;
   status: ManagedAgentStatus;
   templateName: string;

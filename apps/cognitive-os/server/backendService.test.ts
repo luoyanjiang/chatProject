@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createInitialCognitiveOsSnapshot } from '../src/domain/mockApi';
+import { createInitialCognitiveOsSnapshot, type CognitiveOsSnapshot } from '../src/domain/mockApi';
 import {
   buildChannelIdeaCandidate,
   buildChannelKnowledgePacket,
@@ -12029,7 +12029,59 @@ describe('cognitive os backend service', () => {
   });
 
   it('runs workflow agent steps through Agent Runtime and updates the workflow run', async () => {
-    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const snapshot: CognitiveOsSnapshot = {
+      ...createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z'),
+      agentMemories: [
+        {
+          id: 'agent-memory-workflow-market-medium',
+          agentId: 'agent-market-analyst',
+          channelId: 'channel-sales',
+          createdAt: '2026-06-10T10:00:00.000Z',
+          horizon: 'medium' as const,
+          importance: 0.72,
+          sourceRefs: ['channel-message:message-sales-1'],
+          summary: '频道里反复出现预算委员会 ROI 证明链路。',
+          updatedAt: '2026-06-10T10:00:00.000Z',
+        },
+      ],
+      agentSkills: [
+        {
+          id: 'skill-roi-evidence',
+          allowedTaskKinds: ['discussion_intervention'],
+          description: '抽取 ROI 证明链路和反证缺口。',
+          name: 'ROI 证据链分析',
+          promptSnippet: '优先识别预算委员会、ROI、反证和下一步验证动作。',
+          sourceRefs: ['skill:roi-evidence'],
+        },
+      ],
+      managedAgents: [
+        {
+          id: 'agent-market-analyst',
+          contextPolicy: {
+            includeChannelMessages: true,
+            includeMemories: true,
+            maxMessages: 2,
+            memoryHorizons: ['medium', 'long'],
+            sourceRefs: ['channel:channel-sales'],
+          },
+          memoryPolicy: {
+            enabled: true,
+            longTermImportanceThreshold: 0.85,
+            maxRecords: 4,
+            writeHorizon: 'both',
+          },
+          mode: '协作',
+          name: '市场分析 Agent',
+          promptTemplate: '你是市场分析 Agent，要输出可验证的销售机会判断。',
+          responsibility: '识别销售讨论中的市场机会和证据缺口',
+          scope: 'channel:channel-sales',
+          skillIds: ['skill-roi-evidence'],
+          source: 'internal',
+          status: 'active',
+          templateName: '市场分析',
+        },
+      ],
+    };
     let currentTime = '2026-06-11T10:05:00.000Z';
     const store = new MemoryWorkspaceStore({
       initialSnapshots: {
@@ -12116,6 +12168,8 @@ describe('cognitive os backend service', () => {
       channelId: 'channel-sales',
       inputRefs: expect.arrayContaining([
         'channel:channel-sales',
+        'skill:roi-evidence',
+        'channel-message:message-sales-1',
         `channel-workflow-draft:${draftPayload.draft.id}`,
         `channel-workflow-run:${runPayload.run.id}`,
         'channel-workflow-step:step-agent-market-analysis',
@@ -12141,10 +12195,19 @@ describe('cognitive os backend service', () => {
     ]);
     expect(payload.createdMessages[0]).toMatchObject({
       authorKind: 'ai',
+      content: expect.stringContaining('市场分析 Agent'),
       channelId: 'channel-sales',
       kind: 'ai_insight',
     });
+    expect(payload.createdMessages[0].content).toContain('ROI 证据链分析');
+    expect(payload.createdMessages[0].content).toContain('预算委员会 ROI 证明链路');
     expect(persisted.agentRuntimeRuns[0]).toEqual(payload.agentRun);
+    expect(persisted.agentMemories).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ agentId: 'agent-market-analyst', horizon: 'medium' }),
+        expect.objectContaining({ agentId: 'agent-market-analyst', horizon: 'long' }),
+      ]),
+    );
     expect(persisted.channelWorkflowRuns.find((run) => run.id === runPayload.run.id)).toEqual(payload.workflowRun);
 
     currentTime = '2026-06-11T10:08:00.000Z';

@@ -27,8 +27,10 @@ import type {
 } from './agentModelSettings';
 import type {
   AuditEvent,
+  AgentMemoryRecord,
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AgentTrace,
   ActionItem,
   BackendWorkerCycleRun,
@@ -949,6 +951,8 @@ export type CognitiveOsBackendResourceTableName =
   | 'backend_resource_mutation_receipts'
   | 'agent_runtime_runs'
   | 'agent_traces'
+  | 'agent_skills'
+  | 'agent_memories'
   | 'agent_model_providers'
   | 'agent_model_routes'
   | 'managed_agents'
@@ -1033,27 +1037,31 @@ export type CognitiveOsBackendResourceRow<TableName extends CognitiveOsBackendRe
                                                     ? AgentRuntimeRun
                                                     : TableName extends 'agent_traces'
                                                       ? AgentTrace
-                                                      : TableName extends 'agent_model_providers'
-                                                        ? AgentModelProviderCatalogItem
-                                                        : TableName extends 'agent_model_routes'
-                                                          ? AgentModelRoute
-                                                          : TableName extends 'managed_agents'
-                                                            ? ManagedAgentDefinition
-                                                            : TableName extends 'service_credentials'
-                                                              ? AgentModelServiceCredential
-                                                              : TableName extends 'role_bindings'
-                                                                ? EnterpriseRoleBinding
-                                                                : TableName extends 'connector_configs'
-                                                                  ? ProjectManagementConnectorConfig
-                                                                  : TableName extends 'connector_requests'
-                                                                    ? ProjectManagementConnectorRequest
-                                                                    : TableName extends 'connector_jobs'
-                                                                      ? ProjectManagementConnectorJob
-                                                                      : TableName extends 'connector_remediation_records'
-                                                                        ? ConnectorRemediationRecord
-                                                                        : TableName extends 'audit_events'
-                                                                          ? AuditEvent
-                                                                          : unknown;
+                                                      : TableName extends 'agent_skills'
+                                                        ? AgentSkillDefinition
+                                                        : TableName extends 'agent_memories'
+                                                          ? AgentMemoryRecord
+                                                          : TableName extends 'agent_model_providers'
+                                                            ? AgentModelProviderCatalogItem
+                                                            : TableName extends 'agent_model_routes'
+                                                              ? AgentModelRoute
+                                                              : TableName extends 'managed_agents'
+                                                                ? ManagedAgentDefinition
+                                                                : TableName extends 'service_credentials'
+                                                                  ? AgentModelServiceCredential
+                                                                  : TableName extends 'role_bindings'
+                                                                    ? EnterpriseRoleBinding
+                                                                    : TableName extends 'connector_configs'
+                                                                      ? ProjectManagementConnectorConfig
+                                                                      : TableName extends 'connector_requests'
+                                                                        ? ProjectManagementConnectorRequest
+                                                                        : TableName extends 'connector_jobs'
+                                                                          ? ProjectManagementConnectorJob
+                                                                          : TableName extends 'connector_remediation_records'
+                                                                            ? ConnectorRemediationRecord
+                                                                            : TableName extends 'audit_events'
+                                                                              ? AuditEvent
+                                                                              : unknown;
 
 export type CognitiveOsBackendResourceMutationBatchStep =
   | {

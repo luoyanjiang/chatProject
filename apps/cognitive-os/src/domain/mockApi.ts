@@ -34,7 +34,9 @@ import {
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
 import type {
   ActionItem,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -158,6 +160,8 @@ export interface CognitiveOsSnapshot {
   connectorRemediationRecords: ConnectorRemediationRecord[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
+  agentSkills: AgentSkillDefinition[];
+  agentMemories: AgentMemoryRecord[];
   managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
   roleBindings: EnterpriseRoleBinding[];
@@ -528,6 +532,8 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     connectorRemediationRecords: [],
     agentModelProviders: buildAgentModelProviderCatalog(),
     agentModelRoutes: buildDefaultAgentModelRoutes(),
+    agentSkills: [],
+    agentMemories: [],
     managedAgents: [],
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
     roleBindings: [],
@@ -623,6 +629,8 @@ export function normalizeCognitiveOsSnapshot(
     ),
     agentModelProviders: arrayOr<AgentModelProviderCatalogItem>(input.agentModelProviders, base.agentModelProviders),
     agentModelRoutes: arrayOr<AgentModelRoute>(input.agentModelRoutes, base.agentModelRoutes),
+    agentSkills: arrayOr<AgentSkillDefinition>(input.agentSkills, base.agentSkills),
+    agentMemories: arrayOr<AgentMemoryRecord>(input.agentMemories, base.agentMemories),
     managedAgents: arrayOr<ManagedAgentDefinition>(input.managedAgents, base.managedAgents),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),

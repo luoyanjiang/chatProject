@@ -34,7 +34,9 @@ import {
 } from '../domain/agentModelSettings';
 import type {
   ActionItem,
+  AgentMemoryRecord,
   AgentRuntimeRun,
+  AgentSkillDefinition,
   AuditEvent,
   BackendWorkerCycleRun,
   Channel,
@@ -236,6 +238,8 @@ export function useAppSnapshotState() {
   );
   const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>(initialSnapshot.agentModelRoutes);
   const [managedAgents, setManagedAgents] = useState<ManagedAgentDefinition[]>(initialSnapshot.managedAgents);
+  const [agentSkills, setAgentSkills] = useState<AgentSkillDefinition[]>(initialSnapshot.agentSkills);
+  const [agentMemories, setAgentMemories] = useState<AgentMemoryRecord[]>(initialSnapshot.agentMemories);
   const [serviceCredentials, setServiceCredentials] = useState<AgentModelServiceCredential[]>(
     initialSnapshot.serviceCredentials,
   );
@@ -336,6 +340,8 @@ export function useAppSnapshotState() {
     agentModelProviders,
     agentModelRoutes,
     managedAgents,
+    agentSkills,
+    agentMemories,
     serviceCredentials,
     roleBindings,
     backendWorkerCycles,
@@ -351,9 +357,11 @@ export function useAppSnapshotState() {
     activeChannelSmartLink,
     activeChannelTab,
     activeView,
+    agentMemories,
     agentModelProviders,
     agentModelRoutes,
     agentRuntimeRuns,
+    agentSkills,
     auditEvents,
     backendResourceMutationReceipts,
     backendWorkerCycles,
@@ -452,6 +460,8 @@ export function useAppSnapshotState() {
       setAgentModelProviders(snapshot.agentModelProviders);
       setAgentModelRoutes(snapshot.agentModelRoutes);
       setManagedAgents(snapshot.managedAgents);
+      setAgentSkills(snapshot.agentSkills);
+      setAgentMemories(snapshot.agentMemories);
       setServiceCredentials(snapshot.serviceCredentials);
       setRoleBindings(snapshot.roleBindings);
       setBackendWorkerCycles(snapshot.backendWorkerCycles);
@@ -547,9 +557,11 @@ export function useAppSnapshotState() {
     activeChannelTab,
     activeView,
     agentModelDryRunResults,
+    agentMemories,
     agentModelProviders,
     agentModelRoutes,
     agentRuntimeRuns,
+    agentSkills,
     applySnapshotToState,
     auditEvents,
     auditExportStatus,
@@ -627,9 +639,11 @@ export function useAppSnapshotState() {
     setActiveChannelTab,
     setActiveView,
     setAgentModelDryRunResults,
+    setAgentMemories,
     setAgentModelProviders,
     setAgentModelRoutes,
     setAgentRuntimeRuns,
+    setAgentSkills,
     setAuditEvents,
     setAuditExportStatus,
     setBackendInnovationOperations,
