@@ -474,7 +474,7 @@ describe('App channel collaboration suite', () => {
     );
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
-    expect(await within(agentWorkspace).findByText('预算分析 Agent')).toBeTruthy();
+    expect((await within(agentWorkspace).findAllByText('预算分析 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('ROI 证据链分析')).toBeTruthy();
     expect(within(agentWorkspace).getAllByText('中期 + 长期').length).toBeGreaterThan(1);
 
@@ -482,7 +482,7 @@ describe('App channel collaboration suite', () => {
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
-    expect(await within(agentWorkspace).findByText('外部客服洞察 Agent')).toBeTruthy();
+    expect((await within(agentWorkspace).findAllByText('外部客服洞察 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('https://agent.example.com/hook')).toBeTruthy();
   });
 
@@ -507,15 +507,29 @@ describe('App channel collaboration suite', () => {
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
 
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆所属 Agent' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆期限' }), 'long');
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '记忆摘要' }),
+      '预算委员会长期要求 ROI 证明链路和反证材料。',
+    );
+    await userEvent.type(
+      within(agentWorkspace).getByRole('textbox', { name: '记忆来源引用' }),
+      'channel-message:message-sales-1',
+    );
+    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '写入 Agent 记忆' }));
+
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
     await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
+        agentMemories?: Array<{ agentId?: string; horizon?: string; sourceRefs?: string[]; summary?: string }>;
         agentSkills?: Array<{ allowedTaskKinds?: string[]; name?: string; promptSnippet?: string }>;
         managedAgents?: Array<{
           endpoint?: string;
+          id?: string;
           memoryPolicy?: { writeHorizon?: string };
           name?: string;
           promptTemplate?: string;
@@ -535,6 +549,11 @@ describe('App channel collaboration suite', () => {
       expect(saved.agentSkills?.find((skill) => skill.name === 'ROI 证据链分析')).toMatchObject({
         allowedTaskKinds: ['discussion_intervention'],
         promptSnippet: expect.stringContaining('预算委员会'),
+      });
+      expect(saved.agentMemories?.find((memory) => memory.summary?.includes('ROI 证明链路'))).toMatchObject({
+        agentId: budgetAgent?.id,
+        horizon: 'long',
+        sourceRefs: ['channel-message:message-sales-1'],
       });
       expect(saved.managedAgents?.find((agent) => agent.name === '外部客服洞察 Agent')).toMatchObject({
         endpoint: 'https://agent.example.com/hook',

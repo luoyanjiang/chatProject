@@ -31,6 +31,7 @@ import type {
 } from '../domain/agentModelSettings';
 import type { UserChannelPreference, WorkspaceViewKey } from '../domain/workspaceNavigation';
 import type {
+  AgentMemoryRecord,
   AgentRoleTemplate,
   AgentRuntimeRun,
   AgentSkillDefinition,
@@ -53,6 +54,7 @@ import type {
 
 export function OperationsAdminViews({
   activeView,
+  agentMemories,
   agentModelDryRunResults,
   agentSkills,
   agentModelProviders,
@@ -96,6 +98,7 @@ export function OperationsAdminViews({
   onAgentModelRouteDryRun,
   onAuditExport,
   onConnectorRemediationAction,
+  onCreateAgentMemory,
   onCreateManagedAgent,
   onCreateRoleBinding,
   onDecideGovernanceApproval,
@@ -122,6 +125,7 @@ export function OperationsAdminViews({
   onValidatePlaneConnector,
 }: {
   activeView: WorkspaceViewKey;
+  agentMemories: AgentMemoryRecord[];
   agentModelDryRunResults: Record<string, AgentModelDryRunResult>;
   agentSkills: AgentSkillDefinition[];
   agentModelProviders: AgentModelProviderCatalogItem[];
@@ -169,6 +173,7 @@ export function OperationsAdminViews({
     mode: ConnectorRemediationActionOptions['mode'],
     reason?: string,
   ) => void;
+  onCreateAgentMemory: (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onCreateManagedAgent: (
     agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
     skills?: AgentSkillDefinition[],
@@ -207,9 +212,11 @@ export function OperationsAdminViews({
         agentModelProviders={agentModelProviders}
         agentModelRoutes={agentModelRoutes}
         agentRoleTemplates={agentRoleTemplates}
+        agentMemories={agentMemories}
         agentSkills={agentSkills}
         managedAgents={managedAgents}
         serviceCredentials={serviceCredentials}
+        onCreateAgentMemory={onCreateAgentMemory}
         onCreateManagedAgent={onCreateManagedAgent}
         onRemoveManagedAgent={onRemoveManagedAgent}
         onToggleManagedAgentStatus={onToggleManagedAgentStatus}

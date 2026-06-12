@@ -24,6 +24,7 @@ export function AppOperationsRoute({
 }: AppOperationsRouteProps) {
   const {
     activeView,
+    agentMemories,
     agentSkills,
     agentModelDryRunResults,
     agentModelProviders,
@@ -72,6 +73,7 @@ export function AppOperationsRoute({
     projectDeliveryActions;
   const {
     handleAddExternalScannerRoleBinding,
+    handleCreateAgentMemory,
     handleAgentModelRouteChange,
     handleAgentModelRouteDryRun,
     handleAuditExport,
@@ -97,6 +99,7 @@ export function AppOperationsRoute({
   return (
     <OperationsAdminViews
       activeView={activeView}
+      agentMemories={agentMemories}
       agentSkills={agentSkills}
       agentModelDryRunResults={agentModelDryRunResults}
       agentModelProviders={agentModelProviders}
@@ -140,6 +143,7 @@ export function AppOperationsRoute({
       onAgentModelRouteDryRun={handleAgentModelRouteDryRun}
       onAuditExport={handleAuditExport}
       onConnectorRemediationAction={handleConnectorRemediationAction}
+      onCreateAgentMemory={handleCreateAgentMemory}
       onCreateManagedAgent={handleCreateManagedAgent}
       onCreateRoleBinding={handleCreateRoleBinding}
       onDecideGovernanceApproval={handleGovernanceApprovalDecision}

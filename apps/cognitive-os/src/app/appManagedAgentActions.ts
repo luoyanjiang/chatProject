@@ -4,6 +4,7 @@ import type {
   CognitiveOsBackendResourceApi,
 } from '../domain/backendApi';
 import type {
+  AgentMemoryRecord,
   AgentSkillDefinition,
   AuditEvent,
   ManagedAgentDefinition,
@@ -15,6 +16,7 @@ interface CreateManagedAgentActionsOptions {
   apiMode: CognitiveOsApiMode;
   managedAgents: ManagedAgentDefinition[];
   resourceApi?: CognitiveOsBackendResourceApi;
+  setAgentMemories: (updater: (current: AgentMemoryRecord[]) => AgentMemoryRecord[]) => void;
   setAgentSkills: (updater: (current: AgentSkillDefinition[]) => AgentSkillDefinition[]) => void;
   setManagedAgents: (updater: (current: ManagedAgentDefinition[]) => ManagedAgentDefinition[]) => void;
 }
@@ -27,6 +29,7 @@ export function createManagedAgentActions({
   apiMode,
   managedAgents,
   resourceApi,
+  setAgentMemories,
   setAgentSkills,
   setManagedAgents,
 }: CreateManagedAgentActionsOptions) {
@@ -64,6 +67,26 @@ export function createManagedAgentActions({
           operation,
           resourceId: skill.id,
           resourceTable: 'agent_skills',
+        }),
+        { openPanel: true },
+      );
+    });
+  };
+
+  const upsertAgentMemoryResource = (memory: AgentMemoryRecord, operation: string) => {
+    if (!resourceApi || apiMode.mode !== 'backend') {
+      return;
+    }
+
+    void resourceApi.upsertResource('agent_memories', memory, memory.id).catch((error: unknown) => {
+      addAuditEvent(
+        createBackendResourceMutationFailureAuditEvent({
+          actor: 'Cognitive OS Client',
+          createdAt: new Date().toISOString(),
+          error,
+          operation,
+          resourceId: memory.id,
+          resourceTable: 'agent_memories',
         }),
         { openPanel: true },
       );
@@ -131,7 +154,24 @@ export function createManagedAgentActions({
     deleteManagedAgentResource(agentId);
   };
 
+  const handleCreateAgentMemory = (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => {
+    const now = new Date().toISOString();
+    const createdMemory: AgentMemoryRecord = {
+      ...memory,
+      id: `agent-memory-${memory.agentId}-${memory.horizon}-${createUiTemporalIdPart()}`,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    setAgentMemories((current) => [
+      createdMemory,
+      ...current.filter((item) => item.id !== createdMemory.id),
+    ]);
+    upsertAgentMemoryResource(createdMemory, '写入本地 Agent 记忆');
+  };
+
   return {
+    handleCreateAgentMemory,
     handleCreateManagedAgent: handleCreateConfiguredManagedAgent,
     handleRemoveManagedAgent,
     handleToggleManagedAgentStatus,

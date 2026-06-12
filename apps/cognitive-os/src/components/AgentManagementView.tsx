@@ -7,6 +7,7 @@ import type {
 } from '../domain/agentModelSettings';
 import type {
   AgentMemoryHorizon,
+  AgentMemoryRecord,
   AgentRoleTemplate,
   AgentSkillDefinition,
   ManagedAgentDefinition,
@@ -31,7 +32,17 @@ const memoryWriteHorizonLabel = (horizon: AgentMemoryHorizon | 'both' | undefine
   return '中期';
 };
 
+const parseMemorySourceRefs = (value: string, fallbackAgentId: string) => {
+  const refs = value
+    .split(/[\n,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  return refs.length > 0 ? refs : [`managed-agent:${fallbackAgentId}`];
+};
+
 export function AgentManagementView({
+  agentMemories,
   agentSkills,
   agentModelProviders,
   agentModelRoutes,
@@ -39,15 +50,18 @@ export function AgentManagementView({
   managedAgents,
   serviceCredentials,
   onCreateManagedAgent,
+  onCreateAgentMemory,
   onRemoveManagedAgent,
   onToggleManagedAgentStatus,
 }: {
+  agentMemories: AgentMemoryRecord[];
   agentSkills: AgentSkillDefinition[];
   agentModelProviders: AgentModelProviderCatalogItem[];
   agentModelRoutes: AgentModelRoute[];
   agentRoleTemplates: AgentRoleTemplate[];
   managedAgents: ManagedAgentDefinition[];
   serviceCredentials: AgentModelServiceCredential[];
+  onCreateAgentMemory: (memory: Omit<AgentMemoryRecord, 'id' | 'createdAt' | 'updatedAt'>) => void;
   onCreateManagedAgent: (
     agent: Omit<ManagedAgentDefinition, 'id' | 'status'>,
     skills?: AgentSkillDefinition[],
@@ -65,6 +79,10 @@ export function AgentManagementView({
   const [agentSkillPromptSnippet, setAgentSkillPromptSnippet] = useState('');
   const [agentMemoryWriteHorizon, setAgentMemoryWriteHorizon] =
     useState<AgentMemoryHorizon | 'both'>('medium');
+  const [memoryAgentId, setMemoryAgentId] = useState('');
+  const [memoryHorizon, setMemoryHorizon] = useState<AgentMemoryHorizon>('medium');
+  const [memorySummary, setMemorySummary] = useState('');
+  const [memorySourceRefs, setMemorySourceRefs] = useState('');
   const [externalAgentName, setExternalAgentName] = useState('');
   const [externalAgentEndpoint, setExternalAgentEndpoint] = useState('');
   const [externalAgentSecretRef, setExternalAgentSecretRef] = useState('');
@@ -80,6 +98,8 @@ export function AgentManagementView({
   const selectedTemplate =
     agentRoleTemplates.find((template) => template.name === agentTemplateName) ?? defaultTemplate;
   const canCreateAgent = agentName.trim().length > 0 && Boolean(selectedTemplate);
+  const selectedMemoryAgent = managedAgents.find((agent) => agent.id === memoryAgentId) ?? managedAgents[0];
+  const canCreateMemory = Boolean(selectedMemoryAgent) && memorySummary.trim().length > 0;
   const canImportExternalAgent = externalAgentName.trim().length > 0 && externalAgentEndpoint.trim().length > 0;
   const participationModes: Array<AgentRoleTemplate['defaultMode']> = ['观察', '响应', '协作', '主持'];
 
@@ -153,6 +173,23 @@ export function AgentManagementView({
     setExternalAgentName('');
     setExternalAgentEndpoint('');
     setExternalAgentSecretRef('');
+  };
+
+  const createAgentMemory = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedMemoryAgent || !canCreateMemory) {
+      return;
+    }
+
+    onCreateAgentMemory({
+      agentId: selectedMemoryAgent.id,
+      horizon: memoryHorizon,
+      importance: memoryHorizon === 'long' ? 0.85 : 0.6,
+      sourceRefs: parseMemorySourceRefs(memorySourceRefs, selectedMemoryAgent.id),
+      summary: memorySummary.trim(),
+    });
+    setMemorySummary('');
+    setMemorySourceRefs('');
   };
 
   return (
@@ -316,6 +353,59 @@ export function AgentManagementView({
         </button>
       </form>
 
+      <form className="panel agent-management-form" aria-label="写入 Agent 记忆" onSubmit={createAgentMemory}>
+        <PanelHeader icon={Bot} title="写入 Agent 记忆" detail="为本地 Agent 种子化中长期上下文，用于穿透测试" />
+        <label className="channel-create-field">
+          <span>记忆所属 Agent</span>
+          <select
+            aria-label="记忆所属 Agent"
+            disabled={managedAgents.length === 0}
+            onChange={(event) => setMemoryAgentId(event.target.value)}
+            value={selectedMemoryAgent?.id ?? ''}
+          >
+            {managedAgents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>记忆期限</span>
+          <select
+            aria-label="记忆期限"
+            onChange={(event) => setMemoryHorizon(event.target.value as AgentMemoryHorizon)}
+            value={memoryHorizon}
+          >
+            <option value="medium">中期</option>
+            <option value="long">长期</option>
+          </select>
+        </label>
+        <label className="channel-create-field">
+          <span>记忆摘要</span>
+          <textarea
+            aria-label="记忆摘要"
+            onChange={(event) => setMemorySummary(event.target.value)}
+            placeholder="例如：预算委员会长期要求 ROI 证明链路和反证材料。"
+            rows={3}
+            value={memorySummary}
+          />
+        </label>
+        <label className="channel-create-field">
+          <span>记忆来源引用</span>
+          <input
+            aria-label="记忆来源引用"
+            onChange={(event) => setMemorySourceRefs(event.target.value)}
+            placeholder="例如：channel-message:message-sales-1"
+            value={memorySourceRefs}
+          />
+        </label>
+        <button className="secondary-action" disabled={!canCreateMemory} type="submit">
+          写入 Agent 记忆
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </form>
+
       <section className="panel wide" aria-label="Agent 目录">
         <PanelHeader icon={Users} title="Agent 目录" detail="内置模板、已创建 Agent 与外部 Agent" />
         <div className="agent-directory-grid">
@@ -335,37 +425,49 @@ export function AgentManagementView({
               />
             </article>
           ))}
-          {managedAgents.map((agent) => (
-            <article className="agent-directory-card managed" key={agent.id}>
-              <div className="agent-directory-head">
-                <strong>{agent.name}</strong>
-                <Badge tone={agent.status === 'active' ? 'positive' : 'neutral'}>
-                  {agent.status === 'active' ? '运行中' : '已暂停'}
-                </Badge>
-              </div>
-              <p>{agent.responsibility}</p>
-              <StructuredList
-                items={[
-                  ['来源', agent.source === 'external' ? '外部 Agent' : agent.templateName],
-                  ['模式', agent.mode],
-                  ['范围', agent.scope],
-                  ['Prompt', agent.promptTemplate ?? '继承默认本地 Prompt'],
-                  ['Skill', agent.skillIds?.map((skillId) => agentSkills.find((skill) => skill.id === skillId)?.name ?? skillId).join('、') || '未绑定'],
-                  ['记忆', memoryWriteHorizonLabel(agent.memoryPolicy?.writeHorizon)],
-                  ['Endpoint', agent.endpoint ?? '内部模板'],
-                  ['Secret', agent.credentialRef ?? '继承模型路由'],
-                ]}
-              />
-              <div className="package-actions">
-                <button className="secondary-action compact-action" onClick={() => onToggleManagedAgentStatus(agent.id)} type="button">
-                  {agent.status === 'active' ? '暂停' : '启用'}
-                </button>
-                <button className="ghost-action compact-action" onClick={() => onRemoveManagedAgent(agent.id)} type="button">
-                  删除
-                </button>
-              </div>
-            </article>
-          ))}
+          {managedAgents.map((agent) => {
+            const agentLocalMemories = agentMemories.filter((memory) => memory.agentId === agent.id);
+            const latestMemorySummary = agentLocalMemories[0]?.summary;
+
+            return (
+              <article className="agent-directory-card managed" key={agent.id}>
+                <div className="agent-directory-head">
+                  <strong>{agent.name}</strong>
+                  <Badge tone={agent.status === 'active' ? 'positive' : 'neutral'}>
+                    {agent.status === 'active' ? '运行中' : '已暂停'}
+                  </Badge>
+                </div>
+                <p>{agent.responsibility}</p>
+                <StructuredList
+                  items={[
+                    ['来源', agent.source === 'external' ? '外部 Agent' : agent.templateName],
+                    ['模式', agent.mode],
+                    ['范围', agent.scope],
+                    ['Prompt', agent.promptTemplate ?? '继承默认本地 Prompt'],
+                    [
+                      'Skill',
+                      agent.skillIds
+                        ?.map((skillId) => agentSkills.find((skill) => skill.id === skillId)?.name ?? skillId)
+                        .join('、') || '未绑定',
+                    ],
+                    ['记忆写入', memoryWriteHorizonLabel(agent.memoryPolicy?.writeHorizon)],
+                    ['本地记忆', agentLocalMemories.length > 0 ? `${agentLocalMemories.length} 条` : '未写入'],
+                    ['最近记忆', latestMemorySummary ?? '暂无'],
+                    ['Endpoint', agent.endpoint ?? '内部模板'],
+                    ['Secret', agent.credentialRef ?? '继承模型路由'],
+                  ]}
+                />
+                <div className="package-actions">
+                  <button className="secondary-action compact-action" onClick={() => onToggleManagedAgentStatus(agent.id)} type="button">
+                    {agent.status === 'active' ? '暂停' : '启用'}
+                  </button>
+                  <button className="ghost-action compact-action" onClick={() => onRemoveManagedAgent(agent.id)} type="button">
+                    删除
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
