@@ -10494,8 +10494,10 @@ export function createCognitiveOsBackendService(
         const existingExternalReceipt = isRecord(outboxItem.payload.externalReceipt)
           ? outboxItem.payload.externalReceipt
           : undefined;
+        const existingExternalReceiptStatus =
+          typeof existingExternalReceipt?.status === 'string' ? existingExternalReceipt.status : undefined;
 
-        if (existingExternalReceipt?.status === receiptStatus) {
+        if (existingExternalReceiptStatus === receiptStatus) {
           const existingAuditEvent = snapshot.auditEvents.find((event) => {
             const metadata = isRecord(event.metadata) ? event.metadata : {};
 
@@ -10514,6 +10516,15 @@ export function createCognitiveOsBackendService(
             snapshot,
             workflowRun: run,
           });
+        }
+
+        if (existingExternalReceiptStatus && existingExternalReceiptStatus !== receiptStatus) {
+          return jsonResponse(
+            {
+              error: `Workflow external receipt ${outboxItem.id} was already recorded as ${existingExternalReceiptStatus}.`,
+            },
+            409,
+          );
         }
 
         const resultSummary = typeof body.resultSummary === 'string' ? body.resultSummary.trim() : undefined;

@@ -12803,6 +12803,32 @@ describe('cognitive os backend service', () => {
     expect(persistedAfterReplay.auditEvents.filter((event) => event.id === receiptPayload.auditEvent.id)).toHaveLength(1);
     expect(persistedAfterReplay.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
     expect(persistedAfterReplay.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+
+    currentTime = '2026-06-11T10:14:00.000Z';
+    const conflictResponse = await service.handle(
+      jsonRequest(
+        `/api/workspaces/ws-channel-workflow-external-action-receipt/channels/channel-sales/workflow-runs/${runPayload.run.id}/external-receipts/${encodeURIComponent(
+          payload.externalReceipts[0].id,
+        )}`,
+        {
+          actorId: 'ontocore-service',
+          errorMessage: 'OntoCore later rejected this payload, but accepted receipt was already recorded.',
+          status: 'rejected',
+        },
+      ),
+    );
+    const conflictPayload = await readJson<{ error: string }>(conflictResponse);
+    const persistedAfterConflict = await store.getSnapshot('ws-channel-workflow-external-action-receipt');
+
+    expect(conflictResponse.status).toBe(409);
+    expect(conflictPayload.error).toContain('already recorded as accepted');
+    expect(persistedAfterConflict.workflowOutboxItems[0]).toEqual(receiptPayload.outboxItem);
+    expect(persistedAfterConflict.channelWorkflowRuns[0]).toEqual(receiptPayload.workflowRun);
+    expect(
+      persistedAfterConflict.auditEvents.filter(
+        (event) => event.action === 'channel_workflow.external_receipt_received',
+      ),
+    ).toHaveLength(1);
   });
 
   it('collects workflow Agent evaluations as SignalHub audit facts', async () => {
