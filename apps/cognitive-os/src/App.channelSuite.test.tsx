@@ -447,43 +447,65 @@ describe('App channel collaboration suite', () => {
     });
   });
 
-  it('opens an Agent management workspace for creating, configuring, and importing agents', async () => {
+  it('opens an Agent usage workspace for creating drafts, configuring context, and connecting agents', async () => {
     await renderChannelSuiteShell();
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
-    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
-    expect(within(agentWorkspace).getByRole('heading', { name: 'Agent 管理' })).toBeTruthy();
-    expect(within(agentWorkspace).getByText('创建、配置、管理 Agent，并引入外部 Agent 参与频道和文档协作。')).toBeTruthy();
-    expect(within(agentWorkspace).getByRole('form', { name: '创建 Agent' })).toBeTruthy();
-    expect(within(agentWorkspace).getByRole('region', { name: 'Agent 目录' })).toBeTruthy();
-    expect(within(agentWorkspace).getByRole('region', { name: 'Agent 模型路由' })).toBeTruthy();
-    expect(within(agentWorkspace).getByRole('form', { name: '引入外部 Agent' })).toBeTruthy();
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    expect(within(agentWorkspace).getByRole('heading', { name: 'Agent 使用与接入' })).toBeTruthy();
+    expect(within(agentWorkspace).getByText('发现、试用、创建个人智能体草稿，并把外部 Agent 接入频道和文档协作。')).toBeTruthy();
+    const createAgentForm = within(agentWorkspace).getByRole('form', { name: '创建个人智能体草稿' });
+    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
+    expect(within(agentWorkspace).getByRole('region', { name: '可用 Agent 目录' })).toBeTruthy();
+    expect(within(agentWorkspace).getByRole('region', { name: 'Agent 本地调用路由' })).toBeTruthy();
+    expect(externalAgentForm).toBeTruthy();
 
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
-    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
-    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    await userEvent.type(within(createAgentForm).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(createAgentForm).getByRole('textbox', { name: '本地 Agent Prompt' }));
     await userEvent.type(
-      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      within(createAgentForm).getByRole('textbox', { name: '本地 Agent Prompt' }),
       '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
     );
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(within(createAgentForm).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
     await userEvent.type(
-      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      within(createAgentForm).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
       '优先识别预算委员会、ROI、反证和下一步验证动作。',
     );
-    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
-    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
+    await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '记忆写入策略' }), 'both');
+    await userEvent.click(within(createAgentForm).getByRole('button', { name: '创建个人智能体草稿' }));
     expect((await within(agentWorkspace).findAllByText('预算分析 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('ROI 证据链分析')).toBeTruthy();
     expect(within(agentWorkspace).getAllByText('中期 + 长期').length).toBeGreaterThan(1);
 
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
-    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
+    await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
+    await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
+    await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent Secret Ref' }), 'secret://agent/customer-insight');
+    await userEvent.click(within(externalAgentForm).getByRole('button', { name: '接入外部 Agent' }));
     expect((await within(agentWorkspace).findAllByText('外部客服洞察 Agent')).length).toBeGreaterThan(0);
     expect(within(agentWorkspace).getByText('https://agent.example.com/hook')).toBeTruthy();
+  });
+
+  it('opens Agent marketplace and adds an approved external agent to a channel without owning lifecycle', async () => {
+    await renderChannelSuiteShell();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    const marketplace = within(agentWorkspace).getByRole('region', { name: 'Agent 广场' });
+    expect(within(marketplace).getByRole('heading', { name: 'Agent 广场' })).toBeTruthy();
+    expect(within(marketplace).getAllByText(/采纳率/).length).toBeGreaterThan(0);
+    expect(within(marketplace).getAllByText(/本周使用/).length).toBeGreaterThan(0);
+    const addAgentButtons = within(marketplace).getAllByRole('button', { name: /添加到频道/ });
+    expect(addAgentButtons.length).toBeGreaterThan(0);
+    expect(within(marketplace).getAllByRole('button', { name: /查看评价/ }).length).toBeGreaterThan(0);
+    expect(within(marketplace).getAllByRole('button', { name: /试用/ }).length).toBeGreaterThan(0);
+    expect(within(agentWorkspace).getAllByRole('button', { name: /接入外部 Agent/ }).length).toBeGreaterThan(0);
+    expect(within(agentWorkspace).getAllByRole('button', { name: /创建个人智能体/ }).length).toBeGreaterThan(0);
+
+    await userEvent.click(addAgentButtons[0]);
+    expect(within(marketplace).getByRole('button', { name: /已添加到频道/ })).toBeTruthy();
   });
 
   it('persists managed agents and makes them inviteable in document discussions', async () => {
@@ -491,21 +513,23 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
-    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
-    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '角色模板' }), '研究员');
-    await userEvent.clear(within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }));
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    const createAgentForm = within(agentWorkspace).getByRole('form', { name: '创建个人智能体草稿' });
+    const externalAgentForm = within(agentWorkspace).getByRole('form', { name: '接入外部 Agent' });
+    await userEvent.type(within(createAgentForm).getByRole('textbox', { name: 'Agent 名称' }), '预算分析 Agent');
+    await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '角色模板' }), '研究员');
+    await userEvent.clear(within(createAgentForm).getByRole('textbox', { name: '本地 Agent Prompt' }));
     await userEvent.type(
-      within(agentWorkspace).getByRole('textbox', { name: '本地 Agent Prompt' }),
+      within(createAgentForm).getByRole('textbox', { name: '本地 Agent Prompt' }),
       '你是预算分析 Agent，请结合频道上下文和中长期记忆输出 ROI 缺口。',
     );
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
+    await userEvent.type(within(createAgentForm).getByRole('textbox', { name: '本地 Skill 名称' }), 'ROI 证据链分析');
     await userEvent.type(
-      within(agentWorkspace).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
+      within(createAgentForm).getByRole('textbox', { name: '本地 Skill Prompt 片段' }),
       '优先识别预算委员会、ROI、反证和下一步验证动作。',
     );
-    await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆写入策略' }), 'both');
-    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '创建 Agent' }));
+    await userEvent.selectOptions(within(createAgentForm).getByRole('combobox', { name: '记忆写入策略' }), 'both');
+    await userEvent.click(within(createAgentForm).getByRole('button', { name: '创建个人智能体草稿' }));
 
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆所属 Agent' }), '预算分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '记忆期限' }), 'long');
@@ -519,9 +543,9 @@ describe('App channel collaboration suite', () => {
     );
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '写入 Agent 记忆' }));
 
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
-    await userEvent.type(within(agentWorkspace).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
-    await userEvent.click(within(agentWorkspace).getByRole('button', { name: '引入外部 Agent' }));
+    await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 名称' }), '外部客服洞察 Agent');
+    await userEvent.type(within(externalAgentForm).getByRole('textbox', { name: '外部 Agent 入口' }), 'https://agent.example.com/hook');
+    await userEvent.click(within(externalAgentForm).getByRole('button', { name: '接入外部 Agent' }));
 
     await waitFor(() => {
       const saved = JSON.parse(window.localStorage.getItem(COGNITIVE_OS_STORAGE_KEY) ?? '{}') as {
@@ -630,7 +654,7 @@ describe('App channel collaboration suite', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
-    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 管理工作台' });
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试 Agent' }), '市场分析 Agent');
     await userEvent.selectOptions(within(agentWorkspace).getByRole('combobox', { name: '穿透测试频道' }), 'channel-sales');
     await userEvent.click(within(agentWorkspace).getByRole('button', { name: '生成穿透测试包' }));
@@ -1083,6 +1107,85 @@ describe('App channel collaboration suite', () => {
       });
       expect(createdChannel).toBeTruthy();
     });
+  });
+
+  it('shows context and agent governance audit fields in settings and operations panels', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-05-24T08:00:00.000Z');
+    const requiredAuditActions: AuditEvent['action'][] = [
+      'context_topic.created',
+      'context_topic.subscription_added',
+      'context_signal.received',
+      'context_signal.linked',
+      'context_snapshot.created',
+      'agent.invoked',
+      'agent.output.evaluated',
+      'agent.improvement_suggested',
+      'agent.recommended',
+      'agent.evolution_signal.sent',
+      'personal_agent.draft_created',
+      'personal_agent.test_run',
+      'personal_agent.submitted',
+      'personal_agent.external_receipt_received',
+    ];
+    const governanceAuditEvents: AuditEvent[] = requiredAuditActions.map((action, index) => ({
+      id: `audit-context-agent-${index}`,
+      action,
+      actor: index === 0 ? 'context-admin' : 'agent-operator',
+      channelId: 'channel-sales',
+      createdAt: `2026-05-24T08:${String(index).padStart(2, '0')}:00.000Z`,
+      metadata: {
+        contractVersion: 'signalhub.context-agent-audit.v1',
+        index,
+      },
+      permissionScope: ['channel:channel-sales', 'agent:budget-roi'],
+      result: index === 0 ? 'succeeded' : 'recorded',
+      sessionId: 'session-agent-governance',
+      sourceRefs: ['channel:channel-sales', 'context-topic:budget-roi'],
+      summary: `审计事件 ${action}`,
+      targetId: `target-${index}`,
+      targetType: index === 0 ? 'ContextTopic' : 'AgentInvocation',
+      timestamp: `2026-05-24T08:${String(index).padStart(2, '0')}:00.000Z`,
+    }));
+
+    await renderCognitiveOsApp({
+      auditEvents: governanceAuditEvents,
+      uiState: {
+        ...snapshot.uiState,
+        activeView: 'settings',
+      },
+    });
+
+    const auditRegion = await screen.findByRole('region', { name: '外部与跨频道审计' });
+    for (const action of requiredAuditActions) {
+      expect(within(auditRegion).getAllByText(action).length).toBeGreaterThan(0);
+    }
+    [
+      'eventType',
+      'actor',
+      'targetId',
+      'targetType',
+      'channelId',
+      'permissionScope',
+      'sourceRefs',
+      'timestamp',
+      'sessionId',
+      'result',
+      'metadata',
+    ].forEach((fieldLabel) => {
+      expect(within(auditRegion).getAllByText(fieldLabel).length).toBeGreaterThan(0);
+    });
+    expect(within(auditRegion).getByText('context-admin')).toBeTruthy();
+    expect(within(auditRegion).getAllByText('channel:channel-sales, agent:budget-roi').length).toBeGreaterThan(0);
+    expect(within(auditRegion).getAllByText('channel:channel-sales, context-topic:budget-roi').length).toBeGreaterThan(0);
+    expect(within(auditRegion).getAllByText(/contractVersion/).length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole('button', { name: '打开后台运营' }));
+    const operationsAuditPanel = await screen.findByRole('region', { name: '治理与审计追踪' });
+    expect(within(operationsAuditPanel).getAllByText('context_topic.created').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('agent.invoked').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('session-agent-governance').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText('recorded').length).toBeGreaterThan(0);
+    expect(within(operationsAuditPanel).getAllByText(/signalhub.context-agent-audit.v1/).length).toBeGreaterThan(0);
   });
 
   it('shows explicit document and List sharing governance inside external collaboration channels', async () => {
@@ -3082,13 +3185,13 @@ describe('App channel collaboration suite', () => {
     await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
 
     expect(await within(agentChat).findByText('补充预算委员会复述材料')).toBeTruthy();
-    expect(await within(agentChat).findByText(/已写入文档：第一轮成功指标/)).toBeTruthy();
+    expect((await within(agentChat).findAllByText(/已写入文档：第一轮成功指标/)).length).toBeGreaterThan(0);
     expect(agentPromptInput.value).toBe('');
 
     await userEvent.type(agentPromptInput, '再补充风险前提');
     await userEvent.click(within(agentChat).getByRole('button', { name: '生成文档内容' }));
 
-    await within(agentChat).findByText(/已写入文档：第二轮风险补充/);
+    expect((await within(agentChat).findAllByText(/已写入文档：第二轮风险补充/)).length).toBeGreaterThan(0);
     const agentRequests = requests.filter(
       (request) => request.url.endsWith('/agent-chatgpt/document-draft') && request.method === 'POST',
     );

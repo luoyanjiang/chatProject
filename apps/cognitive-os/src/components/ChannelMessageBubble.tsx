@@ -13,6 +13,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+import type { AgentOutputEvaluationPayload } from './AgentOutputCard';
+import { AgentOutputCard, type AgentOutputCardActionSuggestion } from './AgentOutputCard';
 import { Badge } from './commonUi';
 import {
   formatChannelMessageRichTextBody,
@@ -108,10 +110,13 @@ export function ChannelMessageBubble({
   onCopyLink,
   onDelete,
   onEdit,
+  onEvaluateAgentOutput,
   onMarkSignal,
   onOpenSummary,
   onPin,
+  onRecommendAgent,
   onReply,
+  onSuggestAgentImprovement,
   onToggleLater,
   onToggleReaction,
   onToggleSaved,
@@ -137,10 +142,13 @@ export function ChannelMessageBubble({
   onCopyLink?: () => void;
   onDelete?: () => void;
   onEdit?: (content: string) => void;
+  onEvaluateAgentOutput?: (payload: AgentOutputEvaluationPayload) => void;
   onMarkSignal?: () => void;
   onOpenSummary: () => void;
   onPin?: () => void;
+  onRecommendAgent?: (agentId: string) => void;
   onReply?: () => void;
+  onSuggestAgentImprovement?: (payload: { outputId: string; summary: string }) => void;
   onToggleLater?: () => void;
   onToggleReaction?: (reactionKey: string) => void;
   onToggleSaved?: () => void;
@@ -170,6 +178,7 @@ export function ChannelMessageBubble({
   const timeLabel = createdAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const messageAccessibleText = stripChannelMessageHtmlToText(message.content) || message.content;
   const canOpenSummary = message.kind === 'summary_card' || message.kind === 'ai_insight';
+  const isAgentOutputMessage = message.kind === 'ai_insight';
   const normalizedEditDraft = formatChannelMessageRichTextBody(editDraft);
   const normalizedMessageContent = formatChannelMessageRichTextBody(message.content);
   const editDraftText = stripChannelMessageHtmlToText(normalizedEditDraft);
@@ -213,6 +222,52 @@ export function ChannelMessageBubble({
     Boolean(onReply) ||
     Boolean(onToggleReaction) ||
     hasSecondaryActions;
+  const agentOutputSourceRefs = [
+    ...new Set([
+      `channel:${message.channelId}`,
+      `channel-message:${message.id}`,
+      ...(message.sourceRefs ?? []),
+    ]),
+  ];
+  const channelAgentId = `channel-agent-${message.authorId}`;
+  const agentOutputActionSuggestions: AgentOutputCardActionSuggestion[] = [
+    onCreateDiscussion
+      ? {
+          description: '把这条 Agent 输出转成可跟进的频道讨论。',
+          id: 'create-discussion',
+          label: '创建讨论',
+          riskLevel: 'L1',
+          status: 'pending_confirmation',
+        }
+      : undefined,
+    onCreateCanvasBlock
+      ? {
+          description: '把这条 Agent 输出写入频道文档，供人工继续编辑确认。',
+          id: 'write-document',
+          label: '写入文档',
+          riskLevel: 'L1',
+          status: 'pending_confirmation',
+        }
+      : undefined,
+    onCreateThread
+      ? {
+          description: '围绕这条 Agent 输出开启线程，沉淀后续追问和补充证据。',
+          id: 'create-thread',
+          label: hasThread ? '打开线程' : '创建线程',
+          riskLevel: 'L0',
+          status: 'pending_confirmation',
+        }
+      : undefined,
+    onCreateExperimentListItem
+      ? {
+          description: '把这条 Agent 输出转成 List 条目，进入后续跟踪。',
+          id: 'create-list-item',
+          label: '加入 List',
+          riskLevel: 'L1',
+          status: isExperimentItemCreated ? 'confirmed' : 'pending_confirmation',
+        }
+      : undefined,
+  ].filter((action): action is AgentOutputCardActionSuggestion => Boolean(action));
 
   const handleMoreAction = (action: () => void) => {
     action();
@@ -242,6 +297,26 @@ export function ChannelMessageBubble({
   };
   const handleSlackQuickReaction = () => {
     handleSlackToolbarAction('已添加反应', () => onToggleReaction?.('like'));
+  };
+  const handleAgentOutputAction = (actionId: string) => {
+    if (actionId === 'create-discussion') {
+      onCreateDiscussion?.();
+      return;
+    }
+
+    if (actionId === 'write-document') {
+      onCreateCanvasBlock?.();
+      return;
+    }
+
+    if (actionId === 'create-thread') {
+      onCreateThread?.();
+      return;
+    }
+
+    if (actionId === 'create-list-item') {
+      onCreateExperimentListItem?.();
+    }
   };
   const handleReactionSelect = (
     reaction: (typeof channelMessageReactionOptions)[number],
@@ -685,6 +760,52 @@ export function ChannelMessageBubble({
               </button>
             </div>
           </form>
+        ) : isAgentOutputMessage ? (
+          <AgentOutputCard
+            actionSuggestions={agentOutputActionSuggestions}
+            agent={{
+              id: channelAgentId,
+              capabilities: ['频道洞察输出', message.authorRole],
+              dataAccessLevel: 'read_permitted',
+              description: '基于频道消息、上下文和记忆生成可审阅洞察。',
+              maintainerId: 'signalhub-channel-agent',
+              name: message.authorName,
+              permissionScope: agentOutputSourceRefs,
+              source: 'internal',
+              status: 'active',
+              supportedActions: ['create_discussion', 'write_document', 'create_thread', 'create_list_item'],
+              supportedContextTypes: ['channel_messages', 'agent_memory', 'source_refs'],
+              supportedOutputTypes: ['channel_insight'],
+              version: 'signalhub-local',
+            }}
+            confirmationState="pending_human_confirmation"
+            contextUsed={[`频道：${message.channelId}`, `类型：${message.kind}`, `角色：${message.authorRole}`]}
+            output={{
+              content: stripChannelMessageHtmlToText(message.content) || message.content,
+              id: message.id,
+              title: `${message.authorName} · ${message.id}`,
+            }}
+            sourceRefs={agentOutputSourceRefs}
+            onConfirmAction={handleAgentOutputAction}
+            onEvaluate={
+              onEvaluateAgentOutput ??
+              (() => {
+                setSlackToolbarStatus('已记录 Agent 输出评价');
+              })
+            }
+            onRecommend={
+              onRecommendAgent ??
+              (() => {
+                setSlackToolbarStatus('已推荐此 Agent');
+              })
+            }
+            onSuggestImprovement={
+              onSuggestAgentImprovement ??
+              (() => {
+                setSlackToolbarStatus('已记录 Agent 改进建议');
+              })
+            }
+          />
         ) : (
           <div className="message-content">{renderChannelMessageContent(message.content, mentionedMembers)}</div>
         )}

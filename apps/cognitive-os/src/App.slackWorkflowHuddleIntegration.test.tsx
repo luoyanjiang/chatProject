@@ -292,6 +292,7 @@ describe('App Slack workflow builder and huddle integration', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '打开工作流程构建器' }));
     const builderWorkspace = await screen.findByRole('main', { name: 'Slack Workflow Builder 工作区' });
+    expect(within(builderWorkspace).getByRole('region', { name: '个人智能体草稿构建器' })).toBeTruthy();
     await userEvent.click(within(builderWorkspace).getByRole('button', { name: '增加步骤' }));
     const stepPicker = await screen.findByRole('dialog', { name: '操作' });
     await userEvent.click(within(stepPicker).getByRole('button', { name: /向频道发送消息/ }));
@@ -441,6 +442,55 @@ describe('App Slack workflow builder and huddle integration', () => {
         trigger: '从链接启动',
       });
     });
+  }, 10000);
+
+  it('builds a personal agent draft with sandbox preview before external submission', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T14:00:00.000Z');
+    window.localStorage.setItem(
+      COGNITIVE_OS_STORAGE_KEY,
+      JSON.stringify({
+        ...snapshot,
+        uiState: {
+          ...snapshot.uiState,
+          activeView: 'channels',
+          selectedChannelId: 'channel-sales',
+        },
+      }),
+    );
+    const { default: App } = await import('./App');
+
+    render(<App />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    const agentWorkspace = await screen.findByRole('region', { name: 'Agent 使用与接入工作台' });
+    const personalBuilder = within(agentWorkspace).getByRole('region', { name: '个人智能体草稿构建器' });
+
+    expect(within(personalBuilder).getByText('基础信息')).toBeTruthy();
+    expect(within(personalBuilder).getByText('触发器')).toBeTruthy();
+    expect(within(personalBuilder).getByText('上下文注入规则')).toBeTruthy();
+    expect(within(personalBuilder).getByText('人设/约束')).toBeTruthy();
+    expect(within(personalBuilder).getByText('Agent 调用节点')).toBeTruthy();
+    expect(within(personalBuilder).getByText('人工确认')).toBeTruthy();
+    expect(within(personalBuilder).getByText('输出动作')).toBeTruthy();
+    expect(within(personalBuilder).getByText('评价收集')).toBeTruthy();
+    expect(within(personalBuilder).getByRole('button', { name: '测试运行' })).toBeTruthy();
+    expect(within(personalBuilder).getByRole('button', { name: '保存草稿' })).toBeTruthy();
+    expect(within(personalBuilder).getByRole('button', { name: '提交到 Agent 管理系统' })).toBeTruthy();
+    expect(within(personalBuilder).queryByText('发布生产 Agent')).toBeNull();
+
+    await userEvent.click(within(personalBuilder).getByRole('button', { name: '测试运行' }));
+    const sandbox = within(personalBuilder).getByRole('region', { name: '个人智能体沙箱测试结果' });
+    expect(within(sandbox).getByText('input context used')).toBeTruthy();
+    expect(within(sandbox).getByText('agent output preview')).toBeTruthy();
+    expect(within(sandbox).getByText('source refs')).toBeTruthy();
+    expect(within(sandbox).getByText('action suggestions')).toBeTruthy();
+    expect(within(sandbox).getByText('validation errors')).toBeTruthy();
+    expect(within(sandbox).getByText('evaluation collection preview')).toBeTruthy();
+
+    await userEvent.click(within(personalBuilder).getByRole('button', { name: '保存草稿' }));
+    expect(within(personalBuilder).getByText('草稿已保存到 SignalHub 本地')).toBeTruthy();
+    await userEvent.click(within(personalBuilder).getByRole('button', { name: '提交到 Agent 管理系统' }));
+    expect(within(personalBuilder).getByText('已生成外部 Agent 管理系统提交申请')).toBeTruthy();
   }, 10000);
 
   it('offers collect-form response variables inside later send-message steps', async () => {

@@ -11451,6 +11451,237 @@ describe('cognitive os backend service', () => {
     expect(persisted.channelWorkflowDrafts.find((draft) => draft.id === payload.draft.id)).toEqual(payload.draft);
   });
 
+  it('persists context projections, agent proposals, and personal agent submission receipts locally', async () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-12T10:00:00.000Z');
+    const store = new MemoryWorkspaceStore({
+      initialSnapshots: {
+        'ws-context-agent-contracts': snapshot,
+      },
+      now: () => '2026-06-12T10:05:00.000Z',
+    });
+    const service = createCognitiveOsBackendService({
+      store,
+      now: () => '2026-06-12T10:05:00.000Z',
+    });
+
+    const signalResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/context/signals', {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        idempotencyKey: 'context-signal-budget',
+        severity: 'critical',
+        sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+        summary: '预算审批阻塞信号',
+        title: '预算 ROI 信号',
+      }),
+    );
+    const signalPayload = await readJson<{
+      auditEvent: { action: string; targetId: string; targetType: string; metadata?: { sourceRefs?: string[] } };
+      receipt: { localRecordId: string; status: string };
+      record: { id: string; sourceRefs: string[]; status: string };
+      snapshot: CognitiveOsSnapshot & { contextSignals: Array<{ id: string }> };
+    }>(signalResponse);
+    const signalReplayResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/context/signals', {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        idempotencyKey: 'context-signal-budget',
+        severity: 'critical',
+        sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+        summary: '预算审批阻塞信号',
+        title: '预算 ROI 信号',
+      }),
+    );
+    const signalReplayPayload = await readJson<{
+      idempotentReplay?: boolean;
+      record: { id: string };
+      snapshot: CognitiveOsSnapshot & { contextSignals: Array<{ id: string }> };
+    }>(signalReplayResponse);
+
+    const contextSnapshotResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/context/snapshots', {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        contextRefs: ['context-topic:budget-approval'],
+        idempotencyKey: 'context-snapshot-budget',
+        sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+        summary: '预算审批上下文快照',
+        title: '预算上下文',
+      }),
+    );
+    const feedbackResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/agents/agent-market-analyst/feedback', {
+        actorId: 'member-sales-owner',
+        critique: '需要补充 ROI 证据链。',
+        idempotencyKey: 'agent-feedback-budget',
+        outputId: 'agent-output-budget',
+        rating: 'incomplete',
+        sourceRefs: ['agent-output:agent-output-budget', 'channel:channel-sales'],
+      }),
+    );
+    const recommendationResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/agents/agent-market-analyst/recommendations', {
+        actorId: 'member-sales-owner',
+        confidence: 0.82,
+        idempotencyKey: 'agent-recommendation-budget',
+        reason: '预算审批讨论频繁，需要可审阅分析 Agent。',
+        sourceRefs: ['channel:channel-sales', 'agent-feedback:agent-feedback-budget'],
+        targetScope: {
+          channelIds: ['channel-sales'],
+          topicContext: ['预算审批'],
+        },
+      }),
+    );
+    const personalDraftResponse = await service.handle(
+      jsonRequest('/api/workspaces/ws-context-agent-contracts/personal-agent-drafts', {
+        actorId: 'member-sales-owner',
+        channelId: 'channel-sales',
+        contextScope: {
+          channelId: 'channel-sales',
+          permissionScope: ['channel:channel-sales'],
+          sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+        },
+        idempotencyKey: 'personal-agent-draft-budget',
+        nodes: [
+          {
+            config: {
+              agent: {
+                agentId: 'personal-agent-budget-roi',
+                allowedActions: ['summarize'],
+                blockedActions: ['publish_agent'],
+                contextRefs: ['context:channel-sales'],
+                promptTemplate: '判断预算审批阻塞。',
+                purpose: '生成预算阻塞分析',
+                source: 'internal',
+              },
+            },
+            id: 'node-agent-call',
+            label: '调用 Agent',
+            type: 'agent_caller',
+          },
+          {
+            config: {
+              checkpoint: {
+                checkpointReason: '人工确认输出。',
+                decisionOptions: ['approved', 'needs_changes', 'rejected'],
+                requiredReviewerRole: 'channel_admin',
+              },
+            },
+            id: 'node-human-review',
+            label: '人工确认',
+            type: 'human_in_loop',
+          },
+          {
+            config: {
+              routes: [
+                {
+                  id: 'route-message',
+                  idempotencyKey: 'personal-agent-route-message',
+                  payloadRef: 'agent-output:budget',
+                  requiresCheckpoint: true,
+                  target: 'message',
+                },
+              ],
+            },
+            id: 'node-output-route',
+            label: '输出动作',
+            type: 'output_router',
+          },
+        ],
+        title: '预算 ROI 个人智能体草稿',
+        trigger: '预算审批阻塞',
+      }),
+    );
+    const personalDraftPayload = await readJson<{
+      draft: { id: string; status: string };
+      snapshot: CognitiveOsSnapshot & { personalAgentWorkflowDrafts: Array<{ id: string }> };
+      validationErrors: unknown[];
+    }>(personalDraftResponse);
+    const submissionResponse = await service.handle(
+      jsonRequest(`/api/workspaces/ws-context-agent-contracts/personal-agent-drafts/${personalDraftPayload.draft.id}/submissions`, {
+        actorId: 'member-sales-owner',
+        idempotencyKey: 'personal-agent-submit-budget',
+        note: '人工确认后提交。',
+      }),
+    );
+    const submissionPayload = await readJson<{
+      auditEvent: { action: string; targetType: string };
+      receipt: {
+        draftId: string;
+        externalRecordId?: string;
+        externalSystem: string;
+        receiptId: string;
+        status: string;
+      };
+      snapshot: CognitiveOsSnapshot & { personalAgentSubmissionReceipts: Array<{ id: string }> };
+    }>(submissionResponse);
+    const persisted = (await store.getSnapshot('ws-context-agent-contracts')) as CognitiveOsSnapshot & {
+      agentFeedbackRecords: Array<{ id: string }>;
+      agentRecommendationProposals: Array<{ id: string }>;
+      contextSignals: Array<{ id: string }>;
+      contextSnapshots: Array<{ id: string }>;
+      personalAgentSubmissionReceipts: Array<{ id: string }>;
+      personalAgentWorkflowDrafts: Array<{ id: string }>;
+    };
+
+    expect(signalResponse.status).toBe(200);
+    expect(signalPayload.record).toMatchObject({
+      sourceRefs: ['channel:channel-sales', 'message:message-sales-1'],
+      status: 'received',
+    });
+    expect(signalPayload.auditEvent).toMatchObject({
+      action: 'context_signal.received',
+      targetId: signalPayload.record.id,
+      targetType: 'ContextSignalProjection',
+    });
+    expect(signalPayload.auditEvent.metadata?.sourceRefs).toEqual(signalPayload.record.sourceRefs);
+    expect(signalReplayPayload).toMatchObject({
+      idempotentReplay: true,
+      record: {
+        id: signalPayload.record.id,
+      },
+    });
+    expect(signalReplayPayload.snapshot.contextSignals).toHaveLength(1);
+
+    expect(contextSnapshotResponse.status).toBe(200);
+    expect(feedbackResponse.status).toBe(200);
+    expect(recommendationResponse.status).toBe(200);
+    expect(personalDraftResponse.status).toBe(200);
+    expect(personalDraftPayload.validationErrors).toEqual([]);
+    expect(personalDraftPayload.draft.status).toBe('draft');
+    expect(submissionResponse.status).toBe(200);
+    expect(submissionPayload.receipt).toMatchObject({
+      draftId: personalDraftPayload.draft.id,
+      externalSystem: 'agent-management',
+      status: 'submitted_to_agent_management',
+    });
+    expect(submissionPayload.receipt.externalRecordId).toBeUndefined();
+    expect(submissionPayload.auditEvent).toMatchObject({
+      action: 'personal_agent.submitted',
+      targetType: 'PersonalAgentWorkflowDraftSubmission',
+    });
+    expect(persisted.contextSignals).toHaveLength(1);
+    expect(persisted.contextSnapshots).toHaveLength(1);
+    expect(persisted.agentFeedbackRecords).toHaveLength(1);
+    expect(persisted.agentRecommendationProposals).toHaveLength(1);
+    expect(persisted.personalAgentWorkflowDrafts).toContainEqual(
+      expect.objectContaining({ id: personalDraftPayload.draft.id }),
+    );
+    expect(persisted.personalAgentSubmissionReceipts).toContainEqual(
+      expect.objectContaining({ id: submissionPayload.receipt.receiptId }),
+    );
+    expect(persisted.auditEvents.map((event) => event.action)).toEqual(
+      expect.arrayContaining([
+        'context_signal.received',
+        'context_snapshot.created',
+        'agent.output.evaluated',
+        'agent.recommended',
+        'personal_agent.draft_created',
+        'personal_agent.submitted',
+      ]),
+    );
+  });
+
   it('persists configured Workflow Builder step details through the backend command boundary', async () => {
     const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
     const store = new MemoryWorkspaceStore({

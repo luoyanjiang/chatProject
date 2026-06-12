@@ -17329,6 +17329,37 @@ meter {
   line-height: 1.45;
 }
 
+.audit-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.audit-detail-field {
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.audit-detail-field dt {
+  margin: 0 0 2px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: none;
+}
+
+.audit-detail-field dd {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 button:focus-visible {
   outline: 2px solid #0f766e;
   outline-offset: 2px;
@@ -17592,6 +17623,7 @@ button:focus-visible {
   .enterprise-permission-grid,
   .settings-grid,
   .settings-control-grid,
+  .audit-detail-grid,
   .rbac-binding-form,
   .learning-meta,
   .work-order-meta,

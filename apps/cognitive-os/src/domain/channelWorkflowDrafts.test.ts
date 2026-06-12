@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChannelWorkflowDraftSave,
   buildChannelWorkflowRunRecord,
+  buildPersonalAgentWorkflowDraftSave,
   retryChannelWorkflowRun,
+  validatePersonalAgentWorkflowDraft,
 } from './channelWorkflowDrafts';
 import { createInitialCognitiveOsSnapshot } from './mockApi';
 
@@ -338,6 +340,181 @@ describe('channel workflow drafts', () => {
         label: '提交外部动作意图',
         type: 'output_router',
       },
+    ]);
+  });
+
+  it('stores personal agent workflow drafts without publishing production agents', () => {
+    const snapshot = createInitialCognitiveOsSnapshot('2026-06-11T10:00:00.000Z');
+    const channel = snapshot.channels.find((item) => item.id === 'channel-sales') ?? snapshot.channels[0];
+    const actor =
+      snapshot.channelMembers.find((member) => member.id === 'member-sales-owner') ?? snapshot.channelMembers[0];
+
+    const result = buildPersonalAgentWorkflowDraftSave({
+      actor,
+      channel,
+      contextScope: {
+        channelId: channel.id,
+        permissionScope: [`channel:${channel.id}`],
+        sourceRefs: [`channel:${channel.id}`, 'channel-message:message-sales-1'],
+        topicRefs: ['topic-price-gap'],
+      },
+      nodes: [
+        {
+          config: {
+            contextScope: {
+              channelId: channel.id,
+              permissionScope: [`channel:${channel.id}`],
+              sourceRefs: [`channel:${channel.id}`, 'channel-message:message-sales-1'],
+              topicRefs: ['topic-price-gap'],
+            },
+            permissionScope: [`channel:${channel.id}`],
+            sourceRefs: [`channel:${channel.id}`, 'channel-message:message-sales-1'],
+          },
+          id: 'node-context',
+          label: '注入上下文',
+          type: 'context_injector',
+        },
+        {
+          config: {
+            persona: {
+              constraints: ['不直接创建机会', '所有外部提交都需要人工确认'],
+              role: '预算分析同事',
+            },
+          },
+          id: 'node-persona',
+          label: '设置人设',
+          type: 'persona_setter',
+        },
+        {
+          config: {
+            agent: {
+              agentId: 'personal-agent-budget-roi',
+              allowedActions: ['summarize', 'draft_message'],
+              blockedActions: ['publish_agent', 'submit_to_ontocore'],
+              contextRefs: ['context:channel-sales'],
+              promptTemplate: '基于频道上下文判断 ROI 证明链路。',
+              purpose: '生成预算审批阻塞分析',
+              source: 'internal',
+            },
+          },
+          id: 'node-agent-call',
+          label: '调用草稿 Agent',
+          type: 'agent_caller',
+        },
+        {
+          config: {
+            checkpoint: {
+              checkpointReason: '确认是否把输出写入频道。',
+              decisionOptions: ['approved', 'needs_changes', 'rejected'],
+              requiredReviewerRole: 'channel_admin',
+            },
+          },
+          id: 'node-human-review',
+          label: '人工确认',
+          type: 'human_in_loop',
+        },
+        {
+          config: {
+            routes: [
+              {
+                id: 'route-channel-message',
+                idempotencyKey: 'personal-agent:budget-roi:message',
+                payloadRef: 'agent-output:budget-roi:summary',
+                requiresCheckpoint: true,
+                target: 'message',
+              },
+            ],
+          },
+          id: 'node-output-route',
+          label: '输出到频道',
+          type: 'output_router',
+        },
+        {
+          config: {
+            evaluation: {
+              proposalTarget: 'agent_management',
+              ratingOptions: ['采纳', '部分采纳', '退回'],
+            },
+          },
+          id: 'node-evaluation',
+          label: '收集评价',
+          type: 'evaluation_collector',
+        },
+      ],
+      now: '2026-06-11T10:15:00.000Z',
+      requestedStatus: 'published',
+      title: '预算 ROI 个人智能体草稿',
+      trigger: '频道里出现预算审批阻塞信号',
+    });
+
+    expect(result.draft).toMatchObject({
+      actorId: actor.id,
+      channelId: channel.id,
+      contextScope: {
+        channelId: channel.id,
+        permissionScope: [`channel:${channel.id}`],
+        sourceRefs: [`channel:${channel.id}`, 'channel-message:message-sales-1'],
+      },
+      createdAt: '2026-06-11T10:15:00.000Z',
+      externalSubmissionStatus: 'draft',
+      productionAgentId: undefined,
+      status: 'draft',
+      title: '预算 ROI 个人智能体草稿',
+      trigger: '频道里出现预算审批阻塞信号',
+      updatedAt: '2026-06-11T10:15:00.000Z',
+    });
+    expect(result.draft.nodes.map((node) => node.type)).toEqual([
+      'context_injector',
+      'persona_setter',
+      'agent_caller',
+      'human_in_loop',
+      'output_router',
+      'evaluation_collector',
+    ]);
+    expect(result.validationErrors).toEqual([]);
+    expect(result.auditEvent).toMatchObject({
+      action: 'personal_agent.draft_created',
+      actor: actor.name,
+      targetId: result.draft.id,
+      targetType: 'PersonalAgentWorkflowDraft',
+    });
+    expect(result.auditEvent.metadata).toMatchObject({
+      requestedStatus: 'published',
+      storedStatus: 'draft',
+      productionAgentId: undefined,
+    });
+  });
+
+  it('validates personal agent drafts require trigger context agent call human checkpoint and output route', () => {
+    const validation = validatePersonalAgentWorkflowDraft({
+      contextScope: {
+        channelId: 'channel-sales',
+        permissionScope: [],
+        sourceRefs: [],
+      },
+      externalSubmissionStatus: 'draft',
+      nodes: [
+        {
+          config: {},
+          id: 'node-persona',
+          label: '设置人设',
+          type: 'persona_setter',
+        },
+      ],
+      productionAgentId: undefined,
+      status: 'published',
+      title: '缺失关键节点的个人智能体草稿',
+      trigger: '',
+    });
+
+    expect(validation.isValid).toBe(false);
+    expect(validation.errors.map((error) => error.code)).toEqual([
+      'missing_trigger',
+      'missing_context_scope',
+      'missing_agent_call',
+      'missing_human_checkpoint',
+      'missing_output_route',
+      'missing_external_published_agent_id',
     ]);
   });
 

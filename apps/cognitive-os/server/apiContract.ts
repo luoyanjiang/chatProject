@@ -187,6 +187,17 @@ export function buildCognitiveOsApiContract(generatedAt = new Date().toISOString
         ],
       },
       {
+        group: 'context-agent-contracts',
+        endpoints: [
+          { method: 'POST', path: '/api/workspaces/:workspaceId/context/signals', summary: 'Persist a SignalHub-local context signal projection with source references and audit history.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/context/snapshots', summary: 'Persist a SignalHub-local context snapshot projection without claiming OntoCore semantic truth.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agents/:agentId/feedback', summary: 'Record SignalHub-local Agent output feedback for evaluation and improvement proposals.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/agents/:agentId/recommendations', summary: 'Create a SignalHub-local Agent recommendation proposal for a channel or role scope.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/personal-agent-drafts', summary: 'Save a SignalHub-local personal Agent workflow draft without publishing a production Agent.' },
+          { method: 'POST', path: '/api/workspaces/:workspaceId/personal-agent-drafts/:draftId/submissions', summary: 'Submit a personal Agent draft proposal to external Agent management and return a local receipt.' },
+        ],
+      },
+      {
         group: 'identity',
         endpoints: [
           { method: 'GET', path: '/api/workspaces/:workspaceId/identity/context', summary: 'Resolve channel access context.' },

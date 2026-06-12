@@ -1443,6 +1443,87 @@ export interface KnowledgeCandidate {
   targetZone: '临时区' | '候选区';
 }
 
+export type ContextSignalSeverity = 'info' | 'warning' | 'critical';
+export type ContextSignalProjectionStatus = 'received';
+export type ContextSnapshotProjectionStatus = 'created';
+export type AgentFeedbackRating = 'useful' | 'incomplete' | 'incorrect' | 'unsafe' | 'other';
+export type AgentRecommendationProposalStatus = 'candidate';
+export type PersonalAgentWorkflowDraftSubmissionStatus = 'submitted_to_agent_management';
+
+export interface ContextSignalProjection {
+  actorId: string;
+  channelId?: string;
+  createdAt: string;
+  id: string;
+  idempotencyKey: string;
+  metadata?: Record<string, unknown>;
+  severity: ContextSignalSeverity;
+  sourceRefs: string[];
+  status: ContextSignalProjectionStatus;
+  summary: string;
+  title: string;
+}
+
+export interface ContextSnapshotProjection {
+  actorId: string;
+  channelId?: string;
+  contextRefs: string[];
+  createdAt: string;
+  id: string;
+  idempotencyKey: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+  status: ContextSnapshotProjectionStatus;
+  summary: string;
+  title: string;
+}
+
+export interface AgentFeedbackRecord {
+  actorId: string;
+  agentId: string;
+  critique?: string;
+  id: string;
+  idempotencyKey: string;
+  improvementSuggestion?: string;
+  outputId: string;
+  rating: AgentFeedbackRating;
+  sessionId?: string;
+  sourceRefs: string[];
+  status: 'recorded';
+  submittedAt: string;
+}
+
+export interface AgentRecommendationProposal {
+  actorId: string;
+  agentId: string;
+  confidence: number;
+  createdAt: string;
+  id: string;
+  idempotencyKey: string;
+  reason: string;
+  sourceRefs: string[];
+  status: AgentRecommendationProposalStatus;
+  targetScope: {
+    channelIds: string[];
+    roleIds?: string[];
+    topicContext: string[];
+  };
+}
+
+export interface PersonalAgentWorkflowDraftSubmissionReceipt {
+  actorId: string;
+  draftId: string;
+  externalRecordId?: string;
+  externalSystem: 'agent-management';
+  id: string;
+  idempotencyKey: string;
+  note?: string;
+  receiptId: string;
+  sourceRefs: string[];
+  status: PersonalAgentWorkflowDraftSubmissionStatus;
+  submittedAt: string;
+}
+
 export interface AuditEvent {
   id: string;
   action:
@@ -1469,6 +1550,9 @@ export interface AuditEvent {
     | 'backend_resource.mutation_failed'
     | 'agent_runtime.daily_summary'
     | 'agent_runtime.discussion_intervention'
+    | 'agent_output.evaluated'
+    | 'agent_output.recommended'
+    | 'agent_output.improvement_suggested'
     | 'channel.ai_intervened'
     | 'channel.archived'
     | 'channel.auto_archived'
@@ -1541,8 +1625,18 @@ export interface AuditEvent {
     | 'learning.synced'
     | 'learning.impact_applied'
     | 'learning.action_promoted'
-	    | 'review_knowledge_intake.sync_requested'
+    | 'review_knowledge_intake.sync_requested'
     | 'workflow_template.intent_queued'
+    | 'context_topic.created'
+    | 'context_topic.subscription_added'
+    | 'context_signal.received'
+    | 'context_signal.linked'
+    | 'context_snapshot.created'
+    | 'agent.invoked'
+    | 'agent.output.evaluated'
+    | 'agent.improvement_suggested'
+    | 'agent.recommended'
+    | 'agent.evolution_signal.sent'
     | 'channel_workflow.draft_saved'
     | 'channel_workflow.agent_node_completed'
     | 'channel_workflow.agent_management_receipt_received'
@@ -1554,7 +1648,11 @@ export interface AuditEvent {
     | 'channel_workflow.output_routed'
     | 'channel_workflow.run_recorded'
     | 'channel_workflow.run_retried'
-	    | 'workflow_outbox.item_replayed'
+    | 'personal_agent.draft_created'
+    | 'personal_agent.test_run'
+    | 'personal_agent.submitted'
+    | 'personal_agent.external_receipt_received'
+    | 'workflow_outbox.item_replayed'
     | 'knowledge.callback_received'
     | 'knowledge.query_requested'
     | 'project_management.status_callback_received'
@@ -1579,7 +1677,19 @@ export interface AuditEvent {
     | 'ChannelListItem'
     | 'ChannelHuddleNote'
     | 'ChannelWorkflowDraft'
+    | 'PersonalAgentWorkflowDraft'
+    | 'PersonalAgentWorkflowDraftSubmission'
     | 'ChannelWorkflowRun'
+    | 'ContextTopic'
+    | 'ContextTopicSubscription'
+    | 'ContextSignalProjection'
+    | 'ContextSnapshotProjection'
+    | 'AgentInvocation'
+    | 'AgentFeedbackRecord'
+    | 'AgentRecommendationProposal'
+    | 'AgentEvolutionSignal'
+    | 'PersonalAgentWorkflowDraftTestRun'
+    | 'PersonalAgentWorkflowDraftExternalReceipt'
     | 'CognitiveDiff'
     | 'ChannelMember'
     | 'ChannelKnowledgePacket'
@@ -1607,6 +1717,12 @@ export interface AuditEvent {
     | 'operations';
   summary: string;
   createdAt: string;
+  channelId?: string;
+  permissionScope?: string[];
+  result?: string;
+  sessionId?: string;
+  sourceRefs?: string[];
+  timestamp?: string;
   metadata?: Record<string, unknown>;
 }
 

@@ -18,6 +18,7 @@ import type { InnovationOperationsReadModel, WorkerOperationsOverview } from './
 import type { KnowledgePlatformCallback } from './knowledgePlatformContract';
 import type { ProjectManagementStatusCallback } from './projectManagementStatusCallback';
 import type { ConnectorRemediationActionOptions } from './connectorRemediation';
+import type { PersonalAgentWorkflowDraft, PersonalAgentWorkflowDraftValidationError } from './channelWorkflowDrafts';
 import type {
   AgentModelDryRunRequest,
   AgentModelDryRunResult,
@@ -27,7 +28,10 @@ import type {
 } from './agentModelSettings';
 import type {
   AuditEvent,
+  AgentFeedbackRating,
+  AgentFeedbackRecord,
   AgentMemoryRecord,
+  AgentRecommendationProposal,
   AgentRuntimeResearchArtifact,
   AgentRuntimeRun,
   AgentSkillDefinition,
@@ -55,6 +59,9 @@ import type {
   ChannelThread,
   ConnectorWorkerRun,
   ConnectorRemediationRecord,
+  ContextSignalProjection,
+  ContextSignalSeverity,
+  ContextSnapshotProjection,
   CognitiveDiff,
   ExternalInformationScanRun,
   ExternalInformationSource,
@@ -65,6 +72,7 @@ import type {
   KnowledgeCandidate,
   ManagedAgentDefinition,
   Opportunity,
+  PersonalAgentWorkflowDraftSubmissionReceipt,
   PostLaunchAnalysisModel,
   PostLaunchReviewSession,
   ProductionWorkOrder,
@@ -262,6 +270,121 @@ export interface CognitiveOsBackendDocumentAgentDraftResponse {
   content: string;
   model: string;
   provider: 'openai';
+}
+
+export interface SignalHubLocalContractReceipt {
+  id: string;
+  idempotencyKey?: string;
+  localRecordId: string;
+  status: 'stored';
+}
+
+export interface CognitiveOsBackendContextSignalRequest {
+  actorId: string;
+  channelId?: string;
+  idempotencyKey?: string;
+  metadata?: Record<string, unknown>;
+  severity?: ContextSignalSeverity;
+  sourceRefs: string[];
+  summary: string;
+  title: string;
+}
+
+export interface CognitiveOsBackendContextSnapshotRequest {
+  actorId: string;
+  channelId?: string;
+  contextRefs?: string[];
+  idempotencyKey?: string;
+  metadata?: Record<string, unknown>;
+  sourceRefs: string[];
+  summary: string;
+  title: string;
+}
+
+export interface CognitiveOsBackendAgentFeedbackRequest {
+  actorId: string;
+  critique?: string;
+  idempotencyKey?: string;
+  improvementSuggestion?: string;
+  outputId: string;
+  rating: AgentFeedbackRating;
+  sessionId?: string;
+  sourceRefs: string[];
+}
+
+export interface CognitiveOsBackendAgentRecommendationRequest {
+  actorId: string;
+  confidence: number;
+  idempotencyKey?: string;
+  reason: string;
+  sourceRefs: string[];
+  targetScope: AgentRecommendationProposal['targetScope'];
+}
+
+export interface CognitiveOsBackendPersonalAgentDraftRequest {
+  actorId: string;
+  channelId: string;
+  contextScope: PersonalAgentWorkflowDraft['contextScope'];
+  idempotencyKey?: string;
+  nodes: PersonalAgentWorkflowDraft['nodes'];
+  requestedStatus?: PersonalAgentWorkflowDraft['status'];
+  title: string;
+  trigger: string;
+}
+
+export interface CognitiveOsBackendPersonalAgentDraftSubmissionRequest {
+  actorId: string;
+  externalRecordId?: string;
+  idempotencyKey?: string;
+  note?: string;
+}
+
+export interface CognitiveOsBackendContextSignalResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  receipt: SignalHubLocalContractReceipt;
+  record: ContextSignalProjection;
+}
+
+export interface CognitiveOsBackendContextSnapshotResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  receipt: SignalHubLocalContractReceipt;
+  record: ContextSnapshotProjection;
+}
+
+export interface CognitiveOsBackendAgentFeedbackResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  feedback: AgentFeedbackRecord;
+  idempotentReplay?: boolean;
+  receipt: SignalHubLocalContractReceipt;
+}
+
+export interface CognitiveOsBackendAgentRecommendationResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  receipt: SignalHubLocalContractReceipt;
+  recommendation: AgentRecommendationProposal;
+}
+
+export interface CognitiveOsBackendPersonalAgentDraftResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  draft: PersonalAgentWorkflowDraft;
+  idempotentReplay?: boolean;
+  receipt: SignalHubLocalContractReceipt;
+  validationErrors: PersonalAgentWorkflowDraftValidationError[];
+}
+
+export interface CognitiveOsBackendPersonalAgentDraftSubmissionResponse {
+  snapshot: CognitiveOsSnapshot;
+  auditEvent: AuditEvent;
+  idempotentReplay?: boolean;
+  receipt: PersonalAgentWorkflowDraftSubmissionReceipt;
 }
 
 export interface CognitiveOsBackendChannelInvitationResponse {
@@ -632,6 +755,27 @@ export interface CognitiveOsBackendCommandApi {
   generateDocumentAgentDraft: (
     request: CognitiveOsBackendDocumentAgentDraftRequest,
   ) => Promise<CognitiveOsBackendDocumentAgentDraftResponse>;
+  submitContextSignal: (
+    input: CognitiveOsBackendContextSignalRequest,
+  ) => Promise<CognitiveOsBackendContextSignalResponse>;
+  createContextSnapshot: (
+    input: CognitiveOsBackendContextSnapshotRequest,
+  ) => Promise<CognitiveOsBackendContextSnapshotResponse>;
+  submitAgentFeedback: (
+    agentId: string,
+    input: CognitiveOsBackendAgentFeedbackRequest,
+  ) => Promise<CognitiveOsBackendAgentFeedbackResponse>;
+  submitAgentRecommendation: (
+    agentId: string,
+    input: CognitiveOsBackendAgentRecommendationRequest,
+  ) => Promise<CognitiveOsBackendAgentRecommendationResponse>;
+  savePersonalAgentDraft: (
+    input: CognitiveOsBackendPersonalAgentDraftRequest,
+  ) => Promise<CognitiveOsBackendPersonalAgentDraftResponse>;
+  submitPersonalAgentDraft: (
+    draftId: string,
+    input: CognitiveOsBackendPersonalAgentDraftSubmissionRequest,
+  ) => Promise<CognitiveOsBackendPersonalAgentDraftSubmissionResponse>;
   executeChannelWorkflowCommand: (
     channelId: string,
     input: CognitiveOsBackendChannelWorkflowCommandRequest,

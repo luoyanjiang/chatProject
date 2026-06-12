@@ -1,5 +1,7 @@
 import { commandBody } from './backendApiCommandBody';
 import {
+  agentFeedbackPath,
+  agentRecommendationPath,
   agentRuntimeRunPath,
   backendWorkerRunCyclePath,
   channelAiRolePath,
@@ -32,9 +34,13 @@ import {
   commandPath,
   connectorJobRunPath,
   connectorRemediationPath,
+  contextSignalPath,
+  contextSnapshotPath,
   defaultWorkspaceId,
   documentAgentDraftPath,
   governanceApprovalDecisionPath,
+  personalAgentDraftPath,
+  personalAgentDraftSubmissionPath,
 } from './backendApiPaths';
 import { readJson, writeJson } from './backendHttp';
 import { normalizeCognitiveOsSnapshot } from './mockApi';
@@ -42,6 +48,8 @@ import type { BackendWorkerCycleRun } from './types';
 import type {
   CognitiveOsBackendAgentRuntimeRunResponse,
   CognitiveOsBackendApiOptions,
+  CognitiveOsBackendAgentFeedbackResponse,
+  CognitiveOsBackendAgentRecommendationResponse,
   CognitiveOsBackendChannelCanvasBlockResponse,
   CognitiveOsBackendChannelDiscussionResponse,
   CognitiveOsBackendChannelHuddleListItemsResponse,
@@ -64,8 +72,12 @@ import type {
   CognitiveOsBackendChannelWorkflowExternalReceiptResponse,
   CognitiveOsBackendConnectorJobRunResponse,
   CognitiveOsBackendConnectorRemediationResponse,
+  CognitiveOsBackendContextSignalResponse,
+  CognitiveOsBackendContextSnapshotResponse,
   CognitiveOsBackendDocumentAgentDraftResponse,
   CognitiveOsBackendGovernanceApprovalDecisionResponse,
+  CognitiveOsBackendPersonalAgentDraftResponse,
+  CognitiveOsBackendPersonalAgentDraftSubmissionResponse,
   CognitiveOsBackendWorkflowCommandResponse,
 } from './backendApi';
 
@@ -152,6 +164,90 @@ export function createCognitiveOsBackendCommandApi(
           ...writeJson(request),
         }),
       ),
+    submitContextSignal: async (input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendContextSignalResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(contextSignalPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    createContextSnapshot: async (input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendContextSnapshotResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(contextSnapshotPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitAgentFeedback: async (agentId, input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendAgentFeedbackResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(agentFeedbackPath(options.baseUrl, workspaceId, agentId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitAgentRecommendation: async (agentId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendAgentRecommendationResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(agentRecommendationPath(options.baseUrl, workspaceId, agentId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    savePersonalAgentDraft: async (input) => {
+      const payload = await readJson<Omit<CognitiveOsBackendPersonalAgentDraftResponse, 'snapshot'> & { snapshot: unknown }>(
+        await fetchFn(personalAgentDraftPath(options.baseUrl, workspaceId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
+    submitPersonalAgentDraft: async (draftId, input) => {
+      const payload = await readJson<
+        Omit<CognitiveOsBackendPersonalAgentDraftSubmissionResponse, 'snapshot'> & { snapshot: unknown }
+      >(
+        await fetchFn(personalAgentDraftSubmissionPath(options.baseUrl, workspaceId, draftId), {
+          method: 'POST',
+          ...writeJson(input),
+        }),
+      );
+
+      return {
+        ...payload,
+        snapshot: normalizeCognitiveOsSnapshot(payload.snapshot),
+      };
+    },
     executeChannelWorkflowCommand: async (channelId, input) => {
       const payload = await readJson<
         Omit<CognitiveOsBackendChannelWorkflowCommandResponse, 'snapshot'> & { snapshot: unknown }

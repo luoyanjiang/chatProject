@@ -32,9 +32,12 @@ import {
   type AgentModelServiceCredential,
 } from './agentModelSettings';
 import type { WorkflowOutboxItem, WorkflowOutboxWorkerRun } from './workflowOutbox';
+import type { PersonalAgentWorkflowDraft } from './channelWorkflowDrafts';
 import type {
   ActionItem,
+  AgentFeedbackRecord,
   AgentMemoryRecord,
+  AgentRecommendationProposal,
   AgentRuntimeRun,
   AgentSkillDefinition,
   AuditEvent,
@@ -59,6 +62,8 @@ import type {
   CognitiveDiff,
   ConnectorRemediationRecord,
   ConnectorWorkerRun,
+  ContextSignalProjection,
+  ContextSnapshotProjection,
   ExternalInformationScanRun,
   ExternalScannerJob,
   ExternalInformationSource,
@@ -76,6 +81,7 @@ import type {
   ProjectManagementConnectorRequest,
   ProjectManagementTargetSystem,
   ProductionWorkOrder,
+  PersonalAgentWorkflowDraftSubmissionReceipt,
   Signal,
   Topic,
   WorkOrderLearningEntry,
@@ -163,6 +169,12 @@ export interface CognitiveOsSnapshot {
   agentSkills: AgentSkillDefinition[];
   agentMemories: AgentMemoryRecord[];
   managedAgents: ManagedAgentDefinition[];
+  contextSignals: ContextSignalProjection[];
+  contextSnapshots: ContextSnapshotProjection[];
+  agentFeedbackRecords: AgentFeedbackRecord[];
+  agentRecommendationProposals: AgentRecommendationProposal[];
+  personalAgentWorkflowDrafts: PersonalAgentWorkflowDraft[];
+  personalAgentSubmissionReceipts: PersonalAgentWorkflowDraftSubmissionReceipt[];
   serviceCredentials: AgentModelServiceCredential[];
   roleBindings: EnterpriseRoleBinding[];
   backendWorkerCycles: BackendWorkerCycleRun[];
@@ -535,6 +547,12 @@ export function createInitialCognitiveOsSnapshot(now = new Date(0).toISOString()
     agentSkills: [],
     agentMemories: [],
     managedAgents: [],
+    contextSignals: [],
+    contextSnapshots: [],
+    agentFeedbackRecords: [],
+    agentRecommendationProposals: [],
+    personalAgentWorkflowDrafts: [],
+    personalAgentSubmissionReceipts: [],
     serviceCredentials: buildDefaultAgentModelServiceCredentials(),
     roleBindings: [],
     backendWorkerCycles: [],
@@ -632,6 +650,21 @@ export function normalizeCognitiveOsSnapshot(
     agentSkills: arrayOr<AgentSkillDefinition>(input.agentSkills, base.agentSkills),
     agentMemories: arrayOr<AgentMemoryRecord>(input.agentMemories, base.agentMemories),
     managedAgents: arrayOr<ManagedAgentDefinition>(input.managedAgents, base.managedAgents),
+    contextSignals: arrayOr<ContextSignalProjection>(input.contextSignals, base.contextSignals),
+    contextSnapshots: arrayOr<ContextSnapshotProjection>(input.contextSnapshots, base.contextSnapshots),
+    agentFeedbackRecords: arrayOr<AgentFeedbackRecord>(input.agentFeedbackRecords, base.agentFeedbackRecords),
+    agentRecommendationProposals: arrayOr<AgentRecommendationProposal>(
+      input.agentRecommendationProposals,
+      base.agentRecommendationProposals,
+    ),
+    personalAgentWorkflowDrafts: arrayOr<PersonalAgentWorkflowDraft>(
+      input.personalAgentWorkflowDrafts,
+      base.personalAgentWorkflowDrafts,
+    ),
+    personalAgentSubmissionReceipts: arrayOr<PersonalAgentWorkflowDraftSubmissionReceipt>(
+      input.personalAgentSubmissionReceipts,
+      base.personalAgentSubmissionReceipts,
+    ),
     serviceCredentials: arrayOr<AgentModelServiceCredential>(input.serviceCredentials, base.serviceCredentials),
     roleBindings: arrayOr<EnterpriseRoleBinding>(input.roleBindings, base.roleBindings),
     backendWorkerCycles: arrayOr<BackendWorkerCycleRun>(input.backendWorkerCycles, base.backendWorkerCycles),

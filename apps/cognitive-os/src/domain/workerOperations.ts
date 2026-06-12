@@ -304,9 +304,18 @@ export interface WorkerOperationsAuditTrace {
   id: string;
   action: AuditEvent['action'];
   actor: string;
+  channelId?: string;
+  metadata?: Record<string, unknown>;
+  permissionScope?: string[];
+  result?: string;
+  sessionId?: string;
+  sourceRefs?: string[];
+  targetId: string;
   targetLabel: string;
+  targetType: AuditEvent['targetType'];
   summary: string;
   createdAt: string;
+  timestamp: string;
   relatedRisk: 'normal' | 'high';
 }
 

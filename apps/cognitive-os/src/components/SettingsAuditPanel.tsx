@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileText } from 'lucide-react';
 
 import { Badge, PanelHeader, StructuredList } from './commonUi';
+import { AuditEventDetailGrid } from './AuditEventDetails';
 import {
   buildGovernanceAuditSummary,
   filterAuditEventsForExport,
@@ -36,6 +37,7 @@ export function SettingsAuditExportPanel({
     targetType: auditTargetTypeFilter,
     to: auditToFilter,
   });
+  const recentAuditRows = filteredAuditEvents.slice(0, 20);
 
   return (
     <div className="panel">
@@ -132,27 +134,25 @@ export function SettingsAuditExportPanel({
       <section className="settings-audit-governance" role="region" aria-label="外部与跨频道审计">
         <div className="connector-config-heading">
           <h3>外部与跨频道审计</h3>
-          <p>把外部成员变更和跨频道证据审批从导出池中提前浮出，便于管理员复核协作边界。</p>
+          <p>把外部成员变更、跨频道证据审批、Context 与 Agent 事件从导出池中提前浮出。</p>
         </div>
         <div className="connector-config-meta">
           <span>{`外部成员变更 ${governanceAuditSummary.externalMemberChangeCount}`}</span>
           <span>{`跨频道证据审批 ${governanceAuditSummary.crossChannelEvidenceApprovalCount}`}</span>
         </div>
         <p className="notice-text">跨频道证据审批需要来源频道和目标频道管理员确认，SignalHub 只展示可追溯审计行。</p>
-        {governanceAuditSummary.recentRows.length === 0 ? (
+        {recentAuditRows.length === 0 ? (
           <div className="audit-row">
             <strong>暂无治理审计行</strong>
             <span>外部成员协作或跨频道证据审批发生后，会在这里显示最近记录。</span>
           </div>
         ) : (
           <div className="audit-list">
-            {governanceAuditSummary.recentRows.map((row) => (
-              <article className="audit-row" key={`${row.category}:${row.id}`}>
-                <strong>{row.categoryLabel}</strong>
-                <span>{row.action}</span>
+            {recentAuditRows.map((row) => (
+              <article className="audit-row" key={row.id}>
+                <strong>{row.action}</strong>
                 <span>{row.summary}</span>
-                <span>{`${row.actor} · ${row.createdAt}`}</span>
-                <span>{`${row.targetType}:${row.targetId}`}</span>
+                <AuditEventDetailGrid event={row} />
               </article>
             ))}
           </div>

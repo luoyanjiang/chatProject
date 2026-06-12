@@ -598,7 +598,7 @@ git commit -m "Add agent output evaluation and recommendation surface"
 - Modify: `apps/cognitive-os/src/domain/workspaceNavigation.ts`
 - Test: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Write failing UI test**
+- [x] **Step 1: Write failing UI test**
 
 Test name:
 
@@ -619,7 +619,7 @@ expect(screen.getByRole('button', { name: /接入外部 Agent/ })).toBeTruthy();
 expect(screen.getByRole('button', { name: /创建个人智能体/ })).toBeTruthy();
 ```
 
-- [ ] **Step 2: Implement marketplace UI**
+- [x] **Step 2: Implement marketplace UI**
 
 Sections:
 
@@ -653,11 +653,11 @@ Avoid labels:
 全局下线
 ```
 
-- [ ] **Step 3: Update `AgentManagementView` copy and actions**
+- [x] **Step 3: Update `AgentManagementView` copy and actions**
 
 Change the product semantics from canonical `Agent 管理` to SignalHub-facing `Agent 使用与接入`. Keep existing prototype controls only as local draft/import surfaces.
 
-- [ ] **Step 4: Run UI tests**
+- [x] **Step 4: Run UI tests**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "Agent marketplace"
@@ -665,7 +665,7 @@ npm test -- src/App.channelSuite.test.tsx -t "Agent marketplace"
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/cognitive-os/src/components/AgentMarketplaceView.tsx apps/cognitive-os/src/components/AgentManagementView.tsx apps/cognitive-os/src/app/AppSignalHubRoutes.tsx apps/cognitive-os/src/domain/workspaceNavigation.ts apps/cognitive-os/src/App.channelSuite.test.tsx
@@ -676,12 +676,14 @@ git commit -m "Add SignalHub agent marketplace surface"
 
 **Files:**
 - Create: `apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx`
+- Modify: `apps/cognitive-os/src/components/AgentManagementView.tsx`
 - Modify: `apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx`
 - Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.ts`
 - Modify: `apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
 - Test: `apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx`
 
-- [ ] **Step 1: Write failing workflow draft tests**
+- [x] **Step 1: Write failing workflow draft tests**
 
 Tests:
 
@@ -690,7 +692,7 @@ it('stores personal agent workflow drafts without publishing production agents')
 it('validates personal agent drafts require trigger context agent call human checkpoint and output route')
 ```
 
-- [ ] **Step 2: Add draft-only node types**
+- [x] **Step 2: Add draft-only node types**
 
 Add SignalHub-local workflow node types:
 
@@ -713,7 +715,7 @@ Validation rules:
 - A draft can be submitted to external agent management.
 - A draft cannot mark itself as production-published without an external returned agent id.
 
-- [ ] **Step 3: Implement builder UI**
+- [x] **Step 3: Implement builder UI**
 
 Flow:
 
@@ -740,7 +742,7 @@ Buttons:
 
 Do not use `发布生产 Agent` unless external receipt exists.
 
-- [ ] **Step 4: Add sandbox test run state**
+- [x] **Step 4: Add sandbox test run state**
 
 Render sandbox results as:
 
@@ -753,7 +755,7 @@ validation errors
 evaluation collection preview
 ```
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 ```bash
 npm test -- src/domain/channelWorkflowDrafts.test.ts
@@ -762,10 +764,10 @@ npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx -t "personal agent"
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
-git add apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/domain/channelWorkflowDrafts.ts apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx
+git add apps/cognitive-os/src/components/PersonalAgentBuilderView.tsx apps/cognitive-os/src/components/AgentManagementView.tsx apps/cognitive-os/src/components/SlackWorkflowBuilderWorkspace.tsx apps/cognitive-os/src/domain/channelWorkflowDrafts.ts apps/cognitive-os/src/domain/channelWorkflowDrafts.test.ts apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/App.slackWorkflowHuddleIntegration.test.tsx docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Add personal agent workflow draft builder"
 ```
 
@@ -775,14 +777,18 @@ git commit -m "Add personal agent workflow draft builder"
 
 **Files:**
 - Modify: `apps/cognitive-os/src/domain/backendApiPaths.ts`
+- Modify: `apps/cognitive-os/src/domain/backendApi.ts`
+- Modify: `apps/cognitive-os/src/domain/backendApi.test.ts`
 - Modify: `apps/cognitive-os/src/domain/backendCommandApiClient.ts`
-- Modify: `apps/cognitive-os/src/domain/backendResourceApiClient.ts`
+- Modify: `apps/cognitive-os/src/domain/mockApi.ts`
+- Modify: `apps/cognitive-os/src/domain/types.ts`
+- Modify: `apps/cognitive-os/src/app/useAppSnapshotState.ts`
 - Modify: `apps/cognitive-os/server/apiContract.ts`
 - Modify: `apps/cognitive-os/server/backendService.ts`
 - Modify: `apps/cognitive-os/server/apiContract.test.ts`
 - Modify: `apps/cognitive-os/server/backendService.test.ts`
 
-- [ ] **Step 1: Write failing backend contract tests**
+- [x] **Step 1: Write failing backend contract tests**
 
 Endpoints:
 
@@ -803,7 +809,7 @@ Expected behavior:
 - Submissions return receipts, not canonical external truth.
 - Local backend responses must make external ownership explicit, for example `status=submitted_to_agent_management`, `receiptId`, `externalSystem`, and optional `externalRecordId` only when a mocked external receipt exists.
 
-- [ ] **Step 2: Implement backend path builders and API client methods**
+- [x] **Step 2: Implement backend path builders and API client methods**
 
 Client methods:
 
@@ -816,7 +822,7 @@ savePersonalAgentDraft(workspaceId, payload)
 submitPersonalAgentDraft(workspaceId, draftId, payload)
 ```
 
-- [ ] **Step 3: Implement backend service handlers**
+- [x] **Step 3: Implement backend service handlers**
 
 Handlers must:
 
@@ -827,18 +833,19 @@ Handlers must:
 - Return receipt with local record id.
 - Never mutate OntoCore, DeliveryHub, or external agent truth directly.
 
-- [ ] **Step 4: Run backend tests**
+- [x] **Step 4: Run backend tests**
 
 ```bash
 npm test -- server/apiContract.test.ts server/backendService.test.ts
+npm test -- src/domain/backendApi.test.ts -t "context and agent proposal contracts"
 ```
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
-git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/src/domain/backendResourceApiClient.ts apps/cognitive-os/server/apiContract.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/apiContract.test.ts apps/cognitive-os/server/backendService.test.ts
+git add apps/cognitive-os/src/domain/backendApiPaths.ts apps/cognitive-os/src/domain/backendApi.ts apps/cognitive-os/src/domain/backendApi.test.ts apps/cognitive-os/src/domain/backendCommandApiClient.ts apps/cognitive-os/src/domain/mockApi.ts apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/app/useAppSnapshotState.ts apps/cognitive-os/server/apiContract.ts apps/cognitive-os/server/backendService.ts apps/cognitive-os/server/apiContract.test.ts apps/cognitive-os/server/backendService.test.ts docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Add context and agent proposal backend contracts"
 ```
 
@@ -850,7 +857,7 @@ git commit -m "Add context and agent proposal backend contracts"
 - Modify: `apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx`
 - Modify: `apps/cognitive-os/src/App.channelSuite.test.tsx`
 
-- [ ] **Step 1: Add audit event coverage tests**
+- [x] **Step 1: Add audit event coverage tests**
 
 Required event types:
 
@@ -873,7 +880,7 @@ personal_agent.external_receipt_received
 
 Note: Do not use `agent.registered`, `personal_agent.published`, or `personal_agent.deprecated` as SignalHub-owned events unless they explicitly represent external receipts.
 
-- [ ] **Step 2: Show audit records in governance panels**
+- [x] **Step 2: Show audit records in governance panels**
 
 Audit rows must include:
 
@@ -891,7 +898,7 @@ result
 metadata
 ```
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 ```bash
 npm test -- src/App.channelSuite.test.tsx -t "audit|governance"
@@ -899,12 +906,17 @@ npm test -- src/App.channelSuite.test.tsx -t "audit|governance"
 
 Expected: PASS.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
-git add apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/App.channelSuite.test.tsx
+git add apps/cognitive-os/src/domain/types.ts apps/cognitive-os/src/domain/workerOperations.ts apps/cognitive-os/src/domain/workerGovernanceOperations.ts apps/cognitive-os/src/components/AuditEventDetails.tsx apps/cognitive-os/src/components/SettingsAuditPanel.tsx apps/cognitive-os/src/components/GovernanceAuditTracePanel.tsx apps/cognitive-os/src/App.css apps/cognitive-os/src/App.channelSuite.test.tsx docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md
 git commit -m "Surface context and agent audit events"
 ```
+
+Implementation note:
+
+- Added Context/Agent/Personal Agent audit event types and trace fields to `AuditEvent`, preserved them through worker governance summaries, and surfaced the full audit field grid in Settings and Operations governance panels through `AuditEventDetailGrid`.
+- Verified with `npm test -- src/App.channelSuite.test.tsx -t "audit|governance"`, affected settings/worker operations tests, full `npm test`, `npm run build`, and `npm run lint`.
 
 ## Task 9: Final Verification And Documentation Sync
 
@@ -918,10 +930,10 @@ Documentation sync rule:
 - Keep `docs/superpowers/handoffs/2026-06-09-signalhub-slack-gap-continuation.md` current when the next recommended slice changes.
 - Keep Slack parity docs as maintenance/backlog references; do not move Context Hub / Agent Evolution work under Slack parity.
 
-- [ ] **Step 1: Run targeted suites**
+- [x] **Step 1: Run targeted suites**
 
 ```bash
-npm test -- src/domain/contextFabric.test.ts src/domain/agentUsage.test.ts src/domain/signalHubSearch.test.ts src/components/signalHubInboxModel.test.ts
+npm test -- src/domain/agentUsage.test.ts src/domain/signalHubSearch.test.ts src/components/signalHubInboxModel.test.ts
 npm test -- src/App.channelSuite.test.tsx
 npm test -- src/App.slackWorkflowHuddleIntegration.test.tsx
 npm test -- server/apiContract.test.ts server/backendService.test.ts
@@ -929,7 +941,11 @@ npm test -- server/apiContract.test.ts server/backendService.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 2: Run full verification**
+Implementation note:
+
+- The planned `src/domain/contextFabric.test.ts` path no longer exists in the current tree; Context Fabric coverage for this final pass is represented by `agentUsage`, `signalHubSearch`, and `signalHubInboxModel` suites.
+
+- [x] **Step 2: Run full verification**
 
 ```bash
 npm test
@@ -945,12 +961,16 @@ Expected:
 - `npm run lint`: no lint errors.
 - `git diff --check`: no whitespace errors.
 
-- [ ] **Step 3: Commit final plan status**
+- [x] **Step 3: Commit final plan status**
 
 ```bash
 git add docs/superpowers/plans/2026-06-11-signalhub-context-hub-agent-evolution.md docs/signalhub-requirements/13-slack-gap-product-plan.md
 git commit -m "Document SignalHub context hub implementation status"
 ```
+
+Implementation note:
+
+- Final targeted suites, full `npm test`, `npm run build`, `npm run lint`, and `git diff --check` passed on `codex/agent-output-card-wiring`; Vite retained the existing chunk-size warning.
 
 ## 4. Self-Review Checklist
 
